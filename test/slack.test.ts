@@ -18,8 +18,8 @@ const channelMembers = ["UCREATOR", "UPLAYER", "UOTHER"];
 
 function fixture(context: TestContext, members: webApi.WebClient["conversations"]["members"] = async () => ({ ok: true, members: channelMembers }), schedule?: Parameters<typeof marketHandlers>[0]["schedule"]) {
   const dataDir = mkdtempSync(join(tmpdir(), "monyo-slack-"));
-  let clock = now;
-  const options = { dataDir, now: () => clock, adminIds: ["UADMIN"], bankruptcyThreshold: 1001 };
+  let clock = 0;
+  const options = { dataDir, now: () => now, adminIds: ["UADMIN"], bankruptcyThreshold: 1001 };
   const engine = openEngine(options);
   context.after(() => { engine[Symbol.dispose](); rmSync(dataDir, { recursive: true, force: true }); });
   const posts: { text?: string; blocks?: (types.Block | types.KnownBlock)[]; channel: string }[] = [];
@@ -29,7 +29,7 @@ function fixture(context: TestContext, members: webApi.WebClient["conversations"
   const logs: string[] = [];
   const failures = { post: false };
   const handlers = marketHandlers({
-    ...options, engine, schedule, marketChannel: location.channel, log: (message) => { logs.push(message); },
+    ...options, engine, schedule, membershipClient: { members }, monotonicNow: () => clock, marketChannel: location.channel, log: (message) => { logs.push(message); },
     client: {
       chat: {
         postMessage: async (post) => { if (failures.post) throw new Error("Slack unavailable"); posts.push(post); return { ok: true, ...location }; },
@@ -37,11 +37,12 @@ function fixture(context: TestContext, members: webApi.WebClient["conversations"
         postEphemeral: async (post) => { replies.push({ text: "text" in post ? post.text : undefined, blocks: "blocks" in post ? post.blocks : undefined }); return { ok: true }; },
       },
       views: { open: async ({ view }) => { views.push(view); return { ok: true }; } },
-      conversations: { members, open: async () => ({ ok: true, channel: { id: "DADMIN" } }) },
+      conversations: { open: async () => ({ ok: true, channel: { id: "DADMIN" } }) },
     },
   });
   let nextId = 0;
-  const interaction = (actorId: string) => ({ actorId, ...location, interactionId: String(++nextId), triggerId: "trigger-test", ack: noop });
+  const ack = context.mock.fn(noop);
+  const interaction = (actorId: string) => ({ actorId, ...location, interactionId: String(++nextId), triggerId: "trigger-test", ack });
   const respond = async (reply: typeof replies[number]) => { replies.push(reply); };
   const submission = (actorId: string, private_metadata: string, values: Record<string, ReturnType<typeof field>>) => ({
     ...interaction(actorId), view: { private_metadata, state: { values } },
@@ -68,7 +69,7 @@ function fixture(context: TestContext, members: webApi.WebClient["conversations"
   const press = (actorId: string, actionId: string, value: string) =>
     handlers.press({ ...interaction(actorId), actionId, value, respond });
   const command = (text: string, actorId = "UPLAYER") => handlers.command({ ...interaction(actorId), text, respond });
-  return { create, quote, confirmValue, press, command, posts, replies, views, errors, handlers, submission, engine, options, logs, failures, advance: (ms: number) => { clock += ms; } };
+  return { ack, create, quote, confirmValue, press, command, posts, replies, views, errors, handlers, submission, engine, options, logs, failures, advance: (ms: number) => { clock += ms; } };
 }
 
 test("create opens a modal with the four market fields", async (context) => {
@@ -228,13 +229,15 @@ for (const [name, entry, actor, pages] of [
   const hung = entry === "amount" && actor === "UPLAYER";
   const failure = entry === "failed" || hung;
   const schedule = context.mock.fn<NonNullable<Parameters<typeof marketHandlers>[0]["schedule"]>>(() => undefined);
+  let acksAtLookup: number | undefined;
   const lookup = context.mock.fn<webApi.WebClient["conversations"]["members"]>(async ({ cursor }) => {
+    acksAtLookup = ack.mock.callCount();
     if (hung) return new Promise(() => {});
     if (failure) return { ok: false, error: "missing_scope" };
     if (pages === 2 && !cursor) return { ok: true, members: [], response_metadata: { next_cursor: "next" } };
     return { ok: true, members: channelMembers };
   });
-  const { command, press, handlers, submission, engine, views, replies, errors, advance } = fixture(context, lookup, schedule);
+  const { ack, command, press, handlers, submission, engine, views, replies, errors, advance } = fixture(context, lookup, schedule);
   const act = context.mock.method(engine, "act");
   const allowed = entry === "balance" && actor !== "UOUTSIDE";
   const refusal = failure ? "Couldn't check channel membership. Try again." : "Join <#CMARKETS> to play.";
@@ -245,6 +248,7 @@ for (const [name, entry, actor, pages] of [
     if (hung) { const [expire, delay] = schedule.mock.calls[0]?.arguments ?? []; assert.equal(delay, 2_000); expire?.(); }
     await submitted;
   } else await command(entry === "create" ? "create" : "balance", actor);
+  if (entry === "press" || (entry === "balance" && actor === "UOUTSIDE")) assert.equal(acksAtLookup, 1);
   assert.equal(act.mock.callCount(), Number(allowed));
   if (entry === "create") {
     await new Promise<void>((resolve) => setImmediate(resolve));

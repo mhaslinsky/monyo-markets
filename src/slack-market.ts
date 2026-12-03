@@ -6,7 +6,7 @@ import { createModal, creditsLine, escapeSlack, marketList, marketPost, quoteMes
 type Client = {
   chat: Pick<webApi.WebClient["chat"], "postMessage" | "postEphemeral" | "update">;
   views: Pick<webApi.WebClient["views"], "open">;
-  conversations: Pick<webApi.WebClient["conversations"], "open" | "members">;
+  conversations: Pick<webApi.WebClient["conversations"], "open">;
 };
 
 type Options = {
@@ -14,7 +14,8 @@ type Options = {
   client: Client;
   marketChannel: string;
   adminIds: readonly string[];
-  now: () => number;
+  membershipClient: Parameters<typeof channelMembership>[0]["conversations"];
+  monotonicNow: () => number;
   schedule?: Parameters<typeof channelMembership>[0]["schedule"];
   log: (message: string, error: unknown) => void;
 };
@@ -42,8 +43,8 @@ function createField(error: string): string {
   return "question";
 }
 
-export function marketHandlers({ engine, client, marketChannel, adminIds, now, schedule = setTimeout, log }: Options) {
-  const membership = channelMembership({ conversations: client.conversations, marketChannel, adminIds, now, schedule, log });
+export function marketHandlers({ engine, client, marketChannel, adminIds, membershipClient, monotonicNow, schedule = setTimeout, log }: Options) {
+  const membership = channelMembership({ conversations: membershipClient, marketChannel, adminIds, monotonicNow, schedule, log });
   const postUpdates = new Map<string, Promise<void>>();
 
   async function syncPost(actorId: string, marketId: string, channel?: string): Promise<void> {

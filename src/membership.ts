@@ -4,7 +4,7 @@ type MembershipOptions = {
   conversations: Pick<webApi.WebClient["conversations"], "members">;
   marketChannel: string;
   adminIds: readonly string[];
-  now: () => number;
+  monotonicNow: () => number;
   schedule: (expire: () => void, delay: number) => ReturnType<typeof setTimeout> | undefined;
   log: (message: string, error: unknown) => void;
 };
@@ -14,7 +14,7 @@ const INTERACTION_DEADLINE_MS = 2_000;
 const STARTUP_DEADLINE_MS = 10_000;
 const unavailable = "Couldn't check channel membership. Try again.";
 
-export function channelMembership({ conversations, marketChannel, adminIds, now, schedule, log }: MembershipOptions) {
+export function channelMembership({ conversations, marketChannel, adminIds, monotonicNow, schedule, log }: MembershipOptions) {
   let cache: { members: Set<string>; expiresAt: number } | undefined;
 
   async function readMembers() {
@@ -32,11 +32,11 @@ export function channelMembership({ conversations, marketChannel, adminIds, now,
   }
 
   function freshCache() {
-    return cache && now() < cache.expiresAt ? cache.members : undefined;
+    return cache && monotonicNow() < cache.expiresAt ? cache.members : undefined;
   }
 
   async function members(deadlineMs: number) {
-    const startedAt = now();
+    const startedAt = monotonicNow();
     const expiresAt = startedAt + CACHE_MS;
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -44,7 +44,7 @@ export function channelMembership({ conversations, marketChannel, adminIds, now,
         timer = schedule(() => reject(new Error("Slack channel membership deadline exceeded")), deadlineMs);
       });
       const members = await Promise.race([readMembers(), deadline]);
-      if (now() >= startedAt + deadlineMs) throw new Error("Slack channel membership deadline exceeded");
+      if (monotonicNow() >= startedAt + deadlineMs) throw new Error("Slack channel membership deadline exceeded");
       if (!cache || expiresAt >= cache.expiresAt) cache = { members, expiresAt };
       return members;
     } finally {
