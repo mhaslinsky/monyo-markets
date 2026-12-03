@@ -369,6 +369,12 @@ export function openEngine(options: EngineOptions) {
   let current = store.state;
 
   return {
+    readMarket(marketId: string): MarketView {
+      store.assertAvailable();
+      const now = options.now();
+      instant(now);
+      return structuredClone(view(findMarket(current, marketId), now));
+    },
     act<TAction extends Action>(actorId: string, action: TAction, interactionId?: string): Results[TAction["kind"]] {
       store.assertAvailable();
       text(actorId, "Acting user ID");

@@ -133,12 +133,16 @@ export function marketList(
   for (const market of markets.slice(first, first + pageSize)) {
     blocks.push(...marketPost(market).blocks.filter((block) => block.type === "section"));
     const controls: types.Button[] = [];
+    const canManageMarket = market.creatorId === actorId || admin;
     if (market.status === "open" && market.creatorId === actorId) {
       controls.push(button("Close", "market_close", market.id));
     }
-    if (market.status === "closed" && (market.creatorId === actorId || admin)) {
+    if (market.status === "closed" && canManageMarket) {
       controls.push(button("Resolve YES", "market_resolve_yes", market.id));
       controls.push(button("Resolve NO", "market_resolve_no", market.id));
+    }
+    if (!market.settlement && canManageMarket) {
+      controls.push(button("Who can't bet", "market_exclude", market.id));
     }
     if (admin && market.status !== "voided") controls.push(button("Void", "market_void", market.id));
     if (controls.length) blocks.push({ type: "actions", elements: controls });

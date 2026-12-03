@@ -11,7 +11,7 @@ type Client = {
 };
 
 type Options = {
-  engine: Pick<ReturnType<typeof openEngine>, "act">;
+  engine: Pick<ReturnType<typeof openEngine>, "act" | "readMarket">;
   client: Client;
   marketChannel: string;
   adminIds: readonly string[];
@@ -254,7 +254,7 @@ export function marketHandlers({ engine, client, marketChannel, adminIds, member
       if (!await admitted(actorId, reply, opensForm)) return;
       switch (actionId) {
         case "market_exclude": {
-          const market = engine.act(actorId, { kind: "market", marketId: value });
+          const market = engine.readMarket(value);
           assertCanEditExclusions(actorId, adminIds.includes(actorId), market);
           await client.views.open({ trigger_id: triggerId, view: excludeModal(market) });
           return;

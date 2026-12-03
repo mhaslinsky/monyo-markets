@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -214,11 +214,23 @@ test("Bolt modal replay with a new trigger keeps one market", async (context) =>
   assert.equal(reopened.act("UCREATOR", { kind: "markets" }).length, 1);
 });
 
+test("a refused exclusion press leaves state unchanged", async (context) => {
+  const { create, press, options, replies, advance } = fixture(context);
+  const { id } = await create();
+  const path = join(options.dataDir, "state.json");
+  const before = readFileSync(path);
+  advance(60_000);
+  await press("UOUTSIDE", "market_exclude", id);
+  assert.match(replies.at(-1)?.text ?? "", /Only the creator or an admin/);
+  assert.deepEqual(readFileSync(path), before);
+});
+
 for (const [name, entry, actor, pages] of [
   ["non-member command is refused", "balance", "UOUTSIDE", 1],
   ["non-member confirm press is refused", "press", "UOUTSIDE", 1],
   ["non-member create submission is refused", "question", "UOUTSIDE", 1],
   ["non-member trade submission is refused", "amount", "UOUTSIDE", 1],
+  ["non-member exclusion submission is refused", "excluded", "UOUTSIDE", 1],
   ["member command reaches the engine until cache expiry", "balance", "UPLAYER", 1],
   ["admin outside the channel skips lookup", "balance", "UADMIN", 0],
   ["failed membership read refuses", "failed", "UPLAYER", 1],
@@ -243,6 +255,7 @@ for (const [name, entry, actor, pages] of [
   const refusal = failure ? "Couldn't check channel membership. Try again." : "Join <#CMARKETS> to play.";
   if (entry === "press") await press(actor, "market_confirm", "quote");
   else if (entry === "question") await handlers.submitCreate(submission(actor, location.channel, creationFields("Will it ship?", "not-about-a-job")));
+  else if (entry === "excluded") await handlers.submitExclude(submission(actor, "market", {}));
   else if (entry === "amount") {
     const submitted = handlers.submitTrade(submission(actor, JSON.stringify({ trade: "buy", marketId: "market", channel: location.channel }), { side: selection("YES"), amount: field({ value: "100" }) }));
     if (hung) { const [expire, delay] = schedule.mock.calls[0]?.arguments ?? []; assert.equal(delay, 2_000); expire?.(); }
@@ -253,7 +266,7 @@ for (const [name, entry, actor, pages] of [
   if (entry === "create") {
     await new Promise<void>((resolve) => setImmediate(resolve));
     assert.equal(views.length, 1);
-  } else if (entry === "question" || entry === "amount")
+  } else if (entry === "question" || entry === "amount" || entry === "excluded")
     assert.deepEqual(errors, [{ response_action: "errors", errors: { [entry]: refusal } }]);
   else assert.deepEqual([replies[0]?.response_type, replies[0]?.text?.split("\n")[0]], ["ephemeral", allowed ? "Balance: 1000 credits · Bankruptcies: 0" : refusal]);
   assert.deepEqual(lookup.mock.calls.map(({ arguments: [request] }) => request.cursor), [[], [undefined], [undefined, "next"]][pages]);
