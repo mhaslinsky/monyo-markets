@@ -17,6 +17,8 @@ oauth_config:
       - commands
       - chat:write
       - im:write
+      - groups:read
+      - channels:read
 settings:
   interactivity:
     is_enabled: true
