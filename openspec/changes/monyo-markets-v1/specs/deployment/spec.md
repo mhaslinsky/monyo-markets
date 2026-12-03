@@ -8,7 +8,7 @@ The repository SHALL contain a Slack app manifest with Socket Mode enabled, the 
 - **THEN** the app connects in Socket Mode with no further scope changes
 
 ### Requirement: One supported container
-The repository SHALL provide a Docker image on Node 24 LTS running as a non-root user, with `DATA_DIR` on a mounted volume. `package.json` SHALL declare `engines` node >=20 and npm >=9.6.4 to match `@slack/bolt` 5.1.0.
+The repository SHALL provide a Docker image on Node 24 LTS running as a non-root user, with `DATA_DIR` on a mounted volume. `package.json` SHALL declare `engines` node >=22.18.0 and npm >=9.6.4: Node runs the TypeScript sources directly, which needs 22.18 or later, and `@slack/bolt` 5.1.0 needs node >=20 and npm >=9.6.4.
 
 #### Scenario: State survives container restart
 - **WHEN** the container is restarted with the same volume
