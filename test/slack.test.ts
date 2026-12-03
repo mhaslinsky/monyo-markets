@@ -14,9 +14,11 @@ import { startSlack } from "../src/slack.ts";
 const now = Date.parse("2026-12-03T15:00:00Z");
 const location = { channel: "CMARKETS", ts: "1234.5678" };
 const noop = async () => {};
+const channelMembers = ["UCREATOR", "UPLAYER", "UOTHER"];
 
-function fixture(context: TestContext) {
+function fixture(context: TestContext, members: webApi.WebClient["conversations"]["members"] = async () => ({ ok: true, members: channelMembers }), schedule?: Parameters<typeof marketHandlers>[0]["schedule"]) {
   const dataDir = mkdtempSync(join(tmpdir(), "monyo-slack-"));
+  let clock = 0;
   const options = { dataDir, now: () => now, adminIds: ["UADMIN"], bankruptcyThreshold: 1001 };
   const engine = openEngine(options);
   context.after(() => { engine[Symbol.dispose](); rmSync(dataDir, { recursive: true, force: true }); });
@@ -27,7 +29,7 @@ function fixture(context: TestContext) {
   const logs: string[] = [];
   const failures = { post: false };
   const handlers = marketHandlers({
-    ...options, engine, marketChannel: location.channel, log: (message) => { logs.push(message); },
+    ...options, engine, schedule, membershipClient: { members }, monotonicNow: () => clock, marketChannel: location.channel, log: (message) => { logs.push(message); },
     client: {
       chat: {
         postMessage: async (post) => { if (failures.post) throw new Error("Slack unavailable"); posts.push(post); return { ok: true, ...location }; },
@@ -39,7 +41,8 @@ function fixture(context: TestContext) {
     },
   });
   let nextId = 0;
-  const interaction = (actorId: string) => ({ actorId, ...location, interactionId: String(++nextId), triggerId: "trigger-test", ack: noop });
+  const ack = context.mock.fn(noop);
+  const interaction = (actorId: string) => ({ actorId, ...location, interactionId: String(++nextId), triggerId: "trigger-test", ack });
   const respond = async (reply: typeof replies[number]) => { replies.push(reply); };
   const submission = (actorId: string, private_metadata: string, values: Record<string, ReturnType<typeof field>>) => ({
     ...interaction(actorId), view: { private_metadata, state: { values } },
@@ -65,8 +68,8 @@ function fixture(context: TestContext) {
   }
   const press = (actorId: string, actionId: string, value: string) =>
     handlers.press({ ...interaction(actorId), actionId, value, respond });
-  const command = (text: string) => handlers.command({ ...interaction("UPLAYER"), text, respond });
-  return { create, quote, confirmValue, press, command, posts, replies, views, errors, engine, options, logs, failures };
+  const command = (text: string, actorId = "UPLAYER") => handlers.command({ ...interaction(actorId), text, respond });
+  return { ack, create, quote, confirmValue, press, command, posts, replies, views, errors, handlers, submission, engine, options, logs, failures, advance: (ms: number) => { clock += ms; } };
 }
 
 test("create opens a modal with the four market fields", async (context) => {
@@ -182,18 +185,18 @@ test("bankruptcy reset succeeds when its announcement fails", async (context) =>
   assert.ok(logs.includes("Bankruptcy announcement failed"));
 });
 
-test("Bolt initialization failure stops startup by name before Socket Mode", async (context) => {
+for (const membershipFailure of [false, true]) test(`${membershipFailure ? "Slack membership startup failure" : "Bolt initialization failure"} stops startup by name before Socket Mode`, async (context) => {
   const { options } = fixture(context);
-  context.mock.method(webApi.WebClient.prototype, "apiCall", async () => ({ ok: true }));
-  context.mock.method(App.prototype, "init", async () => { throw new Error("invalid_auth"); });
+  context.mock.method(webApi.WebClient.prototype, "apiCall", async () => ({ ok: false, error: "missing_scope" }));
+  context.mock.method(App.prototype, "init", membershipFailure ? noop : async () => { throw new Error("invalid_auth"); });
   context.mock.method(App.prototype, "start", async () => { throw new Error("Socket Mode started"); });
   const env = startupEnv(mkdtempSync(join(options.dataDir, "startup-")));
-  await assert.rejects(startSlack(env), /Slack initialization failed: invalid_auth/);
+  await assert.rejects(startSlack(env), membershipFailure ? /Slack channel membership initialization failed: missing_scope.*groups:read.*channels:read.*reinstall.*invite the bot/ : /Slack initialization failed: invalid_auth/);
 });
 
 test("Bolt modal replay with a new trigger keeps one market", async (context) => {
   const { options } = fixture(context);
-  context.mock.method(webApi.WebClient.prototype, "apiCall", async () => ({ ok: true, ...location }));
+  context.mock.method(webApi.WebClient.prototype, "apiCall", async () => ({ ok: true, ...location, members: channelMembers }));
   const views = context.mock.method(App.prototype, "view");
   const dataDir = mkdtempSync(join(options.dataDir, "replay-"));
   context.mock.method(App.prototype, "start", async () => {
@@ -209,6 +212,59 @@ test("Bolt modal replay with a new trigger keeps one market", async (context) =>
   const reopened = openEngine({ ...options, dataDir });
   context.after(() => reopened[Symbol.dispose]());
   assert.equal(reopened.act("UCREATOR", { kind: "markets" }).length, 1);
+});
+
+for (const [name, entry, actor, pages] of [
+  ["non-member command is refused", "balance", "UOUTSIDE", 1],
+  ["non-member confirm press is refused", "press", "UOUTSIDE", 1],
+  ["non-member create submission is refused", "question", "UOUTSIDE", 1],
+  ["non-member trade submission is refused", "amount", "UOUTSIDE", 1],
+  ["member command reaches the engine until cache expiry", "balance", "UPLAYER", 1],
+  ["admin outside the channel skips lookup", "balance", "UADMIN", 0],
+  ["failed membership read refuses", "failed", "UPLAYER", 1],
+  ["membership includes the second page", "balance", "UPLAYER", 2],
+  ["hung trade membership read gives one field-error ack", "amount", "UPLAYER", 1],
+  ["cold cache opens create without a membership read", "create", "UPLAYER", 0],
+] as const) test(name, async (context) => {
+  const hung = entry === "amount" && actor === "UPLAYER";
+  const failure = entry === "failed" || hung;
+  const schedule = context.mock.fn<NonNullable<Parameters<typeof marketHandlers>[0]["schedule"]>>(() => undefined);
+  let acksAtLookup: number | undefined;
+  const lookup = context.mock.fn<webApi.WebClient["conversations"]["members"]>(async ({ cursor }) => {
+    acksAtLookup = ack.mock.callCount();
+    if (hung) return new Promise(() => {});
+    if (failure) return { ok: false, error: "missing_scope" };
+    if (pages === 2 && !cursor) return { ok: true, members: [], response_metadata: { next_cursor: "next" } };
+    return { ok: true, members: channelMembers };
+  });
+  const { ack, command, press, handlers, submission, engine, views, replies, errors, advance } = fixture(context, lookup, schedule);
+  const act = context.mock.method(engine, "act");
+  const allowed = entry === "balance" && actor !== "UOUTSIDE";
+  const refusal = failure ? "Couldn't check channel membership. Try again." : "Join <#CMARKETS> to play.";
+  if (entry === "press") await press(actor, "market_confirm", "quote");
+  else if (entry === "question") await handlers.submitCreate(submission(actor, location.channel, creationFields("Will it ship?", "not-about-a-job")));
+  else if (entry === "amount") {
+    const submitted = handlers.submitTrade(submission(actor, JSON.stringify({ trade: "buy", marketId: "market", channel: location.channel }), { side: selection("YES"), amount: field({ value: "100" }) }));
+    if (hung) { const [expire, delay] = schedule.mock.calls[0]?.arguments ?? []; assert.equal(delay, 2_000); expire?.(); }
+    await submitted;
+  } else await command(entry === "create" ? "create" : "balance", actor);
+  if (entry === "press" || (entry === "balance" && actor === "UOUTSIDE")) assert.equal(acksAtLookup, 1);
+  assert.equal(act.mock.callCount(), Number(allowed));
+  if (entry === "create") {
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(views.length, 1);
+  } else if (entry === "question" || entry === "amount")
+    assert.deepEqual(errors, [{ response_action: "errors", errors: { [entry]: refusal } }]);
+  else assert.deepEqual([replies[0]?.response_type, replies[0]?.text?.split("\n")[0]], ["ephemeral", allowed ? "Balance: 1000 credits · Bankruptcies: 0" : refusal]);
+  assert.deepEqual(lookup.mock.calls.map(({ arguments: [request] }) => request.cursor), [[], [undefined], [undefined, "next"]][pages]);
+  if (entry === "failed") { await command("balance", actor); assert.equal(lookup.mock.callCount(), 2); }
+  if (allowed && pages === 1) {
+    lookup.mock.mockImplementation(async () => ({ ok: true, members: [] }));
+    advance(59_999); await command("balance", actor);
+    assert.equal(lookup.mock.callCount(), 1); advance(1);
+    await command("balance", actor);
+    assert.equal(replies.at(-1)?.text, "Join <#CMARKETS> to play.");
+  }
 });
 
 function startupEnv(dataDir: string) {

@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, rmdirSync } from "node:fs";
 import { join } from "node:path";
-import { App } from "@slack/bolt";
+import { App, webApi } from "@slack/bolt";
 import type { BlockButtonAction, ViewSubmitAction } from "@slack/bolt";
 import { openEngine } from "./engine.ts";
 import { marketHandlers } from "./slack-market.ts";
@@ -26,12 +26,15 @@ export function slackConfig(env: NodeJS.ProcessEnv) {
   return { token, appToken, marketChannel, adminIds, dataDir };
 }
 
-export async function startSlack(env = process.env, now = Date.now) {
+export async function startSlack(env = process.env, now = Date.now, monotonicNow = () => performance.now()) {
   const config = slackConfig(env);
   const app = new App({ token: config.token, appToken: config.appToken, socketMode: true, deferInitialization: true });
   const engine = openEngine({ dataDir: config.dataDir, adminIds: config.adminIds, now });
+  const membershipClient = new webApi.WebClient(config.token, { rejectRateLimitedCalls: true, retryConfig: { retries: 0 } });
   const handlers = marketHandlers({
-    ...config, engine, client: app.client, log: (message, error) => console.error(message, error),
+    ...config, engine, monotonicNow, client: app.client,
+    membershipClient: membershipClient.conversations,
+    log: (message, error) => console.error(message, error),
   });
   app.command("/market", ({ command, ack, respond }) => handlers.command({
     actorId: command.user_id, channel: command.channel_id, text: command.text,
@@ -53,6 +56,7 @@ export async function startSlack(env = process.env, now = Date.now) {
       const detail = cause instanceof Error ? cause.message : String(cause);
       throw new Error(`Slack initialization failed: ${detail}`, { cause });
     });
+    await handlers.verifyMembership();
     await app.start();
   } catch (error) {
     engine[Symbol.dispose]();
