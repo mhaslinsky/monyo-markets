@@ -1,0 +1,17 @@
+schema: spec-driven
+
+context: |
+  monyo-markets is a Slack bot for lighthearted internal prediction markets at Credit Genie,
+  played with play credits ("Can never be redeemed (maybe).").
+  Stack: Node 24 LTS, TypeScript run directly by Node (erasable syntax only, `tsc --noEmit`
+  for type checks, no bundler), @slack/bolt 5.1.0 in Socket Mode, node:test with
+  node:assert/strict. State lives in one JSON file under DATA_DIR. One process.
+  Tracker: Mike's personal Linear, team PER; container ticket PER-782.
+  Personal repo: a PR may run 1,000 to 2,000 changed lines; smaller is better.
+  Times shown to people are US Eastern; stored times are UTC.
+
+rules:
+  tasks:
+    - "Every task must be completable in ONE pull request. Where the built-in guidance says 'small enough to complete in one session', THIS RULE SUPERSEDES IT; a session can produce several PRs, so session sizing is too coarse. If one PR cannot take a task from Todo to Done, split it into separate tasks."
+    - "Number tasks so each maps to exactly one Linear ticket (authority: AGENTS.md 'One ticket = one PR')."
+    - "Annotate each task with (depends on: <ids>) when it has prerequisites, (complexity: mechanical|standard|judgment), and (gate: mutation|none)."
