@@ -1,6 +1,6 @@
 ## 1. Engine and storage
 
-- [ ] 1.1 Build the market engine and state storage with no Slack dependency: project scaffold (Node 24, TypeScript run by Node, `tsc --noEmit`, `node:test`), house market maker pricing, bets by credits to spend, bound quotes, permissions, lifecycle, net-credits ledger and void, the people-market rule, creation limits, allowance, bankruptcy, leaderboard, and the state file with atomic saves, corrupt-file refusal, backup, single-instance lock and idempotency; injected clock and data path; tests for every market-engine and state-storage scenario (complexity: judgment) (gate: mutation)
+- [x] 1.1 Build the market engine and state storage with no Slack dependency: project scaffold (Node 24, TypeScript run by Node, `tsc --noEmit`, `node:test`), house market maker pricing, bets by credits to spend, bound quotes, permissions, lifecycle, net-credits ledger and void, the people-market rule, creation limits, allowance, bankruptcy, leaderboard, and the state file with atomic saves, corrupt-file refusal, backup, single-instance lock and idempotency; injected clock and data path; tests for every market-engine and state-storage scenario (complexity: judgment) (gate: mutation) Done: mhaslinsky/monyo-markets#1, merged bb42797. Mutation testing dropped by operator decision.
 
 ## 2. Slack layer
 
