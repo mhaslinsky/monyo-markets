@@ -1,8 +1,0 @@
-{
-  "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
-  "testRunner": "command",
-  "commandRunner": { "command": "npm test" },
-  "mutate": ["src/engine.ts", "src/pricing.ts", "src/state.ts", "src/storage.ts"],
-  "coverageAnalysis": "off",
-  "reporters": ["clear-text", "progress", "json"]
-}

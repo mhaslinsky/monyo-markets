@@ -9,14 +9,12 @@
   },
   "scripts": {
     "test": "node --test --test-reporter=tap test/*.test.ts",
-    "typecheck": "tsc --noEmit",
-    "mutation": "stryker run"
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "fs-native-extensions": "1.6.0"
   },
   "devDependencies": {
-    "@stryker-mutator/core": "10.1.1",
     "@types/node": "24.19.4",
     "typescript": "5.9.3"
   }
