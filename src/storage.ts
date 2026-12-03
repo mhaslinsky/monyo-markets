@@ -24,11 +24,11 @@ function replaceFile(path: string, contents: string, write: StateWriter): void {
 
     const directoryDescriptor = openSync(directory, "r");
     try {
+      renameSync(temporary, path);
       fsyncSync(directoryDescriptor);
     } finally {
       closeSync(directoryDescriptor);
     }
-    renameSync(temporary, path);
   } catch (cause) {
     rmSync(temporary, { force: true });
     throw cause;

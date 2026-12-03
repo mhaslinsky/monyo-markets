@@ -200,7 +200,7 @@ function voidMarket(context: ActionContext, market: Market): MarketView {
 
   for (const [userId, position] of Object.entries(market.positions)) {
     const player = state.players[userId];
-    player.balance = integer(player.balance - position.netCredits, "Balance");
+    recordCredits(player, position, -position.netCredits);
     position.shares = { YES: 0, NO: 0 };
   }
   market.outstanding = { YES: 0, NO: 0 };
@@ -292,16 +292,17 @@ function bankrupt(context: ActionContext): Player {
   return player;
 }
 
-function leaderboard(state: State, now: number): LeaderboardRow[] {
-  const open = Object.values(state.markets).filter((market) => status(market, now) === "open");
+function leaderboard(state: State): LeaderboardRow[] {
+  const unsettled = Object.values(state.markets).filter(isUnsettled);
   const rows = Object.entries(state.players).map(([userId, player]) => {
     let equity = player.balance;
-    for (const market of open) {
+    for (const market of unsettled) {
       const position = getEntry(market.positions, userId);
       if (!position) continue;
-      const yes = sellProceeds(market.outstanding, "YES", position.shares.YES, market.liquidity);
-      const no = sellProceeds(market.outstanding, "NO", position.shares.NO, market.liquidity);
-      equity = integer(integer(equity + yes, "Equity") + no, "Equity");
+      const { YES: yes, NO: no } = position.shares;
+      const pairs = Math.min(yes, no);
+      const excess = sellProceeds(market.outstanding, yes >= no ? "YES" : "NO", Math.abs(yes - no), market.liquidity);
+      equity = integer(integer(equity + pairs, "Equity") + excess, "Equity");
     }
     return { userId, equity, bankruptcyCount: player.bankruptcyCount };
   });
@@ -328,7 +329,7 @@ function applyAction(context: ActionContext, action: Action): Results[keyof Resu
       const position = getEntry(entry.positions, actorId);
       return position ? [{ ...position, marketId: entry.id, status: status(entry, now) }] : [];
     });
-    case "leaderboard": return leaderboard(state, now);
+    case "leaderboard": return leaderboard(state);
     default: throw new Error("Unknown engine action");
   }
 }

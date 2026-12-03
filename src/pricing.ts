@@ -30,7 +30,8 @@ function roundedCost(gap: number, quantity: number, liquidity: number, round: "u
     const adjustment = liquidity * (
       Math.log1p(Math.exp(-end / liquidity)) - Math.log1p(Math.exp(gap / liquidity))
     );
-    cost = end + rounding(adjustment);
+    const correction = adjustment === 0 ? Math.sign(-gap - end) * Number.MIN_VALUE : adjustment;
+    cost = end + rounding(correction);
   }
 
   // A finite market always prices one share strictly between zero and one credit.

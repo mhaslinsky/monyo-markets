@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import fs, { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { TestContext } from "node:test";
 import { openEngine } from "../src/engine.ts";
 import type { EngineOptions, JobDeclaration, Side } from "../src/engine.ts";
+import type { State } from "../src/state.ts";
 
 const day = 86_400_000;
 const start = Date.parse("2026-04-06T00:00:00Z");
@@ -89,6 +91,15 @@ test("house loss stays within the LMSR bound with either winner", (context) => {
     assert.ok(game.balance("ALICE") + game.balance("BOB") - 2000 <= Math.ceil(17 * Math.log(2)));
     game.voidMarket(id);
   }
+});
+
+test("crossing the price midpoint keeps the underflowed buy cost", (context) => {
+  const game = setup(context, { liquidity: 1 });
+  const { id } = game.create();
+  assert.equal(game.trade("ALICE", id, 800, "YES").shares, 800);
+  const fill = game.trade("BOB", id, 750, "NO");
+  assert.equal(fill.shares, 1549);
+  assert.equal(fill.credits, 750);
 });
 
 test("1,000 seeded trades keep whole credits, shares and ledger entries", (context) => {
@@ -197,7 +208,9 @@ test("exact void reverses buys, profitable sells and payouts", (context) => {
     assert.throws(() => game.voidMarket(id), /already voided/);
     for (const actor of ["ALICE", "BOB"]) {
       assert.equal(game.balance(actor), 1000);
-      assert.ok(game.act(actor, { kind: "positions" }).every(({ shares }) => shares.YES === 0 && shares.NO === 0));
+      assert.deepEqual(game.act(actor, { kind: "positions" }).find((position) => position.marketId === id), {
+        marketId: id, status: "voided", shares: { YES: 0, NO: 0 }, netCredits: 0,
+      });
     }
   }
 });
@@ -296,6 +309,27 @@ test("leaderboard ranks by cash plus whole liquidation proceeds, then ID", (cont
   assert.equal(board.at(-1)?.bankruptcyCount, 1);
 });
 
+test("leaderboard values matched pairs at par and sells only excess shares", (context) => {
+  const game = setup(context);
+  const { id } = game.create();
+  const yes = game.trade("ALICE", id, 160, "YES").shares;
+  const no = game.trade("ALICE", id, 125, "NO").shares;
+  const pairs = Math.min(yes, no);
+  const excess = game.quote("ALICE", id, Math.abs(yes - no), yes > no ? "YES" : "NO", "sell");
+  const row = game.act("OWNER", { kind: "leaderboard" }).find(({ userId }) => userId === "ALICE");
+  assert.equal(row?.equity, game.balance("ALICE") + pairs + excess.credits);
+});
+
+test("leaderboard keeps closed unsettled holdings in equity", (context) => {
+  const game = setup(context);
+  const { id } = game.create();
+  const { shares } = game.trade("ALICE", id, 50);
+  const exit = game.quote("ALICE", id, shares, "YES", "sell");
+  game.close(id);
+  const row = game.act("OWNER", { kind: "leaderboard" }).find(({ userId }) => userId === "ALICE");
+  assert.equal(row?.equity, game.balance("ALICE") + exit.credits);
+});
+
 test("empty first boot, full restart recovery and byte-for-byte backup", (context) => {
   const game = setup(context, { bankruptcyThreshold: 1001 });
   assert.ok(!existsSync(game.path));
@@ -331,6 +365,58 @@ test("malformed JSON and unknown schema refuse startup and preserve the file", (
     assert.equal(readFileSync(game.path, "utf8"), contents);
   }
   assert.ok(!existsSync(`${game.path}.bak`));
+});
+
+test("nested state corruption refuses startup before overwriting the backup", (context) => {
+  const game = setup(context);
+  const { id } = game.create();
+  game.trade("ALICE", id, 20);
+  const quote = game.act("ALICE", { kind: "quote", marketId: id, trade: "buy", side: "NO", amount: 5 }, "quote-id");
+  const original = readFileSync(game.path);
+  game.restart();
+  game.stop();
+  const corruptions: [keyof State, (state: State) => void][] = [
+    ["players", (state) => { state.players.ALICE.balance = 1.5; }],
+    ["markets", (state) => { Reflect.deleteProperty(state.markets[id].positions.ALICE, "netCredits"); }],
+    ["markets", (state) => { state.markets[id].positions.ALICE.shares.YES = 1.5; }],
+    ["markets", (state) => { Reflect.deleteProperty(state.markets[id].outstanding, "NO"); }],
+    ["quotes", (state) => { state.quotes[quote.id].quote.amount = 1.5; }],
+    ["interactions", (state) => { state.interactions["quote-id"].result = []; }],
+  ];
+  for (const [field, corrupt] of corruptions) {
+    const state: State = JSON.parse(original.toString("utf8"));
+    corrupt(state);
+    const contents = JSON.stringify(state);
+    writeFileSync(game.path, contents);
+    assert.throws(() => { using engine = openEngine(game.options); }, {
+      message: `Cannot load ${game.path}: Invalid state field: ${field}`,
+    });
+    assert.equal(readFileSync(game.path, "utf8"), contents);
+    assert.deepEqual(readFileSync(`${game.path}.bak`), original);
+  }
+});
+
+test("directory sync sees the renamed state file", (context) => {
+  let pending: string | undefined;
+  const game = setup(context, { writeState: (descriptor, contents) => {
+    writeFileSync(descriptor, contents);
+    pending = contents;
+  } });
+  game.balance("ALICE");
+  const fsync = fs.fsyncSync;
+  let visibleAtDirectorySync: string | undefined;
+  const sync = context.mock.method(fs, "fsyncSync", (descriptor: number) => {
+    if (fs.fstatSync(descriptor).isDirectory()) visibleAtDirectorySync = readFileSync(game.path, "utf8");
+    fsync(descriptor);
+  });
+  syncBuiltinESMExports();
+  try {
+    game.create();
+    assert.equal(visibleAtDirectorySync, pending);
+  } finally {
+    sync.mock.restore();
+    syncBuiltinESMExports();
+  }
 });
 
 test("failed save leaves memory and disk unchanged and allows retry", (context) => {
@@ -385,4 +471,11 @@ test("duplicate interaction returns the original fill and charges once", (contex
   assert.equal(game.balance("ALICE"), 1000 - offered.credits);
   assert.equal(game.act("ALICE", { kind: "positions" })[0].shares.YES, offered.shares);
   assert.deepEqual(readFileSync(game.path), saved);
+});
+
+test("package requires Node 22.18 or later for direct TypeScript", () => {
+  const manifest = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+  const lock = JSON.parse(readFileSync(new URL("../package-lock.json", import.meta.url), "utf8"));
+  assert.equal(manifest.engines.node, ">=22.18.0");
+  assert.equal(lock.packages[""].engines.node, manifest.engines.node);
 });

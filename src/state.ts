@@ -82,13 +82,121 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+type Validator = (value: unknown) => boolean;
+
+function isInteger(value: unknown, minimum = Number.MIN_SAFE_INTEGER): boolean {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= minimum;
+}
+
+function isText(value: unknown): value is string {
+  return typeof value === "string" && value.trim() !== "";
+}
+
+function isUtcDate(value: unknown): boolean {
+  if (typeof value !== "string") return false;
+  const timestamp = Date.parse(value);
+  return Number.isFinite(timestamp) && new Date(timestamp).toISOString() === value;
+}
+
+function isSide(value: unknown): boolean {
+  return value === "YES" || value === "NO";
+}
+
+function isStatus(value: unknown): boolean {
+  return value === "open" || value === "closed" || value === "resolved" || value === "voided";
+}
+
+function isShares(value: unknown): boolean {
+  return isRecord(value) && isInteger(value.YES, 0) && isInteger(value.NO, 0);
+}
+
+function isPlayer(value: unknown): boolean {
+  return isRecord(value) && isInteger(value.balance) && isInteger(value.allowancePeriodStart)
+    && isInteger(value.bankruptcyCount, 0) && (value.bankruptcyMonth === null || isText(value.bankruptcyMonth));
+}
+
+function isPosition(value: unknown): value is Record<string, unknown> {
+  return isRecord(value) && isShares(value.shares) && isInteger(value.netCredits);
+}
+
+function isPositionView(value: unknown): boolean {
+  return isPosition(value) && isText(value.marketId) && isStatus(value.status);
+}
+
+function isMarketFields(value: unknown): value is Record<string, unknown> {
+  return isRecord(value) && isText(value.id) && isText(value.creatorId) && isText(value.question) && isText(value.criteria)
+    && (value.jobDeclaration === "not-about-a-job" || value.jobDeclaration === "about-my-own-job")
+    && isUtcDate(value.createdAt) && isUtcDate(value.closeAt) && isInteger(value.liquidity, 1) && isShares(value.outstanding)
+    && (value.settlement === null || (isRecord(value.settlement) && (value.settlement.status === "voided"
+      || (value.settlement.status === "resolved" && isSide(value.settlement.winner)))));
+}
+
+function isMarket(value: unknown): boolean {
+  return isMarketFields(value) && typeof value.earlyClosed === "boolean"
+    && isRecord(value.positions) && Object.values(value.positions).every(isPosition);
+}
+
+function isMarketView(value: unknown): boolean {
+  return isMarketFields(value) && isStatus(value.status) && isShares(value.priceBasisPoints);
+}
+
+function isQuote(value: unknown): boolean {
+  return isRecord(value) && isText(value.id) && isText(value.actorId) && isText(value.marketId)
+    && (value.trade === "buy" || value.trade === "sell") && isSide(value.side)
+    && isInteger(value.amount, 1) && isInteger(value.shares, 1) && isInteger(value.credits, 0)
+    && isInteger(value.expiresAt);
+}
+
+function isPendingQuote(value: unknown): boolean {
+  return isRecord(value) && isQuote(value.quote) && isInteger(value.shareGap);
+}
+
+function isConfirmation(value: unknown): boolean {
+  return isRecord(value) && isQuote(value.quote)
+    && (value.kind === "requoted" || (value.kind === "filled" && isInteger(value.balance)));
+}
+
+function isLeaderboardRow(value: unknown): boolean {
+  return isRecord(value) && isText(value.userId) && isInteger(value.equity) && isInteger(value.bankruptcyCount, 0);
+}
+
+const resultValidators = {
+  create: isMarketView,
+  close: isMarketView,
+  resolve: isMarketView,
+  void: isMarketView,
+  quote: isQuote,
+  confirm: isConfirmation,
+  bankrupt: isPlayer,
+  balance: isPlayer,
+  market: isMarketView,
+  markets: (value) => Array.isArray(value) && value.every(isMarketView),
+  positions: (value) => Array.isArray(value) && value.every(isPositionView),
+  leaderboard: (value) => Array.isArray(value) && value.every(isLeaderboardRow),
+} satisfies Record<keyof Results, Validator>;
+
+function isInteraction(value: unknown): boolean {
+  return isRecord(value) && isText(value.actorId) && isText(value.action)
+    && getEntry<Validator>(resultValidators, value.action)?.(value.result) === true;
+}
+
+const stateValidators = {
+  players: isPlayer,
+  markets: isMarket,
+  quotes: isPendingQuote,
+  interactions: isInteraction,
+} satisfies Record<Exclude<keyof State, "schemaVersion">, Validator>;
+
 export function parseState(bytes: Buffer): State {
   const state: unknown = JSON.parse(bytes.toString("utf8"));
   if (!isRecord(state) || state.schemaVersion !== schemaVersion) {
     throw new Error("Unknown state schema version");
   }
-  for (const field of ["players", "markets", "quotes", "interactions"]) {
-    if (!isRecord(state[field])) throw new Error(`Invalid state field: ${field}`);
+  for (const [field, validate] of Object.entries(stateValidators)) {
+    const entries = state[field];
+    if (!isRecord(entries) || !Object.values(entries).every(validate)) {
+      throw new Error(`Invalid state field: ${field}`);
+    }
   }
   return state as State;
 }
