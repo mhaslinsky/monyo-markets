@@ -1,0 +1,51 @@
+# Monyo Markets
+
+Monyo Markets is a Slack prediction market bot. Use `/market` to create markets, trade YES or NO, and check the leaderboard.
+
+Play credits. Can never be redeemed (maybe).
+
+## Set up Slack
+
+1. In [Slack API](https://api.slack.com/apps), choose **Create New App**, then **From a manifest**. Select your test workspace and paste [slack-manifest.yaml](slack-manifest.yaml).
+2. In **Basic Information**, generate an app-level token with the `connections:write` scope.
+3. In **Install App**, install the app to the workspace and copy the bot token. Invite the bot to the channel where you want it to post markets.
+
+Create a private `.env` file in Docker env-file format (`NAME=value`, one per line):
+
+| Variable | Value |
+| --- | --- |
+| `SLACK_BOT_TOKEN` | Bot User OAuth Token from the workspace installation |
+| `SLACK_APP_TOKEN` | App-level token with `connections:write` |
+| `MARKET_CHANNEL_ID` | Slack channel ID where markets are posted |
+| `ADMIN_USER_IDS` | Slack user IDs for market admins, separated by commas or spaces |
+| `DATA_DIR` | State directory. Docker defaults to `/data`, so omit it from `.env` when using the commands below. |
+
+## Run with Docker
+
+```sh
+docker build -t monyo-markets .
+docker run -d --name monyo-markets --env-file .env -v monyo-data:/data monyo-markets
+docker logs monyo-markets
+docker restart monyo-markets
+```
+
+Use the same named volume when replacing the container to keep markets and balances.
+
+A named volume needs no permission setup. Before bind-mounting a host directory at `/data`, run `sudo chown 1000:1000 <host dir>` so the container's `node` user can write to it.
+
+## Restore from backup
+
+Stop the bot and save a copy of the current state before replacing it. The copy and the restored file stay on the named volume.
+
+```sh
+docker stop monyo-markets
+docker run --rm -v monyo-data:/data --entrypoint sh monyo-markets -c \
+  'set -eu; cd /data; test -s state.json.bak; if [ -e state.json ]; then cp state.json "state.json.before-restore.$(date +%s)"; fi; cp state.json.bak state.json.restore; mv state.json.restore state.json'
+docker start monyo-markets
+```
+
+## Develop separately
+
+Create a separate Slack app and use its own bot and app tokens for development. Socket Mode splits events across connections to the same app, so a development instance using the same app can take events meant for the running bot.
+
+The idea came from [katherineworden/prediction-bot](https://github.com/katherineworden/prediction-bot) (MIT).
