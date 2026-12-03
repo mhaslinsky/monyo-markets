@@ -23,6 +23,7 @@ export type Market = {
   settlement: { status: "resolved"; winner: Side } | { status: "voided" } | null;
   liquidity: number;
   outstanding: Shares;
+  post?: { channel: string; ts: string };
   positions: Record<string, Position>;
 };
 export type MarketView = Omit<Market, "positions" | "earlyClosed"> & {
@@ -45,6 +46,7 @@ export type LeaderboardRow = { userId: string; equity: number; bankruptcyCount: 
 
 export type Results = {
   create: MarketView;
+  post: MarketView;
   close: MarketView;
   resolve: MarketView;
   void: MarketView;
@@ -127,6 +129,7 @@ function isMarketFields(value: unknown): value is Record<string, unknown> {
   return isRecord(value) && isText(value.id) && isText(value.creatorId) && isText(value.question) && isText(value.criteria)
     && (value.jobDeclaration === "not-about-a-job" || value.jobDeclaration === "about-my-own-job")
     && isUtcDate(value.createdAt) && isUtcDate(value.closeAt) && isInteger(value.liquidity, 1) && isShares(value.outstanding)
+    && (value.post === undefined || (isRecord(value.post) && isText(value.post.channel) && isText(value.post.ts)))
     && (value.settlement === null || (isRecord(value.settlement) && (value.settlement.status === "voided"
       || (value.settlement.status === "resolved" && isSide(value.settlement.winner)))));
 }
@@ -164,6 +167,7 @@ function isLeaderboardRow(value: unknown): boolean {
 
 const resultValidators = {
   create: isMarketView,
+  post: isMarketView,
   close: isMarketView,
   resolve: isMarketView,
   void: isMarketView,
