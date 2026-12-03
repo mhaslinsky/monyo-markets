@@ -1,0 +1,388 @@
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import type { TestContext } from "node:test";
+import { openEngine } from "../src/engine.ts";
+import type { EngineOptions, JobDeclaration, Side } from "../src/engine.ts";
+
+const day = 86_400_000;
+const start = Date.parse("2026-04-06T00:00:00Z");
+const processCeiling = 20_000;
+
+function setup(context: TestContext, config: Partial<EngineOptions> = {}, initialTime = start) {
+  let now = initialTime;
+  const dataDir = mkdtempSync(join(tmpdir(), "monyo-engine-"));
+  const options = { dataDir, now: () => now, adminIds: ["ADMIN"], ...config };
+  let engine = openEngine(options);
+  const act: typeof engine.act = (actor, action, interactionId) => engine.act(actor, action, interactionId);
+  const create = (creator = "OWNER", jobDeclaration: JobDeclaration = "not-about-a-job", closeAt = now + day) =>
+    act(creator, { kind: "create", question: "Will it rain?", criteria: "Official weather report", closeAt, jobDeclaration });
+  const quote = (actor: string, marketId: string, amount: number, side: Side = "YES", trade: "buy" | "sell" = "buy") =>
+    act(actor, { kind: "quote", marketId, amount, side, trade });
+  const confirm = (actor: string, quoteId: string, interactionId?: string) =>
+    act(actor, { kind: "confirm", quoteId }, interactionId);
+  const trade = (...args: Parameters<typeof quote>) => {
+    const offered = quote(...args);
+    const filled = confirm(args[0], offered.id);
+    assert.equal(filled.kind, "filled");
+    return filled.quote;
+  };
+  context.after(() => {
+    engine[Symbol.dispose]();
+    rmSync(dataDir, { recursive: true, force: true });
+  });
+  return {
+    act, create, quote, confirm, trade, dataDir, options,
+    path: join(dataDir, "state.json"),
+    balance: (actor: string) => act(actor, { kind: "balance" }).balance,
+    market: (marketId: string) => act("OWNER", { kind: "market", marketId }),
+    close: (marketId: string) => act("OWNER", { kind: "close", marketId }),
+    resolve: (marketId: string, winner: Side = "YES") => act("OWNER", { kind: "resolve", marketId, winner }),
+    voidMarket: (marketId: string) => act("ADMIN", { kind: "void", marketId }),
+    setTime: (timestamp: number) => { now = timestamp; },
+    stop: () => engine[Symbol.dispose](),
+    restart: () => { engine[Symbol.dispose](); engine = openEngine(options); },
+  };
+}
+
+test("prices start even and move together", (context) => {
+  const game = setup(context);
+  const market = game.create();
+  assert.equal(market.liquidity, 100);
+  assert.deepEqual(market.priceBasisPoints, { YES: 5000, NO: 5000 });
+  game.trade("ALICE", market.id, 40);
+  const prices = game.market(market.id).priceBasisPoints;
+  assert.ok(prices.YES > 5000);
+  assert.equal(prices.YES + prices.NO, 10_000);
+});
+
+test("round trip never profits", (context) => {
+  const game = setup(context);
+  const { id } = game.create();
+  const cash = game.balance("ALICE");
+  const buy = game.trade("ALICE", id, 10);
+  const sell = game.trade("ALICE", id, buy.shares, "YES", "sell");
+  assert.ok(sell.credits <= buy.credits);
+  assert.ok(game.balance("ALICE") <= cash);
+});
+
+test("split buys never yield more shares for the same budget", (context) => {
+  const game = setup(context);
+  const single = game.trade("ALICE", game.create().id, 75).shares;
+  const { id } = game.create();
+  const split = [11, 31, 33].reduce((total, amount) => total + game.trade("ALICE", id, amount).shares, 0);
+  assert.ok(split <= single);
+});
+
+test("house loss stays within the LMSR bound with either winner", (context) => {
+  const game = setup(context, { liquidity: 17 });
+  for (const winner of ["YES", "NO"] as const) {
+    const { id } = game.create();
+    game.trade("ALICE", id, 350, winner);
+    game.trade("BOB", id, 8, winner === "YES" ? "NO" : "YES");
+    game.close(id);
+    game.resolve(id, winner);
+    assert.ok(game.balance("ALICE") + game.balance("BOB") - 2000 <= Math.ceil(17 * Math.log(2)));
+    game.voidMarket(id);
+  }
+});
+
+test("1,000 seeded trades keep whole credits, shares and ledger entries", (context) => {
+  const game = setup(context);
+  const markets = Array.from({ length: 3 }, () => game.create().id);
+  const players = ["PLAYER0", "PLAYER1", "PLAYER2", "PLAYER3"];
+  let seed = 783;
+  const next = (limit: number) => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return (seed >>> 16) % limit;
+  };
+  for (let tradeIndex = 0; tradeIndex < 1000; tradeIndex++) {
+    const actor = players[next(players.length)];
+    const marketId = markets[next(markets.length)];
+    const side = next(2) === 0 ? "YES" : "NO";
+    const held = game.act(actor, { kind: "positions" }).find((position) => position.marketId === marketId)?.shares[side] ?? 0;
+    const offer = held > 0 && next(2) === 0
+      ? game.trade(actor, marketId, 1 + next(held), side, "sell")
+      : game.trade(actor, marketId, 1 + next(2), side);
+    assert.ok([offer.credits, offer.shares].every(Number.isSafeInteger));
+  }
+  for (const actor of players) {
+    assert.ok(Number.isSafeInteger(game.balance(actor)));
+    assert.ok(game.act(actor, { kind: "positions" }).every(({ shares, netCredits }) =>
+      [shares.YES, shares.NO, netCredits].every(Number.isSafeInteger)));
+  }
+});
+
+test("zero-share buys and unheld sells are refused without writes", (context) => {
+  const game = setup(context);
+  const { id } = game.create();
+  const before = readFileSync(game.path);
+  assert.throws(() => game.quote("ALICE", id, 0), /zero shares/);
+  assert.throws(() => game.quote("ALICE", id, 1, "YES", "sell"), /share count you hold/);
+  assert.throws(() => game.quote("ALICE", id, 1.5), /safe integer/);
+  assert.deepEqual(readFileSync(game.path), before);
+});
+
+test("moved and expired quotes are replaced without a fill", (context) => {
+  const game = setup(context, { quoteLifetimeMs: 100 });
+  const { id } = game.create();
+  const original = game.quote("ALICE", id, 1);
+  game.trade("BOB", id, 30);
+  const moved = game.confirm("ALICE", original.id);
+  assert.equal(moved.kind, "requoted");
+  assert.notEqual(moved.quote.id, original.id);
+  game.setTime(start + 100);
+  const expired = game.confirm("ALICE", moved.quote.id);
+  assert.equal(expired.kind, "requoted");
+  assert.equal(game.balance("ALICE"), 1000);
+  assert.deepEqual(game.act("ALICE", { kind: "positions" }), []);
+});
+
+test("only the quoted actor can confirm", (context) => {
+  const game = setup(context);
+  const quote = game.quote("ALICE", game.create().id, 10);
+  assert.throws(() => game.confirm("BOB", quote.id), /does not belong/);
+  assert.equal(game.confirm("ALICE", quote.id).kind, "filled");
+});
+
+test("creator and admin permissions apply within the engine", (context) => {
+  const game = setup(context);
+  const market = game.create("ADMIN");
+  for (const trade of ["buy", "sell"] as const) {
+    assert.throws(() => game.quote("ADMIN", market.id, 10, "YES", trade), /Creators cannot trade/);
+  }
+  assert.throws(() => game.act("OWNER", { kind: "void", marketId: market.id }), /Only an admin/);
+  game.setTime(Date.parse(market.closeAt));
+  assert.throws(() => game.act("BOB", { kind: "resolve", marketId: market.id, winner: "YES" }), /creator or an admin/);
+});
+
+test("scheduled close refuses new and previously quoted trades", (context) => {
+  const game = setup(context);
+  const market = game.create();
+  const pending = game.quote("ALICE", market.id, 20);
+  assert.throws(() => game.resolve(market.id), /closed market/);
+  game.setTime(Date.parse(market.closeAt));
+  assert.equal(game.market(market.id).status, "closed");
+  assert.throws(() => game.confirm("ALICE", pending.id), /not open/);
+  assert.throws(() => game.quote("ALICE", market.id, 20), /not open/);
+});
+
+test("early close enables exactly one resolution and pays one credit per win", (context) => {
+  const game = setup(context);
+  const { id } = game.create();
+  const { shares, credits } = game.trade("ALICE", id, 60);
+  assert.equal(game.close(id).status, "closed");
+  assert.equal(game.act("ADMIN", { kind: "resolve", marketId: id, winner: "YES" }).status, "resolved");
+  assert.throws(() => game.resolve(id), /closed market/);
+  assert.equal(game.balance("ALICE"), 1000 - credits + shares);
+});
+
+test("exact void reverses buys, profitable sells and payouts", (context) => {
+  const game = setup(context);
+  for (const settle of [false, true]) {
+    const { id } = game.create();
+    const bought = game.trade("ALICE", id, 30);
+    game.trade("BOB", id, 350);
+    const sold = game.trade("ALICE", id, 40, "YES", "sell");
+    assert.ok(sold.credits > bought.credits && bought.shares > sold.shares);
+    if (settle) {
+      game.close(id);
+      game.resolve(id);
+    }
+    assert.equal(game.voidMarket(id).status, "voided");
+    assert.throws(() => game.voidMarket(id), /already voided/);
+    for (const actor of ["ALICE", "BOB"]) {
+      assert.equal(game.balance(actor), 1000);
+      assert.ok(game.act(actor, { kind: "positions" }).every(({ shares }) => shares.YES === 0 && shares.NO === 0));
+    }
+  }
+});
+
+test("negative balances block buys while sells still fill", (context) => {
+  const game = setup(context);
+  const first = game.create().id;
+  const second = game.create().id;
+  game.trade("ALICE", first, 100);
+  game.close(first);
+  game.resolve(first);
+  const spend = game.trade("ALICE", second, game.balance("ALICE")).shares;
+  game.voidMarket(first);
+  assert.ok(game.balance("ALICE") < 0);
+  assert.throws(() => game.quote("ALICE", second, 1), /Insufficient credits/);
+  assert.ok(game.trade("ALICE", second, spend, "YES", "sell").credits > 0);
+});
+
+test("job declarations, criteria and future close are required", (context) => {
+  const game = setup(context);
+  assert.throws(() => game.create("OWNER", "about-someone-elses-job"), /someone else's job/);
+  assert.equal(game.create("OWNER", "about-my-own-job").jobDeclaration, "about-my-own-job");
+  assert.throws(() => game.create("OWNER", "not-about-a-job", start), /future/);
+  assert.throws(() => game.act("OWNER", {
+    kind: "create", question: "Will it rain?", criteria: " ", closeAt: start + day, jobDeclaration: "not-about-a-job",
+  }), /Resolution criteria/);
+});
+
+test("creation caps count closed unsettled and all recent creations", (context) => {
+  const game = setup(context, { unsettledLimit: 1, weeklyCreationLimit: 2 });
+  const first = game.create().id;
+  game.close(first);
+  assert.throws(() => game.create(), /Unsettled/);
+  game.resolve(first);
+  game.voidMarket(game.create().id);
+  game.setTime(start + 7 * day - 1);
+  assert.throws(() => game.create(), /Weekly/);
+  game.setTime(start + 7 * day);
+  assert.equal(game.create().status, "open");
+});
+
+test("allowance pays once per period and skips missed periods", (context) => {
+  const schedules = [
+    ["weekly", "2026-04-06", "2026-04-13", "2026-05-04"],
+    ["monthly", "2026-04-01", "2026-05-01", "2026-08-01"],
+    ["quarterly", "2026-04-01", "2026-07-01", "2027-04-01"],
+  ] as const;
+  for (const [allowancePeriod, first, next, later] of schedules) {
+    const game = setup(context, { allowancePeriod, allowanceAmount: 70 }, Date.parse(first));
+    assert.equal(game.balance("ALICE"), 1000);
+    game.setTime(Date.parse(next) - 1);
+    assert.equal(game.balance("ALICE"), 1000);
+    game.setTime(Date.parse(next));
+    assert.equal(game.balance("ALICE"), 1070);
+    assert.equal(game.balance("ALICE"), 1070);
+    game.setTime(Date.parse(later));
+    assert.equal(game.balance("ALICE"), 1140);
+  }
+});
+
+test("bankruptcy rejects high balances and unsettled holdings", (context) => {
+  const game = setup(context);
+  const reset = () => game.act("ALICE", { kind: "bankrupt" });
+  assert.throws(reset, /Balance/);
+  const market = game.create();
+  game.trade("ALICE", market.id, 1000);
+  game.close(market.id);
+  assert.throws(reset, /unsettled positions/);
+  game.resolve(market.id, "NO");
+  assert.equal(reset().balance, 500);
+});
+
+test("bankruptcy month boundaries follow Eastern standard and daylight time", (context) => {
+  for (const boundary of ["2026-01-01T05:00:00Z", "2026-07-01T04:00:00Z"]) {
+    const nextMonth = Date.parse(boundary);
+    const game = setup(context, { bankruptcyThreshold: 1001 }, nextMonth - 1);
+    const reset = () => game.act("ALICE", { kind: "bankrupt" });
+    assert.equal(reset().bankruptcyCount, 1);
+    assert.throws(reset, /already used this month/);
+    game.setTime(nextMonth);
+    assert.equal(reset().bankruptcyCount, 2);
+  }
+});
+
+test("leaderboard ranks by cash plus whole liquidation proceeds, then ID", (context) => {
+  const game = setup(context, { bankruptcyThreshold: 1001 });
+  const { id } = game.create();
+  const bought = game.trade("BOB", id, 400);
+  game.balance("ZOE");
+  game.balance("ALICE");
+  game.act("LOSER", { kind: "bankrupt" });
+  const exit = game.quote("BOB", id, bought.shares, "YES", "sell");
+  const board = game.act("OWNER", { kind: "leaderboard" });
+  assert.deepEqual(board.map(({ userId }) => userId), ["ALICE", "OWNER", "ZOE", "BOB", "LOSER"]);
+  assert.equal(board.find(({ userId }) => userId === "BOB")?.equity, game.balance("BOB") + exit.credits);
+  assert.equal(board.at(-1)?.bankruptcyCount, 1);
+});
+
+test("empty first boot, full restart recovery and byte-for-byte backup", (context) => {
+  const game = setup(context, { bankruptcyThreshold: 1001 });
+  assert.ok(!existsSync(game.path));
+  assert.deepEqual(game.act("OWNER", { kind: "markets" }), []);
+  const { id } = game.create("OWNER", "not-about-a-job", start + 9 * day);
+  game.setTime(start + 7 * day);
+  assert.equal(game.balance("CAROL"), 1000);
+  game.act("CAROL", { kind: "bankrupt" });
+  assert.equal(game.balance("OWNER"), 1100);
+  const bought = game.quote("ALICE", id, 40);
+  const fill = game.confirm("ALICE", bought.id, "interaction");
+  game.close(id);
+  game.resolve(id);
+  const original = readFileSync(game.path);
+  const before = game.act("ALICE", { kind: "positions" });
+  game.restart();
+  assert.deepEqual(readFileSync(`${game.path}.bak`), original);
+  assert.deepEqual(readFileSync(game.path), original);
+  assert.equal(game.market(id).status, "resolved");
+  assert.deepEqual(game.act("ALICE", { kind: "positions" }), before);
+  assert.deepEqual(game.confirm("ALICE", bought.id, "interaction"), fill);
+  assert.equal(game.balance("ALICE"), 1000 - bought.credits + bought.shares);
+  assert.equal(game.act("CAROL", { kind: "balance" }).bankruptcyCount, 1);
+  assert.equal(game.balance("OWNER"), 1100);
+});
+
+test("malformed JSON and unknown schema refuse startup and preserve the file", (context) => {
+  const game = setup(context);
+  game.stop();
+  for (const contents of ["{", '{"schemaVersion":999}', '{"schemaVersion":1}']) {
+    writeFileSync(game.path, contents);
+    assert.throws(() => openEngine(game.options), (error: Error) => error.message.includes(game.path));
+    assert.equal(readFileSync(game.path, "utf8"), contents);
+  }
+  assert.ok(!existsSync(`${game.path}.bak`));
+});
+
+test("failed save leaves memory and disk unchanged and allows retry", (context) => {
+  let fail = false;
+  const game = setup(context, {
+    writeState: (descriptor, contents) => {
+      writeFileSync(descriptor, contents);
+      if (fail) throw new Error("injected write failure");
+    },
+  });
+  const pending = game.quote("ALICE", game.create().id, 20);
+  const before = readFileSync(game.path);
+  fail = true;
+  assert.throws(() => game.confirm("ALICE", pending.id, "retry"), /Cannot save .*state.json.*injected write failure/);
+  assert.deepEqual(readFileSync(game.path), before);
+  assert.equal(game.balance("ALICE"), 1000);
+  assert.deepEqual(game.act("ALICE", { kind: "positions" }), []);
+  fail = false;
+  assert.equal(game.confirm("ALICE", pending.id, "retry").kind, "filled");
+});
+
+test("second process is refused and a crashed owner releases the lock", { timeout: processCeiling }, async (context) => {
+  const game = setup(context);
+  const source = `import { openEngine } from ${JSON.stringify(new URL("../src/engine.ts", import.meta.url).href)};
+    openEngine({ dataDir: process.argv[1], now: () => ${start} });`;
+  const nodeArgs = ["--input-type=module", "-e"];
+  const second = spawnSync(process.execPath, [...nodeArgs, source, game.dataDir], { encoding: "utf8", timeout: processCeiling });
+  assert.equal(second.status, 1);
+  assert.match(second.stderr, /already locked.*state.lock/);
+  game.stop();
+  const child = spawn(process.execPath, [
+    ...nodeArgs, source + 'process.on("message", () => {}); process.send("locked");', game.dataDir,
+  ], { stdio: ["ignore", "ignore", "inherit", "ipc"] });
+  context.after(() => { if (child.exitCode === null) child.kill("SIGKILL"); });
+  const exited = once(child, "exit");
+  const [message] = await Promise.race([once(child, "message"), exited]);
+  assert.equal(message, "locked");
+  child.kill("SIGKILL");
+  assert.deepEqual(await exited, [null, "SIGKILL"]);
+  game.restart();
+  assert.deepEqual(game.act("OWNER", { kind: "markets" }), []);
+});
+
+test("duplicate interaction returns the original fill and charges once", (context) => {
+  const game = setup(context);
+  const { id } = game.create();
+  const offered = game.quote("ALICE", id, 37);
+  const original = game.confirm("ALICE", offered.id, "interaction");
+  const saved = readFileSync(game.path);
+  assert.equal(original.kind, "filled");
+  assert.deepEqual(game.confirm("ALICE", offered.id, "interaction"), original);
+  assert.equal(game.balance("ALICE"), 1000 - offered.credits);
+  assert.equal(game.act("ALICE", { kind: "positions" })[0].shares.YES, offered.shares);
+  assert.deepEqual(readFileSync(game.path), saved);
+});
