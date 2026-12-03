@@ -1,6 +1,6 @@
 ## Why
 
-Credit Genie wants a lighthearted way for coworkers to bet play credits on office events (holiday party outcomes, whether the coffee machine gets fixed) inside Slack. Existing hosted apps would put a third-party app in the company Slack, and the open-source bot we looked at (katherineworden/prediction-bot) needs nearly every part replaced, so we build a small app of our own and credit it for the idea.
+Monyo wants a lighthearted way for coworkers to bet play credits on office events (holiday party outcomes, whether the coffee machine gets fixed) inside Slack. Existing hosted apps would put a third-party app in the company Slack, and the open-source bot we looked at (katherineworden/prediction-bot) needs nearly every part replaced, so we build a small app of our own and credit it for the idea.
 
 ## What Changes
 
@@ -28,5 +28,5 @@ None; this is a new repository.
 
 - New repository `monyo-markets`; no existing code changes.
 - Dependencies: `@slack/bolt` 5.1.0 (requires Node >=20 and npm >=9.6.4).
-- Needs a Slack app with Socket Mode in a test workspace now, and Credit Genie workspace admin approval before rollout.
+- Needs a Slack app with Socket Mode in a test workspace now, and Monyo workspace admin approval before rollout.
 - Out of scope: real money, perks and a redemption page (later), a web UI, charts, more than one workspace, admin pre-approval of markets, an AI "bad taste" judge.

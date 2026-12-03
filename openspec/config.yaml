@@ -1,7 +1,7 @@
 schema: spec-driven
 
 context: |
-  monyo-markets is a Slack bot for lighthearted internal prediction markets at Credit Genie,
+  monyo-markets is a Slack bot for lighthearted internal prediction markets at Monyo,
   played with play credits ("Can never be redeemed (maybe).").
   Stack: Node 24 LTS, TypeScript run directly by Node (erasable syntax only, `tsc --noEmit`
   for type checks, no bundler), @slack/bolt 5.1.0 in Socket Mode, node:test with

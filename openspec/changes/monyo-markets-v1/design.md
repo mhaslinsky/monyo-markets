@@ -56,7 +56,7 @@ Expected load: a few dozen players, a handful of open markets at a time, bursts 
 - [A dev process using production tokens silently takes a share of Socket Mode events] → the README requires a separate Slack app for development.
 - [Total credits grow with the allowance and resets, so the leaderboard favours long-time players] → acceptable; prizes, if any, can be per season.
 - [Slack post updates can fail and leave stale buttons] → the engine rejects stale actions; the next commit re-renders.
-- [Credit Genie workspace approval for a custom app is unconfirmed] → build and smoke-test in a test workspace; ask a workspace admin before rollout.
+- [Monyo workspace approval for a custom app is unconfirmed] → build and smoke-test in a test workspace; ask a workspace admin before rollout.
 
 ## Migration Plan
 
