@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import type { TestContext } from "node:test";
 import { App, webApi } from "@slack/bolt";
-import type { types, ViewErrorsResponseAction, ViewStateValue } from "@slack/bolt";
+import type { types, ViewStateValue } from "@slack/bolt";
 import { openEngine } from "../src/engine.ts";
 import { marketHandlers } from "../src/slack-market.ts";
 import { marketList, marketPost } from "../src/slack-views.ts";
@@ -14,16 +14,17 @@ import { startSlack } from "../src/slack.ts";
 const now = Date.parse("2026-12-03T15:00:00Z");
 const location = { channel: "CMARKETS", ts: "1234.5678" };
 const noop = async () => {};
+const channelMembers = ["UCREATOR", "UPLAYER", "UOTHER"];
 
-function fixture(context: TestContext) {
+function fixture(context: TestContext, members: webApi.WebClient["conversations"]["members"] = async () => ({ ok: true, members: channelMembers })) {
   const dataDir = mkdtempSync(join(tmpdir(), "monyo-slack-"));
-  const options = { dataDir, now: () => now, adminIds: ["UADMIN"], bankruptcyThreshold: 1001 };
+  let clock = now;
+  const options = { dataDir, now: () => clock, adminIds: ["UADMIN"], bankruptcyThreshold: 1001 };
   const engine = openEngine(options);
   context.after(() => { engine[Symbol.dispose](); rmSync(dataDir, { recursive: true, force: true }); });
   const posts: { text?: string; blocks?: (types.Block | types.KnownBlock)[]; channel: string }[] = [];
   const replies: { text?: string; blocks?: (types.Block | types.KnownBlock)[]; response_type?: string }[] = [];
   const views: types.View[] = [];
-  const errors: (ViewErrorsResponseAction | undefined)[] = [];
   const logs: string[] = [];
   const failures = { post: false };
   const handlers = marketHandlers({
@@ -35,7 +36,7 @@ function fixture(context: TestContext) {
         postEphemeral: async (post) => { replies.push({ text: "text" in post ? post.text : undefined, blocks: "blocks" in post ? post.blocks : undefined }); return { ok: true }; },
       },
       views: { open: async ({ view }) => { views.push(view); return { ok: true }; } },
-      conversations: { open: async () => ({ ok: true, channel: { id: "DADMIN" } }) },
+      conversations: { members, open: async () => ({ ok: true, channel: { id: "DADMIN" } }) },
     },
   });
   let nextId = 0;
@@ -43,7 +44,6 @@ function fixture(context: TestContext) {
   const respond = async (reply: typeof replies[number]) => { replies.push(reply); };
   const submission = (actorId: string, private_metadata: string, values: Record<string, ReturnType<typeof field>>) => ({
     ...interaction(actorId), view: { private_metadata, state: { values } },
-    ack: async (response?: ViewErrorsResponseAction) => { errors.push(response); },
   });
   async function create(question = "Will it ship?", job = "not-about-a-job") {
     await handlers.submitCreate(submission("UCREATOR", location.channel, creationFields(question, job)));
@@ -65,8 +65,8 @@ function fixture(context: TestContext) {
   }
   const press = (actorId: string, actionId: string, value: string) =>
     handlers.press({ ...interaction(actorId), actionId, value, respond });
-  const command = (text: string) => handlers.command({ ...interaction("UPLAYER"), text, respond });
-  return { create, quote, confirmValue, press, command, posts, replies, views, errors, engine, options, logs, failures };
+  const command = (text: string, actorId = "UPLAYER") => handlers.command({ ...interaction(actorId), text, respond });
+  return { create, quote, confirmValue, press, command, posts, replies, views, engine, options, logs, failures, advance: (ms: number) => { clock += ms; } };
 }
 
 test("create opens a modal with the four market fields", async (context) => {
@@ -123,12 +123,10 @@ test("a user-written channel mention is escaped in the market post", async (cont
   assert.match(posts[0].text ?? "", /Ship &amp; announce &lt;!channel&gt;\?/);
 });
 
-test("someone else's job is refused on the job field", async (context) => {
-  const { create, errors } = fixture(context);
+test("someone else's job is refused privately", async (context) => {
+  const { create, replies } = fixture(context);
   assert.equal(await create("Will they leave?", "about-someone-elses-job"), undefined);
-  assert.deepEqual(errors[0], {
-    response_action: "errors", errors: { job: "Market about someone else's job refused" },
-  });
+  assert.equal(replies[0]?.text, "Market about someone else's job refused");
 });
 
 test("bankruptcy is announced in the market channel with the count", async (context) => {
@@ -193,7 +191,7 @@ test("Bolt initialization failure stops startup by name before Socket Mode", asy
 
 test("Bolt modal replay with a new trigger keeps one market", async (context) => {
   const { options } = fixture(context);
-  context.mock.method(webApi.WebClient.prototype, "apiCall", async () => ({ ok: true, ...location }));
+  context.mock.method(webApi.WebClient.prototype, "apiCall", async () => ({ ok: true, ...location, members: channelMembers }));
   const views = context.mock.method(App.prototype, "view");
   const dataDir = mkdtempSync(join(options.dataDir, "replay-"));
   context.mock.method(App.prototype, "start", async () => {
@@ -210,6 +208,45 @@ test("Bolt modal replay with a new trigger keeps one market", async (context) =>
   context.after(() => reopened[Symbol.dispose]());
   assert.equal(reopened.act("UCREATOR", { kind: "markets" }).length, 1);
 });
+
+for (const [name, actor, allowed, pages, failure] of [
+  ["non-member command is refused", "UOUTSIDE", false, 1, false],
+  ["member command reaches the engine until cache expiry", "UPLAYER", true, 1, false],
+  ["admin outside the channel skips lookup", "UADMIN", true, 0, false],
+  ["failed membership read refuses", "UPLAYER", false, 1, true],
+  ["membership includes the second page", "UPLAYER", true, 2, false],
+] as const) {
+  test(name, async (context) => {
+    const lookup = context.mock.fn<webApi.WebClient["conversations"]["members"]>(async ({ cursor }) => {
+      if (failure) return { ok: false, error: "missing_scope" };
+      if (pages === 2 && !cursor) return { ok: true, members: [], response_metadata: { next_cursor: "next" } };
+      return { ok: true, members: channelMembers };
+    });
+    const { command, engine, replies, logs, advance } = fixture(context, lookup);
+    const act = context.mock.method(engine, "act");
+    await command("balance", actor);
+    assert.equal(act.mock.callCount(), Number(allowed));
+    assert.deepEqual(lookup.mock.calls.map(({ arguments: args }) => args[0]), [
+      ...(pages ? [{ channel: location.channel, cursor: undefined, limit: 1000 }] : []),
+      ...(pages === 2 ? [{ channel: location.channel, cursor: "next", limit: 1000 }] : []),
+    ]);
+    if (!allowed) assert.deepEqual(replies[0], { response_type: "ephemeral", text: failure
+      ? "Couldn't check channel membership. Try again." : "Join <#CMARKETS> to play." });
+    if (failure || (allowed && pages === 1)) {
+      advance(failure ? 0 : 59_999);
+      await command("balance", actor);
+      assert.equal(lookup.mock.callCount(), failure ? 2 : 1);
+      if (failure) assert.equal(logs.length, 2);
+      else {
+        lookup.mock.mockImplementation(async () => ({ ok: true, members: [] }));
+        advance(1);
+        await command("balance", actor);
+        assert.equal(act.mock.callCount(), 2);
+        assert.equal(replies.at(-1)?.text, "Join <#CMARKETS> to play.");
+      }
+    }
+  });
+}
 
 function startupEnv(dataDir: string) {
   return { SLACK_BOT_TOKEN: "xoxb-test", SLACK_APP_TOKEN: "xapp-test", MARKET_CHANNEL_ID: location.channel,

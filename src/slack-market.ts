@@ -1,11 +1,12 @@
-import type { AckFn, types, ViewErrorsResponseAction, ViewOutput, webApi } from "@slack/bolt";
+import type { types, ViewOutput, webApi } from "@slack/bolt";
 import type { Action, JobDeclaration, MarketView, openEngine, Side } from "./engine.ts";
+import { channelMembership } from "./membership.ts";
 import { createModal, creditsLine, escapeSlack, marketList, marketPost, quoteMessage, tradeModal } from "./slack-views.ts";
 
 type Client = {
   chat: Pick<webApi.WebClient["chat"], "postMessage" | "postEphemeral" | "update">;
   views: Pick<webApi.WebClient["views"], "open">;
-  conversations: Pick<webApi.WebClient["conversations"], "open">;
+  conversations: Pick<webApi.WebClient["conversations"], "open" | "members">;
 };
 
 type Options = {
@@ -13,6 +14,7 @@ type Options = {
   client: Client;
   marketChannel: string;
   adminIds: readonly string[];
+  now: () => number;
   log: (message: string, error: unknown) => void;
 };
 
@@ -27,19 +29,23 @@ type Interaction = {
 
 type Submission = Omit<Interaction, "channel"> & {
   view: Pick<ViewOutput, "private_metadata" | "state">;
-  ack: AckFn<ViewErrorsResponseAction>;
+  ack: () => Promise<void>;
 };
 
 const message = (error: unknown) => error instanceof Error ? error.message : "Market action failed.";
 
-function createField(error: string): string {
-  if (error.startsWith("Close time") || error.startsWith("Time must")) return "close";
-  if (error.startsWith("Resolution criteria")) return "criteria";
-  if (error.startsWith("Job declaration") || error.includes("someone else's job")) return "job";
-  return "question";
+type TradeMetadata = { trade: "buy" | "sell"; marketId: string; channel: string };
+
+function tradeMetadata(raw: string): TradeMetadata | undefined {
+  try {
+    return JSON.parse(raw) as TradeMetadata | undefined;
+  } catch {
+    return undefined;
+  }
 }
 
-export function marketHandlers({ engine, client, marketChannel, adminIds, log }: Options) {
+export function marketHandlers({ engine, client, marketChannel, adminIds, now, log }: Options) {
+  const membership = channelMembership({ conversations: client.conversations, marketChannel, adminIds, now, log });
   const postUpdates = new Map<string, Promise<void>>();
 
   async function syncPost(actorId: string, marketId: string, channel?: string): Promise<void> {
@@ -71,8 +77,15 @@ export function marketHandlers({ engine, client, marketChannel, adminIds, log }:
     }
   }
 
-  function ephemeral(actorId: string, channel: string, reply: ReturnType<typeof quoteMessage> | { text: string }) {
+  function ephemeral(actorId: string, channel: string, reply: Reply) {
     return client.chat.postEphemeral({ channel, user: actorId, ...reply });
+  }
+
+  async function admitted(actorId: string, reply: (content: Reply) => Promise<unknown>) {
+    const text = await membership.refusal(actorId);
+    if (!text) return true;
+    await reply({ text });
+    return false;
   }
 
   function personal(actorId: string, subcommand: string): string | undefined {
@@ -102,6 +115,7 @@ export function marketHandlers({ engine, client, marketChannel, adminIds, log }:
     const { actorId, interactionId, channel, ack, respond } = input;
     await ack();
     try {
+      if (!await admitted(actorId, (reply) => respond({ response_type: "ephemeral", ...reply }))) return;
       const subcommand = input.text.trim();
       if (subcommand === "create") {
         await client.views.open({ trigger_id: interactionId, view: createModal(channel) });
@@ -134,6 +148,10 @@ export function marketHandlers({ engine, client, marketChannel, adminIds, log }:
   }
 
   async function submitCreate({ actorId, interactionId, view, ack }: Submission) {
+    await ack();
+    const channel = view.private_metadata || marketChannel;
+    const reply = (content: Reply) => ephemeral(actorId, channel, content);
+    if (!await admitted(actorId, reply)) return;
     const values = view.state.values;
     let market: MarketView;
     try {
@@ -145,34 +163,33 @@ export function marketHandlers({ engine, client, marketChannel, adminIds, log }:
         jobDeclaration: values.job?.value?.selected_option?.value as JobDeclaration,
       }, interactionId);
     } catch (error) {
-      const refusal = message(error);
-      await ack({ response_action: "errors", errors: { [createField(refusal)]: refusal } });
+      await reply({ text: escapeSlack(message(error)) });
       return;
     }
-    await ack();
-    await syncPost(actorId, market.id, view.private_metadata);
+    await syncPost(actorId, market.id, channel);
   }
 
   async function submitTrade({ actorId, interactionId, view, ack }: Submission) {
+    await ack();
+    const metadata = tradeMetadata(view.private_metadata);
+    const channel = metadata?.channel || marketChannel;
+    const reply = (content: Reply) => ephemeral(actorId, channel, content);
+    if (!await admitted(actorId, reply)) return;
     const values = view.state.values;
     const rawAmount = values.amount?.value?.value?.trim() ?? "";
     const side = values.side?.value?.selected_option?.value as Side;
-    let reply: ReturnType<typeof quoteMessage>;
-    let channel: string;
+    let quoteReply: ReturnType<typeof quoteMessage>;
     try {
-      const metadata = JSON.parse(view.private_metadata) as { trade: "buy" | "sell"; marketId: string; channel: string };
+      if (!metadata?.channel) throw new Error("Quote channel missing.");
       const { trade, marketId } = metadata;
-      channel = metadata.channel;
-      if (!channel) throw new Error("Quote channel missing.");
       if (!/^[1-9][0-9]*$/.test(rawAmount)) throw new Error("Enter a positive whole number.");
       const quote = engine.act(actorId, { kind: "quote", marketId, trade, side, amount: Number(rawAmount) }, interactionId);
-      reply = quoteMessage(engine.act(actorId, { kind: "market", marketId }), quote);
+      quoteReply = quoteMessage(engine.act(actorId, { kind: "market", marketId }), quote);
     } catch (error) {
-      await ack({ response_action: "errors", errors: { [message(error) === "Side must be YES or NO" ? "side" : "amount"]: message(error) } });
+      await reply({ text: escapeSlack(message(error)) });
       return;
     }
-    await ack();
-    await ephemeral(actorId, channel, reply);
+    await reply(quoteReply);
   }
 
   async function report(actorId: string, marketId: string) {
@@ -197,6 +214,7 @@ export function marketHandlers({ engine, client, marketChannel, adminIds, log }:
     const reply = (content: Reply) => respond({ response_type: "ephemeral", replace_original: false, ...content });
     await ack();
     try {
+      if (!await admitted(actorId, reply)) return;
       switch (actionId) {
         case "market_buy":
         case "market_sell":
@@ -241,5 +259,5 @@ export function marketHandlers({ engine, client, marketChannel, adminIds, log }:
     }
   }
 
-  return { command, submitCreate, submitTrade, press };
+  return { command, submitCreate, submitTrade, press, verifyMembership: membership.verify };
 }

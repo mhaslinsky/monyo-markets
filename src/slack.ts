@@ -31,7 +31,7 @@ export async function startSlack(env = process.env, now = Date.now) {
   const app = new App({ token: config.token, appToken: config.appToken, socketMode: true, deferInitialization: true });
   const engine = openEngine({ dataDir: config.dataDir, adminIds: config.adminIds, now });
   const handlers = marketHandlers({
-    ...config, engine, client: app.client, log: (message, error) => console.error(message, error),
+    ...config, engine, now, client: app.client, log: (message, error) => console.error(message, error),
   });
   app.command("/market", ({ command, ack, respond }) => handlers.command({
     actorId: command.user_id, channel: command.channel_id, text: command.text,
@@ -53,6 +53,7 @@ export async function startSlack(env = process.env, now = Date.now) {
       const detail = cause instanceof Error ? cause.message : String(cause);
       throw new Error(`Slack initialization failed: ${detail}`, { cause });
     });
+    await handlers.verifyMembership();
     await app.start();
   } catch (error) {
     engine[Symbol.dispose]();
