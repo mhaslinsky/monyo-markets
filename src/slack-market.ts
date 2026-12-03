@@ -15,7 +15,7 @@ type Options = {
   marketChannel: string;
   adminIds: readonly string[];
   now: () => number;
-  schedule?: typeof setTimeout;
+  schedule?: Parameters<typeof channelMembership>[0]["schedule"];
   log: (message: string, error: unknown) => void;
 };
 
@@ -90,9 +90,9 @@ export function marketHandlers({ engine, client, marketChannel, adminIds, now, s
   async function admitted(
     actorId: string,
     reply: (content: Reply) => Promise<unknown>,
-    check?: Parameters<typeof membership.refusal>[1],
+    opening = false,
   ) {
-    const text = await membership.refusal(actorId, check);
+    const text = await membership.refusal(actorId, opening);
     if (!text) return true;
     await reply({ text });
     return false;
@@ -132,7 +132,7 @@ export function marketHandlers({ engine, client, marketChannel, adminIds, now, s
     try {
       const subcommand = input.text.trim();
       const reply = (content: Reply) => respond({ response_type: "ephemeral", ...content });
-      if (!await admitted(actorId, reply, subcommand === "create" ? "opening" : "full")) return;
+      if (!await admitted(actorId, reply, subcommand === "create")) return;
       if (subcommand === "create") {
         await client.views.open({ trigger_id: interactionId, view: createModal(channel) });
         return;
@@ -164,7 +164,7 @@ export function marketHandlers({ engine, client, marketChannel, adminIds, now, s
   }
 
   async function submitCreate({ actorId, interactionId, view, ack }: Submission) {
-    if (!await admitted(actorId, (reply) => fieldError(ack, "question", reply.text), "submission")) return;
+    if (!await admitted(actorId, (reply) => fieldError(ack, "question", reply.text))) return;
     const values = view.state.values;
     let market: MarketView;
     try {
@@ -185,7 +185,7 @@ export function marketHandlers({ engine, client, marketChannel, adminIds, now, s
   }
 
   async function submitTrade({ actorId, interactionId, view, ack }: Submission) {
-    if (!await admitted(actorId, (reply) => fieldError(ack, "amount", reply.text), "submission")) return;
+    if (!await admitted(actorId, (reply) => fieldError(ack, "amount", reply.text))) return;
     const values = view.state.values;
     const rawAmount = values.amount?.value?.value?.trim() ?? "";
     const side = values.side?.value?.selected_option?.value as Side;
@@ -232,7 +232,7 @@ export function marketHandlers({ engine, client, marketChannel, adminIds, now, s
     await ack();
     try {
       const opensForm = actionId === "market_buy" || actionId === "market_sell";
-      if (!await admitted(actorId, reply, opensForm ? "opening" : "full")) return;
+      if (!await admitted(actorId, reply, opensForm)) return;
       switch (actionId) {
         case "market_buy":
         case "market_sell":

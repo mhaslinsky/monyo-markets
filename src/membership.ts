@@ -5,18 +5,17 @@ type MembershipOptions = {
   marketChannel: string;
   adminIds: readonly string[];
   now: () => number;
-  schedule: typeof setTimeout;
+  schedule: (expire: () => void, delay: number) => ReturnType<typeof setTimeout> | undefined;
   log: (message: string, error: unknown) => void;
 };
 
 const CACHE_MS = 60_000;
-const SUBMISSION_DEADLINE_MS = 2_000;
+const INTERACTION_DEADLINE_MS = 2_000;
+const STARTUP_DEADLINE_MS = 10_000;
 const unavailable = "Couldn't check channel membership. Try again.";
-type Check = "full" | "opening" | "submission";
 
 export function channelMembership({ conversations, marketChannel, adminIds, now, schedule, log }: MembershipOptions) {
   let cache: { members: Set<string>; expiresAt: number } | undefined;
-  let pending: { expiresAt: number; result: Promise<Set<string>> } | undefined;
 
   async function readMembers() {
     const members = new Set<string>();
@@ -36,63 +35,41 @@ export function channelMembership({ conversations, marketChannel, adminIds, now,
     return cache && now() < cache.expiresAt ? cache.members : undefined;
   }
 
-  function members() {
-    const cached = freshCache();
-    if (cached) return Promise.resolve(cached);
+  async function members(deadlineMs: number) {
     const startedAt = now();
-    if (pending && startedAt < pending.expiresAt) return pending.result;
-
     const expiresAt = startedAt + CACHE_MS;
-    const result = readMembers().then((members) => {
-      if (pending?.result === result) cache = { members, expiresAt };
-      return members;
-    }).finally(() => {
-      if (pending?.result === result) pending = undefined;
-    });
-    pending = { expiresAt, result };
-    return result;
-  }
-
-  async function beforeDeadline(read: Promise<Set<string>>) {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const deadline = new Promise<never>((_resolve, reject) => {
-        timer = schedule(() => reject(new Error("Slack channel membership deadline exceeded")), SUBMISSION_DEADLINE_MS);
+        timer = schedule(() => reject(new Error("Slack channel membership deadline exceeded")), deadlineMs);
       });
-      return await Promise.race([read, deadline]);
+      const members = await Promise.race([readMembers(), deadline]);
+      if (now() >= startedAt + deadlineMs) throw new Error("Slack channel membership deadline exceeded");
+      if (!cache || expiresAt >= cache.expiresAt) cache = { members, expiresAt };
+      return members;
     } finally {
       if (timer !== undefined) clearTimeout(timer);
     }
   }
 
-  function logFailure(error: unknown) {
-    log("Slack channel membership read failed", error);
-  }
-
-  async function refusal(actorId: string, check: Check = "full") {
+  async function refusal(actorId: string, opening = false) {
     if (adminIds.includes(actorId)) return;
     const join = `Join <#${marketChannel}> to play.`;
     const cached = freshCache();
     if (cached) return cached.has(actorId) ? undefined : join;
-
-    if (check === "opening") {
-      setImmediate(() => { void members().catch(logFailure); });
-      return;
-    }
+    if (opening) return;
 
     try {
-      const read = members();
-      const verified = check === "submission" ? await beforeDeadline(read) : await read;
-      if (!verified.has(actorId)) return join;
+      if (!(await members(INTERACTION_DEADLINE_MS)).has(actorId)) return join;
     } catch (error) {
-      logFailure(error);
+      log("Slack channel membership read failed", error);
       return unavailable;
     }
   }
 
   async function verify() {
     try {
-      await members();
+      await members(STARTUP_DEADLINE_MS);
     } catch (cause) {
       const detail = cause instanceof Error ? cause.message : String(cause);
       throw new Error(`Slack channel membership initialization failed: ${detail}. Add groups:read and channels:read, then reinstall the bot and invite the bot to the channel.`, { cause });
