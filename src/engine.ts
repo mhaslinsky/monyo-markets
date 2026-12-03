@@ -249,7 +249,8 @@ function quoteTrade(context: ActionContext, input: Trade): Quote {
 function confirmTrade(context: ActionContext, quoteId: string): Results["confirm"] {
   const { state, actorId, player, now } = context;
   const pending = getEntry(state.quotes, quoteId);
-  if (!pending || pending.quote.actorId !== actorId) throw new Error("Quote does not belong to this player");
+  if (!pending) throw new Error("This quote was already used or has expired.");
+  if (pending.quote.actorId !== actorId) throw new Error("Quote does not belong to this player");
   const original = pending.quote;
   const market = findMarket(state, original.marketId);
   const updated = currentQuote(context, market, original);
