@@ -114,10 +114,12 @@ test("moved price offers a fresh quote that can be confirmed", async (context) =
 });
 
 test("voided post has a tombstone and no buttons", async (context) => {
-  const { create, press, posts } = fixture(context);
+  const { create, press, posts, engine } = fixture(context);
   await press("UADMIN", "market_void", (await create()).id);
   assert.match(posts.at(-1)?.text ?? "", /Voided/);
   assert.deepEqual(posts.at(-1)?.blocks?.map((block) => block.type), ["section"]);
+  const withExclusions = marketPost({ ...engine.act("UADMIN", { kind: "markets" })[0], excludedIds: ["UPLAYER"] });
+  assert.deepEqual(withExclusions.blocks.map((block) => block.type), ["section"]);
 });
 
 test("a user-written channel mention is escaped in the market post", async (context) => {

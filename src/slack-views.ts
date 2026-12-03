@@ -88,15 +88,18 @@ export function marketPost(market: MarketView) {
   const sectionLimit = 3000;
   const boundedText = (text: string, limit: number) =>
     escapeSlack(text).slice(0, limit).replace(/&[^;]*$|[\uD800-\uDBFF]$/g, "");
+  const voided = market.status === "voided";
   const status = market.settlement?.status === "resolved"
-    ? `Resolved: ${market.settlement.winner}` : market.status === "voided" ? "Voided" : market.status;
-  const details = market.status === "voided" ? "\nVoided"
+    ? `Resolved: ${market.settlement.winner}`
+    : market.status;
+  const details = voided
+    ? "\nVoided"
     : `\nCreated by <@${market.creatorId}> · ${status}\nYES ${percent(market.priceBasisPoints.YES)} · Closes ${eastern.format(Date.parse(market.closeAt))} ET`;
   const sections = [boundedText(market.question, sectionLimit - details.length) + details];
-  if (market.status !== "voided") sections.push(boundedText(market.criteria, sectionLimit));
+  if (!voided) sections.push(boundedText(market.criteria, sectionLimit));
   const blocks: types.KnownBlock[] = sections.map((section) =>
     ({ type: "section", text: { type: "mrkdwn", text: section, verbatim: true } }));
-  if (market.excludedIds.length) {
+  if (!voided && market.excludedIds.length) {
     const exclusions = `Can't bet: ${market.excludedIds.map((id) => `<@${escapeSlack(id)}>`).join(", ")}`;
     blocks.push({ type: "context", elements: [{ type: "mrkdwn", text: exclusions, verbatim: true }] });
     sections.push(exclusions);
