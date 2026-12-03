@@ -10,10 +10,11 @@ import type { State } from "./state.ts";
 
 export type StateWriter = (descriptor: number, contents: string) => void;
 
-function replaceFile(path: string, contents: string, write: StateWriter): void {
+function replaceFile(path: string, contents: string, write: StateWriter, markDiverged: () => void): void {
   const directory = dirname(path);
   const temporary = join(directory, `.${randomUUID()}.tmp`);
   const file = openSync(temporary, "wx", 0o600);
+  let renamed = false;
   try {
     try {
       write(file, contents);
@@ -25,12 +26,14 @@ function replaceFile(path: string, contents: string, write: StateWriter): void {
     const directoryDescriptor = openSync(directory, "r");
     try {
       renameSync(temporary, path);
+      renamed = true;
       fsyncSync(directoryDescriptor);
     } finally {
       closeSync(directoryDescriptor);
     }
   } catch (cause) {
-    rmSync(temporary, { force: true });
+    if (renamed) markDiverged();
+    else rmSync(temporary, { force: true });
     throw cause;
   }
 }
@@ -69,21 +72,27 @@ export function openStateStore(dataDir: string, write: StateWriter = writeFileSy
     throw cause;
   }
 
-  let closed = false;
+  let status: "open" | "closed" | "diverged" = "open";
+  function assertAvailable(): void {
+    if (status === "closed") throw new Error("Engine is closed");
+    if (status === "diverged") throw new Error(`Restart required: cannot confirm save of ${path}`);
+  }
+
   return {
     state,
+    assertAvailable,
     save(next: State): void {
-      if (closed) throw new Error(`State store closed: ${path}`);
+      assertAvailable();
       try {
-        replaceFile(path, JSON.stringify(next), write);
+        replaceFile(path, JSON.stringify(next), write, () => { status = "diverged"; });
       } catch (cause) {
         throw new Error(`Cannot save ${path}: ${(cause as Error).message}`, { cause });
       }
     },
     close(): void {
-      if (closed) return;
+      if (status === "closed") return;
       closeSync(descriptor);
-      closed = true;
+      status = "closed";
     },
   };
 }

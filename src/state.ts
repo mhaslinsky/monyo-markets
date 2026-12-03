@@ -131,9 +131,11 @@ function isMarketFields(value: unknown): value is Record<string, unknown> {
       || (value.settlement.status === "resolved" && isSide(value.settlement.winner)))));
 }
 
-function isMarket(value: unknown): boolean {
+function isMarket(value: unknown, players: unknown): boolean {
+  if (!isRecord(players)) return false;
   return isMarketFields(value) && typeof value.earlyClosed === "boolean"
-    && isRecord(value.positions) && Object.values(value.positions).every(isPosition);
+    && isRecord(value.positions) && Object.entries(value.positions).every(([ownerId, position]) =>
+      Object.hasOwn(players, ownerId) && isPosition(position));
 }
 
 function isMarketView(value: unknown): boolean {
@@ -185,7 +187,7 @@ const stateValidators = {
   markets: isMarket,
   quotes: isPendingQuote,
   interactions: isInteraction,
-} satisfies Record<Exclude<keyof State, "schemaVersion">, Validator>;
+} satisfies Record<Exclude<keyof State, "schemaVersion">, (value: unknown, players: unknown) => boolean>;
 
 export function parseState(bytes: Buffer): State {
   const state: unknown = JSON.parse(bytes.toString("utf8"));
@@ -194,7 +196,7 @@ export function parseState(bytes: Buffer): State {
   }
   for (const [field, validate] of Object.entries(stateValidators)) {
     const entries = state[field];
-    if (!isRecord(entries) || !Object.values(entries).every(validate)) {
+    if (!isRecord(entries) || !Object.values(entries).every((entry) => validate(entry, state.players))) {
       throw new Error(`Invalid state field: ${field}`);
     }
   }

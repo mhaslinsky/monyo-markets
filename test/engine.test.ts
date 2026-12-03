@@ -388,12 +388,29 @@ test("nested state corruption refuses startup before overwriting the backup", (c
     corrupt(state);
     const contents = JSON.stringify(state);
     writeFileSync(game.path, contents);
-    assert.throws(() => { using engine = openEngine(game.options); }, {
+    assert.throws(() => openEngine(game.options)[Symbol.dispose](), {
       message: `Cannot load ${game.path}: Invalid state field: ${field}`,
     });
     assert.equal(readFileSync(game.path, "utf8"), contents);
     assert.deepEqual(readFileSync(`${game.path}.bak`), original);
   }
+});
+
+test("position without a player refuses startup and preserves the backup", (context) => {
+  const game = setup(context);
+  game.trade("ALICE", game.create().id, 20);
+  const original = readFileSync(game.path);
+  game.restart();
+  game.stop();
+  const state: State = JSON.parse(original.toString("utf8"));
+  delete state.players.ALICE;
+  const corrupted = JSON.stringify(state);
+  writeFileSync(game.path, corrupted);
+  assert.throws(() => openEngine(game.options)[Symbol.dispose](), {
+    message: `Cannot load ${game.path}: Invalid state field: markets`,
+  });
+  assert.equal(readFileSync(game.path, "utf8"), corrupted);
+  assert.deepEqual(readFileSync(`${game.path}.bak`), original);
 });
 
 test("directory sync sees the renamed state file", (context) => {
@@ -436,6 +453,32 @@ test("failed save leaves memory and disk unchanged and allows retry", (context) 
   assert.deepEqual(game.act("ALICE", { kind: "positions" }), []);
   fail = false;
   assert.equal(game.confirm("ALICE", pending.id, "retry").kind, "filled");
+});
+
+test("post-rename sync failure blocks actions until restart reloads the fill", (context) => {
+  const game = setup(context);
+  const pending = game.quote("ALICE", game.create().id, 20);
+  game.act("ALICE", { kind: "balance" }, "cached-balance");
+  const fsync = fs.fsyncSync;
+  const sync = context.mock.method(fs, "fsyncSync", (descriptor: number) => {
+    if (fs.fstatSync(descriptor).isDirectory()) throw new Error("injected directory sync failure");
+    fsync(descriptor);
+  });
+  syncBuiltinESMExports();
+  try {
+    assert.throws(() => game.confirm("ALICE", pending.id, "fill"), /Cannot save .*injected directory sync failure/);
+  } finally {
+    sync.mock.restore();
+    syncBuiltinESMExports();
+  }
+  assert.throws(() => game.balance("ALICE"), /restart required/i);
+  assert.throws(() => game.act("ALICE", { kind: "balance" }, "cached-balance"), /restart required/i);
+  assert.throws(() => game.confirm("ALICE", pending.id, "fill"), /restart required/i);
+  game.restart();
+  assert.equal(game.balance("ALICE"), 1000 - pending.credits);
+  assert.deepEqual(game.confirm("ALICE", pending.id, "fill"), {
+    kind: "filled", quote: pending, balance: 1000 - pending.credits,
+  });
 });
 
 test("second process is refused and a crashed owner releases the lock", { timeout: processCeiling }, async (context) => {

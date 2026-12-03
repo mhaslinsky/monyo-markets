@@ -340,11 +340,10 @@ export function openEngine(options: EngineOptions) {
   const config = settings(options);
   const store = openStateStore(options.dataDir, options.writeState);
   let current = store.state;
-  let closed = false;
 
   return {
     act<TAction extends Action>(actorId: string, action: TAction, interactionId?: string): Results[TAction["kind"]] {
-      if (closed) throw new Error("Engine is closed");
+      store.assertAvailable();
       text(actorId, "Acting user ID");
       if (interactionId !== undefined) {
         text(interactionId, "Interaction ID");
@@ -371,7 +370,6 @@ export function openEngine(options: EngineOptions) {
     },
     [Symbol.dispose](): void {
       store.close();
-      closed = true;
     },
   };
 }
