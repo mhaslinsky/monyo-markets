@@ -209,12 +209,12 @@ export function marketHandlers({ engine, client, marketChannel, adminIds, log }:
           const marketId = result.quote.marketId;
           if (result.kind === "requoted") {
             const market = engine.act(actorId, { kind: "market", marketId });
-            await reply(quoteMessage(market, result.quote, true));
+            await respond({ response_type: "ephemeral", replace_original: true, ...quoteMessage(market, result.quote, true) });
             return;
           }
           await Promise.all([
             syncPost(actorId, marketId),
-            reply({ text: `Filled ${result.quote.shares} ${result.quote.side} shares · ${result.quote.credits} credits.` }),
+            respond({ response_type: "ephemeral", replace_original: true, text: `Filled ${result.quote.shares} ${result.quote.side} shares · ${result.quote.credits} credits.` }),
           ]);
           return;
         }

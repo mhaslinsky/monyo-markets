@@ -158,6 +158,8 @@ test("only the quoted actor can confirm", (context) => {
   const quote = game.quote("ALICE", game.create().id, 10);
   assert.throws(() => game.confirm("BOB", quote.id), /does not belong/);
   assert.equal(game.confirm("ALICE", quote.id).kind, "filled");
+  assert.throws(() => game.confirm("ALICE", quote.id), /already used or has expired/);
+  assert.equal(game.balance("ALICE"), 1000 - quote.credits);
 });
 
 test("creator and admin permissions apply within the engine", (context) => {
