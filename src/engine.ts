@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { buyFill, opposite, priceBasisPoints, sellProceeds } from "./pricing.ts";
 import type { Side } from "./pricing.ts";
-import { getEntry, putEntry } from "./state.ts";
+import { getEntry, isExcludedIds, putEntry } from "./state.ts";
 import type {
   JobDeclaration, LeaderboardRow, Market, MarketStatus, MarketView,
   Player, Position, Quote, Results, State,
@@ -28,13 +28,14 @@ export type EngineOptions = {
 };
 
 type Trade = Pick<Quote, "marketId" | "trade" | "side" | "amount">;
-type Creation = { question: string; criteria: string; closeAt: number; jobDeclaration: JobDeclaration };
+type Creation = { question: string; criteria: string; closeAt: number; jobDeclaration: JobDeclaration; excludedIds?: string[] };
 
 export type Action =
   | ({ kind: "create" } & Creation)
   | { kind: "post"; marketId: string; channel: string; ts: string }
   | { kind: "market" | "close" | "void"; marketId: string }
   | { kind: "resolve"; marketId: string; winner: Side }
+  | { kind: "exclude"; marketId: string; excludedIds: string[] }
   | ({ kind: "quote" } & Trade)
   | { kind: "confirm"; quoteId: string }
   | { kind: "bankrupt" | "balance" | "positions" | "markets" | "leaderboard" };
@@ -124,7 +125,7 @@ function status(market: Market, now: number): MarketStatus {
   return market.earlyClosed || now >= Date.parse(market.closeAt) ? "closed" : "open";
 }
 
-function isUnsettled(market: Market): boolean {
+function isUnsettled(market: Pick<Market, "settlement">): boolean {
   return market.settlement === null;
 }
 
@@ -138,6 +139,18 @@ function findMarket(state: State, marketId: string): Market {
   const market = getEntry(state.markets, marketId);
   if (!market) throw new Error("Market not found");
   return market;
+}
+
+function copyExcludedIds(ids: string[]): string[] {
+  if (!isExcludedIds(ids)) throw new Error("Invalid excluded player IDs.");
+  return [...ids];
+}
+
+export function assertCanEditExclusions(actorId: string, admin: boolean, market: Pick<Market, "creatorId" | "settlement">): void {
+  if (actorId !== market.creatorId && !admin) {
+    throw new Error("Only the creator or an admin can change who can't bet.");
+  }
+  if (!isUnsettled(market)) throw new Error("Market is already settled.");
 }
 
 function createMarket(context: ActionContext, input: Creation): MarketView {
@@ -161,6 +174,7 @@ function createMarket(context: ActionContext, input: Creation): MarketView {
 
   const market: Market = {
     id: randomUUID(), creatorId: actorId, question: input.question, criteria: input.criteria,
+    excludedIds: copyExcludedIds(input.excludedIds === undefined ? [] : input.excludedIds),
     jobDeclaration: input.jobDeclaration, createdAt: instant(now), closeAt, earlyClosed: false,
     settlement: null, liquidity: config.liquidity, outstanding: { YES: 0, NO: 0 }, positions: {},
   };
@@ -210,7 +224,7 @@ function voidMarket(context: ActionContext, market: Market): MarketView {
 }
 
 function tradeTerms(context: ActionContext, market: Market, input: Trade) {
-  if (context.actorId === market.creatorId) throw new Error("Creators cannot trade in their own markets");
+  if (market.excludedIds.includes(context.actorId)) throw new Error("You can't bet on this market.");
   if (status(market, context.now) !== "open") throw new Error("Market is not open");
   side(input.side);
   integer(input.amount, "Trade amount", 0);
@@ -325,6 +339,12 @@ function applyAction(context: ActionContext, action: Action): Results[keyof Resu
     }
     case "close": return closeMarket(context, findMarket(state, action.marketId));
     case "resolve": return resolveMarket(context, findMarket(state, action.marketId), action.winner);
+    case "exclude": {
+      const market = findMarket(state, action.marketId);
+      assertCanEditExclusions(actorId, context.config.adminIds.has(actorId), market);
+      market.excludedIds = copyExcludedIds(action.excludedIds);
+      return view(market, now);
+    }
     case "void": return voidMarket(context, findMarket(state, action.marketId));
     case "quote": return quoteTrade(context, action);
     case "confirm": return confirmTrade(context, action.quoteId);

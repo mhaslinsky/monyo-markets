@@ -165,9 +165,8 @@ test("only the quoted actor can confirm", (context) => {
 test("creator and admin permissions apply within the engine", (context) => {
   const game = setup(context);
   const market = game.create("ADMIN");
-  for (const trade of ["buy", "sell"] as const) {
-    assert.throws(() => game.quote("ADMIN", market.id, 10, "YES", trade), /Creators cannot trade/);
-  }
+  game.trade("ADMIN", market.id, 10);
+  game.trade("ADMIN", market.id, 1, "YES", "sell");
   assert.throws(() => game.act("OWNER", { kind: "void", marketId: market.id }), /Only an admin/);
   game.setTime(Date.parse(market.closeAt));
   assert.throws(() => game.act("BOB", { kind: "resolve", marketId: market.id, winner: "YES" }), /creator or an admin/);
@@ -182,6 +181,33 @@ test("scheduled close refuses new and previously quoted trades", (context) => {
   assert.equal(game.market(market.id).status, "closed");
   assert.throws(() => game.confirm("ALICE", pending.id), /not open/);
   assert.throws(() => game.quote("ALICE", market.id, 20), /not open/);
+});
+
+test("excluded players cannot quote or confirm buys or sells", (context) => {
+  const game = setup(context);
+  const { id } = game.create();
+  game.trade("ALICE", id, 40);
+  const buy = game.quote("ALICE", id, 40);
+  const sell = game.quote("ALICE", id, 1, "YES", "sell");
+  const before = game.balance("ALICE");
+  game.act("OWNER", { kind: "exclude", marketId: id, excludedIds: ["ALICE"] });
+  for (const offer of [buy, sell]) {
+    assert.throws(() => game.quote("ALICE", id, offer.amount, offer.side, offer.trade), /You can't bet on this market/);
+    assert.throws(() => game.confirm("ALICE", offer.id), /You can't bet on this market/);
+  }
+  assert.equal(game.balance("ALICE"), before);
+});
+
+test("only the creator and admin can replace the exclusion list", (context) => {
+  const game = setup(context);
+  const { id } = game.create();
+  const replace = (actor: string, excludedIds: string[]) =>
+    game.act(actor, { kind: "exclude", marketId: id, excludedIds }).excludedIds;
+  assert.deepEqual(replace("OWNER", ["OWNER"]), ["OWNER"]);
+  assert.throws(() => game.quote("OWNER", id, 40), /You can't bet on this market/);
+  assert.deepEqual(replace("ADMIN", ["BOB"]), ["BOB"]);
+  assert.throws(() => replace("ALICE", []), /Only the creator or an admin/);
+  assert.deepEqual(game.market(id).excludedIds, ["BOB"]);
 });
 
 test("early close enables exactly one resolution and pays one credit per win", (context) => {
@@ -367,6 +393,18 @@ test("malformed JSON and unknown schema refuse startup and preserve the file", (
     assert.equal(readFileSync(game.path, "utf8"), contents);
   }
   assert.ok(!existsSync(`${game.path}.bak`));
+});
+
+test("a market saved without exclusions reloads and trades", (context) => {
+  const game = setup(context);
+  const { id } = game.create();
+  const state = JSON.parse(readFileSync(game.path, "utf8")) as State;
+  const { excludedIds, ...olderMarket } = state.markets[id];
+  writeFileSync(game.path, JSON.stringify({ ...state, markets: { [id]: olderMarket } }));
+  game.restart();
+  assert.deepEqual(game.market(id).excludedIds, []);
+  const bought = game.trade("ALICE", id, 40);
+  assert.equal(game.balance("ALICE"), 1000 - bought.credits);
 });
 
 test("nested state corruption refuses startup before overwriting the backup", (context) => {

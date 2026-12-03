@@ -72,10 +72,10 @@ function fixture(context: TestContext, members: webApi.WebClient["conversations"
   return { ack, create, quote, confirmValue, press, command, posts, replies, views, errors, handlers, submission, engine, options, logs, failures, advance: (ms: number) => { clock += ms; } };
 }
 
-test("create opens a modal with the four market fields", async (context) => {
+test("create opens a modal with the market fields", async (context) => {
   const { command, views } = fixture(context);
   await command("create");
-  assert.deepEqual(views[0].blocks.map((block) => block.block_id), ["question", "criteria", "close", "job"]);
+  assert.deepEqual(views[0].blocks.map((block) => block.block_id), ["question", "criteria", "close", "job", "excluded"]);
 });
 
 test("private personal views include the credits line and permanent bankruptcy count", async (context) => {

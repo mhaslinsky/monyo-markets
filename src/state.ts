@@ -14,6 +14,7 @@ export type Position = { shares: Shares; netCredits: number };
 export type Market = {
   id: string;
   creatorId: string;
+  excludedIds: string[];
   question: string;
   criteria: string;
   jobDeclaration: Exclude<JobDeclaration, "about-someone-elses-job">;
@@ -49,6 +50,7 @@ export type Results = {
   post: MarketView;
   close: MarketView;
   resolve: MarketView;
+  exclude: MarketView;
   void: MarketView;
   quote: Quote;
   confirm: { kind: "requoted"; quote: Quote } | { kind: "filled"; quote: Quote; balance: number };
@@ -126,12 +128,19 @@ function isPositionView(value: unknown): boolean {
 }
 
 function isMarketFields(value: unknown): value is Record<string, unknown> {
-  return isRecord(value) && isText(value.id) && isText(value.creatorId) && isText(value.question) && isText(value.criteria)
+  if (!isRecord(value)) return false;
+  if (!Object.hasOwn(value, "excludedIds")) value.excludedIds = [];
+  return isText(value.id) && isText(value.creatorId) && isText(value.question) && isText(value.criteria)
+    && isExcludedIds(value.excludedIds)
     && (value.jobDeclaration === "not-about-a-job" || value.jobDeclaration === "about-my-own-job")
     && isUtcDate(value.createdAt) && isUtcDate(value.closeAt) && isInteger(value.liquidity, 1) && isShares(value.outstanding)
     && (value.post === undefined || (isRecord(value.post) && isText(value.post.channel) && isText(value.post.ts)))
     && (value.settlement === null || (isRecord(value.settlement) && (value.settlement.status === "voided"
       || (value.settlement.status === "resolved" && isSide(value.settlement.winner)))));
+}
+
+export function isExcludedIds(value: unknown): value is string[] {
+  return Array.isArray(value) && Array.from(value).every(isText);
 }
 
 function isMarket(value: unknown, players: unknown): boolean {
@@ -170,6 +179,7 @@ const resultValidators = {
   post: isMarketView,
   close: isMarketView,
   resolve: isMarketView,
+  exclude: isMarketView,
   void: isMarketView,
   quote: isQuote,
   confirm: isConfirmation,
