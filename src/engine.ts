@@ -32,6 +32,7 @@ type Creation = { question: string; criteria: string; closeAt: number; jobDeclar
 
 export type Action =
   | ({ kind: "create" } & Creation)
+  | { kind: "post"; marketId: string; channel: string; ts: string }
   | { kind: "market" | "close" | "void"; marketId: string }
   | { kind: "resolve"; marketId: string; winner: Side }
   | ({ kind: "quote" } & Trade)
@@ -316,6 +317,11 @@ function applyAction(context: ActionContext, action: Action): Results[keyof Resu
   const { state, player, actorId, now } = context;
   switch (action.kind) {
     case "create": return createMarket(context, action);
+    case "post": {
+      const market = findMarket(state, action.marketId);
+      market.post = { channel: text(action.channel, "Post channel"), ts: text(action.ts, "Post timestamp") };
+      return view(market, now);
+    }
     case "close": return closeMarket(context, findMarket(state, action.marketId));
     case "resolve": return resolveMarket(context, findMarket(state, action.marketId), action.winner);
     case "void": return voidMarket(context, findMarket(state, action.marketId));

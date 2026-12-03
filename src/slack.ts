@@ -1,0 +1,64 @@
+import { mkdirSync, mkdtempSync, rmdirSync } from "node:fs";
+import { join } from "node:path";
+import { App } from "@slack/bolt";
+import type { BlockButtonAction, ViewSubmitAction } from "@slack/bolt";
+import { openEngine } from "./engine.ts";
+import { marketHandlers } from "./slack-market.ts";
+
+export function slackConfig(env: NodeJS.ProcessEnv) {
+  function required(name: string) {
+    const value = env[name]?.trim();
+    if (!value) throw new Error(`${name} is required`);
+    return value;
+  }
+  const token = required("SLACK_BOT_TOKEN");
+  const appToken = required("SLACK_APP_TOKEN");
+  const marketChannel = required("MARKET_CHANNEL_ID");
+  const adminIds = [...new Set(required("ADMIN_USER_IDS").split(/[\s,]+/).filter(Boolean))];
+  if (!adminIds.length) throw new Error("ADMIN_USER_IDS is required");
+  const dataDir = required("DATA_DIR");
+  try {
+    mkdirSync(dataDir, { recursive: true });
+    rmdirSync(mkdtempSync(join(dataDir, ".slack-write-")));
+  } catch (cause) {
+    throw new Error(`DATA_DIR is not writable: ${dataDir}`, { cause });
+  }
+  return { token, appToken, marketChannel, adminIds, dataDir };
+}
+
+export async function startSlack(env = process.env, now = Date.now) {
+  const config = slackConfig(env);
+  const app = new App({ token: config.token, appToken: config.appToken, socketMode: true });
+  const engine = openEngine({ dataDir: config.dataDir, adminIds: config.adminIds, now });
+  const handlers = marketHandlers({
+    ...config, engine, client: app.client, log: (message, error) => console.error(message, error),
+  });
+  app.command("/market", ({ command, ack, respond }) => handlers.command({
+    actorId: command.user_id, channel: command.channel_id, text: command.text,
+    interactionId: command.trigger_id, ack, respond,
+  }));
+  app.action<BlockButtonAction>(/^market_(buy|sell|confirm|report|page|close|void|resolve_yes|resolve_no)$/,
+    ({ body, action, ack, respond }) => handlers.press({
+      actorId: body.user.id, channel: body.channel?.id ?? config.marketChannel, actionId: action.action_id,
+      interactionId: body.trigger_id, value: action.value ?? "", ack, respond,
+    }));
+  app.view<ViewSubmitAction>("market_create", ({ body, view, ack }) => handlers.submitCreate({
+    actorId: body.user.id, interactionId: body.trigger_id, view, ack,
+  }));
+  app.view<ViewSubmitAction>("market_trade", ({ body, view, ack }) => handlers.submitTrade({
+    actorId: body.user.id, interactionId: body.trigger_id, view, ack,
+  }));
+  try {
+    await app.start();
+  } catch (error) {
+    engine[Symbol.dispose]();
+    throw error;
+  }
+}
+
+if (import.meta.main) {
+  await startSlack().catch((error: unknown) => {
+    console.error(error);
+    process.exitCode = 1;
+  });
+}
