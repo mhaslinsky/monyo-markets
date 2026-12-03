@@ -1,0 +1,376 @@
+import { randomUUID } from "node:crypto";
+import { buyFill, opposite, priceBasisPoints, sellProceeds } from "./pricing.ts";
+import type { Side } from "./pricing.ts";
+import { getEntry, putEntry } from "./state.ts";
+import type {
+  JobDeclaration, LeaderboardRow, Market, MarketStatus, MarketView,
+  Player, Position, Quote, Results, State,
+} from "./state.ts";
+import { openStateStore } from "./storage.ts";
+import type { StateWriter } from "./storage.ts";
+
+export type { Side } from "./pricing.ts";
+export type { JobDeclaration, LeaderboardRow, MarketView, Player, PositionView, Quote, Results } from "./state.ts";
+
+export type EngineOptions = {
+  dataDir: string;
+  now: () => number;
+  adminIds?: readonly string[];
+  liquidity?: number;
+  unsettledLimit?: number;
+  weeklyCreationLimit?: number;
+  allowanceAmount?: number;
+  allowancePeriod?: "weekly" | "monthly" | "quarterly";
+  bankruptcyThreshold?: number;
+  bankruptcyReset?: number;
+  quoteLifetimeMs?: number;
+  writeState?: StateWriter;
+};
+
+type Trade = Pick<Quote, "marketId" | "trade" | "side" | "amount">;
+type Creation = { question: string; criteria: string; closeAt: number; jobDeclaration: JobDeclaration };
+
+export type Action =
+  | ({ kind: "create" } & Creation)
+  | { kind: "market" | "close" | "void"; marketId: string }
+  | { kind: "resolve"; marketId: string; winner: Side }
+  | ({ kind: "quote" } & Trade)
+  | { kind: "confirm"; quoteId: string }
+  | { kind: "bankrupt" | "balance" | "positions" | "markets" | "leaderboard" };
+
+const weekMs = 7 * 24 * 60 * 60 * 1000;
+const easternMonth = new Intl.DateTimeFormat("en-US", {
+  timeZone: "America/New_York", year: "numeric", month: "2-digit",
+});
+
+function integer(value: number, name: string, minimum = Number.MIN_SAFE_INTEGER): number {
+  if (!Number.isSafeInteger(value) || value < minimum) {
+    throw new Error(`${name} must be a safe integer of at least ${minimum}`);
+  }
+  return value;
+}
+
+function text(value: string, name: string): string {
+  if (typeof value !== "string" || value.trim() === "") throw new Error(`${name} is required`);
+  return value;
+}
+
+function side(value: Side): void {
+  if (value !== "YES" && value !== "NO") throw new Error("Side must be YES or NO");
+}
+
+function instant(value: number): string {
+  return new Date(integer(value, "Time")).toISOString();
+}
+
+function settings(options: EngineOptions) {
+  const allowancePeriod = options.allowancePeriod ?? "weekly";
+  if (allowancePeriod !== "weekly" && allowancePeriod !== "monthly" && allowancePeriod !== "quarterly") {
+    throw new Error("Allowance period must be weekly, monthly or quarterly");
+  }
+  return {
+    adminIds: new Set(options.adminIds),
+    liquidity: integer(options.liquidity ?? 100, "Liquidity", 1),
+    unsettledLimit: integer(options.unsettledLimit ?? 5, "Unsettled limit", 0),
+    weeklyCreationLimit: integer(options.weeklyCreationLimit ?? 10, "Weekly creation limit", 0),
+    allowanceAmount: integer(options.allowanceAmount ?? 100, "Allowance", 0),
+    allowancePeriod,
+    bankruptcyThreshold: integer(options.bankruptcyThreshold ?? 50, "Bankruptcy threshold", 0),
+    bankruptcyReset: integer(options.bankruptcyReset ?? 500, "Bankruptcy reset", 0),
+    quoteLifetimeMs: integer(options.quoteLifetimeMs ?? 60_000, "Quote lifetime", 1),
+  };
+}
+
+type Settings = ReturnType<typeof settings>;
+type ActionContext = {
+  state: State;
+  config: Settings;
+  actorId: string;
+  player: Player;
+  now: number;
+};
+
+function allowancePeriodStart(now: number, period: Settings["allowancePeriod"]): number {
+  const date = new Date(now);
+  date.setUTCHours(0, 0, 0, 0);
+  if (period === "weekly") {
+    date.setUTCDate(date.getUTCDate() - (date.getUTCDay() + 6) % 7);
+  } else {
+    date.setUTCDate(1);
+    if (period === "quarterly") date.setUTCMonth(date.getUTCMonth() - date.getUTCMonth() % 3);
+  }
+  return date.getTime();
+}
+
+function preparePlayer(state: State, actorId: string, now: number, config: Settings) {
+  const periodStart = allowancePeriodStart(now, config.allowancePeriod);
+  const existing = getEntry(state.players, actorId);
+  if (!existing) {
+    const player = { balance: 1000, allowancePeriodStart: periodStart, bankruptcyCount: 0, bankruptcyMonth: null };
+    putEntry(state.players, actorId, player);
+    return { player, changed: true };
+  }
+  if (existing.allowancePeriodStart < periodStart) {
+    existing.balance = integer(existing.balance + config.allowanceAmount, "Balance");
+    existing.allowancePeriodStart = periodStart;
+    return { player: existing, changed: true };
+  }
+  return { player: existing, changed: false };
+}
+
+function status(market: Market, now: number): MarketStatus {
+  if (market.settlement) return market.settlement.status;
+  return market.earlyClosed || now >= Date.parse(market.closeAt) ? "closed" : "open";
+}
+
+function isUnsettled(market: Market): boolean {
+  return market.settlement === null;
+}
+
+function view(market: Market, now: number): MarketView {
+  const { positions, earlyClosed, ...summary } = market;
+  const yes = priceBasisPoints(market.outstanding.YES - market.outstanding.NO, market.liquidity);
+  return { ...summary, status: status(market, now), priceBasisPoints: { YES: yes, NO: 10_000 - yes } };
+}
+
+function findMarket(state: State, marketId: string): Market {
+  const market = getEntry(state.markets, marketId);
+  if (!market) throw new Error("Market not found");
+  return market;
+}
+
+function createMarket(context: ActionContext, input: Creation): MarketView {
+  const { state, actorId, config, now } = context;
+  text(input.question, "Question");
+  text(input.criteria, "Resolution criteria");
+  const closeAt = instant(input.closeAt);
+  if (input.closeAt <= now) throw new Error("Close time must be in the future");
+  if (input.jobDeclaration === "about-someone-elses-job") throw new Error("Market about someone else's job refused");
+  if (input.jobDeclaration !== "not-about-a-job" && input.jobDeclaration !== "about-my-own-job") {
+    throw new Error("Job declaration is required");
+  }
+
+  const createdByActor = Object.values(state.markets).filter((market) => market.creatorId === actorId);
+  if (createdByActor.filter(isUnsettled).length >= config.unsettledLimit) {
+    throw new Error("Unsettled market limit reached");
+  }
+  if (createdByActor.filter((market) => Date.parse(market.createdAt) > now - weekMs).length >= config.weeklyCreationLimit) {
+    throw new Error("Weekly creation limit reached");
+  }
+
+  const market: Market = {
+    id: randomUUID(), creatorId: actorId, question: input.question, criteria: input.criteria,
+    jobDeclaration: input.jobDeclaration, createdAt: instant(now), closeAt, earlyClosed: false,
+    settlement: null, liquidity: config.liquidity, outstanding: { YES: 0, NO: 0 }, positions: {},
+  };
+  putEntry(state.markets, market.id, market);
+  return view(market, now);
+}
+
+function closeMarket(context: ActionContext, market: Market): MarketView {
+  if (context.actorId !== market.creatorId) throw new Error("Only the creator can close this market");
+  if (status(market, context.now) !== "open") throw new Error("Market is not open");
+  market.earlyClosed = true;
+  return view(market, context.now);
+}
+
+function recordCredits(player: Player, position: Position, credits: number): void {
+  player.balance = integer(player.balance + credits, "Balance");
+  position.netCredits = integer(position.netCredits + credits, "Net credits");
+}
+
+function resolveMarket(context: ActionContext, market: Market, winner: Side): MarketView {
+  const { actorId, config, now, state } = context;
+  if (actorId !== market.creatorId && !config.adminIds.has(actorId)) {
+    throw new Error("Only the creator or an admin can resolve this market");
+  }
+  side(winner);
+  if (status(market, now) !== "closed") throw new Error("Only a closed market can be resolved");
+  for (const [userId, position] of Object.entries(market.positions)) {
+    recordCredits(state.players[userId], position, position.shares[winner]);
+  }
+  market.settlement = { status: "resolved", winner };
+  return view(market, now);
+}
+
+function voidMarket(context: ActionContext, market: Market): MarketView {
+  const { actorId, config, now, state } = context;
+  if (!config.adminIds.has(actorId)) throw new Error("Only an admin can void a market");
+  if (market.settlement?.status === "voided") throw new Error("Market is already voided");
+
+  for (const [userId, position] of Object.entries(market.positions)) {
+    const player = state.players[userId];
+    player.balance = integer(player.balance - position.netCredits, "Balance");
+    position.shares = { YES: 0, NO: 0 };
+  }
+  market.outstanding = { YES: 0, NO: 0 };
+  market.settlement = { status: "voided" };
+  return view(market, now);
+}
+
+function tradeTerms(context: ActionContext, market: Market, input: Trade) {
+  if (context.actorId === market.creatorId) throw new Error("Creators cannot trade in their own markets");
+  if (status(market, context.now) !== "open") throw new Error("Market is not open");
+  side(input.side);
+  integer(input.amount, "Trade amount", 0);
+  if (input.trade === "buy") {
+    if (context.player.balance < input.amount) throw new Error("Insufficient credits");
+    const fill = buyFill(market.outstanding, input.side, input.amount, market.liquidity);
+    if (fill.shares === 0) throw new Error("Budget buys zero shares");
+    return fill;
+  }
+
+  if (input.trade !== "sell") throw new Error("Trade must be a buy or sell");
+  const held = getEntry(market.positions, context.actorId)?.shares[input.side] ?? 0;
+  if (input.amount === 0 || input.amount > held) throw new Error("Sell requires a positive share count you hold");
+  const credits = sellProceeds(market.outstanding, input.side, input.amount, market.liquidity);
+  return { shares: input.amount, credits };
+}
+
+function currentQuote(context: ActionContext, market: Market, trade: Trade) {
+  const terms = tradeTerms(context, market, trade);
+  const { marketId, side, amount } = trade;
+  return {
+    quote: {
+      id: randomUUID(), actorId: context.actorId, marketId, trade: trade.trade, side, amount,
+      ...terms, expiresAt: integer(context.now + context.config.quoteLifetimeMs, "Quote expiry"),
+    },
+    shareGap: market.outstanding[side] - market.outstanding[opposite(side)],
+  };
+}
+
+function quoteTrade(context: ActionContext, input: Trade): Quote {
+  const quoted = currentQuote(context, findMarket(context.state, input.marketId), input);
+  putEntry(context.state.quotes, quoted.quote.id, quoted);
+  return quoted.quote;
+}
+
+function confirmTrade(context: ActionContext, quoteId: string): Results["confirm"] {
+  const { state, actorId, player, now } = context;
+  const pending = getEntry(state.quotes, quoteId);
+  if (!pending || pending.quote.actorId !== actorId) throw new Error("Quote does not belong to this player");
+  const original = pending.quote;
+  const market = findMarket(state, original.marketId);
+  const updated = currentQuote(context, market, original);
+  delete state.quotes[quoteId];
+
+  if (now >= original.expiresAt || pending.shareGap !== updated.shareGap
+    || original.credits !== updated.quote.credits || original.shares !== updated.quote.shares) {
+    putEntry(state.quotes, updated.quote.id, updated);
+    return { kind: "requoted", quote: updated.quote };
+  }
+
+  const position = getEntry(market.positions, actorId) ?? { shares: { YES: 0, NO: 0 }, netCredits: 0 };
+  const direction = original.trade === "buy" ? 1 : -1;
+  position.shares[original.side] += direction * original.shares;
+  market.outstanding[original.side] += direction * original.shares;
+  recordCredits(player, position, -direction * original.credits);
+  putEntry(market.positions, actorId, position);
+  return { kind: "filled", quote: original, balance: player.balance };
+}
+
+function bankrupt(context: ActionContext): Player {
+  const { state, actorId, player, config, now } = context;
+  if (player.balance >= config.bankruptcyThreshold) throw new Error("Balance is above the bankruptcy limit");
+  for (const market of Object.values(state.markets).filter(isUnsettled)) {
+    const position = getEntry(market.positions, actorId);
+    if (position && (position.shares.YES > 0 || position.shares.NO > 0)) {
+      throw new Error("Bankruptcy requires no unsettled positions");
+    }
+  }
+
+  const monthParts = easternMonth.formatToParts(now);
+  const year = monthParts.find((part) => part.type === "year")?.value;
+  const month = monthParts.find((part) => part.type === "month")?.value;
+  const period = `${year}-${month}`;
+  if (player.bankruptcyMonth && player.bankruptcyMonth >= period) {
+    throw new Error("Bankruptcy already used this month");
+  }
+  player.balance = config.bankruptcyReset;
+  player.bankruptcyMonth = period;
+  player.bankruptcyCount = integer(player.bankruptcyCount + 1, "Bankruptcy count");
+  return player;
+}
+
+function leaderboard(state: State, now: number): LeaderboardRow[] {
+  const open = Object.values(state.markets).filter((market) => status(market, now) === "open");
+  const rows = Object.entries(state.players).map(([userId, player]) => {
+    let equity = player.balance;
+    for (const market of open) {
+      const position = getEntry(market.positions, userId);
+      if (!position) continue;
+      const yes = sellProceeds(market.outstanding, "YES", position.shares.YES, market.liquidity);
+      const no = sellProceeds(market.outstanding, "NO", position.shares.NO, market.liquidity);
+      equity = integer(integer(equity + yes, "Equity") + no, "Equity");
+    }
+    return { userId, equity, bankruptcyCount: player.bankruptcyCount };
+  });
+  return rows.sort((left, right) => {
+    if (left.equity !== right.equity) return left.equity > right.equity ? -1 : 1;
+    return left.userId < right.userId ? -1 : 1;
+  });
+}
+
+function applyAction(context: ActionContext, action: Action): Results[keyof Results] {
+  const { state, player, actorId, now } = context;
+  switch (action.kind) {
+    case "create": return createMarket(context, action);
+    case "close": return closeMarket(context, findMarket(state, action.marketId));
+    case "resolve": return resolveMarket(context, findMarket(state, action.marketId), action.winner);
+    case "void": return voidMarket(context, findMarket(state, action.marketId));
+    case "quote": return quoteTrade(context, action);
+    case "confirm": return confirmTrade(context, action.quoteId);
+    case "bankrupt": return bankrupt(context);
+    case "balance": return player;
+    case "market": return view(findMarket(state, action.marketId), now);
+    case "markets": return Object.values(state.markets).map((entry) => view(entry, now));
+    case "positions": return Object.values(state.markets).flatMap((entry) => {
+      const position = getEntry(entry.positions, actorId);
+      return position ? [{ ...position, marketId: entry.id, status: status(entry, now) }] : [];
+    });
+    case "leaderboard": return leaderboard(state, now);
+    default: throw new Error("Unknown engine action");
+  }
+}
+
+const reads = new Set<Action["kind"]>(["balance", "market", "markets", "positions", "leaderboard"]);
+
+export function openEngine(options: EngineOptions) {
+  const config = settings(options);
+  const store = openStateStore(options.dataDir, options.writeState);
+  let current = store.state;
+  let closed = false;
+
+  return {
+    act<TAction extends Action>(actorId: string, action: TAction, interactionId?: string): Results[TAction["kind"]] {
+      if (closed) throw new Error("Engine is closed");
+      text(actorId, "Acting user ID");
+      if (interactionId !== undefined) {
+        text(interactionId, "Interaction ID");
+        const prior = getEntry(current.interactions, interactionId);
+        if (prior) {
+          if (prior.actorId !== actorId || prior.action !== action.kind) throw new Error("Interaction ID already used");
+          return structuredClone(prior.result) as Results[TAction["kind"]];
+        }
+      }
+
+      const now = options.now();
+      instant(now);
+      const state = structuredClone(current);
+      const { player, changed } = preparePlayer(state, actorId, now, config);
+      const result = applyAction({ state, config, actorId, player, now }, action);
+      if (interactionId !== undefined) {
+        putEntry(state.interactions, interactionId, { actorId, action: action.kind, result: structuredClone(result) });
+      }
+      if (changed || interactionId !== undefined || !reads.has(action.kind)) {
+        store.save(state);
+        current = state;
+      }
+      return structuredClone(result) as Results[TAction["kind"]];
+    },
+    [Symbol.dispose](): void {
+      store.close();
+      closed = true;
+    },
+  };
+}

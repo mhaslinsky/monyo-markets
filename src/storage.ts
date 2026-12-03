@@ -1,0 +1,89 @@
+import { randomUUID } from "node:crypto";
+import {
+  closeSync, fsyncSync, mkdirSync, openSync, readFileSync,
+  renameSync, rmSync, writeFileSync,
+} from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { tryLock } from "fs-native-extensions";
+import { emptyState, parseState } from "./state.ts";
+import type { State } from "./state.ts";
+
+export type StateWriter = (descriptor: number, contents: string) => void;
+
+function replaceFile(path: string, contents: string, write: StateWriter): void {
+  const directory = dirname(path);
+  const temporary = join(directory, `.${randomUUID()}.tmp`);
+  const file = openSync(temporary, "wx", 0o600);
+  try {
+    try {
+      write(file, contents);
+      fsyncSync(file);
+    } finally {
+      closeSync(file);
+    }
+
+    const directoryDescriptor = openSync(directory, "r");
+    try {
+      fsyncSync(directoryDescriptor);
+    } finally {
+      closeSync(directoryDescriptor);
+    }
+    renameSync(temporary, path);
+  } catch (cause) {
+    rmSync(temporary, { force: true });
+    throw cause;
+  }
+}
+
+function loadState(path: string): State {
+  let bytes: Buffer;
+  try {
+    bytes = readFileSync(path);
+  } catch (cause) {
+    if ((cause as NodeJS.ErrnoException).code === "ENOENT") return emptyState();
+    throw cause;
+  }
+  const state = parseState(bytes);
+  writeFileSync(`${path}.bak`, bytes, { mode: 0o600 });
+  return state;
+}
+
+export function openStateStore(dataDir: string, write: StateWriter = writeFileSync) {
+  const directory = resolve(dataDir);
+  mkdirSync(directory, { recursive: true });
+  const path = join(directory, "state.json");
+  const lockPath = join(directory, "state.lock");
+
+  // Keep a stable inode so concurrent starts always contend for the same OS lock.
+  const descriptor = openSync(lockPath, "a+", 0o600);
+  let state: State;
+  try {
+    if (!tryLock(descriptor)) throw new Error(`State directory already locked: ${lockPath}`);
+    try {
+      state = loadState(path);
+    } catch (cause) {
+      throw new Error(`Cannot load ${path}: ${(cause as Error).message}`, { cause });
+    }
+  } catch (cause) {
+    closeSync(descriptor);
+    throw cause;
+  }
+
+  let closed = false;
+  return {
+    state,
+    save(next: State): void {
+      if (closed) throw new Error(`State store closed: ${path}`);
+      try {
+        replaceFile(path, JSON.stringify(next), write);
+      } catch (cause) {
+        throw new Error(`Cannot save ${path}: ${(cause as Error).message}`, { cause });
+      }
+    },
+    close(): void {
+      if (closed) return;
+      closeSync(descriptor);
+      closed = true;
+    },
+  };
+}
