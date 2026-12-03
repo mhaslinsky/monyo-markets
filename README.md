@@ -31,6 +31,8 @@ docker restart monyo-markets
 
 Use the same named volume when replacing the container to keep markets and balances.
 
+A named volume needs no permission setup. Before bind-mounting a host directory at `/data`, run `sudo chown 1000:1000 <host dir>` so the container's `node` user can write to it.
+
 ## Restore from backup
 
 Stop the bot and save a copy of the current state before replacing it. The copy and the restored file stay on the named volume.
