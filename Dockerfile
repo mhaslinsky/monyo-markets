@@ -10,4 +10,4 @@ COPY src/ ./src/
 
 USER node
 VOLUME ["/data"]
-CMD ["node", "src/slack.ts"]
+CMD ["node", "--input-type=module", "--eval", "import { startSlack } from './src/slack.ts'; await startSlack(); console.log('Bolt connected in Socket Mode');"]
