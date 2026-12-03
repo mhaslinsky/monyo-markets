@@ -66,13 +66,18 @@ export function tradeModal(trade: "buy" | "sell", marketId: string, channel: str
 }
 
 export function marketPost(market: MarketView) {
-  const question = escapeSlack(market.question);
+  const sectionLimit = 3000;
+  const boundedText = (text: string, limit: number) =>
+    escapeSlack(text).slice(0, limit).replace(/&[^;]*$|[\uD800-\uDBFF]$/g, "");
   const status = market.settlement?.status === "resolved"
     ? `Resolved: ${market.settlement.winner}` : market.status === "voided" ? "Voided" : market.status;
-  const text = market.status === "voided"
-    ? `${question}\nVoided`
-    : `${question}\n${escapeSlack(market.criteria)}\nCreated by <@${market.creatorId}> · ${status}\nYES ${percent(market.priceBasisPoints.YES)} · Closes ${eastern.format(Date.parse(market.closeAt))} ET`;
-  const blocks: types.KnownBlock[] = [{ type: "section", text: { type: "mrkdwn", text, verbatim: true } }];
+  const details = market.status === "voided" ? "\nVoided"
+    : `\nCreated by <@${market.creatorId}> · ${status}\nYES ${percent(market.priceBasisPoints.YES)} · Closes ${eastern.format(Date.parse(market.closeAt))} ET`;
+  const sections = [boundedText(market.question, sectionLimit - details.length) + details];
+  if (market.status !== "voided") sections.push(boundedText(market.criteria, sectionLimit));
+  const text = sections.join("\n");
+  const blocks: types.KnownBlock[] = sections.map((section) =>
+    ({ type: "section", text: { type: "mrkdwn", text: section, verbatim: true } }));
   const elements = market.status === "open"
     ? [button("Buy", "market_buy", market.id), button("Sell", "market_sell", market.id)]
     : [];
@@ -101,7 +106,7 @@ export function marketList(
   if (first >= markets.length) return { text: "No markets." };
   const blocks: types.KnownBlock[] = [];
   for (const market of markets.slice(first, first + pageSize)) {
-    blocks.push(...marketPost(market).blocks.slice(0, 1));
+    blocks.push(...marketPost(market).blocks.filter((block) => block.type === "section"));
     const controls: types.Button[] = [];
     if (market.status === "open" && market.creatorId === actorId) {
       controls.push(button("Close", "market_close", market.id));
@@ -114,8 +119,8 @@ export function marketList(
     if (controls.length) blocks.push({ type: "actions", elements: controls });
   }
   const navigation = [];
-  if (page > 0) navigation.push(button("Previous", "market_page", String(page - 1)));
-  if (first + pageSize < markets.length) navigation.push(button("Next", "market_page", String(page + 1)));
+  if (page > 0) navigation.push(button("Previous", "market_page_prev", String(page - 1)));
+  if (first + pageSize < markets.length) navigation.push(button("Next", "market_page_next", String(page + 1)));
   if (navigation.length) blocks.push({ type: "actions", elements: navigation });
   return { text: "Markets", blocks };
 }

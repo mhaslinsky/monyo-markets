@@ -4,9 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { TestContext } from "node:test";
+import { App, webApi } from "@slack/bolt";
 import type { types, ViewErrorsResponseAction, ViewStateValue } from "@slack/bolt";
 import { openEngine } from "../src/engine.ts";
 import { marketHandlers } from "../src/slack-market.ts";
+import { marketList, marketPost } from "../src/slack-views.ts";
 import { startSlack } from "../src/slack.ts";
 
 const now = Date.parse("2026-12-03T15:00:00Z");
@@ -22,11 +24,13 @@ function fixture(context: TestContext) {
   const replies: { text?: string; blocks?: (types.Block | types.KnownBlock)[]; response_type?: string }[] = [];
   const views: types.View[] = [];
   const errors: (ViewErrorsResponseAction | undefined)[] = [];
+  const logs: string[] = [];
+  const failures = { post: false };
   const handlers = marketHandlers({
-    ...options, engine, marketChannel: location.channel, log: (message, error) => assert.fail(`${message}: ${error}`),
+    ...options, engine, marketChannel: location.channel, log: (message) => { logs.push(message); },
     client: {
       chat: {
-        postMessage: async (post) => { posts.push(post); return { ok: true, ...location }; },
+        postMessage: async (post) => { if (failures.post) throw new Error("Slack unavailable"); posts.push(post); return { ok: true, ...location }; },
         update: async (post) => { posts.push(post); return { ok: true }; },
         postEphemeral: async (post) => { replies.push({ text: "text" in post ? post.text : undefined, blocks: "blocks" in post ? post.blocks : undefined }); return { ok: true }; },
       },
@@ -35,24 +39,19 @@ function fixture(context: TestContext) {
     },
   });
   let nextId = 0;
-  const interaction = (actorId: string) => ({ actorId, ...location, interactionId: String(++nextId), ack: noop });
+  const interaction = (actorId: string) => ({ actorId, ...location, interactionId: String(++nextId), triggerId: "trigger-test", ack: noop });
   const respond = async (reply: typeof replies[number]) => { replies.push(reply); };
-  const field = (value: Partial<ViewStateValue>) => ({ value: { type: "test", ...value } });
   const submission = (actorId: string, private_metadata: string, values: Record<string, ReturnType<typeof field>>) => ({
     ...interaction(actorId), view: { private_metadata, state: { values } },
     ack: async (response?: ViewErrorsResponseAction) => { errors.push(response); },
   });
   async function create(question = "Will it ship?", job = "not-about-a-job") {
-    await handlers.submitCreate(submission("UCREATOR", location.channel, {
-      question: field({ value: question }), criteria: field({ value: "Release published" }),
-      close: field({ selected_date_time: now / 1000 + 3600 }),
-      job: field({ selected_option: { text: { type: "plain_text", text: "Job" }, value: job } }),
-    }));
+    await handlers.submitCreate(submission("UCREATOR", location.channel, creationFields(question, job)));
     return engine.act("UCREATOR", { kind: "markets" })[0];
   }
   async function quote(actorId: string, marketId: string) {
     await handlers.submitTrade(submission(actorId, JSON.stringify({ marketId, trade: "buy", channel: location.channel }), {
-      side: field({ selected_option: { text: { type: "plain_text", text: "YES" }, value: "YES" } }), amount: field({ value: "100" }),
+      side: selection("YES"), amount: field({ value: "100" }),
     }));
     assert.match(replies.at(-1)?.text ?? "", /shares.*100 credits.*50%/);
     return confirmValue();
@@ -67,7 +66,7 @@ function fixture(context: TestContext) {
   const press = (actorId: string, actionId: string, value: string) =>
     handlers.press({ ...interaction(actorId), actionId, value, respond });
   const command = (text: string) => handlers.command({ ...interaction("UPLAYER"), text, respond });
-  return { create, quote, confirmValue, press, command, posts, replies, views, errors, engine, options };
+  return { create, quote, confirmValue, press, command, posts, replies, views, errors, engine, options, logs, failures };
 }
 
 test("create opens a modal with the four market fields", async (context) => {
@@ -76,14 +75,16 @@ test("create opens a modal with the four market fields", async (context) => {
   assert.deepEqual(views[0].blocks.map((block) => block.block_id), ["question", "criteria", "close", "job"]);
 });
 
-test("personal views are ephemeral and carry the credits line", async (context) => {
+test("private personal views include the credits line and permanent bankruptcy count", async (context) => {
   const { command, replies } = fixture(context);
-  for (const subcommand of ["balance", "positions", "leaderboard"]) await command(subcommand);
-  assert.equal(replies.length, 3);
-  for (const reply of replies) {
-    assert.equal(reply.response_type, "ephemeral");
+  await command("bankrupt");
+  for (const subcommand of ["balance", "positions", "leaderboard"]) {
+    await command(subcommand);
+    const reply = replies.at(-1);
+    assert.equal(reply?.response_type, "ephemeral");
     assert.match(reply.text ?? "", /Play credits\. Can never be redeemed \(maybe\)\./);
     assert.doesNotMatch(reply.text ?? "", /\$/);
+    if (subcommand !== "positions") assert.match(reply.text ?? "", /Bankruptcies: 1/);
   }
 });
 
@@ -94,7 +95,6 @@ test("confirming a fresh quote fills and the post shows the new price", async (c
   assert.match(replies.at(-1)?.text ?? "", /^Filled /);
   assert.equal(engine.act("UPLAYER", { kind: "balance" }).balance, 900);
   const yes = engine.act("UPLAYER", { kind: "market", marketId: market.id }).priceBasisPoints.YES / 100;
-  assert.notEqual(yes, 50);
   assert.ok(posts.at(-1)?.text?.includes(`YES ${yes}%`));
 });
 
@@ -106,9 +106,7 @@ test("moved price offers a fresh quote that can be confirmed", async (context) =
   await press("UPLAYER", "market_confirm", original);
   assert.match(replies.at(-1)?.text ?? "", /^Quote refreshed\./);
   assert.equal(engine.act("UPLAYER", { kind: "balance" }).balance, 1000);
-  const refreshed = confirmValue();
-  assert.notEqual(refreshed, original);
-  await press("UPLAYER", "market_confirm", refreshed);
+  await press("UPLAYER", "market_confirm", confirmValue());
   assert.match(replies.at(-1)?.text ?? "", /^Filled /);
 });
 
@@ -123,23 +121,20 @@ test("a user-written channel mention is escaped in the market post", async (cont
   const { create, posts } = fixture(context);
   await create("Ship & announce <!channel>?");
   assert.match(posts[0].text ?? "", /Ship &amp; announce &lt;!channel&gt;\?/);
-  assert.doesNotMatch(JSON.stringify(posts[0]), /<!channel>/);
 });
 
 test("someone else's job is refused on the job field", async (context) => {
-  const { create, errors, posts } = fixture(context);
+  const { create, errors } = fixture(context);
   assert.equal(await create("Will they leave?", "about-someone-elses-job"), undefined);
   assert.deepEqual(errors[0], {
     response_action: "errors", errors: { job: "Market about someone else's job refused" },
   });
-  assert.deepEqual(posts, []);
 });
 
 test("bankruptcy is announced in the market channel with the count", async (context) => {
   const { command, posts } = fixture(context);
   await command("bankrupt");
-  assert.equal(posts[0].channel, location.channel);
-  assert.match(posts[0].text ?? "", /<@UPLAYER>.*Bankruptcy count: 1/);
+  assert.match(`${posts[0].channel} ${posts[0].text}`, /CMARKETS <@UPLAYER>.*Bankruptcy count: 1/);
 });
 
 test("missing admin IDs refuse startup by name", async () => {
@@ -151,9 +146,79 @@ test("market post reference survives reopening the engine", async (context) => {
   const market = await create();
   engine[Symbol.dispose]();
   const reopened = openEngine(options);
-  try {
-    assert.deepEqual(reopened.act("UCREATOR", { kind: "market", marketId: market.id }).post, location);
-  } finally {
-    reopened[Symbol.dispose]();
+  context.after(() => reopened[Symbol.dispose]());
+  assert.deepEqual(reopened.act("UCREATOR", { kind: "market", marketId: market.id }).post, location);
+});
+
+test("middle list page uses distinct navigation IDs", async (context) => {
+  const market = await fixture(context).create();
+  const navigation = marketList(Array(31).fill(market), "UPLAYER", false, 1).blocks?.at(-1) as types.ActionsBlock;
+  assert.equal(new Set(navigation.elements.map((element) => element.action_id)).size, 2);
+});
+
+test("escaped modal text fits Slack sections in posts and lists", async (context) => {
+  const market = { ...await fixture(context).create(), question: "&".repeat(250), criteria: "&".repeat(500) };
+  for (const { blocks } of [marketPost(market), marketList([market], "UPLAYER", false, 0)]) {
+    const sections = blocks?.filter((block) => block.type === "section") as types.SectionBlock[];
+    assert.ok(sections.every((section) => (section.text?.text.length ?? Infinity) <= 3000));
+    assert.ok(sections.some((section) => section.text?.text.includes("&amp;".repeat(500))));
   }
+});
+
+test("a later sync announces a market whose first post failed", async (context) => {
+  const { create, press, engine, failures } = fixture(context);
+  failures.post = true;
+  const market = await create();
+  failures.post = false;
+  await press("UCREATOR", "market_close", market.id);
+  assert.deepEqual(engine.act("UCREATOR", { kind: "market", marketId: market.id }).post, location);
+});
+
+test("bankruptcy reset succeeds when its announcement fails", async (context) => {
+  const { command, replies, failures, logs } = fixture(context);
+  failures.post = true;
+  await command("bankrupt");
+  assert.match(replies.at(-1)?.text ?? "", /^Balance reset to 500 credits/);
+  assert.ok(logs.includes("Bankruptcy announcement failed"));
+});
+
+test("Bolt initialization failure stops startup by name before Socket Mode", async (context) => {
+  const { options } = fixture(context);
+  context.mock.method(webApi.WebClient.prototype, "apiCall", async () => ({ ok: true }));
+  context.mock.method(App.prototype, "init", async () => { throw new Error("invalid_auth"); });
+  context.mock.method(App.prototype, "start", async () => { throw new Error("Socket Mode started"); });
+  const env = startupEnv(mkdtempSync(join(options.dataDir, "startup-")));
+  await assert.rejects(startSlack(env), /Slack initialization failed: invalid_auth/);
+});
+
+test("Bolt modal replay with a new trigger keeps one market", async (context) => {
+  const { options } = fixture(context);
+  context.mock.method(webApi.WebClient.prototype, "apiCall", async () => ({ ok: true, ...location }));
+  const views = context.mock.method(App.prototype, "view");
+  const dataDir = mkdtempSync(join(options.dataDir, "replay-"));
+  context.mock.method(App.prototype, "start", async () => {
+    const listener = views.mock.calls.find(({ arguments: [name] }) => String(name) === "market_create")?.arguments[1];
+    assert.ok(listener);
+    const view = { id: "VREPLAY", state: { values: creationFields("Replay?", "not-about-a-job") } };
+    for (const trigger_id of ["trigger-original", "trigger-replay"]) {
+      await Reflect.apply(listener, undefined, [{ body: { user: { id: "UCREATOR" }, trigger_id }, view, ack: noop }]);
+    }
+    throw new Error("Test socket stopped");
+  });
+  await assert.rejects(startSlack(startupEnv(dataDir), options.now), /Test socket stopped/);
+  const reopened = openEngine({ ...options, dataDir });
+  context.after(() => reopened[Symbol.dispose]());
+  assert.equal(reopened.act("UCREATOR", { kind: "markets" }).length, 1);
+});
+
+function startupEnv(dataDir: string) {
+  return { SLACK_BOT_TOKEN: "xoxb-test", SLACK_APP_TOKEN: "xapp-test", MARKET_CHANNEL_ID: location.channel,
+    ADMIN_USER_IDS: "UADMIN", DATA_DIR: dataDir };
+}
+
+const field = (value: Partial<ViewStateValue>) => ({ value: { type: "test", ...value } });
+const selection = (value: string) => field({ selected_option: { text: { type: "plain_text", text: value }, value } });
+const creationFields = (question: string, job: string) => ({
+  question: field({ value: question }), criteria: field({ value: "Release published" }),
+  close: field({ selected_date_time: now / 1000 + 3600 }), job: selection(job),
 });

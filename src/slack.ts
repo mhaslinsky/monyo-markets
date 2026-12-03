@@ -28,7 +28,7 @@ export function slackConfig(env: NodeJS.ProcessEnv) {
 
 export async function startSlack(env = process.env, now = Date.now) {
   const config = slackConfig(env);
-  const app = new App({ token: config.token, appToken: config.appToken, socketMode: true });
+  const app = new App({ token: config.token, appToken: config.appToken, socketMode: true, deferInitialization: true });
   const engine = openEngine({ dataDir: config.dataDir, adminIds: config.adminIds, now });
   const handlers = marketHandlers({
     ...config, engine, client: app.client, log: (message, error) => console.error(message, error),
@@ -37,18 +37,22 @@ export async function startSlack(env = process.env, now = Date.now) {
     actorId: command.user_id, channel: command.channel_id, text: command.text,
     interactionId: command.trigger_id, ack, respond,
   }));
-  app.action<BlockButtonAction>(/^market_(buy|sell|confirm|report|page|close|void|resolve_yes|resolve_no)$/,
+  app.action<BlockButtonAction>(/^market_(buy|sell|confirm|report|page_prev|page_next|close|void|resolve_yes|resolve_no)$/,
     ({ body, action, ack, respond }) => handlers.press({
       actorId: body.user.id, channel: body.channel?.id ?? config.marketChannel, actionId: action.action_id,
-      interactionId: body.trigger_id, value: action.value ?? "", ack, respond,
+      interactionId: `${body.user.id}:${action.action_ts}`, triggerId: body.trigger_id, value: action.value ?? "", ack, respond,
     }));
   app.view<ViewSubmitAction>("market_create", ({ body, view, ack }) => handlers.submitCreate({
-    actorId: body.user.id, interactionId: body.trigger_id, view, ack,
+    actorId: body.user.id, interactionId: view.id, view, ack,
   }));
   app.view<ViewSubmitAction>("market_trade", ({ body, view, ack }) => handlers.submitTrade({
-    actorId: body.user.id, interactionId: body.trigger_id, view, ack,
+    actorId: body.user.id, interactionId: view.id, view, ack,
   }));
   try {
+    await app.init().catch((cause: unknown) => {
+      const detail = cause instanceof Error ? cause.message : String(cause);
+      throw new Error(`Slack initialization failed: ${detail}`, { cause });
+    });
     await app.start();
   } catch (error) {
     engine[Symbol.dispose]();

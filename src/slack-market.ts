@@ -42,7 +42,7 @@ function createField(error: string): string {
 export function marketHandlers({ engine, client, marketChannel, adminIds, log }: Options) {
   const postUpdates = new Map<string, Promise<void>>();
 
-  async function syncPost(actorId: string, marketId: string, announce = false): Promise<void> {
+  async function syncPost(actorId: string, marketId: string, channel?: string): Promise<void> {
     const previous = postUpdates.get(marketId);
     const { promise, resolve } = Promise.withResolvers<void>();
     postUpdates.set(marketId, promise);
@@ -55,12 +55,15 @@ export function marketHandlers({ engine, client, marketChannel, adminIds, log }:
         } catch (error) {
           log("Market post update failed", error);
         }
-      } else if (announce) {
-        const { channel, ts } = await client.chat.postMessage({ channel: marketChannel, ...marketPost(market) });
-        if (!channel || !ts) throw new Error("Slack did not return a market post reference");
-        engine.act(actorId, { kind: "post", marketId, channel, ts });
       } else {
-        log("Market post reference missing", marketId);
+        try {
+          const post = await client.chat.postMessage({ channel: marketChannel, ...marketPost(market) });
+          if (!post.channel || !post.ts) throw new Error("Slack did not return a market post reference");
+          engine.act(actorId, { kind: "post", marketId, channel: post.channel, ts: post.ts });
+        } catch (error) {
+          log("Market announcement failed", error);
+          if (channel) await ephemeral(actorId, channel, { text: "Market created. Announcement failed." });
+        }
       }
     } finally {
       resolve();
@@ -74,8 +77,10 @@ export function marketHandlers({ engine, client, marketChannel, adminIds, log }:
 
   function personal(actorId: string, subcommand: string): string | undefined {
     switch (subcommand) {
-      case "balance":
-        return `Balance: ${engine.act(actorId, { kind: "balance" }).balance} credits`;
+      case "balance": {
+        const player = engine.act(actorId, { kind: "balance" });
+        return `Balance: ${player.balance} credits · Bankruptcies: ${player.bankruptcyCount}`;
+      }
       case "positions": {
         const markets = new Map(engine.act(actorId, { kind: "markets" }).map((market) => [market.id, market]));
         return engine.act(actorId, { kind: "positions" }).map((position) =>
@@ -84,7 +89,7 @@ export function marketHandlers({ engine, client, marketChannel, adminIds, log }:
       }
       case "leaderboard":
         return engine.act(actorId, { kind: "leaderboard" }).map((row) =>
-          `<@${row.userId}> · ${row.equity} credits`
+          `<@${row.userId}> · ${row.equity} credits · Bankruptcies: ${row.bankruptcyCount}`
         ).join("\n") || "No players.";
     }
   }
@@ -108,9 +113,13 @@ export function marketHandlers({ engine, client, marketChannel, adminIds, log }:
       }
       if (subcommand === "bankrupt") {
         const player = engine.act(actorId, { kind: "bankrupt" }, interactionId);
-        await client.chat.postMessage({
-          channel: marketChannel, text: `<@${actorId}> reset their balance. Bankruptcy count: ${player.bankruptcyCount}.`,
-        });
+        try {
+          await client.chat.postMessage({
+            channel: marketChannel, text: `<@${actorId}> reset their balance. Bankruptcy count: ${player.bankruptcyCount}.`,
+          });
+        } catch (error) {
+          log("Bankruptcy announcement failed", error);
+        }
         await respond({ response_type: "ephemeral", text: `Balance reset to ${player.balance} credits.` });
         return;
       }
@@ -141,12 +150,7 @@ export function marketHandlers({ engine, client, marketChannel, adminIds, log }:
       return;
     }
     await ack();
-    try {
-      await syncPost(actorId, market.id, true);
-    } catch (error) {
-      log("Market announcement failed", error);
-      await ephemeral(actorId, view.private_metadata, { text: "Market created. Announcement failed." });
-    }
+    await syncPost(actorId, market.id, view.private_metadata);
   }
 
   async function submitTrade({ actorId, interactionId, view, ack }: Submission) {
@@ -188,8 +192,8 @@ export function marketHandlers({ engine, client, marketChannel, adminIds, log }:
     return results.every((result) => result.status === "fulfilled") ? "Reported." : "Report delivery incomplete.";
   }
 
-  async function press(input: Interaction & { actionId: string; value: string; ack: () => Promise<void>; respond: Respond }) {
-    const { actorId, interactionId, channel, actionId, value, ack, respond } = input;
+  async function press(input: Interaction & { actionId: string; value: string; triggerId: string; ack: () => Promise<void>; respond: Respond }) {
+    const { actorId, interactionId, channel, actionId, value, ack, respond, triggerId } = input;
     const reply = (content: Reply) => respond({ response_type: "ephemeral", replace_original: false, ...content });
     await ack();
     try {
@@ -197,7 +201,7 @@ export function marketHandlers({ engine, client, marketChannel, adminIds, log }:
         case "market_buy":
         case "market_sell":
           await client.views.open({
-            trigger_id: interactionId, view: tradeModal(actionId === "market_buy" ? "buy" : "sell", value, channel),
+            trigger_id: triggerId, view: tradeModal(actionId === "market_buy" ? "buy" : "sell", value, channel),
           });
           return;
         case "market_confirm": {
@@ -217,7 +221,8 @@ export function marketHandlers({ engine, client, marketChannel, adminIds, log }:
         case "market_report":
           await reply({ text: await report(actorId, value) });
           return;
-        case "market_page":
+        case "market_page_prev":
+        case "market_page_next":
           await reply(list(actorId, Number(value)));
           return;
       }
