@@ -4,7 +4,7 @@
 
 ## 2. Slack layer
 
-- [ ] 2.1 Build the Bolt Socket Mode app on top of the engine: `/market` and its subcommands, the create modal with field errors, market posts re-rendered from state, buy and sell quotes with confirm, the Report button, bankruptcy announcements, escaping of user text, input length caps, and startup configuration checks; tests for every slack-interface scenario using a fake Slack client (depends on: 1.1) (complexity: standard) (gate: mutation)
+- [x] 2.1 Build the Bolt Socket Mode app on top of the engine: `/market` and its subcommands, the create modal with field errors, market posts re-rendered from state, buy and sell quotes with confirm, the Report button, bankruptcy announcements, escaping of user text, input length caps, and startup configuration checks; tests for every slack-interface scenario using a fake Slack client (depends on: 1.1) (complexity: standard) (gate: mutation) Done: mhaslinsky/monyo-markets#4, merged 34d67d4. Mutation testing dropped by operator decision.
 
 ## 3. Deployment and smoke run
 

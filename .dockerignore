@@ -1,0 +1,9 @@
+**
+!package.json
+!package-lock.json
+!src/
+!src/*.ts
+**/.env*
+**/state.json*
+**/data/
+**/node_modules/
