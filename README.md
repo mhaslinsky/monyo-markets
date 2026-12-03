@@ -10,6 +10,8 @@ Play credits. Can never be redeemed (maybe).
 2. In **Basic Information**, generate an app-level token with the `connections:write` scope.
 3. In **Install App**, install the app to the workspace and copy the bot token. Invite the bot to the channel where you want it to post markets.
 
+Only members of the market channel can play; admins always can. Add or remove players by inviting them to that channel or removing them from it. If you change the app's scopes, reinstall it from **Install App**.
+
 Create a private `.env` file in Docker env-file format (`NAME=value`, one per line):
 
 | Variable | Value |
