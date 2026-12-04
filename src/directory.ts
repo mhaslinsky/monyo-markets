@@ -49,11 +49,12 @@ export function publishDirectory({
           throw new Error("Slack did not return channel members");
         }
         for (const member of page.members) memberIds.add(member);
-        cursor = page.response_metadata?.next_cursor;
-        if (cursor) {
-          if (typeof cursor !== "string" || cursors.has(cursor)) throw new Error("Invalid Slack directory cursor");
-          cursors.add(cursor);
+        const nextCursor: unknown = page.response_metadata?.next_cursor;
+        if (nextCursor !== undefined) {
+          if (typeof nextCursor !== "string" || cursors.has(nextCursor)) throw new Error("Invalid Slack directory cursor");
+          cursors.add(nextCursor);
         }
+        cursor = nextCursor;
       } while (cursor);
       replaceFile(path, JSON.stringify({
         version: 1, updatedAt, channel: marketChannel, memberIds: [...memberIds],

@@ -9,16 +9,15 @@ const slackIssuer = "https://slack.com";
 type SlackConfig = { clientId: string; clientSecret: string; teamId: string; redirectUri: string };
 
 export function parseCookies(header = "") {
-  const cookies = new Map<string, string>();
-  if (header === "") return cookies;
+  const cookies = new Map<string, string | undefined>();
   for (const pair of header.split(";")) {
-    const match = /^([!#$%&'*+.^_`|~\w-]+)=(.*)$/.exec(pair.trim());
-    if (!match) throw new Error("Malformed cookie");
-    const [, name, rawValue] = match;
+    const [rawName, ...parts] = pair.trim().split("=");
+    const name = rawName.trim();
+    if (name !== STATE_COOKIE && name !== SESSION_COOKIE) continue;
+    const rawValue = parts.join("=");
     const value = rawValue.replace(/^"(.*)"$/, "$1");
-    if (/[^\x21\x23-\x2b\x2d-\x3a\x3c-\x5b\x5d-\x7e]/.test(value)) throw new Error("Malformed cookie");
-    if (cookies.has(name) && (name === STATE_COOKIE || name === SESSION_COOKIE)) throw new Error("Duplicate auth cookie");
-    cookies.set(name, value);
+    const invalid = cookies.has(name) || name !== rawName || /[^\x21\x23-\x2b\x2d-\x3a\x3c-\x5b\x5d-\x7e]/.test(value);
+    cookies.set(name, invalid || !value ? undefined : value);
   }
   return cookies;
 }

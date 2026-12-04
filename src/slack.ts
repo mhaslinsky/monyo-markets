@@ -60,15 +60,34 @@ export async function startSlack(env = process.env, now = Date.now, monotonicNow
     actorId: body.user.id, interactionId: view.id, view, ack,
   }));
   let directory: ReturnType<typeof publishDirectory> | undefined;
-  const stop = () => {
-    process.off("SIGINT", stop);
-    process.off("SIGTERM", stop);
-    directory?.stop();
-    void app.stop().catch((error: unknown) => {
+  let stopping = false;
+  async function stop() {
+    if (stopping) return;
+    stopping = true;
+    function disposeAndExit(code?: number) {
+      try {
+        engine[Symbol.dispose]();
+      } catch (error) {
+        console.error("Engine shutdown failed", error);
+        code = 1;
+      }
+      process.exit(code);
+    }
+    const fallback = setTimeout(() => {
+      console.error("Slack shutdown timed out");
+      disposeAndExit(1);
+    }, 5000);
+    try {
+      directory?.stop();
+      await app.stop();
+    } catch (error) {
       console.error("Slack shutdown failed", error);
       process.exitCode = 1;
-    }).finally(() => engine[Symbol.dispose]());
-  };
+    } finally {
+      clearTimeout(fallback);
+      disposeAndExit();
+    }
+  }
   try {
     await app.init().catch((cause: unknown) => {
       const detail = cause instanceof Error ? cause.message : String(cause);
@@ -85,8 +104,8 @@ export async function startSlack(env = process.env, now = Date.now, monotonicNow
     });
     await directory.initial;
     await app.start();
-    process.once("SIGINT", stop);
-    process.once("SIGTERM", stop);
+    process.on("SIGINT", stop);
+    process.on("SIGTERM", stop);
   } catch (error) {
     directory?.stop();
     engine[Symbol.dispose]();

@@ -1,5 +1,5 @@
 import { createServer } from "node:http";
-import type { IncomingMessage, OutgoingHttpHeaders } from "node:http";
+import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from "node:http";
 import { isIP } from "node:net";
 import { join } from "node:path";
 import { exchangeSlackCode, parseCookies, SESSION_COOKIE, siteCookies, slackUser, STATE_COOKIE } from "./site-auth.ts";
@@ -12,6 +12,7 @@ const SESSION_ONLY = new Set(["/auth/logout", "/refused"]);
 const CHANNEL_REQUIRED = "You need to be in #monyo-markets to see this.";
 const DIRECTORY_UNAVAILABLE = "Couldn't check channel membership. Try again.";
 const SIGN_IN_FAILED = "Couldn't sign in with Slack.";
+const CALLBACK_PATH = "/auth/callback";
 const HEADERS = {
   "Cache-Control": "private, no-store",
   "Content-Security-Policy": "default-src 'none'; style-src 'self'; img-src 'self' https://*.slack-edge.com https://secure.gravatar.com; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
@@ -41,7 +42,7 @@ export function siteConfig(env: NodeJS.ProcessEnv) {
     marketChannel: required("MARKET_CHANNEL_ID"),
     slack: {
       clientId: required("SLACK_CLIENT_ID"), clientSecret: required("SLACK_CLIENT_SECRET"),
-      teamId: required("SLACK_TEAM_ID"), redirectUri: `${origin}/auth/callback`,
+      teamId: required("SLACK_TEAM_ID"), redirectUri: origin + CALLBACK_PATH,
     },
   };
 }
@@ -51,7 +52,7 @@ type SiteRequest = Pick<IncomingMessage, "headers" | "method" | "url"> & {
 };
 type Reply = { status: number; body: string; headers: OutgoingHttpHeaders };
 type RouteInput = {
-  request: SiteRequest; url: URL; cookies: Map<string, string>; userId?: string;
+  request: SiteRequest; url: URL; cookies: ReturnType<typeof parseCookies>; userId?: string;
 };
 
 function reply(status: number, body = "", headers: OutgoingHttpHeaders = {}): Reply {
@@ -62,8 +63,13 @@ function view(status: number, content: ReturnType<typeof html>) {
   return reply(status, page("Monyo Markets", content), { "Content-Type": "text/html; charset=utf-8" });
 }
 
-function refusal(status: number, message: string, signedIn: boolean) {
-  return view(status, html`<p>${message}</p>${signedIn ? SIGN_OUT : ""}`);
+function refusal(status: number, message: string, signedIn: boolean, retry = false) {
+  const retryLink = retry ? html`<p><a href="/auth/start">Try again</a></p>` : "";
+  return view(status, html`<p>${message}</p>${retryLink}${signedIn ? SIGN_OUT : ""}`);
+}
+
+function callbackParam(value: string | null, limit: number): value is string {
+  return value !== null && value.length <= limit && /^[\x21-\x7e]+$/.test(value);
 }
 
 function navigation(headers: SiteRequest["headers"]) {
@@ -85,7 +91,7 @@ function authThrottle(now: () => number) {
     const connectingIp = headers["cf-connecting-ip"];
     const client = typeof connectingIp === "string" && isIP(connectingIp) ? connectingIp : socket?.remoteAddress ?? "";
     const count = requests.get(client);
-    if (count === 10 || (count === undefined && requests.size >= 4096)) return false;
+    if (count === 30 || (count === undefined && requests.size >= 4096)) return false;
     requests.set(client, (count ?? 0) + 1);
     return true;
   };
@@ -113,7 +119,7 @@ export function createSiteHandler(config: ReturnType<typeof siteConfig>, {
     try {
       const directory = readDirectory();
       const age = now() - directory.updatedAt;
-      if (directory.channel === config.marketChannel && age <= 180_000 && age >= -30_000) {
+      if (directory.channel === config.marketChannel && age <= 180_000 && age >= 0) {
         return userId && directory.members.has(userId) ? 200 : 403;
       }
     } catch {
@@ -122,38 +128,33 @@ export function createSiteHandler(config: ReturnType<typeof siteConfig>, {
     return 503;
   }
 
-  function membershipRefusal(status: number, signedIn: boolean) {
-    return refusal(status, status === 403 ? CHANNEL_REQUIRED : DIRECTORY_UNAVAILABLE, signedIn);
+  function membershipRefusal(status: number, signedIn: boolean, retry = false) {
+    return refusal(status, status === 403 ? CHANNEL_REQUIRED : DIRECTORY_UNAVAILABLE, signedIn, retry);
   }
 
   async function callback({ url, cookies, userId: sessionUser }: RouteInput) {
-    if (url.searchParams.has("error")) return refusal(400, SIGN_IN_FAILED, false);
     const code = url.searchParams.get("code");
-    const nonce = auth.nonce(cookies.get(STATE_COOKIE), url.searchParams.get("state"));
-    if (!nonce || !code) return refusal(400, SIGN_IN_FAILED, false);
-    if (exchanges >= 4) return refusal(429, "Too many sign-in requests. Try again.", false);
+    const state = url.searchParams.get("state");
+    if (url.searchParams.has("error") || !callbackParam(code, 2048) || !callbackParam(state, 128)) return reply(400);
+    const nonce = auth.nonce(cookies.get(STATE_COOKIE), state);
+    if (!nonce) return reply(400);
+    if (exchanges >= 4) return reply(429);
 
     exchanges++;
     let token: string;
     try {
       token = await exchangeSlackCode(fetchToken, config.slack, code);
     } catch {
-      const failed = refusal(502, SIGN_IN_FAILED, false);
-      failed.headers["Set-Cookie"] = auth.clearState();
-      return failed;
+      return reply(502, "", { "Set-Cookie": auth.clearState() });
     } finally {
       exchanges--;
     }
     const userId = slackUser(token, config.slack, nonce, now());
     const clearState = auth.clearState();
-    if (!userId) {
-      const failed = refusal(400, SIGN_IN_FAILED, false);
-      failed.headers["Set-Cookie"] = clearState;
-      return failed;
-    }
+    if (!userId) return reply(400, "", { "Set-Cookie": clearState });
     const status = membership(userId);
     if (status !== 200) {
-      const denied = membershipRefusal(status, status === 503 && sessionUser !== undefined);
+      const denied = membershipRefusal(status, status === 503 && sessionUser !== undefined, true);
       denied.headers["Set-Cookie"] = status === 403 ? [clearState, auth.clearSession()] : clearState;
       return denied;
     }
@@ -170,7 +171,7 @@ export function createSiteHandler(config: ReturnType<typeof siteConfig>, {
       const start = auth.start(config.slack);
       return reply(302, "", { Location: start.url, "Set-Cookie": start.cookie });
     } }],
-    ["/auth/callback", { method: "GET", handle: callback }],
+    [CALLBACK_PATH, { method: "GET", handle: callback }],
     ["/auth/logout", { method: "POST", handle: ({ request }) => {
       const { headers } = request;
       if (headers.origin !== config.origin) return reply(403);
@@ -185,17 +186,13 @@ export function createSiteHandler(config: ReturnType<typeof siteConfig>, {
     } }],
   ]);
 
-  async function dispatch(request: SiteRequest, url: URL): Promise<Reply> {
+  async function dispatch(request: SiteRequest, url: URL, rejectExpectation: boolean): Promise<Reply> {
     const path = url.pathname;
     if (path !== "/healthz" && request.headers.host?.toLowerCase() !== config.host.toLowerCase()) return reply(400);
+    if (rejectExpectation) return reply(417);
     if (path.startsWith("/auth/") && !allowAuth(request)) return reply(429);
 
-    let cookies: Map<string, string>;
-    try {
-      cookies = parseCookies(request.headers.cookie);
-    } catch {
-      return reply(400);
-    }
+    const cookies = parseCookies(request.headers.cookie);
     const userId = auth.user(cookies.get(SESSION_COOKIE));
     if (!PUBLIC.has(path)) {
       if (!userId) {
@@ -214,7 +211,7 @@ export function createSiteHandler(config: ReturnType<typeof siteConfig>, {
     return route.handle({ request, url, cookies, userId });
   }
 
-  return async (request: SiteRequest) => {
+  return async (request: SiteRequest, rejectExpectation = false) => {
     let path = "-";
     let url: URL | undefined;
     try {
@@ -227,15 +224,22 @@ export function createSiteHandler(config: ReturnType<typeof siteConfig>, {
     let response = reply(400);
     if (url) {
       try {
-        response = await dispatch(request, url);
+        response = await dispatch(request, url, rejectExpectation);
       } catch {
         response = reply(500);
       }
     }
+    const isCallback = path === CALLBACK_PATH;
+    if (isCallback && response.status >= 400 && !response.body) {
+      const message = response.status === 429 ? "Too many sign-in requests." : SIGN_IN_FAILED;
+      const failure = refusal(response.status, message, false, true);
+      response = { ...failure, headers: { ...failure.headers, ...response.headers } };
+    }
     log(`${request.method ?? "-"} ${path} ${response.status}`);
     response.headers = {
-      ...HEADERS, "Referrer-Policy": path === "/auth/callback" ? "no-referrer" : "same-origin",
+      ...HEADERS, "Referrer-Policy": isCallback ? "no-referrer" : "same-origin",
       ...response.headers,
+      ...(rejectExpectation ? { Connection: "close" } : {}),
     };
     return response;
   };
@@ -244,10 +248,13 @@ export function createSiteHandler(config: ReturnType<typeof siteConfig>, {
 export function startSite(env = process.env) {
   const config = siteConfig(env);
   const handle = createSiteHandler(config);
-  return createServer(async (request, response) => {
-    const result = await handle(request);
+  async function send(request: IncomingMessage, response: ServerResponse, rejectExpectation = false) {
+    const result = await handle(request, rejectExpectation);
     response.writeHead(result.status, result.headers).end(result.body);
-  }).listen(config.port, "0.0.0.0");
+  }
+  const unsupported = (request: IncomingMessage, response: ServerResponse) => send(request, response, true);
+  return createServer(send).on("checkExpectation", unsupported).on("checkContinue", unsupported)
+    .on("clientError", (_error, socket) => socket.destroy()).listen(config.port, "0.0.0.0");
 }
 
 if (import.meta.main) startSite();
