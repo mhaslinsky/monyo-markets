@@ -21,6 +21,7 @@ const filters = [
 ] as const;
 
 type Markup = ReturnType<typeof html>;
+type MarketErrorLogger = (marketId: string, error: unknown) => void;
 type Profiles = ReadonlyMap<string, SiteProfile>;
 type LobbyMarket = {
   market: MarketView;
@@ -39,11 +40,11 @@ function marketTitle({ id, question }: MarketView) {
   return valid ? html`<a href="/markets/${id}">${question}</a>` : html`${question}`;
 }
 
-function renderMarket(render: () => Markup): Markup | undefined {
+function renderMarket(id: string, logError: MarketErrorLogger, render: () => Markup): Markup | undefined {
   try {
     return render();
-  } catch {
-    console.error("Lobby market render failed");
+  } catch (error) {
+    logError(id, error);
   }
 }
 
@@ -182,7 +183,7 @@ function marketOdds(entry: LobbyMarket, large = false) {
 function card(entry: LobbyMarket, viewer: string, profiles: Profiles, holding: Holding | undefined, now: number, workspaceUrl: string) {
   const { market, status, created } = entry;
   const isNew = now >= created && now - created < 48 * HOUR;
-  const shares = Object.values(market.outstanding).reduce((total, count) => total + count, 0);
+  const shares = (market.choices ?? ["YES", "NO"]).reduce((total, label) => total + market.outstanding[label], 0);
   const split = market.choices ? `${market.choices.length} choices`
     : shares > 0 ? `${Math.round(100 * market.outstanding.YES / shares)}% on YES` : "";
   const excluded = market.excludedIds.map((id) => profiles.get(id)?.name ?? id);
@@ -269,17 +270,29 @@ const promos = html`<div class="promos" aria-label="Credits">
   </div>
 </div>`;
 
-export function renderLobby(state: State, viewer: string, profiles: Profiles, now: number, workspaceUrl: string): string {
+export function renderLobby(
+  state: State, viewer: string, profiles: Profiles, now: number, workspaceUrl: string,
+  logError: MarketErrorLogger = (id, error) => console.error("Lobby market render failed", id, error),
+): string {
   const holdings = new Map(positions(state, viewer, now).map((holding) => [holding.marketId, holding]));
-  const cards = lobbyMarkets(state, now).flatMap((entry) => {
-    const markup = renderMarket(() => card(entry, viewer, profiles, holdings.get(entry.market.id), now, workspaceUrl));
+  const candidates = lobbyMarkets(state, now);
+  const cards = candidates.flatMap((entry) => {
+    const id = entry.market.id;
+    const markup = renderMarket(id, logError, () => card(entry, viewer, profiles, holdings.get(id), now, workspaceUrl));
     return markup ? [{ entry, markup }] : [];
   });
   const entries = cards.map(({ entry }) => entry);
   const open = entries.filter((entry) => entry.status !== "locked");
   const next = open.reduce<LobbyMarket | undefined>((earliest, entry) =>
     !earliest || entry.remaining < earliest.remaining ? entry : earliest, undefined);
-  const featured = next && renderMarket(() => feature(next, viewer, profiles, holdings.get(next.market.id), workspaceUrl));
+  const featured = next && renderMarket(next.market.id, logError,
+    () => feature(next, viewer, profiles, holdings.get(next.market.id), workspaceUrl));
+  const dropped = candidates.length - cards.length;
+  const heroFailed = next && !featured;
+  const notice = dropped
+    ? heroFailed ? "Some market content couldn't be shown."
+      : `${dropped} ${dropped === 1 ? "market" : "markets"} couldn't be shown.`
+    : heroFailed ? "Featured market couldn't be shown." : "";
   const locked = entries.length - open.length;
   const counts = { all: entries.length, live: open.length, soon: open.filter((entry) => entry.status === "soon").length, locked };
   const balance = number.format(getEntry(state.players, viewer)?.balance ?? 1000);
@@ -304,7 +317,8 @@ export function renderLobby(state: State, viewer: string, profiles: Profiles, no
       <section class="lobby" aria-labelledby="lobby-heading">
         <div class="sec-head">
           <div><h1 class="h1" id="lobby-heading">Markets</h1>
-            <p class="sub"><span class="live-dot"></span>${open.length} live · ${locked} awaiting result</p></div>
+            <p class="sub"><span class="live-dot"></span>${open.length} live · ${locked} awaiting result</p>
+            ${notice ? html`<p class="sub">${notice}</p>` : empty}</div>
           <div class="chips" role="radiogroup" aria-label="Filter markets">
             ${append(filters.map(([name, label]) => html`<label class="chip ${name === "soon" ? "chip-soon" : ""}">
               <input type="radio" name="market-filter" id="filter-${name}" ${name === "all" ? html`checked` : empty}>

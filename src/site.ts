@@ -129,6 +129,7 @@ function requestUrl(target: string | undefined, origin: string) {
 
 export function createSiteHandler(config: ReturnType<typeof siteConfig>, {
   now = Date.now, fetchToken = fetch, log = console.log, logSnapshotError = console.error,
+  logMarketError = (id: string, error: unknown) => console.error("Lobby market render failed", id, error),
 } = {}) {
   const readState = snapshotReader(join(config.dataDir, "state.json"), parseState,
     () => logSnapshotError("state.json reload failed"));
@@ -232,7 +233,7 @@ export function createSiteHandler(config: ReturnType<typeof siteConfig>, {
         const state = readState();
         if (path === "/") {
           if (request.method !== "GET") return reply(405, "", { Allow: "GET" });
-          return reply(200, renderLobby(state, userId, access.directory.profiles, now(), config.slackWorkspaceUrl),
+          return reply(200, renderLobby(state, userId, access.directory.profiles, now(), config.slackWorkspaceUrl, logMarketError),
             { "Content-Type": "text/html; charset=utf-8" });
         }
       }

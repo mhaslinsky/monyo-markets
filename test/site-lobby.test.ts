@@ -145,3 +145,21 @@ test("zero-price outcomes show a dash and excluded viewers can only open Slack",
   assert.doesNotMatch(body, /Infinity|Bet in Slack/);
   assert.match(body, /Open in Slack<\/a>/);
 });
+
+test("a card render failure leaves other cards and a visible notice", () => {
+  const fault = new Error("Creator profile lookup failed");
+  const profiles = new Map([["UBROKEN", { get name(): string { throw fault; }, image: null }]]);
+  const errors: [string, unknown][] = [];
+  const survivor = market("survivor");
+  const broken = market("broken", { creatorId: "UBROKEN" });
+  const body = renderLobby({ ...emptyState(), markets: { survivor, broken } }, "U02", profiles, now, workspaceUrl,
+    (id, error) => errors.push([id, error]));
+  assert.deepEqual([...body.matchAll(/<h3 class="mkt-q">([^<]+)/g)].map((match) => match[1]), ["survivor"]);
+  assert.match(body, />1 market couldn&#39;t be shown\.<\/p>/);
+  assert.deepEqual(errors, [["broken", fault]]);
+});
+
+test("extra outstanding fields do not change share totals or the YES split", () => {
+  const body = render([market("extra-shares", { outstanding: { YES: 7, NO: 3, extra: 20 } })]);
+  assert.match(body, /<b>10<\/b> shares in play<span class="mkt-split"><i> · <\/i>70% on YES/);
+});
