@@ -43,7 +43,7 @@ export function marketTitle({ id, question }: MarketView) {
   return isMarketId(id) ? html`<a href="/markets/${id}">${question}</a>` : html`${question}`;
 }
 
-function renderMarket(id: string, logError: MarketErrorLogger, render: () => Markup): Markup | undefined {
+export function renderMarket(id: string, logError: MarketErrorLogger, render: () => Markup): Markup | undefined {
   try {
     return render();
   } catch (error) {

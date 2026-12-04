@@ -280,10 +280,13 @@ test("results are reached through membership and show the signed-in viewer's out
   const winner = await site.signIn();
   site.claims["https://slack.com/user_id"] = "U456";
   const loser = await site.signIn();
-  for (const [cookie, outcome] of [[winner, /You won<\/span><b>\+8/], [loser, /You lost on 10 NO<\/span><b>-4/]] as const) {
+  const win = /You won<\/span><b>\+8<\/b>/;
+  const loss = /You lost<\/span><b>4<\/b>/;
+  for (const [cookie, own, other] of [[winner, win, loss], [loser, loss, win]] as const) {
     const response = await site.request("/results", { cookie });
     assert.equal(response.status, 200);
-    assert.match(response.body, outcome);
+    assert.match(response.body, own);
+    assert.doesNotMatch(response.body, other);
   }
   site.directory(["U123"]);
   assert.equal((await site.request("/results", { cookie: loser })).status, 403);

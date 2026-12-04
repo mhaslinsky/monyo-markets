@@ -75,3 +75,20 @@ test("a malformed stored market cannot hide valid results", () => {
   assert.match(body, /Some results couldn't be shown/);
   assert.match(render([]), /No results yet/);
 });
+
+
+test("a net loss is shown without attributing it to shares held at settlement", () => {
+  const body = render([market("net loss", { outstanding: { YES: 1, NO: 0 },
+    positions: { U02: { shares: { YES: 1, NO: 0 }, netCredits: -1 } } })]);
+  assert.match(body, /You lost<\/span><b>1<\/b>/);
+});
+
+test("a card render fault is logged and leaves the other results visible", () => {
+  const fault = new Error("Creator profile lookup failed");
+  const profiles = new Map([["UBROKEN", { get name(): string { throw fault; }, image: null }]]);
+  const errors: [string, unknown][] = [];
+  const markets = { broken: market("broken", { creatorId: "UBROKEN" }), safe: market("safe") };
+  const body = renderResults({ ...emptyState(), markets }, "U02", profiles, now, (id, error) => errors.push([id, error]));
+  assert.deepEqual([errors, [...body.matchAll(/class="res-q">([^<]+)/g)].map((match) => match[1])],
+    [[["broken", fault]], ["safe"]]);
+});

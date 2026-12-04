@@ -8,7 +8,7 @@ import { positions, view } from "./views.ts";
 
 type Markup = ReturnType<typeof html>;
 type Profiles = ReadonlyMap<string, SiteProfile>;
-type ViewerResult = { kind: "win" | "loss" | "even" | "void" | "none"; net: number; shares: string };
+type ViewerResult = { kind: "win" | "loss" | "even" | "void" | "none"; net: number };
 type Odds = { label: string; price: number; color: string };
 type Result = {
   market: MarketView;
@@ -37,15 +37,13 @@ function timestamp(value: string | undefined) {
   return Number.isFinite(parsed) ? parsed : -Infinity;
 }
 
-function viewerResult(state: State, raw: Market, labels: string[], viewer: string, now: number): ViewerResult {
+function viewerResult(state: State, raw: Market, viewer: string, now: number): ViewerResult {
   const holding = positions({ ...state, markets: { [raw.id]: raw } }, viewer, now)[0];
-  if (!holding) return { kind: "none", net: 0, shares: "" };
-  if (raw.settlement?.status === "voided") return { kind: "void", net: 0, shares: "" };
+  if (!holding) return { kind: "none", net: 0 };
+  if (raw.settlement?.status === "voided") return { kind: "void", net: 0 };
   const net = holding.netCredits;
   if (!Number.isSafeInteger(net)) throw new Error("Invalid viewer credits");
-  const shares = labels.filter((label) => holding.shares[label] > 0)
-    .map((label) => `${number.format(holding.shares[label])} ${label}`).join(" + ");
-  return { kind: net > 0 ? "win" : net < 0 ? "loss" : "even", net, shares };
+  return { kind: net > 0 ? "win" : net < 0 ? "loss" : "even", net };
 }
 
 function resultFor(state: State, raw: Market, market: MarketView, viewer: string, now: number): Result {
@@ -67,16 +65,17 @@ function resultFor(state: State, raw: Market, market: MarketView, viewer: string
   return {
     market, settledAt: timestamp(settlement.settledAt), kind: winner ? market.choices ? "choice" : "bin" : "void",
     odds, winner, favorite: favoriteOutcome(market, [...odds].sort((left, right) => right.price - left.price)), paid,
-    viewer: viewerResult(state, raw, labels, viewer, now),
+    viewer: viewerResult(state, raw, viewer, now),
   };
 }
 
-function renderViewer({ kind, net, shares }: ViewerResult) {
+function renderViewer({ kind, net }: ViewerResult) {
   if (kind === "void") return html`<div class="you-res you-void"><span>${refund}Your trades were reversed</span></div>`;
   if (kind === "none") return html`<div class="you-res you-void">You didn’t trade</div>`;
   if (kind === "even") return html`<div class="you-res you-void">You broke even</div>`;
-  const label = shares ? `You lost on ${shares}` : "You lost";
-  return html`<div class="you-res you-${kind}"><span>${kind === "win" ? html`${icon("results")}You won` : label}</span><b>${signed.format(net)}</b></div>`;
+  const label = kind === "win" ? html`${icon("results")}You won` : html`You lost`;
+  const amount = kind === "win" ? signed.format(net) : number.format(-net);
+  return html`<div class="you-res you-${kind}"><span>${label}</span><b>${amount}</b></div>`;
 }
 
 function renderOdds({ market, odds, winner }: Result) {
