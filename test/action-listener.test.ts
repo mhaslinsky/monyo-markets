@@ -1,0 +1,194 @@
+import assert from "node:assert/strict";
+import { createHmac, hkdfSync, randomUUID } from "node:crypto";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { openEngine } from "../src/engine.ts";
+import { parseState } from "../src/state.ts";
+import { UnconfirmedSaveError } from "../src/storage.ts";
+import { channelMembership } from "../src/membership.ts";
+
+test("balance leaves new and allowance-due players untouched", (context) => {
+  const dataDir = mkdtempSync(join(tmpdir(), "monyo-balance-"));
+  const path = join(dataDir, "state.json");
+  let now = Date.parse("2026-04-01");
+  const engine = openEngine({ dataDir, now: () => now, adminIds: [], allowancePeriod: "monthly" });
+  context.after(() => { engine[Symbol.dispose](); rmSync(dataDir, { recursive: true, force: true }); });
+  assert.deepEqual(engine.readBalance("UALICE"), { player: null, revision: 0 });
+  assert.equal(existsSync(path), false);
+  const { balance } = engine.act("UALICE", { kind: "balance" });
+  const before = readFileSync(path);
+  for (const revision of [null, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+    assert.throws(() => parseState(Buffer.from(JSON.stringify({ ...JSON.parse(before.toString()), revision }))));
+  }
+  now = Date.parse("2026-05-01");
+  assert.deepEqual(engine.readBalance("UNEW"), { player: null, revision: 1 });
+  assert.equal(engine.readBalance("UALICE").player?.balance, balance);
+  assert.equal(engine.readBalance("UALICE").revision, 1);
+  assert.deepEqual(readFileSync(path), before);
+});
+
+test("website membership caches late success and retries after an abort", async (context) => {
+  const { startActionListener } = await import("../src/action-listener.ts");
+  let time = 0;
+  let lookups = 0;
+  let refreshSignal: AbortSignal | undefined;
+  const timers = new Map<number, () => void>();
+  const started = Promise.withResolvers<void>();
+  const late = Promise.withResolvers<{ ok: true; members: string[] }>();
+  const membership = channelMembership({
+    conversations: { members: async () => ({ ok: true, members: ["UMEMBER"] }) },
+    websiteConversations: (signal) => ({ members: async () => {
+      refreshSignal = signal;
+      if (++lookups === 1) { started.resolve(); return late.promise; }
+      if (lookups === 2) return new Promise<never>((_resolve, reject) =>
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
+      return { ok: true, members: ["UMEMBER"] };
+    } }),
+    marketChannel: "CHANNEL", isAdmin: (actorId) => actorId === "UADMIN", monotonicNow: () => time,
+    schedule: (expire, delay) => { timers.set(delay, expire); return undefined; }, log: () => {},
+  });
+  await membership.verify();
+  time = 59_999;
+  assert.equal(await membership.checkMember("UADMIN"), "absent");
+  assert.equal(await membership.checkMember("UMEMBER"), "member");
+  time = 60_000;
+  const secret = "test".repeat(8);
+  const key = Buffer.from(hkdfSync("sha256", secret, "", "monyo action channel v1", 32));
+  const listener = await startActionListener({ secret, port: 0 }, {
+    startedAt: 0, now: () => time, checkMember: membership.checkMember,
+    readBalance: () => ({ player: null, revision: 0 }),
+  });
+  context.after(() => listener[Symbol.asyncDispose]());
+  const address = listener.address();
+  assert(address && typeof address === "object");
+  const { port } = address;
+  function probe() {
+    const body = JSON.stringify({ kind: "balance", actorId: "UMEMBER", at: time, requestId: randomUUID() });
+    return fetch(`http://127.0.0.1:${port}/action`, {
+      method: "POST", body, headers: { "content-type": "application/json",
+        "x-action-signature": createHmac("sha256", key).update("v1\nPOST\n/action\n").update(body).digest("hex") },
+    });
+  }
+  const first = probe();
+  await started.promise;
+  time += 2000;
+  timers.get(2000)?.();
+  assert.equal((await first).status, 503);
+  const probes = ["UMEMBER", "UMEMBER", "UADMIN"].map(membership.checkMember);
+  assert.equal(lookups, 1);
+  assert.deepEqual(await Promise.all(probes), ["unavailable", "unavailable", "unavailable"]);
+  time++;
+  late.resolve({ ok: true, members: ["UMEMBER"] });
+  assert.equal((await probe()).status, 200);
+  assert.equal(lookups, 1);
+  time = 120_000;
+  const stalled = membership.checkMember("UMEMBER");
+  time += 2000;
+  timers.get(2000)?.();
+  assert.equal(await stalled, "unavailable");
+  time += 8000;
+  const aborted = new Promise<void>((resolve) => refreshSignal?.addEventListener("abort", () => resolve(), { once: true }));
+  timers.get(10_000)?.();
+  await aborted;
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(await membership.checkMember("UMEMBER"), "member");
+  assert.equal(lookups, 3);
+});
+
+test("HTTP authenticates before decoding and claims each id once", async (context) => {
+  const { actionConfig, startActionListener } = await import("../src/action-listener.ts");
+  const secret = "test".repeat(8);
+  assert.equal(actionConfig({}), undefined);
+  assert.throws(() => actionConfig({ ACTION_SECRET: secret }));
+  assert.throws(() => actionConfig({ ACTION_SECRET: "short", ACTION_PORT: "8081" }));
+  assert.deepEqual(actionConfig({ ACTION_SECRET: ` ${secret} `, ACTION_PORT: " 8081 " }), { secret, port: 8081 });
+  assert.throws(() => actionConfig({ ACTION_SECRET: ` ${secret}`, SESSION_SECRET: `${secret} `, ACTION_PORT: "8081" }));
+  let now = 100_000;
+  let membership: "member" | "absent" | "unavailable" = "member";
+  let holdMembership: (() => Promise<void>) | undefined;
+  let error: Error | undefined;
+  const listener = await startActionListener({ secret, port: 0 }, {
+    now: () => now, startedAt: now - 1,
+    checkMember: async () => { await holdMembership?.(); return membership; },
+    readBalance: () => {
+      if (error) throw error;
+      return { player: null, revision: 3 };
+    },
+  });
+  context.after(() => listener[Symbol.asyncDispose]());
+  const address = listener.address();
+  assert(address && typeof address === "object");
+  const key = Buffer.from(hkdfSync("sha256", secret, "", "monyo action channel v1", 32));
+  const send = (body: string, prefix = "v1\nPOST\n/action\n", contentType = "application/json", signedBody = body) => fetch(`http://127.0.0.1:${address.port}/action`, {
+    method: "POST", body, headers: {
+      "content-type": contentType,
+      "x-action-signature": createHmac("sha256", key).update(prefix).update(signedBody).digest("hex"),
+    },
+  });
+  assert.equal((await send("{}", undefined, "text/plain")).status, 415);
+  assert.equal((await send(" ".repeat(1025))).status, 413);
+  for (const prefix of ["v2\nPOST\n/action\n", "v1\nGET\n/action\n", "v1\nPOST\n/other\n"]) {
+    assert.equal((await send("{", prefix)).status, 401);
+  }
+  assert.equal((await send("{")).status, 400);
+  assert.equal((await send(JSON.stringify({ kind: "post", actorId: "UALICE", at: now, requestId: randomUUID() }))).status, 400);
+  const action = (at = now, actorId = "UALICE") => JSON.stringify({ kind: "balance", actorId, at, requestId: randomUUID() });
+  assert.equal((await send(action(now + 2998))).status, 401);
+  assert.equal((await send(action(now + 3001))).status, 401);
+  assert.equal((await send(action(now + 0.5))).status, 400);
+  assert.equal((await send(action(now + 3000))).status, 200);
+  now += 40_000;
+  assert.equal((await send(action(now - 30_001))).status, 401);
+  assert.equal((await send(action(now - 30_000))).status, 200);
+  const body = action();
+  assert.equal((await send(`${body} `, undefined, undefined, body)).status, 401);
+  const firstCheck = Promise.withResolvers<void>();
+  const secondCheck = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  let arrivals = 0;
+  holdMembership = () => {
+    (++arrivals === 1 ? firstCheck : secondCheck).resolve();
+    return release.promise;
+  };
+  const first = send(body);
+  await firstCheck.promise;
+  const second = send(body);
+  try { await Promise.race([second, secondCheck.promise]); } finally { release.resolve(); }
+  const replies = await Promise.all([first, second]);
+  holdMembership = undefined;
+  assert.deepEqual(replies.map((reply) => reply.status).sort(), [200, 409]);
+  assert.equal(arrivals, 1);
+  assert.deepEqual(await replies.find((reply) => reply.ok)?.json(), { kind: "ok", player: null, revision: 3 });
+  membership = "absent";
+  assert.equal((await send(action())).status, 403);
+  membership = "unavailable";
+  assert.equal((await send(action())).status, 503);
+  membership = "member";
+  error = new Error("private detail");
+  assert.deepEqual(await (await send(action())).json(), { kind: "failed" });
+  error = new UnconfirmedSaveError("private path");
+  assert.deepEqual(await (await send(action())).json(), { kind: "outcome-unknown" });
+  error = undefined;
+  assert.equal((await send(action())).status, 200);
+  const throttled = action();
+  const reply = await send(throttled);
+  assert.equal(reply.status, 429);
+  assert.equal(reply.headers.get("retry-after"), "1");
+  now += 1000;
+  assert.equal((await send(throttled)).status, 200);
+  now += 40_000;
+  const oldest = action(now + 3000, "U0");
+  for (let index = 0; index < 2000; index++) {
+    if (index > 0 && index % 60 === 0) now += 1000;
+    const actor = `U${index % 10}`;
+    assert.equal((await send(index === 0 ? oldest : action(now + 3000, actor))).status, 200);
+    if (index === 59) assert.equal((await send(action(now, "UGLOBAL"))).status, 429);
+  }
+  assert.equal((await send(action(now, "UCACHE"))).status, 429);
+  assert.equal((await send(oldest)).status, 409);
+  const log = context.mock.method(console, "error", () => {});
+  listener.emit("error", new Error("fixture listener error"));
+  assert.equal(log.mock.callCount(), 1);
+});

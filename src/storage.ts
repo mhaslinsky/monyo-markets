@@ -8,6 +8,8 @@ import { tryLock } from "fs-native-extensions";
 import { emptyState, parseState } from "./state.ts";
 import type { State } from "./state.ts";
 
+export class UnconfirmedSaveError extends Error {}
+
 export type StateWriter = (descriptor: number, contents: string) => void;
 
 export function replaceFile(path: string, contents: string, write: StateWriter, markDiverged: () => void): void {
@@ -75,7 +77,7 @@ export function openStateStore(dataDir: string, write: StateWriter = writeFileSy
   let status: "open" | "closed" | "diverged" = "open";
   function assertAvailable(): void {
     if (status === "closed") throw new Error("Engine is closed");
-    if (status === "diverged") throw new Error(`Restart required: cannot confirm save of ${path}`);
+    if (status === "diverged") throw new UnconfirmedSaveError(`Restart required: cannot confirm save of ${path}`);
   }
 
   return {
@@ -83,10 +85,14 @@ export function openStateStore(dataDir: string, write: StateWriter = writeFileSy
     assertAvailable,
     save(next: State): void {
       assertAvailable();
+      let SaveError: typeof UnconfirmedSaveError = Error;
       try {
-        replaceFile(path, JSON.stringify(next), write, () => { status = "diverged"; });
+        replaceFile(path, JSON.stringify(next), write, () => {
+          status = "diverged";
+          SaveError = UnconfirmedSaveError;
+        });
       } catch (cause) {
-        throw new Error(`Cannot save ${path}: ${(cause as Error).message}`, { cause });
+        throw new SaveError(`Cannot save ${path}: ${(cause as Error).message}`, { cause });
       }
     },
     close(): void {
