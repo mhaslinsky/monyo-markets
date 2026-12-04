@@ -6,7 +6,7 @@ import { document, html } from "../src/site-html.ts";
 import { renderLobby } from "../src/site-lobby.ts";
 import { emptyState, parseState } from "../src/state.ts";
 import { STYLESHEET } from "../src/site-lobby-style.ts";
-import { THEME_STYLES, themeStyles } from "../src/site-theme-style.ts";
+import { SNOW_TILE_HEIGHT_VH, THEME_STYLES, themeStyles } from "../src/site-theme-style.ts";
 import { themes } from "../src/site-themes.ts";
 
 const activeAt = async (date: string, override?: string) =>
@@ -70,12 +70,15 @@ test("both snow themes emit three shadow layers with light and dark colors", () 
   assert.match(THEME_STYLES, /@media \(prefers-color-scheme:dark\)\{[^{}]*\{color:#fff\}/);
 });
 
-test("snow CSS is deterministic, asset-free and under 64 KB raw and 16 KB gzipped", () => {
+test("snow CSS is deterministic, asset-free, within budget and loops over one tile", () => {
   const css = themeStyles(snowThemes);
   assert.equal(themeStyles(snowThemes), css);
   assert.doesNotMatch(css, /url\(/i);
   assert.ok(Buffer.byteLength(css) < 64_000);
   assert.ok(gzipSync(css).length < 16_000);
+  const endpoints = css.match(/from\{transform:translate3d\(0,(-?\d+)vh,0\)\}[^]*?to\{transform:translate3d\(0,(-?\d+)vh,0\)\}/);
+  assert.ok(endpoints, "Expected zero sway at both ends of the snowfall loop");
+  assert.equal(Number(endpoints[2]) - Number(endpoints[1]), SNOW_TILE_HEIGHT_VH);
 });
 
 test("reduced motion hides the theme effect and non-snow decoration CSS matches the base", () => {

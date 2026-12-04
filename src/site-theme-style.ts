@@ -29,18 +29,20 @@ type SnowLayer = {
 
 const christmasSnow: readonly SnowLayer[] = [
   { seed: 381, count: 276, spread: [0, .5], blur: 0, opacity: .6, duration: 58, delay: 17, sway: ".9vw" },
-  { seed: 694, count: 194, spread: [.75, 1.5], blur: .4, opacity: .8, duration: 36, delay: 24, sway: "-1.8vw" },
+  { seed: 694, count: 194, spread: [.75, 1.5], blur: 0, opacity: .8, duration: 36, delay: 24, sway: "-1.8vw" },
   { seed: 947, count: 90, spread: [1.75, 3.25], blur: 3, opacity: .95, duration: 20, delay: 8, sway: "2.9vw" },
 ];
 
 const winterSnow: readonly SnowLayer[] = [
   { seed: 128, count: 166, spread: [0, .3], blur: 0, opacity: .6, duration: 62, delay: 23, sway: "-.7vw" },
-  { seed: 532, count: 116, spread: [.75, 1.2], blur: .4, opacity: .8, duration: 38, delay: 30, sway: "1.5vw" },
+  { seed: 532, count: 116, spread: [.75, 1.2], blur: 0, opacity: .8, duration: 38, delay: 30, sway: "1.5vw" },
   { seed: 768, count: 54, spread: [1.75, 2.55], blur: 2.5, opacity: .95, duration: 22, delay: 12, sway: "-2.2vw" },
 ];
 
 const snowLayerSuffixes = ["::before", "::after", ">.snow-layer"];
-const snowTileHeight = 200;
+export const SNOW_TILE_HEIGHT_VH = 200;
+// Allow 3vh beyond the visible range for shadow spread and blur.
+const snowShadowLimitVh = 153;
 
 function snowShadows({ seed, count, spread, blur }: SnowLayer): string {
   let state = seed;
@@ -50,12 +52,14 @@ function snowShadows({ seed, count, spread, blur }: SnowLayer): string {
   };
   const shadows = Array.from({ length: count }, (_, index) => {
     const left = (Math.floor(random() * 1060) - 30) / 10;
-    const top = Math.floor((index + random()) * snowTileHeight * 10 / count);
+    const top = Math.floor((index + random()) * SNOW_TILE_HEIGHT_VH * 10 / count);
     const radius = Math.round((spread[0] + random() * (spread[1] - spread[0])) * 20) / 20;
     const shape = `${blur}px ${radius}px`;
-    return `${left}vw ${top / 10}vh ${shape},${left}vw ${(top - snowTileHeight * 10) / 10}vh ${shape}`;
+    return [top, top - SNOW_TILE_HEIGHT_VH * 10]
+      .filter((offset) => Math.abs(offset) <= snowShadowLimitVh * 10)
+      .map((offset) => `${left}vw ${offset / 10}vh ${shape}`);
   });
-  return shadows.join(",");
+  return shadows.flat().join(",");
 }
 
 function snowStyles(containers: readonly string[], layers: readonly SnowLayer[]): string {
@@ -77,9 +81,11 @@ ${group}{contain:strict;color:#6f86a3}
 @media (prefers-color-scheme:dark){
   ${group}{color:#fff}
 }
+@media (max-width:600px){
+  ${group}::before{display:none}
+}
 ${snowLayerSuffixes.map((suffix) => `${group}${suffix}`).join(",")}{
   content:"";position:absolute;top:0;left:0;width:1.5px;height:1.5px;border-radius:50%;
-  will-change:transform;
 }
 @keyframes theme-snowfall{
   from{transform:translate3d(0,-50vh,0)}
