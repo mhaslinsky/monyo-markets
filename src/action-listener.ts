@@ -26,9 +26,11 @@ type Services = {
 };
 
 export function actionConfig(env: NodeJS.ProcessEnv): Config | undefined {
-  const { ACTION_SECRET: secret, ACTION_PORT: port, SESSION_SECRET: sessionSecret } = env;
+  const secret = env.ACTION_SECRET?.trim();
+  const port = env.ACTION_PORT?.trim();
+  const sessionSecret = env.SESSION_SECRET?.trim();
   if (secret === undefined && port === undefined) return;
-  if (!secret || Buffer.byteLength(secret) < 32 || secret === sessionSecret?.trim()) {
+  if (!secret || Buffer.byteLength(secret) < 32 || secret === sessionSecret) {
     throw new Error("ACTION_SECRET must be at least 32 bytes and distinct from SESSION_SECRET");
   }
   if (!port || !/^\d{1,5}$/.test(port) || Number(port) < 1 || Number(port) > 65_535) {

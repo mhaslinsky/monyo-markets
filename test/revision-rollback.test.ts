@@ -22,12 +22,13 @@ test("67d35c4 loads the new state and preserves revision on save", async (contex
   const { parseState: parsePriorState } = await import(pathToFileURL(join(directory, "state.ts")).href);
   const options = { dataDir: directory, now: () => Date.parse("2026-04-01") };
   const path = join(directory, "state.json");
-  const newer = openEngine(options);
+  const newer = openEngine({ ...options, adminIds: ["UADMIN"] });
   try { newer.act("UALICE", { kind: "balance" }); } finally { newer[Symbol.dispose](); }
-  assert.equal(parsePriorState(readFileSync(path)).revision, 1);
+  assert.equal(parsePriorState(readFileSync(path)).revision, 2);
   const prior = openPriorEngine(options);
   try { prior.act("UBOB", { kind: "balance" }); } finally { prior[Symbol.dispose](); }
   const saved = parsePriorState(readFileSync(path));
   assert.ok(saved.players.UBOB);
-  assert.equal(saved.revision, 1);
+  assert.equal(saved.revision, 2);
+  assert.deepEqual(saved.admins, ["UADMIN"]);
 });

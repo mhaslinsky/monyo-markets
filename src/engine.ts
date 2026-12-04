@@ -397,13 +397,16 @@ export function openEngine(options: EngineOptions) {
   const config = settings(options);
   const store = openStateStore(options.dataDir, options.writeState);
   let current = store.state;
+  function save(next: State) {
+    next.revision = integer((current.revision ?? 0) + 1, "State revision", 1);
+    store.save(next);
+    current = next;
+  }
   try {
     if (!current.admins?.length && options.adminIds?.length) {
       const admins = [...new Set(options.adminIds)];
       if (!isAdminIds(admins)) throw new Error("Invalid admin IDs");
-      const seeded = { ...current, admins };
-      store.save(seeded);
-      current = seeded;
+      save({ ...current, admins });
     }
   } catch (error) {
     store.close();
@@ -474,9 +477,7 @@ export function openEngine(options: EngineOptions) {
         putEntry(state.interactions, interactionId, { actorId, action: actionKind, result: structuredClone(result) });
       }
       if (changed || recordInteraction || !reads.has(actionKind)) {
-        state.revision = integer((state.revision ?? 0) + 1, "State revision", 1);
-        store.save(state);
-        current = state;
+        save(state);
       }
       return structuredClone(result) as Results[TAction["kind"]];
     },

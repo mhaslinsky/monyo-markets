@@ -29,24 +29,30 @@ test("balance leaves new and allowance-due players untouched", (context) => {
   assert.deepEqual(readFileSync(path), before);
 });
 
-test("website membership includes admins and expires at 60 seconds", async () => {
+test("website membership includes admins and shares a stalled refresh after expiry", async () => {
   let time = 0;
-  let available = true;
+  let lookups = 0;
+  let expire: (() => void) | undefined;
   const membership = channelMembership({
     conversations: { members: async () => {
-      if (!available) throw new Error("fixture offline");
+      if (++lookups > 1) return new Promise<never>(() => {});
       return { ok: true, members: ["UMEMBER"] };
     } },
-    marketChannel: "CHANNEL", adminIds: ["UADMIN"], monotonicNow: () => time,
-    schedule: setTimeout, log: () => {},
+    marketChannel: "CHANNEL", isAdmin: (actorId) => actorId === "UADMIN", monotonicNow: () => time,
+    schedule: (deadline) => { expire = deadline; return undefined; }, log: () => {},
   });
   await membership.verify();
-  available = false;
   time = 59_999;
   assert.equal(await membership.checkMember("UADMIN"), "absent");
   assert.equal(await membership.checkMember("UMEMBER"), "member");
   time = 60_000;
-  assert.equal(await membership.checkMember("UMEMBER"), "unavailable");
+  const refresh = membership.checkMember("UMEMBER");
+  assert(expire);
+  expire();
+  assert.equal(await refresh, "unavailable");
+  const probes = ["UMEMBER", "UMEMBER", "UADMIN"].map(membership.checkMember);
+  assert.equal(lookups, 2);
+  assert.deepEqual(await Promise.all(probes), ["unavailable", "unavailable", "unavailable"]);
 });
 
 test("HTTP authenticates before decoding and claims each id once", async (context) => {
@@ -55,12 +61,15 @@ test("HTTP authenticates before decoding and claims each id once", async (contex
   assert.equal(actionConfig({}), undefined);
   assert.throws(() => actionConfig({ ACTION_SECRET: secret }));
   assert.throws(() => actionConfig({ ACTION_SECRET: "short", ACTION_PORT: "8081" }));
-  assert.throws(() => actionConfig({ ACTION_SECRET: secret, SESSION_SECRET: secret, ACTION_PORT: "8081" }));
+  assert.deepEqual(actionConfig({ ACTION_SECRET: ` ${secret} `, ACTION_PORT: " 8081 " }), { secret, port: 8081 });
+  assert.throws(() => actionConfig({ ACTION_SECRET: ` ${secret}`, SESSION_SECRET: `${secret} `, ACTION_PORT: "8081" }));
   let now = 100_000;
   let membership: "member" | "absent" | "unavailable" = "member";
+  let holdMembership: (() => Promise<void>) | undefined;
   let error: Error | undefined;
   const listener = await startActionListener({ secret, port: 0 }, {
-    now: () => now, startedAt: now - 1, checkMember: async () => membership,
+    now: () => now, startedAt: now - 1,
+    checkMember: async () => { await holdMembership?.(); return membership; },
     readBalance: () => {
       if (error) throw error;
       return { player: null, revision: 3 };
@@ -92,8 +101,22 @@ test("HTTP authenticates before decoding and claims each id once", async (contex
   assert.equal((await send(action(now - 30_001))).status, 401);
   assert.equal((await send(action(now - 30_000))).status, 200);
   const body = action();
-  const replies = await Promise.all([send(body), send(body)]);
+  const firstCheck = Promise.withResolvers<void>();
+  const secondCheck = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  let arrivals = 0;
+  holdMembership = () => {
+    (++arrivals === 1 ? firstCheck : secondCheck).resolve();
+    return release.promise;
+  };
+  const first = send(body);
+  await firstCheck.promise;
+  const second = send(body);
+  try { await Promise.race([second, secondCheck.promise]); } finally { release.resolve(); }
+  const replies = await Promise.all([first, second]);
+  holdMembership = undefined;
   assert.deepEqual(replies.map((reply) => reply.status).sort(), [200, 409]);
+  assert.equal(arrivals, 1);
   assert.deepEqual(await replies.find((reply) => reply.ok)?.json(), { kind: "ok", player: null, revision: 3 });
   membership = "absent";
   assert.equal((await send(action())).status, 403);

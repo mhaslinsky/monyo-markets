@@ -35,7 +35,7 @@ export function channelMembership({ conversations, marketChannel, isAdmin, monot
     return cache && monotonicNow() < cache.expiresAt ? cache.members : undefined;
   }
 
-  async function members(deadlineMs: number) {
+  async function members(deadlineMs: number, lookup = readMembers) {
     const startedAt = monotonicNow();
     const expiresAt = startedAt + CACHE_MS;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -43,7 +43,7 @@ export function channelMembership({ conversations, marketChannel, isAdmin, monot
       const deadline = new Promise<never>((_resolve, reject) => {
         timer = schedule(() => reject(new Error("Slack channel membership deadline exceeded")), deadlineMs);
       });
-      const members = await Promise.race([readMembers(), deadline]);
+      const members = await Promise.race([lookup(), deadline]);
       if (monotonicNow() >= startedAt + deadlineMs) throw new Error("Slack channel membership deadline exceeded");
       if (!cache || expiresAt >= cache.expiresAt) cache = { members, expiresAt };
       return members;
@@ -79,12 +79,11 @@ export function channelMembership({ conversations, marketChannel, isAdmin, monot
 
   async function refresh() {
     try {
-      return await members(INTERACTION_DEADLINE_MS);
+      return await members(INTERACTION_DEADLINE_MS, () =>
+        readMembers().finally(() => { pendingCheck = undefined; }));
     } catch (error) {
       log("Slack channel membership read failed", error);
       throw error;
-    } finally {
-      pendingCheck = undefined;
     }
   }
 
