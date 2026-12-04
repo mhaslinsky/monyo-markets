@@ -85,6 +85,7 @@ Deploy the bot first. Omit both variables to keep the listener off.
 | Variable | Value |
 | --- | --- |
 | `ACTION_PORT` | Private listener port, for example `8081` |
+| `ACTION_HOST` | Site only. Bot name on the action network. Defaults to `monyo-smoke`. |
 | `ACTION_SECRET` | Shared bot and site secret of at least 32 bytes. Generate it separately from `SESSION_SECRET`. |
 
 Create an internal network for the bot and site only. Recreate the bot with the same data volume and its own egress network. Attach the site after the bot starts, then deploy the site client. Keep the tunnel on `monyo-site-net` with the site. The bot uses only `monyo-bot-egress` and `monyo-action-net`.
@@ -101,7 +102,7 @@ docker start monyo-markets
 docker network connect monyo-action-net monyo-site
 ```
 
-Reconnect any replacement site container to `monyo-action-net`. The site sends `POST http://monyo-markets:8081/action` with `Content-Type: application/json`. The body has exactly `kind: "balance"`, `actorId` (Slack user ID), `requestId` (lowercase UUID), and `at` (epoch milliseconds). Derive a 32-byte signing key with HKDF-SHA256 from the UTF-8 `ACTION_SECRET`, an empty salt, and UTF-8 info `monyo action channel v1`. Send the hex HMAC-SHA256 in `X-Action-Signature`, signing `v1\nPOST\n/action\n` followed by the exact body bytes. A successful response has `kind: "ok"`, `player` (null means no player yet), and `revision`. Other result kinds are `refused`, `failed`, and `outcome-unknown`. Only refusals carry display text.
+Reconnect any replacement site container to `monyo-action-net`. Set `ACTION_HOST=monyo-markets` for the example container above. The site sends `POST http://<ACTION_HOST>:<ACTION_PORT>/action` with `Content-Type: application/json`. The body has exactly `kind: "balance"`, `actorId` (Slack user ID), `requestId` (lowercase UUID), and `at` (epoch milliseconds). Derive a 32-byte signing key with HKDF-SHA256 from the UTF-8 `ACTION_SECRET`, an empty salt, and UTF-8 info `monyo action channel v1`. Send the hex HMAC-SHA256 in `X-Action-Signature`, signing `v1\nPOST\n/action\n` followed by the exact body bytes. A successful response has `kind: "ok"`, `player` (null means no player yet), and `revision`. Other result kinds are `refused`, `failed`, and `outcome-unknown`. Only refusals carry display text.
 
 Check the listener before enabling the site client. Use the configured port in place of 8081.
 
@@ -117,9 +118,15 @@ curl -sS -i --max-time 3 -H 'Content-Type: application/json' -d '{}' "http://$bo
 curl -sS -i -H 'Content-Type: application/json' -d '{}' https://monyo-markets.haslinsky.net/action
 ```
 
-Expect exactly the bot and site on the action network. Both throwaway containers must fail to connect. The Docker host should get a connection failure or HTTP 401. Through the tunnel, an unsigned POST to the bot path or the site probe must return neither a 2xx status nor listener JSON. Repeat for the site probe path after deployment. Verify the tunnel origin still points to `http://monyo-site:8080` and its container has no action-network attachment.
+Expect exactly the bot and site on the action network. Both throwaway containers must fail to connect. The Docker host should get a connection failure or HTTP 401. Through the tunnel, an unsigned POST to the bot path or the site probe must return neither a 2xx status nor listener JSON. After deployment, test the site probe from the tunnel:
 
-For rollback, disable the site probe before replacing the bot. Keep `ADMIN_USER_IDS` set and retain the state volume. The previous bot preserves the revision on save. Deploy the site rollback alongside the bot rollback if it expects the revision to advance.
+```sh
+curl -sS -i --max-time 3 -d 'csrf=invalid' https://monyo-markets.haslinsky.net/probe/balance
+```
+
+Expect 401 without a session. In a signed-in member's browser, open `/probe/balance`, select **Check balance**, and confirm the redirected page shows the member's balance or "No player yet". Verify the tunnel origin still points to `http://monyo-site:8080` and its container has no action-network attachment.
+
+For rollback, remove `ACTION_HOST`, `ACTION_PORT`, and `ACTION_SECRET` from the site configuration and restart the site before replacing the bot. Keep `ADMIN_USER_IDS` set and retain the state volume. The previous bot preserves the revision on save. Deploy the site rollback alongside the bot rollback if it expects the revision to advance.
 
 ## Restore from backup
 

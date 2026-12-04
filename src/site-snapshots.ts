@@ -6,16 +6,16 @@ export function snapshotReader<Snapshot>(
 ) {
   let cached: { key: string; value: Snapshot } | undefined;
   let warned = false;
-  return () => {
+  function read(force = false) {
     try {
       const descriptor = openSync(path, "r");
       try {
         const stat = fstatSync(descriptor, { bigint: true });
         if (!stat.isFile()) throw new Error("Expected a snapshot file");
         const key = `${stat.ino}:${stat.mtimeNs}:${stat.size}`;
-        if (cached?.key !== key) cached = { key, value: parse(readFileSync(descriptor)) };
+        if (force || cached?.key !== key) cached = { key, value: parse(readFileSync(descriptor)) };
         warned = false;
-        return cached.value;
+        return { value: cached.value, fallback: false };
       } finally {
         closeSync(descriptor);
       }
@@ -23,9 +23,10 @@ export function snapshotReader<Snapshot>(
       if (!cached || !onFallback) throw error;
       if (!warned) onFallback();
       warned = true;
-      return cached.value;
+      return { value: cached.value, fallback: true };
     }
-  };
+  }
+  return Object.assign(() => read().value, { read });
 }
 
 export function parseDirectory(bytes: Buffer) {
