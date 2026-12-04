@@ -555,8 +555,8 @@ ${MARKET_PAGE_STYLES}
 :where(.p-leaderboard) .lb-court-title{display:flex;align-items:center;gap:7px;font-size:12px;font-weight:900;letter-spacing:.12em;text-transform:uppercase}
 :where(.p-leaderboard) .lb-reset-player .av{--av-size:28px}
 @media (max-width:430px){
-  :where(.p-leaderboard) .p-leaderboard .wallet{min-width:0}
-  :where(.p-leaderboard) .p-leaderboard .wallet-n{overflow-wrap:anywhere}
+  :where(.p-leaderboard) .wallet{min-width:0}
+  :where(.p-leaderboard) .wallet-n{overflow-wrap:anywhere}
 }
 
 @media (min-width:960px){

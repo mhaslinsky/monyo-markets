@@ -62,7 +62,7 @@ function equityGap(higher: PlayerStanding, lower: PlayerStanding) {
 
 function podium(player: PlayerStanding, rows: PlayerStanding[], viewer: string, profiles: Profiles) {
   const neighbor = player.rank === 1 ? rows[1] : rows[player.rank - 2];
-  const gap = neighbor && (player.rank === 1
+  const gap = neighbor && (player.equity === neighbor.equity ? "Tied" : player.rank === 1
     ? `Leads by ${equityGap(player, neighbor)}` : `${equityGap(neighbor, player)} back`);
   return html`<div class="pod pod-${player.rank}" role="listitem">
     ${player.rank === 1 ? html`<span class="pod-crown">${crown}</span>` : empty}

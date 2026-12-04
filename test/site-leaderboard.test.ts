@@ -33,7 +33,7 @@ test("Court flags balances below 50 and tallies resets", () => {
   assert.match(body, /<b>A &amp; B<\/b> is under 50 with 45 credits/);
   assert.match(body, /<b>U03<\/b> is under 50 with 49 credits/);
   assert.doesNotMatch(body, /<b>U02<\/b> is under 50/);
-  assert.match(body, /Repeat offender/);
+  assert.match(body, /×2<em>Repeat offender<\/em>/);
 });
 
 test("a stored balance whose equity overflows leaves the other ranks visible", () => {
@@ -49,4 +49,9 @@ test("empty standings and Court have explicit empty states", () => {
   const body = render(emptyState());
   assert.match(body, /No players yet/);
   assert.match(body, /<b>0<\/b> resets/);
+});
+
+test("equal top equity shows a tie and keeps user ID order", () => {
+  const body = render({ ...emptyState(), players: { U02: player(100), U01: player(100) } });
+  assert.match(body, /class="pod pod-1"[^]*?U01[^]*?class="pod-sub">Tied</);
 });
