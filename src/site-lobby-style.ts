@@ -105,11 +105,10 @@ button{font:inherit}
 .ticker-track{
   display:inline-flex;
   width:max-content;
-  min-width:200%;
   white-space:nowrap;
   animation:tick 60s linear infinite
 }
-.ticker-items,.ticker-dup{
+.ticker-items,.ticker-repeat,.ticker-dup{
   display:inline-flex;
   flex:1 0 auto
 }
@@ -421,11 +420,8 @@ button{font:inherit}
 @media (prefers-reduced-motion:reduce){
   .dot::after{animation:none}
   .ticker-viewport{overflow-x:auto}
-  .ticker-track{
-    min-width:0;
-    animation:none
-  }
-  .ticker-dup{display:none}
+  .ticker-track{animation:none}
+  .ticker-repeat,.ticker-dup{display:none}
 }
 
 .pf-layout{display:grid;gap:18px}

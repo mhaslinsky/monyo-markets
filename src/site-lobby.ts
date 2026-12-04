@@ -304,12 +304,17 @@ function ticker(entries: LobbyMarket[]) {
         html`<b class="tk-price ${color}">${label} ${oddsPercent(price)}%</b>`))}
     </span>`;
   }));
+  const minTickerItems = 8;
+  const repeatCount = entries.length ? Math.ceil(minTickerItems / entries.length) - 1 : 0;
+  const repeatedItems = append(Array.from({ length: repeatCount }, () => items));
+  const half = html`${items}
+    ${repeatCount ? html`<span aria-hidden="true" class="ticker-repeat">${repeatedItems}</span>` : empty}`;
   return html`<div class="ticker" aria-label="Current odds">
     <span class="ticker-label"><span class="dot"></span>Odds</span>
     <div class="ticker-viewport" tabindex="0">
       ${entries.length ? html`<div class="ticker-track">
-        <span class="ticker-items">${items}</span>
-        <span aria-hidden="true" class="ticker-dup">${items}</span>
+        <span class="ticker-items">${half}</span>
+        <span aria-hidden="true" class="ticker-dup">${half}</span>
       </div>` : html`<span class="tk">No markets</span>`}
     </div>
   </div>`;

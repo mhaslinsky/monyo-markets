@@ -23,13 +23,23 @@ function render(entries: Market[], profiles: ReadonlyMap<string, { name: string;
     "U02", profiles, now, workspaceUrl);
 }
 
-test("ticker shows each question once plus an aria-hidden copy", () => {
-  const [original, copy] = render([market("First market?"), market("Second market?")])
-    .split('<span aria-hidden="true" class="ticker-dup">');
-  const questions = [...original.matchAll(/class="tk-q">([^<]+)/g)].map((match) => match[1]);
-  assert.deepEqual(questions.sort(), ["First market?", "Second market?"]);
-  assert.ok(copy, "ticker should include an aria-hidden copy");
-  assert.deepEqual([...copy.matchAll(/class="tk-q">([^<]+)/g)].map((match) => match[1]).sort(), questions);
+test("ticker fills both halves and exposes each question once", () => {
+  for (const questions of [["First market?"], ["First market?", "Second market?"]]) {
+    const ancestors: { hidden: boolean; copy: boolean }[] = [];
+    const readable: string[] = [], firstHalf: string[] = [], copy: string[] = [];
+    for (const [tag, closing, question] of render(questions.map((title) => market(title)))
+      .matchAll(/<([/]?)(?:div|span)\b[^>]*>([^<]*)/g)) {
+      if (closing) { ancestors.pop(); continue; }
+      const hidden = tag.includes(' aria-hidden="true"');
+      ancestors.push({ hidden, copy: hidden && tag.includes(' class="ticker-dup"') });
+      if (!tag.startsWith('<span class="tk-q">')) continue;
+      (ancestors.some((parent) => parent.copy) ? copy : firstHalf).push(question);
+      if (!ancestors.some((parent) => parent.hidden)) readable.push(question);
+    }
+    assert.deepEqual(readable.sort(), questions);
+    assert.deepEqual(firstHalf.toSorted(), questions.flatMap((title) => Array(8 / questions.length).fill(title)));
+    assert.deepEqual(copy, firstHalf);
+  }
 });
 
 test("empty ticker shows one placeholder and no copy", () => {
