@@ -114,6 +114,13 @@ test("the balance and both Me tabs link to the profile", () => {
   assert.match(body, /<a class="wallet" href="\/me">/);
 });
 
+test("lobby links to the leaderboard without marking it current", () => {
+  const body = render([]);
+  assert.equal([...body.matchAll(/<a href="\/leaderboard"/g)].length, 2);
+  assert.doesNotMatch(body, /<a href="\/leaderboard"[^>]*aria-current/);
+  assert.equal([...body.matchAll(/<a href="\/"[^>]*aria-current="page"/g)].length, 2);
+});
+
 test("names survive missing or rejected images", () => {
   const directory = parseDirectory(Buffer.from(JSON.stringify({
     version: 1, channel: "C01", updatedAt: hours(0), memberIds: ["U01"],

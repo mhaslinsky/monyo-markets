@@ -253,3 +253,10 @@ test("state requires a snapshot at startup and falls back after a bad replacemen
   rmSync(site.statePath);
   assert.throws(() => createSiteHandler(site.config), { code: "ENOENT" });
 });
+
+test("a channel member can open the leaderboard", async (context) => {
+  const site = fixture(context);
+  const response = await site.request("/leaderboard", { cookie: await site.signIn() });
+  assert.equal(response.status, 200);
+  assert.match(response.body, /<h1[^>]*>Leaderboard<\/h1>/);
+});

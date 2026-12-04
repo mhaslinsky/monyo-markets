@@ -15,7 +15,7 @@ const tabs = [
   ["markets", "Markets", "/"], ["results", "Results", "/results"],
   ["leaderboard", "Leaderboard", "/leaderboard"], ["me", "Me", "/me"],
 ] as const;
-const enabledTabs: ReadonlySet<(typeof tabs)[number][0]> = new Set(["markets", "me"]);
+const enabledTabs: ReadonlySet<(typeof tabs)[number][0]> = new Set(["markets", "leaderboard", "me"]);
 const filters = [
   ["all", "All"], ["live", "Live"], ["soon", "Closing soon"], ["locked", "Awaiting result"],
 ] as const;
@@ -264,6 +264,23 @@ function ticker(entries: LobbyMarket[]) {
     </div></div>
   </div>`;
 }
+
+export function sitePlayerName(userId: string, name: string) {
+  return enabledTabs.has("me") && /^[UW][A-Z0-9]{2,}$/.test(userId)
+    ? html`<a href="/players/${userId}">${name}</a>`
+    : html`<span>${name}</span>`;
+}
+
+
+export function siteMarketSummary(state: State, now: number, logError: MarketErrorLogger) {
+  try {
+    return lobbyMarkets(state, now);
+  } catch (error) {
+    logError("odds ticker", error);
+    return [];
+  }
+}
+
 
 const promos = html`<div class="promos" aria-label="Credits">
   <div class="promo promo-drop">

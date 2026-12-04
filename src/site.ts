@@ -4,6 +4,7 @@ import { isIP } from "node:net";
 import { join } from "node:path";
 import { exchangeSlackCode, parseCookies, SESSION_COOKIE, siteCookies, slackUser, STATE_COOKIE } from "./site-auth.ts";
 import { html, page } from "./site-html.ts";
+import { renderLeaderboard } from "./site-leaderboard.ts";
 import { renderLobby } from "./site-lobby.ts";
 import { renderMarketPage } from "./site-market-page.ts";
 import { STYLESHEET } from "./site-lobby-style.ts";
@@ -239,6 +240,11 @@ export function createSiteHandler(config: ReturnType<typeof siteConfig>, {
           if (player && (!/^[UW][A-Z0-9]{2,}$/.test(subject) ||
             (!getEntry(state.players, subject) && !access.directory.members.has(subject)))) return reply(404);
           return reply(200, renderProfile(state, userId, subject, access.directory.profiles, now()),
+            { "Content-Type": "text/html; charset=utf-8" });
+        }
+        if (path === "/leaderboard") {
+          if (request.method !== "GET") return reply(405, "", { Allow: "GET" });
+          return reply(200, renderLeaderboard(state, userId, access.directory.profiles, now()),
             { "Content-Type": "text/html; charset=utf-8" });
         }
         if (path === "/") {
