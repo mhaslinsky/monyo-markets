@@ -63,6 +63,11 @@ function positionCard(market: MarketView, holding: PositionView | undefined) {
     return html`<b class="${net < 0 ? "negative" : "positive"}">${net > 0 ? "+" : ""}${number.format(net)}</b>`;
   };
   const single = held.length === 1 ? held[0] : undefined;
+  const realized = settled || held.length === 0;
+  const netRow = html`<div class="mypos-net">
+    <span>${realized ? "Net credits" : netCredits > 0 ? "Net received" : "Net paid"}</span>
+    <b>${number.format(realized ? netCredits : Math.abs(netCredits))}</b>
+  </div>`;
   return html`<section class="mk-card mypos">
     <div class="mk-card-head"><h2>Your position</h2>
       ${single ? html`<span class="position-side ${single.color}">${single.label}</span>` : empty}
@@ -78,9 +83,8 @@ function positionCard(market: MarketView, holding: PositionView | undefined) {
       ${!settled && single ? html`<div class="mypos-outcomes">
         <div><span>If ${single.label} wins</span>${projected(single.shares)}</div>
         <div><span>If ${market.choices ? "another choice" : single.label === "YES" ? "NO" : "YES"} wins</span>${projected(0)}</div>
-      </div>` : html`<div class="mypos-net"><span>${settled ? "Net credits" : netCredits > 0 ? "Net received" : "Net paid"}</span>
-        <b>${number.format(settled ? netCredits : Math.abs(netCredits))}</b></div>`}`
-      : html`<p>No shares</p>`}
+      </div>` : netRow}`
+      : html`<p>No shares</p>${netCredits ? netRow : empty}`}
   </section>`;
 }
 

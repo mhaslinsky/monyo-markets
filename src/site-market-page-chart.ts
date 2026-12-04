@@ -20,6 +20,12 @@ export function oddsChart(market: MarketView, trades: readonly TradeRecord[]) {
   const series = market.choices ? options : options.filter(({ label }) => label === "YES");
   const records = trades.filter((trade) => trade.marketId === market.id &&
     options.some(({ label }) => label === trade.side) && series.every(({ label }) => validPrice(trade.prices?.[label])));
+  if (!records.length && market.status !== "open") {
+    return html`<section class="mk-card mk-chart">
+      <h2>Odds history</h2>
+      <p>No recorded trades</p>
+    </section>`;
+  }
   const leading = series.reduce((best, outcome) => outcome.price > best.price ? outcome : best);
   const indexX = (index: number) => records.length === 1 ? plotWidth / 2
     : 28 + index * (plotWidth - 50) / (records.length - 1);

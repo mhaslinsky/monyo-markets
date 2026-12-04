@@ -76,15 +76,19 @@ test("a channel member can open a market and receives 404 for an unknown ID", as
   const site = fixture(context);
   const id = "6e258f57-8cb0-46ef-a16d-fdd45a55ed2d";
   const date = new Date(site.time.now).toISOString();
-  writeFileSync(site.statePath, JSON.stringify({ ...emptyState(), markets: { [id]: {
-    id, question: "Can you see this market?", criteria: "Visible to members", creatorId: "U123",
+  const question = "Can you see this market?";
+  const malformed = "stored-invalid-id";
+  const market = { id, question, criteria: "Visible to members", creatorId: "U123",
     excludedIds: [], jobDeclaration: "not-about-a-job", createdAt: date, closeAt: date,
-    earlyClosed: false, settlement: null, liquidity: 100, outstanding: { YES: 0, NO: 0 }, positions: {},
-  } } }));
+    earlyClosed: false, settlement: null, liquidity: 100, outstanding: { YES: 0, NO: 0 }, positions: {} };
+  writeFileSync(site.statePath, JSON.stringify({ ...emptyState(),
+    markets: { [id]: market, [malformed]: { ...market, id: malformed } } }));
   const headers = { cookie: await site.signIn() };
   const found = await site.request("/markets/" + id, headers);
-  const missing = await site.request("/markets/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee", headers);
-  assert.deepEqual([found.status, missing.status], [200, 404]);
+  const missingIds = ["aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee", "toString", "__proto__", malformed];
+  const missing = await Promise.all(missingIds.map((key) => site.request("/markets/" + key, headers)));
+  assert.deepEqual([found.status, found.body.includes(question), ...missing.map(({ status }) => status)],
+    [200, true, 404, 404, 404, 404]);
 });
 
 for (const failure of ["tampered state", "expired state", "wrong state", "nonce", "expiry", "team"]) {

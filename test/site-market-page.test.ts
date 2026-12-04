@@ -22,14 +22,14 @@ const render = (state = fixture()) =>
 
 test("odds history plots the selected market's trades in log order", () => {
   const state = fixture();
-  for (const [marketId, yes] of [[id, 5100], ["other", 8300], [id, 7500], [id, 6400]] as const) {
+  for (const [marketId, yes] of [[id, 5000], ["other", 8300], [id, 7500], [id, 6250]] as const) {
     state.trades.push({ marketId, at: "2026-12-02T18:00:00Z", userId: "U02",
       trade: "buy", side: "YES", shares: 1, credits: 1, prices: { YES: yes, NO: 10_000 - yes } });
   }
   const body = render(state) ?? "";
-  assert.deepEqual([...body.matchAll(/class="trade-point [^"]+"[^>]*>\s*<title>YES ([\d.]+)%/g)]
-    .map((match) => match[1]), ["51", "75", "64"]);
-  assert.match(body, /class="trade-point yes" cx="303" cy="52"[^>]*>\s*<title>YES 75%/);
+  const markers = [...body.matchAll(/class="trade-point yes" cx="([^"]+)" cy="([^"]+)"[^>]*>\s*<title>YES ([\d.]+)%/g)];
+  assert.deepEqual(markers.map((match) => match.slice(1)),
+    [["28", "92", "50"], ["303", "52", "75"], ["578", "72", "63"]]);
   assert.doesNotMatch(body, /Chart starts with the next bet/);
 });
 
@@ -61,4 +61,15 @@ test("voided markets keep trade history and show the void box in place of odds",
     trade: "buy", side: "YES", shares: 1, credits: 1, prices: { YES: 7500, NO: 2500 } });
   assert.deepEqual((render(state) ?? "").match(/class="(?:mk-void|tile tile-(?:yes|no)[^"]*|trade-point yes)"|All trades reversed/g),
     ['class="mk-void"', "All trades reversed", 'class="trade-point yes"']);
+});
+
+test("an untraded voided market shows no current odds in its chart", () => {
+  const body = render(fixture({ settlement: { status: "voided" } })) ?? "";
+  assert.deepEqual(body.match(/No recorded trades|Now \d+%|Starts soon|Chart starts with the next bet|class="chart-(?:now|current) /g),
+    ["No recorded trades"]);
+});
+
+test("a viewer who sold out can still see their net credits", () => {
+  const body = render(fixture({ positions: { U02: { shares: { YES: 0, NO: 0 }, netCredits: -24 } } })) ?? "";
+  assert.match(body, /<p>No shares<\/p>\s*<div class="mypos-net">\s*<span>Net credits<\/span>\s*<b>-24<\/b>/);
 });
