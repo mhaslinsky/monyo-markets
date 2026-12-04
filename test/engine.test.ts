@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import type { TestContext } from "node:test";
 import { openEngine } from "../src/engine.ts";
-import type { EngineOptions, JobDeclaration, Side } from "../src/engine.ts";
+import type { EngineOptions, JobDeclaration } from "../src/engine.ts";
 import type { State } from "../src/state.ts";
 
 const day = 86_400_000;
@@ -23,7 +23,11 @@ function setup(context: TestContext, config: Partial<EngineOptions> = {}, initia
   const act: typeof engine.act = (actor, action, interactionId) => engine.act(actor, action, interactionId);
   const create = (creator = "OWNER", jobDeclaration: JobDeclaration = "not-about-a-job", closeAt = now + day) =>
     act(creator, { kind: "create", question: "Will it rain?", criteria: "Official weather report", closeAt, jobDeclaration });
-  const quote = (actor: string, marketId: string, amount: number, side: Side = "YES", trade: "buy" | "sell" = "buy") =>
+  const createChoice = (choices?: string[]) => act("OWNER", {
+    kind: "create", marketKind: "choice", choices, question: "What will the weather be?",
+    criteria: "Official weather report", closeAt: now + day, jobDeclaration: "not-about-a-job",
+  });
+  const quote = (actor: string, marketId: string, amount: number, side = "YES", trade: "buy" | "sell" = "buy") =>
     act(actor, { kind: "quote", marketId, amount, side, trade });
   const confirm = (actor: string, quoteId: string, interactionId?: string) =>
     act(actor, { kind: "confirm", quoteId }, interactionId);
@@ -38,12 +42,12 @@ function setup(context: TestContext, config: Partial<EngineOptions> = {}, initia
     rmSync(dataDir, { recursive: true, force: true });
   });
   return {
-    act, create, quote, confirm, trade, dataDir, options,
+    act, create, createChoice, quote, confirm, trade, dataDir, options,
     path: join(dataDir, "state.json"),
     balance: (actor: string) => act(actor, { kind: "balance" }).balance,
     market: (marketId: string) => act("OWNER", { kind: "market", marketId }),
     close: (marketId: string) => act("OWNER", { kind: "close", marketId }),
-    resolve: (marketId: string, winner: Side = "YES") => act("OWNER", { kind: "resolve", marketId, winner }),
+    resolve: (marketId: string, winner = "YES") => act("OWNER", { kind: "resolve", marketId, winner }),
     voidMarket: (marketId: string) => act("ADMIN", { kind: "void", marketId }),
     setTime: (timestamp: number) => { now = timestamp; },
     stop: () => engine[Symbol.dispose](),
@@ -60,6 +64,72 @@ test("prices start even and move together", (context) => {
   const prices = game.market(market.id).priceBasisPoints;
   assert.ok(prices.YES > 5000);
   assert.equal(prices.YES + prices.NO, 10_000);
+});
+
+test("choice labels are validated, trimmed and priced in opposite directions", (context) => {
+  const game = setup(context);
+  for (const labels of [undefined, [], ["Rain"], ["Rain", " Rain "], ["Rain", " "],
+    ["Rain", "x".repeat(41)], Array.from({ length: 11 }, (_, index) => String(index))]) {
+    assert.throws(() => game.createChoice(labels), /2 to 10 unique choices/);
+  }
+  const { id, priceBasisPoints } = game.createChoice([" Rain ", "Snow", "__proto__"]);
+  assert.deepEqual(priceBasisPoints, { Rain: 3334, Snow: 3333, ["__proto__"]: 3333 });
+  const pending = game.quote("ALICE", id, 20, "Rain");
+  game.trade("OWNER", id, 30, "Snow");
+  game.restart();
+  const moved = game.confirm("ALICE", pending.id);
+  assert.equal(moved.kind, "requoted");
+  assert.equal(game.confirm("ALICE", moved.quote.id).kind, "filled");
+  const before = game.market(id).priceBasisPoints;
+  game.trade("ALICE", id, 50, "Rain");
+  const after = game.market(id).priceBasisPoints;
+  assert.ok(after.Rain > before.Rain && after.Snow < before.Snow && after.__proto__ < before.__proto__);
+});
+
+test("choice settlement pays only the winner and void reverses the ledger", (context) => {
+  const game = setup(context, { bankruptcyThreshold: 1001 });
+  const { id } = game.createChoice(["Rain", "Snow", "Clear"]);
+  const win = game.trade("OWNER", id, 40, "Rain");
+  const loss = game.trade("ALICE", id, 20, "Snow");
+  const exit = game.quote("ALICE", id, loss.shares, "Snow", "sell");
+  assert.equal(game.act("OWNER", { kind: "leaderboard" }).find((row) => row.userId === "ALICE")?.equity,
+    1000 - loss.credits + exit.credits);
+  assert.throws(() => game.act("ALICE", { kind: "bankrupt" }), /unsettled positions/);
+  game.act("OWNER", { kind: "exclude", marketId: id, excludedIds: ["ALICE"] });
+  assert.throws(() => game.confirm("ALICE", exit.id), /can't bet/);
+  game.close(id);
+  assert.throws(() => game.resolve(id, "YES"), /Select a choice/);
+  game.resolve(id, "Rain");
+  assert.deepEqual([game.balance("OWNER"), game.balance("ALICE")], [1000 - win.credits + win.shares, 1000 - loss.credits]);
+  game.voidMarket(id);
+  assert.deepEqual([game.balance("OWNER"), game.balance("ALICE")], [1000, 1000]);
+  assert.deepEqual(game.act("ALICE", { kind: "positions" })[0].shares, { Rain: 0, Snow: 0, Clear: 0 });
+});
+
+test("seeded choice trades keep 10000 basis points and round trips never profit", (context) => {
+  let seed = 789;
+  const next = (limit: number) => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return (seed >>> 16) % limit;
+  };
+  for (const [count, liquidity] of [[2, 1], [3, 100], [7, 17], [10, 500]]) {
+    const game = setup(context, { liquidity });
+    const labels = Array.from({ length: count }, (_, index) => String(index));
+    const { id } = game.createChoice(labels);
+    const checkPrices = () => assert.equal(Object.values(game.market(id).priceBasisPoints)
+      .reduce((sum, price) => sum + price, 0), 10_000);
+    checkPrices();
+    for (let tradeIndex = 0; tradeIndex < 25; tradeIndex++) {
+      const label = labels[next(count)];
+      const buy = game.trade("ALICE", id, 1 + next(25), label);
+      checkPrices();
+      const sell = game.trade("ALICE", id, buy.shares, label, "sell");
+      assert.ok(sell.credits <= buy.credits && buy.credits - sell.credits <= 1);
+      checkPrices();
+      game.trade("ALICE", id, 1 + next(25), labels[next(count)]);
+      checkPrices();
+    }
+  }
 });
 
 test("round trip never profits", (context) => {
@@ -391,14 +461,16 @@ test("malformed JSON and unknown schema refuse startup and preserve the file", (
   assert.ok(!existsSync(`${game.path}.bak`));
 });
 
-test("a market saved without exclusions reloads and trades", (context) => {
+test("a binary market saved without kind or exclusions reloads and trades", (context) => {
   const game = setup(context);
   const { id } = game.create();
   const state = JSON.parse(readFileSync(game.path, "utf8")) as { markets: Record<string, Partial<State["markets"][string]>> };
   delete state.markets[id].excludedIds;
+  delete state.markets[id].kind;
   writeFileSync(game.path, JSON.stringify(state));
   game.restart();
-  game.trade("ALICE", id, 40);
+  assert.deepEqual(game.market(id).priceBasisPoints, { YES: 5000, NO: 5000 });
+  assert.equal(game.trade("ALICE", id, 40).side, "YES");
 });
 
 test("nested state corruption refuses startup before overwriting the backup", (context) => {

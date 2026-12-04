@@ -1,8 +1,9 @@
 import type { AckFn, types, ViewErrorsResponseAction, ViewOutput, webApi } from "@slack/bolt";
-import type { Action, JobDeclaration, MarketView, openEngine, Side } from "./engine.ts";
+import type { Action, JobDeclaration, MarketView, openEngine } from "./engine.ts";
 import { assertCanEditExclusions } from "./engine.ts";
 import { channelMembership } from "./membership.ts";
-import { createModal, creditsLine, escapeSlack, excludeModal, marketList, marketPost, quoteMessage, tradeModal } from "./slack-views.ts";
+import { createModal, creditsLine, escapeSlack, excludeModal, marketList, marketPost, quoteMessage, resolveModal, tradeModal } from "./slack-views.ts";
+import type { BalanceView } from "./state.ts";
 
 type Client = {
   chat: Pick<webApi.WebClient["chat"], "postMessage" | "postEphemeral" | "update">;
@@ -37,11 +38,22 @@ type Submission = Omit<Interaction, "channel"> & {
 
 const message = (error: unknown) => error instanceof Error ? error.message : "Market action failed.";
 
+function labeledShares(shares: Record<string, number>, labels: string[]): string {
+  return labels.map((label) => `${shares[label]} ${escapeSlack(label)}`).join(" · ");
+}
+
+function holdingsText(holdings: BalanceView["choiceHoldings"]): string {
+  return holdings?.map(({ question, choices, shares }) =>
+    `\n${escapeSlack(question)}: ${labeledShares(shares, choices)}`).join("") ?? "";
+}
+
 function createField(error: string): string {
   if (error.startsWith("Close time") || error.startsWith("Time must")) return "close";
   if (error.startsWith("Resolution criteria")) return "criteria";
   if (error.startsWith("Job declaration") || error.includes("someone else's job")) return "job";
   if (error === "Invalid excluded player IDs.") return "excluded";
+  if (error.startsWith("Enter 2 to 10")) return "choices";
+  if (error === "Select a market type") return "marketKind";
   return "question";
 }
 
@@ -109,17 +121,19 @@ export function marketHandlers({ engine, client, marketChannel, adminIds, member
     switch (subcommand) {
       case "balance": {
         const player = engine.act(actorId, { kind: "balance" });
-        return `Balance: ${player.balance} credits · Bankruptcies: ${player.bankruptcyCount}`;
+        return `Balance: ${player.balance} credits · Bankruptcies: ${player.bankruptcyCount}${holdingsText(player.choiceHoldings)}`;
       }
       case "positions": {
         const markets = new Map(engine.act(actorId, { kind: "markets" }).map((market) => [market.id, market]));
-        return engine.act(actorId, { kind: "positions" }).map((position) =>
-          `${escapeSlack(markets.get(position.marketId)?.question ?? position.marketId)} (${position.status}): ${position.shares.YES} YES · ${position.shares.NO} NO · ${position.netCredits} net credits`
-        ).join("\n") || "No positions.";
+        return engine.act(actorId, { kind: "positions" }).map((position) => {
+          const marketName = escapeSlack(markets.get(position.marketId)?.question ?? position.marketId);
+          const holdings = labeledShares(position.shares, position.choices ?? ["YES", "NO"]);
+          return `${marketName} (${position.status}): ${holdings} · ${position.netCredits} net credits`;
+        }).join("\n") || "No positions.";
       }
       case "leaderboard":
         return engine.act(actorId, { kind: "leaderboard" }).map((row) =>
-          `<@${row.userId}> · ${row.equity} credits · Bankruptcies: ${row.bankruptcyCount}`
+          `<@${row.userId}> · ${row.equity} credits · Bankruptcies: ${row.bankruptcyCount}${holdingsText(row.choiceHoldings)}`
         ).join("\n") || "No players.";
     }
   }
@@ -173,6 +187,8 @@ export function marketHandlers({ engine, client, marketChannel, adminIds, member
     try {
       market = engine.act(actorId, {
         kind: "create",
+        marketKind: values.marketKind?.value?.selected_option?.value as MarketView["kind"],
+        choices: values.choices?.value?.value?.trim().split(/\r?\n/),
         question: values.question?.value?.value ?? "",
         criteria: values.criteria?.value?.value ?? "",
         closeAt: (values.close?.value?.selected_date_time ?? NaN) * 1000,
@@ -207,7 +223,7 @@ export function marketHandlers({ engine, client, marketChannel, adminIds, member
     if (!await admitted(actorId, (reply) => fieldError(ack, "amount", reply.text))) return;
     const values = view.state.values;
     const rawAmount = values.amount?.value?.value?.trim() ?? "";
-    const side = values.side?.value?.selected_option?.value as Side;
+    const side = values.side?.value?.selected_option?.value ?? "";
     let reply: ReturnType<typeof quoteMessage>;
     let channel: string;
     try {
@@ -220,11 +236,25 @@ export function marketHandlers({ engine, client, marketChannel, adminIds, member
       reply = quoteMessage(engine.act(actorId, { kind: "market", marketId }), quote);
     } catch (error) {
       const refusal = message(error);
-      await fieldError(ack, refusal === "Side must be YES or NO" ? "side" : "amount", refusal);
+      await fieldError(ack, refusal === "Side must be YES or NO" || refusal === "Select a choice" ? "side" : "amount", refusal);
       return;
     }
     await ack();
     await ephemeral(actorId, channel, reply);
+  }
+
+  async function submitResolve({ actorId, interactionId, view, ack }: Submission) {
+    if (!await admitted(actorId, (reply) => fieldError(ack, "winner", reply.text))) return;
+    const marketId = view.private_metadata;
+    const winner = view.state.values.winner?.value?.selected_option?.value ?? "";
+    try {
+      engine.act(actorId, { kind: "resolve", marketId, winner }, interactionId);
+    } catch (error) {
+      await fieldError(ack, "winner", message(error));
+      return;
+    }
+    await ack();
+    await syncPost(actorId, marketId);
   }
 
   async function report(actorId: string, marketId: string) {
@@ -250,7 +280,7 @@ export function marketHandlers({ engine, client, marketChannel, adminIds, member
     const reply = (content: Reply) => respond({ response_type: "ephemeral", replace_original: false, ...content });
     await ack();
     try {
-      const opensForm = actionId === "market_buy" || actionId === "market_sell" || actionId === "market_exclude";
+      const opensForm = ["market_buy", "market_sell", "market_exclude", "market_resolve_choice"].includes(actionId);
       if (!await admitted(actorId, reply, opensForm)) return;
       switch (actionId) {
         case "market_exclude": {
@@ -262,9 +292,18 @@ export function marketHandlers({ engine, client, marketChannel, adminIds, member
         case "market_buy":
         case "market_sell":
           await client.views.open({
-            trigger_id: triggerId, view: tradeModal(actionId === "market_buy" ? "buy" : "sell", value, channel),
+            trigger_id: triggerId, view: tradeModal(actionId === "market_buy" ? "buy" : "sell", engine.readMarket(value), channel),
           });
           return;
+        case "market_resolve_choice": {
+          const market = engine.readMarket(value);
+          if (actorId !== market.creatorId && !adminIds.includes(actorId)) {
+            throw new Error("Only the creator or an admin can resolve this market");
+          }
+          if (!market.choices || market.status !== "closed") throw new Error("Market is unavailable for resolution");
+          await client.views.open({ trigger_id: triggerId, view: resolveModal(value, market.choices) });
+          return;
+        }
         case "market_confirm": {
           const result = engine.act(actorId, { kind: "confirm", quoteId: value }, interactionId);
           const marketId = result.quote.marketId;
@@ -275,7 +314,7 @@ export function marketHandlers({ engine, client, marketChannel, adminIds, member
           }
           await Promise.all([
             syncPost(actorId, marketId),
-            respond({ response_type: "ephemeral", replace_original: true, text: `Filled ${result.quote.shares} ${result.quote.side} shares · ${result.quote.credits} credits.` }),
+            respond({ response_type: "ephemeral", replace_original: true, text: `Filled ${result.quote.shares} ${escapeSlack(result.quote.side)} shares · ${result.quote.credits} credits.` }),
           ]);
           return;
         }
@@ -302,5 +341,5 @@ export function marketHandlers({ engine, client, marketChannel, adminIds, member
     }
   }
 
-  return { command, submitCreate, submitExclude, submitTrade, press, verifyMembership: membership.verify };
+  return { command, submitCreate, submitExclude, submitTrade, submitResolve, press, verifyMembership: membership.verify };
 }

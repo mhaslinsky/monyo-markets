@@ -58,3 +58,79 @@ export function sellProceeds(outstanding: Shares, side: Side, quantity: number, 
   const gap = outstanding[side] - quantity - outstanding[opposite(side)];
   return roundedCost(gap, quantity, liquidity, "down");
 }
+
+function logSumOffset(quantities: number[], peak: number, liquidity: number): number {
+  const remaining = [...quantities];
+  remaining.splice(remaining.indexOf(peak), 1);
+  return Math.log1p(remaining.reduce((sum, count) => sum + Math.exp((count - peak) / liquidity), 0));
+}
+
+export function choicePriceBasisPoints(outstanding: Record<string, number>, choices: string[], liquidity: number) {
+  const quantities = choices.map((label) => outstanding[label]);
+  const peak = Math.max(...quantities);
+  const logTotal = logSumOffset(quantities, peak, liquidity);
+  const prices = quantities.map((count) => Math.round(10_000 * Math.exp((count - peak) / liquidity - logTotal)));
+  prices[quantities.indexOf(peak)] += 10_000 - prices.reduce((sum, price) => sum + price, 0);
+  return Object.fromEntries(choices.map((label, index) => [label, prices[index]]));
+}
+
+function choiceCost(others: number[], liquidity: number) {
+  const peak = Math.max(...others);
+  const offset = logSumOffset(others, peak, liquidity);
+  const softplus = (value: number) => Math.log1p(Math.exp(value));
+  return (start: number, end: number, rounding: typeof Math.ceil) => {
+    const quantity = end - start;
+    const startGap = (start - peak) / liquidity - offset;
+    const endGap = (end - peak) / liquidity - offset;
+    const fraction = -Math.expm1(-quantity / liquidity);
+    if (endGap <= 0) {
+      return rounding(liquidity * Math.log1p(Math.exp(endGap) * fraction / (1 + Math.exp(startGap))));
+    }
+    if (startGap >= 0) {
+      return quantity + rounding(-liquidity * Math.log1p(Math.exp(-startGap) * fraction / (1 + Math.exp(-endGap))));
+    }
+    return end - peak + rounding(liquidity * (softplus(-endGap) - softplus(startGap) - offset));
+  };
+}
+
+function otherQuantities(outstanding: Record<string, number>, choice: string): number[] {
+  return Object.keys(outstanding).filter((label) => label !== choice).map((label) => outstanding[label]);
+}
+
+export function choiceBuyFill(outstanding: Record<string, number>, choice: string, budget: number, liquidity: number) {
+  const start = outstanding[choice];
+  const cost = choiceCost(otherQuantities(outstanding, choice), liquidity);
+  const charge = (quantity: number) => Math.max(1, cost(start, start + quantity, Math.ceil));
+  let least = 0;
+  let most = Number.MAX_SAFE_INTEGER - start;
+  while (least < most) {
+    const candidate = least + Math.ceil((most - least) / 2);
+    if (charge(candidate) <= budget) least = candidate;
+    else most = candidate - 1;
+  }
+  return { shares: least, credits: least === 0 ? 0 : charge(least) };
+}
+
+export function choiceSellProceeds(outstanding: Record<string, number>, choice: string, quantity: number, liquidity: number) {
+  if (quantity === 0) return 0;
+  const end = outstanding[choice];
+  const cost = choiceCost(otherQuantities(outstanding, choice), liquidity);
+  return Math.max(0, Math.min(quantity - 1, cost(end - quantity, end, Math.floor)));
+}
+
+export function choiceLiquidation(outstanding: Record<string, number>, held: Record<string, number>, liquidity: number) {
+  const labels = Object.keys(outstanding);
+  const sets = Math.min(...labels.map((label) => held[label]));
+  const excess = labels.filter((label) => held[label] > sets);
+  if (excess.length === 0) return sets;
+  if (excess.length === 1) {
+    return sets + choiceSellProceeds(outstanding, excess[0], held[excess[0]] - sets, liquidity);
+  }
+  const before = labels.map((label) => outstanding[label]);
+  const after = labels.map((label) => outstanding[label] - (held[label] - sets));
+  const beforePeak = Math.max(...before);
+  const afterPeak = Math.max(...after);
+  const proceeds = beforePeak - afterPeak
+    + Math.floor(liquidity * (logSumOffset(before, beforePeak, liquidity) - logSumOffset(after, afterPeak, liquidity)));
+  return sets + Math.max(0, Math.min(Math.max(...labels.map((label) => held[label] - sets)) - 1, proceeds));
+}
