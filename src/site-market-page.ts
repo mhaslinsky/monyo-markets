@@ -26,7 +26,7 @@ function countdown(entry: LobbyMarket) {
   if (!date) return empty;
   const { days, hours, minutes } = remainingParts(remaining);
   const cells = [[days, "days"], [hours, "hrs"], [minutes, "min"]] as const;
-  return html`<div class="clock ${status === "live" ? "clock-calm" : ""}">
+  return html`<div class="clock ${status === "live" ? "clock-calm" : ""}" data-close-at="${market.closeAt}">
     <span class="clock-lead">Closes in</span>
     ${append(cells.map(([value, label], index) => html`${index ? html`<i aria-hidden="true">:</i>` : empty}
       <span class="clock-cell"><b>${String(value).padStart(2, "0")}</b><small>${label}</small></span>`))}
@@ -166,5 +166,6 @@ export function renderMarketPage(
         <div class="mk-mobile-stats">${stats}</div>
       </div>
     </main>
-    ${nav(true, openCount, "markets")}`, "p-markets p-market");
+    ${nav(true, openCount, "markets")}
+    <script src="/site.js" defer></script>`, "p-markets p-market");
 }

@@ -291,3 +291,12 @@ test("results are reached through membership and show the signed-in viewer's out
   site.directory(["U123"]);
   assert.equal((await site.request("/results", { cookie: loser })).status, 403);
 });
+
+test("countdown script is public and the CSP allows same-origin scripts", async (context) => {
+  const site = fixture(context);
+  const [css, script] = await Promise.all([site.request("/site.css"), site.request("/site.js")]);
+  assert.equal(css.status, 200);
+  assert.equal(script.status, css.status);
+  assert.equal(script.headers["Content-Type"], "text/javascript; charset=utf-8");
+  assert.equal(script.headers["Content-Security-Policy"], "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' https://*.slack-edge.com https://secure.gravatar.com; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
+});

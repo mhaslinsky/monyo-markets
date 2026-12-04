@@ -73,3 +73,7 @@ test("a viewer who sold out can still see their net credits", () => {
   const body = render(fixture({ positions: { U02: { shares: { YES: 0, NO: 0 }, netCredits: -24 } } })) ?? "";
   assert.match(body, /<p>No shares<\/p>\s*<div class="mypos-net">\s*<span>Net credits<\/span>\s*<b>-24<\/b>/);
 });
+
+test("the market clock carries its close time", () => {
+  assert.match(render() ?? "", /class="clock [^"]*" data-close-at="2026-12-11T18:00:00.000Z"/);
+});
