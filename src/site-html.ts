@@ -16,9 +16,13 @@ export function html(parts: TemplateStringsArray, ...values: (SafeHtml | string 
   };
 }
 
-export function document(title: string, content: SafeHtml, bodyClass = "", theme?: Pick<SiteTheme, "name">): string {
+export function document(
+  title: string, content: SafeHtml, bodyClass = "", theme?: Pick<SiteTheme, "name"> & Partial<Pick<SiteTheme, "decoration">>,
+): string {
   const themeAttribute = theme ? html` data-theme="${theme.name}"` : html``;
-  const decoration = theme ? html`<div class="theme-fx theme-fx-${theme.name}" aria-hidden="true"></div>` : html``;
+  const snowLayer = theme?.decoration === "snow" || theme?.decoration === "light-snow"
+    ? html`<span class="snow-layer"></span>` : html``;
+  const decoration = theme ? html`<div class="theme-fx theme-fx-${theme.name}" aria-hidden="true">${snowLayer}</div>` : html``;
   return html`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${title}</title><link rel="stylesheet" href="/site.css"></head>

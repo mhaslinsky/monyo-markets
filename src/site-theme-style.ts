@@ -16,43 +16,87 @@ function accentRules(definitions: readonly SiteTheme[], scheme: "light" | "dark"
   }).join("\n");
 }
 
-function snowStyles(layers: string): string {
-  if (!layers) return "";
-  return `
-${layers}{
-  inset:-516px 0 0;
-  background-image:radial-gradient(circle,#768ca6 1.8px,#a6b8ce 2.3px,transparent 3.4px),
-    radial-gradient(circle,#8298b3 1.1px,#adbed2 1.7px,transparent 2.5px),
-    radial-gradient(circle,#8a9fb9 1px,transparent 2px);
-  background-size:118px 172px,81px 129px,63px 86px;
-  background-position:9px 10px,44px 53px,15px 32px;
-}
-@media (prefers-color-scheme:dark){
-  ${layers}{
-    background-image:radial-gradient(circle,rgba(255,255,255,.92) 1.8px,rgba(110,141,163,.26) 2.3px,transparent 3.4px),
-      radial-gradient(circle,rgba(255,255,255,.75) 1.1px,rgba(110,141,163,.23) 1.7px,transparent 2.5px),
-      radial-gradient(circle,rgba(255,255,255,.6) 1px,transparent 2px);
-  }
-}
-`;
+type SnowLayer = {
+  seed: number;
+  count: number;
+  spread: readonly [number, number];
+  blur: number;
+  opacity: number;
+  duration: number;
+  delay: number;
+  sway: string;
+};
+
+const christmasSnow: readonly SnowLayer[] = [
+  { seed: 381, count: 276, spread: [0, .5], blur: 0, opacity: .6, duration: 58, delay: 17, sway: ".9vw" },
+  { seed: 694, count: 194, spread: [.75, 1.5], blur: 0, opacity: .8, duration: 36, delay: 24, sway: "-1.8vw" },
+  { seed: 947, count: 90, spread: [1.75, 3.25], blur: 3, opacity: .95, duration: 20, delay: 8, sway: "2.9vw" },
+];
+
+const winterSnow: readonly SnowLayer[] = [
+  { seed: 128, count: 166, spread: [0, .3], blur: 0, opacity: .6, duration: 62, delay: 23, sway: "-.7vw" },
+  { seed: 532, count: 116, spread: [.75, 1.2], blur: 0, opacity: .8, duration: 38, delay: 30, sway: "1.5vw" },
+  { seed: 768, count: 54, spread: [1.75, 2.55], blur: 2.5, opacity: .95, duration: 22, delay: 12, sway: "-2.2vw" },
+];
+
+const snowLayerSuffixes = ["::before", "::after", ">.snow-layer"];
+export const SNOW_TILE_HEIGHT_VH = 200;
+// Allow 3vh beyond the visible range for shadow spread and blur.
+const snowShadowLimitVh = 153;
+
+function snowShadows({ seed, count, spread, blur }: SnowLayer): string {
+  let state = seed;
+  const random = () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state / 2 ** 32;
+  };
+  const shadows = Array.from({ length: count }, (_, index) => {
+    const left = (Math.floor(random() * 1060) - 30) / 10;
+    const top = Math.floor((index + random()) * SNOW_TILE_HEIGHT_VH * 10 / count);
+    const radius = Math.round((spread[0] + random() * (spread[1] - spread[0])) * 20) / 20;
+    const shape = `${blur}px ${radius}px`;
+    return [top, top - SNOW_TILE_HEIGHT_VH * 10]
+      .filter((offset) => Math.abs(offset) <= snowShadowLimitVh * 10)
+      .map((offset) => `${left}vw ${offset / 10}vh ${shape}`);
+  });
+  return shadows.flat().join(",");
 }
 
-function lightSnowStyles(layers: string): string {
-  if (!layers) return "";
-  return `
-${layers}{
-  --snow-distance:244px;--snow-duration:19s;
-  inset:-244px 0 0;
-  background-image:radial-gradient(circle,#728eaf 1px,transparent 1.8px),
-    radial-gradient(circle,#91acc8 .7px,transparent 1.5px);
-  background-size:181px 244px,229px 244px;
-  background-position:18px 12px,104px 126px;
+function snowStyles(containers: readonly string[], layers: readonly SnowLayer[]): string {
+  if (containers.length === 0) return "";
+  return layers.map((layer, depth) => `
+${containers.map((container) => `${container}${snowLayerSuffixes[depth]}`).join(",")}{
+  box-shadow:${snowShadows(layer)};
+  opacity:${layer.opacity};--snow-sway:${layer.sway};
+  animation:theme-snowfall ${layer.duration}s linear -${layer.delay}s infinite;
+}`).join("\n");
 }
+
+function snowMotionStyles(containers: string): string {
+  if (!containers) return "";
+  const group = `:is(${containers})`;
+  // Both ends of the path frame the same part of a tile, away from the outer edges.
+  return `
+${group}{contain:strict;color:#6f86a3}
 @media (prefers-color-scheme:dark){
-  ${layers}{
-    background-image:radial-gradient(circle,rgba(209,233,255,.86) 1px,transparent 1.8px),
-      radial-gradient(circle,rgba(179,216,250,.68) .7px,transparent 1.5px);
-  }
+  ${group}{color:#fff}
+}
+@media (max-width:600px){
+  ${group}::before{display:none}
+}
+${snowLayerSuffixes.map((suffix) => `${group}${suffix}`).join(",")}{
+  content:"";position:absolute;top:0;left:0;width:1.5px;height:1.5px;border-radius:50%;
+}
+@keyframes theme-snowfall{
+  from{transform:translate3d(0,-50vh,0)}
+  12.5%{transform:translate3d(calc(var(--snow-sway)*.7),-25vh,0)}
+  25%{transform:translate3d(var(--snow-sway),0,0)}
+  37.5%{transform:translate3d(calc(var(--snow-sway)*.7),25vh,0)}
+  50%{transform:translate3d(0,50vh,0)}
+  62.5%{transform:translate3d(calc(var(--snow-sway)*-.7),75vh,0)}
+  75%{transform:translate3d(calc(-1*var(--snow-sway)),100vh,0)}
+  87.5%{transform:translate3d(calc(var(--snow-sway)*-.7),125vh,0)}
+  to{transform:translate3d(0,150vh,0)}
 }
 `;
 }
@@ -167,22 +211,19 @@ function decorationStyles(definitions: readonly SiteTheme[]): string {
   const namesFor = (kind: NonNullable<SiteTheme["decoration"]>) => definitions.filter(({ decoration }) => decoration === kind)
     .map(({ name }) => `.theme-fx-${name}`);
   const selectors = (kind: NonNullable<SiteTheme["decoration"]>) => namesFor(kind).map((selector) => `${selector}::before`).join(",");
-  const christmasSnow = selectors("snow");
-  const winterSnow = selectors("light-snow");
+  const christmasContainers = namesFor("snow");
+  const winterContainers = namesFor("light-snow");
   const fireworks = namesFor("fireworks");
   const hearts = namesFor("hearts");
-  const snowLayers = [christmasSnow, winterSnow].filter(Boolean).join(",");
+  const snowContainers = [...christmasContainers, ...winterContainers].join(",");
   if (!definitions.some(({ decoration }) => decoration !== null)) return "";
   return `
 body[data-theme]{isolation:isolate}
 .theme-fx{position:fixed;inset:0;pointer-events:none;z-index:-1;overflow:hidden}
 .theme-fx::before{content:"";position:absolute}
-${snowLayers ? `
-${snowLayers}{animation:theme-snowfall var(--snow-duration,12s) linear infinite}
-@keyframes theme-snowfall{to{transform:translateY(var(--snow-distance,516px))}}
-` : ""}
-${snowStyles(christmasSnow)}
-${lightSnowStyles(winterSnow)}
+${snowMotionStyles(snowContainers)}
+${snowStyles(christmasContainers, christmasSnow)}
+${snowStyles(winterContainers, winterSnow)}
 ${petalStyles(selectors("petals"))}
 ${glareStyles(selectors("sun-glare"))}
 ${leafStyles(selectors("leaves"))}
