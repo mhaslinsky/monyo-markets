@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { renderLeaderboard } from "../src/site-leaderboard.ts";
+import { STYLESHEET } from "../src/site-lobby-style.ts";
 import { parseProfiles } from "../src/site-profiles.ts";
 import { emptyState, parseState } from "../src/state.ts";
 import type { Market, State } from "../src/state.ts";
@@ -70,4 +71,18 @@ test("equal equity below the podium shows Tied for both row types", () => {
   } });
   assert.deepEqual([...body.matchAll(/class="lrow-eq">100<\/b>\s*<small>([^<]+)/g)].map((match) => match[1]),
     ["Tied", "Tied"]);
+});
+
+test("Court gavel is hidden from assistive technology and cannot receive focus", () => {
+  assert.match(render(emptyState()), /id="court-h"[^>]*><svg(?=[^>]* aria-hidden="true")(?=[^>]* focusable="false")[^>]*>/);
+});
+
+test("reduced motion turns off every leaderboard animation", () => {
+  const motion = STYLESHEET.slice(STYLESHEET.indexOf("@keyframes lb-step-rise"));
+  const selectors = [...motion.matchAll(/^([^\n{}]+)\{[^{}]*animation:lb-/gm)].map((match) => match[1].trim());
+  assert.ok(selectors.length > 0, "leaderboard animations must be loaded");
+  const reduced = motion.split("@media (prefers-reduced-motion:reduce)")[1];
+  assert.match(reduced, /\{animation:none\}/);
+  const disabled = reduced.slice(1, reduced.indexOf("{animation:none}")).split(",").map((selector) => selector.trim());
+  assert.deepEqual(new Set(disabled), new Set(selectors));
 });
