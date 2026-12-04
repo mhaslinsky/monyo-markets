@@ -121,10 +121,10 @@ test("HTTP authenticates before decoding and claims each id once", async (contex
   const address = listener.address();
   assert(address && typeof address === "object");
   const key = Buffer.from(hkdfSync("sha256", secret, "", "monyo action channel v1", 32));
-  const send = (body: string, prefix = "v1\nPOST\n/action\n", contentType = "application/json") => fetch(`http://127.0.0.1:${address.port}/action`, {
+  const send = (body: string, prefix = "v1\nPOST\n/action\n", contentType = "application/json", signedBody = body) => fetch(`http://127.0.0.1:${address.port}/action`, {
     method: "POST", body, headers: {
       "content-type": contentType,
-      "x-action-signature": createHmac("sha256", key).update(prefix).update(body).digest("hex"),
+      "x-action-signature": createHmac("sha256", key).update(prefix).update(signedBody).digest("hex"),
     },
   });
   assert.equal((await send("{}", undefined, "text/plain")).status, 415);
@@ -143,6 +143,7 @@ test("HTTP authenticates before decoding and claims each id once", async (contex
   assert.equal((await send(action(now - 30_001))).status, 401);
   assert.equal((await send(action(now - 30_000))).status, 200);
   const body = action();
+  assert.equal((await send(`${body} `, undefined, undefined, body)).status, 401);
   const firstCheck = Promise.withResolvers<void>();
   const secondCheck = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();

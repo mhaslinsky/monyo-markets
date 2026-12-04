@@ -123,7 +123,7 @@ export async function startActionListener(config: Config, services: Services) {
 
     const member = await services.checkMember(actorId).catch(() => "unavailable");
     if (member === "unavailable") return refuse(503, "Membership unavailable.");
-    if (member === "absent") return refuse(403, "Join the market channel.");
+    if (member === "absent") return refuse(403, "Join #monyo-markets to play.");
     send(200, { kind: "ok", ...services.readBalance(actorId) });
   }
 
