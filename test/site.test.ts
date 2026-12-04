@@ -97,9 +97,16 @@ test("a channel member can open a market and receives 404 for an unknown ID", as
   const missing = await Promise.all(missingIds.map((key) => site.request("/markets/" + key, headers)));
   assert.deepEqual([found.status, found.body.includes(question), ...missing.map(({ status }) => status)],
     [200, true, 404, 404, 404, 404]);
+  const guest = () => site.request("/", { accept: "text/html" });
+  const signedOut = await guest();
+  assert.equal(signedOut.status, 200);
+  assert.match(signedOut.body, /Sign in with Slack/);
   site.time.now = Date.parse("2026-12-27T05:00:00Z");
   site.directory();
-  const after = await site.request("/", { cookie: await site.signIn() });
+  const afterHeaders = { cookie: await site.signIn() };
+  assert.equal((await guest()).body, signedOut.body);
+  assert.equal((await site.request("/markets/" + missingIds[0], afterHeaders)).body, missing[0].body);
+  const after = await site.request("/", afterHeaders);
   assert.equal(after.status, 200);
   assert.doesNotMatch(after.body, /data-theme|theme-fx|theme-banner/);
 });

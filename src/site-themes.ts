@@ -10,16 +10,27 @@ export type SiteTheme = {
   end: { month: number; day: number };
   light: Readonly<Record<string, string>>;
   dark: Readonly<Record<string, string>>;
-  decoration: "snow";
+  decoration: "snow" | null;
   banner: string;
 };
+
+const hexColor = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+const colorNumber = String.raw`[+-]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)`;
+const colorChannels = [colorNumber, colorNumber, colorNumber].join(String.raw`\s*,\s*`);
+const rgb = String.raw`rgb\(\s*${colorChannels}\s*\)`;
+const rgba = String.raw`rgba\(\s*${colorChannels}\s*,\s*${colorNumber}\s*\)`;
+const rgbColor = new RegExp(`^(?:${rgb}|${rgba})$`, "i");
 
 export function defineThemes(definitions: readonly SiteTheme[]): readonly SiteTheme[] {
   const allowed = new Set<string>(allowedThemeTokens);
   for (const theme of definitions) {
+    if (!/^[a-z][a-z0-9-]*$/.test(theme.name)) throw new Error(`Invalid theme name: ${theme.name}`);
     for (const tokens of [theme.light, theme.dark]) {
-      for (const token of Object.keys(tokens)) {
+      for (const [token, value] of Object.entries(tokens)) {
         if (!allowed.has(token)) throw new Error(`Theme ${theme.name} cannot override ${token}`);
+        if (!hexColor.test(value) && !rgbColor.test(value)) {
+          throw new Error(`Theme ${theme.name} has an invalid color for ${token}`);
+        }
       }
     }
   }
@@ -70,7 +81,11 @@ function calendarDay({ month, day }: SiteTheme["start"]): number {
 }
 
 export function activeTheme(now: number, override?: string): SiteTheme | undefined {
-  const forced = themes.find((theme) => theme.name === override);
+  return pickTheme(themes, now, override);
+}
+
+export function pickTheme(definitions: readonly SiteTheme[], now: number, override?: string): SiteTheme | undefined {
+  const forced = definitions.find((theme) => theme.name === override);
   if (forced) return forced;
   if (!Number.isFinite(new Date(now).getTime())) return undefined;
 
@@ -78,7 +93,7 @@ export function activeTheme(now: number, override?: string): SiteTheme | undefin
   const month = Number(parts.find(({ type }) => type === "month")?.value);
   const day = Number(parts.find(({ type }) => type === "day")?.value);
   const today = calendarDay({ month, day });
-  return themes.find(({ start, end }) => {
+  return definitions.find(({ start, end }) => {
     const first = calendarDay(start);
     const last = calendarDay(end);
     return first <= last ? today >= first && today <= last : today >= first || today <= last;

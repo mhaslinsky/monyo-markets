@@ -1,10 +1,10 @@
 import { LEADERBOARD_MOTION_STYLES } from "./site-leaderboard-motion-style.ts";
-import { THEME_STYLES } from "./site-theme-style.ts";
 import { MARKET_PAGE_STYLES } from "./site-market-page-style.ts";
 import { RESULTS_MOTION_STYLES } from "./site-results-motion-style.ts";
 import { LOBBY_TAG_STYLES } from "./site-lobby-tags-style.ts";
 import { LOBBY_MOTION_STYLES } from "./site-lobby-motion-style.ts";
 import { COUNTDOWN_STYLES } from "./site-countdown-style.ts";
+import { pageBackground, THEME_STYLES } from "./site-theme-style.ts";
 
 export const STYLESHEET = `
 body:not(.p-markets,.p-profile){font:1rem/1.5 system-ui,sans-serif;margin:0}
@@ -14,7 +14,8 @@ button{font:inherit}
   color-scheme:light dark;
   --font:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
   --mono:ui-monospace,"SF Mono",Menlo,monospace;
-  --bg:#eef1f7;--glow-1:rgba(106,61,245,.12);--glow-2:rgba(0,158,85,.07);
+  --bg:#eef1f7;--base-glow-1:rgba(106,61,245,.12);--base-glow-2:rgba(0,158,85,.07);
+  --glow-1:var(--base-glow-1);--glow-2:var(--base-glow-2);
   --surface:#ffffff;--surface-2:#f3f5f9;--surface-3:#e7ebf2;
   --line:#dbe1eb;--line-2:#c4cddb;
   --text:#0a0f1c;--text-2:#475266;--text-3:#717c91;
@@ -31,7 +32,7 @@ button{font:inherit}
 }
 @media (prefers-color-scheme: dark){
   :is(.p-markets,.p-profile){
-    --bg:#05070c;--glow-1:rgba(138,92,255,.24);--glow-2:rgba(30,242,143,.08);
+    --bg:#05070c;--base-glow-1:rgba(138,92,255,.24);--base-glow-2:rgba(30,242,143,.08);
     --surface:#0f141d;--surface-2:#151c28;--surface-3:#1d2635;
     --line:#212b3b;--line-2:#2f3b51;
     --text:#f3f6fb;--text-2:#a8b3c7;--text-3:#717f97;
@@ -50,7 +51,7 @@ button{font:inherit}
 :is(.p-markets,.p-profile) *, :is(.p-markets,.p-profile) *::before, :is(.p-markets,.p-profile) *::after{box-sizing:border-box}
 
 :is(.p-markets,.p-profile){margin:0;min-height:100vh;font:15px/1.45 var(--font);color:var(--text);
-  background:radial-gradient(900px 520px at 0% -6%,var(--glow-1),transparent 62%),radial-gradient(760px 460px at 106% 2%,var(--glow-2),transparent 60%),var(--bg);background-attachment:fixed}
+  background:${pageBackground("--glow-1", "--glow-2")};background-attachment:fixed}
 :is(.p-markets,.p-profile) :where(a){color:inherit}
 :is(.p-markets,.p-profile) :where(h1,h2,h3,p){margin:0}
 .i{width:16px;height:16px;flex:none}
