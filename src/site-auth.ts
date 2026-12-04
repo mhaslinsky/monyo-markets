@@ -1,4 +1,5 @@
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { randomBytes } from "node:crypto";
+import { signedCookies } from "./site-cookies.ts";
 
 export const STATE_COOKIE = "__Host-monyo-state";
 export const SESSION_COOKIE = "__Host-monyo-session";
@@ -22,39 +23,8 @@ export function parseCookies(header = "") {
   return cookies;
 }
 
-function cookie(name: string, value: string, seconds: number) {
-  return `${name}=${value}; Max-Age=${seconds}; Path=/; Secure; HttpOnly; SameSite=Lax`;
-}
-
 export function siteCookies(secret: string, now: () => number) {
-  function mac(purpose: string, payload: string) {
-    return createHmac("sha256", secret).update(purpose).update(":").update(payload).digest();
-  }
-
-  function sign(purpose: string, data: object, seconds: number) {
-    const payload = Buffer.from(JSON.stringify({ ...data, issuedAt: now() })).toString("base64url");
-    return cookie(purpose, `${payload}.${mac(purpose, payload).toString("base64url")}`, seconds);
-  }
-
-  function verify(purpose: string, value: string | undefined, seconds: number): Record<string, unknown> | undefined {
-    const match = /^([\w-]+)\.([\w-]+)$/.exec(value ?? "");
-    if (!match) return;
-    const [, payload, signature] = match;
-    const expected = mac(purpose, payload);
-    const provided = Buffer.from(signature, "base64url");
-    if (provided.length !== expected.length || !timingSafeEqual(provided, expected) ||
-        provided.toString("base64url") !== signature) return;
-    try {
-      const data = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
-      if (!Number.isSafeInteger(data?.issuedAt)) return;
-      const age = now() - data.issuedAt;
-      if (age < 0 || age >= seconds * 1000) return;
-      return data;
-    } catch {
-      return undefined;
-    }
-  }
-
+  const { sign, verify, clear } = signedCookies(secret, now);
   return {
     start(config: SlackConfig) {
       const state = randomBytes(32).toString("base64url");
@@ -75,8 +45,8 @@ export function siteCookies(secret: string, now: () => number) {
       if (typeof userId === "string" && userId) return userId;
     },
     session: (userId: string) => sign(SESSION_COOKIE, { userId }, SESSION_SECONDS),
-    clearSession: () => cookie(SESSION_COOKIE, "", 0),
-    clearState: () => cookie(STATE_COOKIE, "", 0),
+    clearSession: () => clear(SESSION_COOKIE),
+    clearState: () => clear(STATE_COOKIE),
   };
 }
 

@@ -7,12 +7,13 @@ import { html, page } from "./site-html.ts";
 import { parseDirectory, snapshotReader } from "./site-snapshots.ts";
 import { parseState } from "./state.ts";
 
-const PUBLIC = new Set(["/auth/start", "/auth/callback", "/healthz", "/favicon.ico", "/robots.txt", "/site.css"]);
+const START_PATH = "/auth/start";
+const CALLBACK_PATH = "/auth/callback";
+const PUBLIC = new Set([START_PATH, CALLBACK_PATH, "/healthz", "/favicon.ico", "/robots.txt", "/site.css"]);
 const SESSION_ONLY = new Set(["/auth/logout", "/refused"]);
 const CHANNEL_REQUIRED = "You need to be in #monyo-markets to see this.";
 const DIRECTORY_UNAVAILABLE = "Couldn't check channel membership. Try again.";
 const SIGN_IN_FAILED = "Couldn't sign in with Slack.";
-const CALLBACK_PATH = "/auth/callback";
 const HEADERS = {
   "Cache-Control": "private, no-store",
   "Content-Security-Policy": "default-src 'none'; style-src 'self'; img-src 'self' https://*.slack-edge.com https://secure.gravatar.com; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
@@ -68,8 +69,8 @@ function refusal(status: number, message: string, signedIn: boolean, retry = fal
   return view(status, html`<p>${message}</p>${retryLink}${signedIn ? SIGN_OUT : ""}`);
 }
 
-function callbackParam(value: string | null, limit: number): value is string {
-  return value !== null && value.length <= limit && /^[\x21-\x7e]+$/.test(value);
+function callbackParam(value: string, limit: number) {
+  return value.length <= limit && /^[\x21-\x7e]+$/.test(value);
 }
 
 function navigation(headers: SiteRequest["headers"]) {
@@ -77,6 +78,18 @@ function navigation(headers: SiteRequest["headers"]) {
   const dest = headers["sec-fetch-dest"];
   if (mode !== undefined || dest !== undefined) return mode === "navigate" && dest === "document";
   return headers.accept?.split(",").some((type) => type.split(";")[0].trim() === "text/html") ?? false;
+}
+
+function clientBucket(address: string) {
+  if (isIP(address) !== 6) return address;
+  const hostname = new URL(`http://[${address.split("%")[0]}]`).hostname.slice(1, -1);
+  const [leading, trailing] = hostname.split("::");
+  const words = leading ? leading.split(":") : [];
+  if (trailing !== undefined) {
+    const end = trailing ? trailing.split(":") : [];
+    words.push(...Array<string>(8 - words.length - end.length).fill("0"), ...end);
+  }
+  return `${words.slice(0, 4).join(":")}::/64`;
 }
 
 function authThrottle(now: () => number) {
@@ -89,9 +102,14 @@ function authThrottle(now: () => number) {
       window = minute;
     }
     const connectingIp = headers["cf-connecting-ip"];
-    const client = typeof connectingIp === "string" && isIP(connectingIp) ? connectingIp : socket?.remoteAddress ?? "";
+    const address = typeof connectingIp === "string" && isIP(connectingIp) ? connectingIp : socket?.remoteAddress ?? "";
+    const client = clientBucket(address);
     const count = requests.get(client);
-    if (count === 30 || (count === undefined && requests.size >= 4096)) return false;
+    if (count === 30) return false;
+    if (count === undefined && requests.size >= 4096) {
+      const oldest = requests.keys().next();
+      if (!oldest.done) requests.delete(oldest.value);
+    }
     requests.set(client, (count ?? 0) + 1);
     return true;
   };
@@ -133,9 +151,13 @@ export function createSiteHandler(config: ReturnType<typeof siteConfig>, {
   }
 
   async function callback({ url, cookies, userId: sessionUser }: RouteInput) {
-    const code = url.searchParams.get("code");
-    const state = url.searchParams.get("state");
-    if (url.searchParams.has("error") || !callbackParam(code, 2048) || !callbackParam(state, 128)) return reply(400);
+    const { searchParams } = url;
+    const codes = searchParams.getAll("code");
+    const states = searchParams.getAll("state");
+    if (searchParams.has("error") || codes.length !== 1 || states.length !== 1) return reply(400);
+    const [code] = codes;
+    const [state] = states;
+    if (!callbackParam(code, 2048) || !callbackParam(state, 128)) return reply(400);
     const nonce = auth.nonce(cookies.get(STATE_COOKIE), state);
     if (!nonce) return reply(400);
     if (exchanges >= 4) return reply(429);
@@ -167,7 +189,7 @@ export function createSiteHandler(config: ReturnType<typeof siteConfig>, {
     ["/favicon.ico", { method: "GET", handle: () => reply(204) }],
     ["/robots.txt", { method: "GET", handle: () => reply(200, "User-agent: *\nDisallow: /\n", { "Content-Type": "text/plain; charset=utf-8" }) }],
     ["/site.css", { method: "GET", handle: () => reply(200, STYLESHEET, { "Content-Type": "text/css; charset=utf-8" }) }],
-    ["/auth/start", { method: "GET", handle: () => {
+    [START_PATH, { method: "GET", handle: () => {
       const start = auth.start(config.slack);
       return reply(302, "", { Location: start.url, "Set-Cookie": start.cookie });
     } }],
@@ -190,7 +212,7 @@ export function createSiteHandler(config: ReturnType<typeof siteConfig>, {
     const path = url.pathname;
     if (path !== "/healthz" && request.headers.host?.toLowerCase() !== config.host.toLowerCase()) return reply(400);
     if (rejectExpectation) return reply(417);
-    if (path.startsWith("/auth/") && !allowAuth(request)) return reply(429);
+    if ((path === START_PATH || path === CALLBACK_PATH) && !allowAuth(request)) return reply(429);
 
     const cookies = parseCookies(request.headers.cookie);
     const userId = auth.user(cookies.get(SESSION_COOKIE));

@@ -52,9 +52,12 @@ Create a separate private `.env.site` file:
 | `DATA_DIR` | `/data` |
 | `PORT` | `8080` |
 
-Run the site on the Docker network shared with cloudflared. The example mounts the bot volume read-only and publishes no host port.
+Set the Cloudflare tunnel's public hostname service to `http://monyo-site:8080` and put its `TUNNEL_TOKEN` in a private `.env.cloudflared` file. The site and cloudflared share a Docker network. The site mounts the bot volume read-only and publishes no host port.
 
 ```sh
+docker network create monyo-site-net
+docker run -d --name monyo-cloudflared --network monyo-site-net --env-file .env.cloudflared \
+  cloudflare/cloudflared:latest tunnel --no-autoupdate run
 docker run -d --name monyo-site --network monyo-site-net --env-file .env.site \
   -v monyo-data:/data:ro monyo-markets node src/site.ts
 ```
