@@ -19,6 +19,12 @@ type PublishedMembership = {
   memberIds: string[];
   profileIds: string[];
 };
+type ProfileFailure = "missing_scope" | "lookup_failed";
+
+const PROFILE_FAILURE_MESSAGES: Record<ProfileFailure, string> = {
+  missing_scope: "Slack users.info missing_scope",
+  lookup_failed: "Slack users.info lookup failed",
+};
 
 type DirectoryOptions = {
   dataDir: string;
@@ -108,11 +114,20 @@ export function publishDirectory({
   const path = join(dataDir, "directory.json");
   const shutdown = new AbortController();
   const cache = new Map<string, CachedProfile>();
-  let nextScopeLog = -Infinity;
+  const nextProfileLog = new Map<ProfileFailure, number>();
   let refreshingMembers = false;
   let enrichingProfiles = false;
   let latestMembership: PublishedMembership | undefined;
   let publishedContents: string | undefined;
+
+  function logProfileFailure(failure: ProfileFailure, error: unknown) {
+    if (shutdown.signal.aborted) return;
+    const time = monotonicNow();
+    const nextLog = nextProfileLog.get(failure);
+    if (nextLog !== undefined && time < nextLog) return;
+    nextProfileLog.set(failure, time + PROFILE_TTL_MS);
+    log(PROFILE_FAILURE_MESSAGES[failure], error);
+  }
 
   function cachedProfiles(ids: string[]) {
     const profiles: [string, Profile][] = [];
@@ -123,13 +138,20 @@ export function publishDirectory({
     return profiles.length ? Object.fromEntries(profiles) : undefined;
   }
 
-  function writeMembership({ updatedAt, memberIds, profileIds }: PublishedMembership, force = false) {
+  function writeMembership(membership: PublishedMembership, force = false) {
+    const { updatedAt, memberIds, profileIds } = membership;
     const contents = JSON.stringify({
       version: 1, updatedAt, channel: marketChannel, memberIds, profiles: cachedProfiles(profileIds),
     });
-    if (!force && contents === publishedContents) return;
+    if (!force && (shutdown.signal.aborted || latestMembership !== membership || contents === publishedContents)) return;
     replaceFile(path, contents, writeFileSync, () => {});
     publishedContents = contents;
+  }
+
+  function publishMembership(membership: PublishedMembership) {
+    latestMembership = undefined;
+    writeMembership(membership, true);
+    latestMembership = membership;
   }
 
   async function loadProfiles(ids: string[]) {
@@ -155,11 +177,9 @@ export function publishDirectory({
           } catch (error) {
             if (error instanceof webApi.WebAPIPlatformError && error.data.error === "missing_scope") {
               missingScope = true;
-              const time = monotonicNow();
-              if (time >= nextScopeLog) {
-                nextScopeLog = time + PROFILE_TTL_MS;
-                log("Slack users.info missing_scope", error);
-              }
+              logProfileFailure("missing_scope", error);
+            } else {
+              logProfileFailure("lookup_failed", error);
             }
             if (isRateLimited(error)) rateLimited = true;
           }
@@ -178,7 +198,8 @@ export function publishDirectory({
     enrichingProfiles = true;
     try {
       await loadProfiles(ids);
-      if (!shutdown.signal.aborted && latestMembership) writeMembership(latestMembership);
+      const membership = latestMembership;
+      if (membership) writeMembership(membership);
     } catch (error) {
       if (!shutdown.signal.aborted) log("Slack directory profiles failed", error);
     } finally {
@@ -202,8 +223,7 @@ export function publishDirectory({
         if (!shutdown.signal.aborted) log("Slack directory player IDs failed", error);
       }
       const membership = { updatedAt, memberIds: [...memberIds], profileIds: [...eligible].slice(0, PROFILE_LIMIT) };
-      writeMembership(membership, true);
-      latestMembership = membership;
+      publishMembership(membership);
       void enrich(membership.profileIds);
     } catch (error) {
       if (!shutdown.signal.aborted) log("Slack directory refresh failed", error);

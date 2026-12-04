@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import fs, { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -114,7 +115,7 @@ test("directory adds profiles and preserves membership through profile failures"
 
 test("startup publishes membership before the held profile and keeps its timestamp", async (context) => {
   const dataDir = mkdtempSync(join(tmpdir(), "monyo-held-profile-"));
-  const held = Promise.withResolvers<void>();
+  let held = Promise.withResolvers<void>();
   const members = Array.from({ length: 499 }, (_, index) => String(index));
   const images = ["https://SECURE.GRAVATAR.COM/a/../photo", "http://secure.gravatar.com", "https://user:pass@secure.gravatar.com",
     "https://secure.gravatar.com:443", "https://slack-edge.com", "https://evil-slack-edge.com", "https://a.slack-edge.com.example.org"];
@@ -147,4 +148,16 @@ test("startup publishes membership before the held profile and keeps its timesta
     ({ name: String(index), image: index === 0 ? "https://secure.gravatar.com/photo" : null })));
   limited = true; now += 3_600_000; await tick(); await turn();
   assert.deepEqual([calls, read().profiles], [508, profiles]);
+  held = Promise.withResolvers<void>(); limited = false;
+  await tick();
+  const { fsyncSync } = fs;
+  const fault = context.mock.method(fs, "fsyncSync", (descriptor: number) => {
+    if (fs.fstatSync(descriptor).isDirectory()) throw new Error("Directory sync failed after rename");
+    fsyncSync(descriptor);
+  });
+  try { syncBuiltinESMExports(); members[0] = "replacement"; now++; await tick(); }
+  finally { fault.mock.restore(); syncBuiltinESMExports(); }
+  held.resolve(); await turn();
+  const { memberIds, updatedAt } = read();
+  assert.deepEqual([memberIds, updatedAt], [members, new Date(now).toISOString()]);
 });
