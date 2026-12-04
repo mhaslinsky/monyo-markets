@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createHmac, randomUUID } from "node:crypto";
+import { createHmac, hkdfSync, randomUUID } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -60,7 +60,7 @@ test("HTTP authenticates before decoding and claims each id once", async (contex
   let membership: "member" | "absent" | "unavailable" = "member";
   let error: Error | undefined;
   const listener = await startActionListener({ secret, port: 0 }, {
-    now: () => now, startedAt: now, checkMember: async () => membership,
+    now: () => now, startedAt: now - 1, checkMember: async () => membership,
     readBalance: () => {
       if (error) throw error;
       return { player: null, revision: 3 };
@@ -69,21 +69,28 @@ test("HTTP authenticates before decoding and claims each id once", async (contex
   context.after(() => listener[Symbol.asyncDispose]());
   const address = listener.address();
   assert(address && typeof address === "object");
-  const send = (body: string, signed = true, contentType = "application/json") => fetch(`http://127.0.0.1:${address.port}/action`, {
+  const key = Buffer.from(hkdfSync("sha256", secret, "", "monyo action channel v1", 32));
+  const send = (body: string, prefix = "v1\nPOST\n/action\n", contentType = "application/json") => fetch(`http://127.0.0.1:${address.port}/action`, {
     method: "POST", body, headers: {
       "content-type": contentType,
-      "x-action-signature": signed ? createHmac("sha256", secret).update("v1\nPOST\n/action\n").update(body).digest("hex") : "",
+      "x-action-signature": createHmac("sha256", key).update(prefix).update(body).digest("hex"),
     },
   });
-  assert.equal((await send("{}", true, "text/plain")).status, 415);
+  assert.equal((await send("{}", undefined, "text/plain")).status, 415);
   assert.equal((await send(" ".repeat(1025))).status, 413);
-  assert.equal((await send("{", false)).status, 401);
+  for (const prefix of ["v2\nPOST\n/action\n", "v1\nGET\n/action\n", "v1\nPOST\n/other\n"]) {
+    assert.equal((await send("{", prefix)).status, 401);
+  }
   assert.equal((await send("{")).status, 400);
   assert.equal((await send(JSON.stringify({ kind: "post", actorId: "UALICE", at: now, requestId: randomUUID() }))).status, 400);
-  const action = (at = now) => JSON.stringify({ kind: "balance", actorId: "UALICE", at, requestId: randomUUID() });
-  assert.equal((await send(action(now - 1))).status, 401);
+  const action = (at = now, actorId = "UALICE") => JSON.stringify({ kind: "balance", actorId, at, requestId: randomUUID() });
+  assert.equal((await send(action(now + 2998))).status, 401);
   assert.equal((await send(action(now + 3001))).status, 401);
   assert.equal((await send(action(now + 0.5))).status, 400);
+  assert.equal((await send(action(now + 3000))).status, 200);
+  now += 40_000;
+  assert.equal((await send(action(now - 30_001))).status, 401);
+  assert.equal((await send(action(now - 30_000))).status, 200);
   const body = action();
   const replies = await Promise.all([send(body), send(body)]);
   assert.deepEqual(replies.map((reply) => reply.status).sort(), [200, 409]);
@@ -99,13 +106,23 @@ test("HTTP authenticates before decoding and claims each id once", async (contex
   assert.deepEqual(await (await send(action())).json(), { kind: "outcome-unknown" });
   error = undefined;
   assert.equal((await send(action())).status, 200);
-  assert.equal((await send(action())).status, 200);
   const throttled = action();
   const reply = await send(throttled);
   assert.equal(reply.status, 429);
   assert.equal(reply.headers.get("retry-after"), "1");
   now += 1000;
   assert.equal((await send(throttled)).status, 200);
-  now += 30_001;
-  assert.equal((await send(body)).status, 401);
+  now += 40_000;
+  const oldest = action(now + 3000, "U0");
+  for (let index = 0; index < 2000; index++) {
+    if (index > 0 && index % 60 === 0) now += 1000;
+    const actor = `U${index % 10}`;
+    assert.equal((await send(index === 0 ? oldest : action(now + 3000, actor))).status, 200);
+    if (index === 59) assert.equal((await send(action(now, "UGLOBAL"))).status, 429);
+  }
+  assert.equal((await send(action(now, "UCACHE"))).status, 429);
+  assert.equal((await send(oldest)).status, 409);
+  const log = context.mock.method(console, "error", () => {});
+  listener.emit("error", new Error("fixture listener error"));
+  assert.equal(log.mock.callCount(), 1);
 });

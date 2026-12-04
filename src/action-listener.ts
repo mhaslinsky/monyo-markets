@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac, hkdfSync, timingSafeEqual } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -8,7 +8,7 @@ import { UnconfirmedSaveError } from "./storage.ts";
 const maxBody = 1024;
 const maxAge = 30_000;
 const futureSkew = 3_000;
-const replayLimit = 2048;
+const replayLimit = 2000;
 const path = "/action";
 
 type Config = { secret: string; port: number };
@@ -37,10 +37,10 @@ export function actionConfig(env: NodeJS.ProcessEnv): Config | undefined {
   return { secret, port: Number(port) };
 }
 
-function signed(request: IncomingMessage, body: Buffer, secret: string) {
+function signed(request: IncomingMessage, body: Buffer, key: Buffer) {
   const signature = request.headers["x-action-signature"];
   if (typeof signature !== "string" || !/^[0-9a-f]{64}$/i.test(signature)) return false;
-  const expected = createHmac("sha256", secret).update(`v1\n${request.method}\n${request.url}\n`).update(body).digest();
+  const expected = createHmac("sha256", key).update(`v1\n${request.method}\n${request.url}\n`).update(body).digest();
   return timingSafeEqual(expected, Buffer.from(signature, "hex"));
 }
 
@@ -60,6 +60,7 @@ function balanceRequest(body: Buffer) {
 }
 
 export async function startActionListener(config: Config, services: Services) {
+  const key = Buffer.from(hkdfSync("sha256", config.secret, "", "monyo action channel v1", 32));
   const claims = new Map<string, number>();
   const actors = new Map<string, number>();
   let windowEnds = 0;
@@ -91,13 +92,13 @@ export async function startActionListener(config: Config, services: Services) {
       chunks.push(chunk);
     }
     const body = Buffer.concat(chunks);
-    if (!signed(request, body, config.secret)) return refuse(401, "Invalid signature.");
+    if (!signed(request, body, key)) return refuse(401, "Invalid signature.");
     const action = balanceRequest(body);
     if (!action) return refuse(400, "Invalid action.");
 
     now = Math.max(now, services.now());
     const { actorId, requestId, at } = action;
-    if (at < services.startedAt || at < now - maxAge || at > now + futureSkew) {
+    if (at < services.startedAt + futureSkew || at < now - maxAge || at > now + futureSkew) {
       return refuse(401, "Request outside time window.");
     }
 
@@ -125,7 +126,7 @@ export async function startActionListener(config: Config, services: Services) {
   }
 
   const server = createServer({
-    requestTimeout: 5000, headersTimeout: 3000, connectionsCheckingInterval: 1000,
+    requestTimeout: 3000, headersTimeout: 2000, connectionsCheckingInterval: 500,
   }, (request, response) => {
     void handle(request, response).catch((error: unknown) => {
       if (response.destroyed || response.headersSent) return;
@@ -133,9 +134,11 @@ export async function startActionListener(config: Config, services: Services) {
       response.end(JSON.stringify({ kind: error instanceof UnconfirmedSaveError ? "outcome-unknown" : "failed" }));
     });
   });
-  server.setTimeout(5000, (socket) => socket.destroy());
+  server.maxConnections = 64;
+  server.setTimeout(3000, (socket) => socket.destroy());
   const listening = once(server, "listening");
   server.listen(config.port);
   await listening;
+  server.on("error", (error) => console.error("Action listener error", error));
   return server;
 }

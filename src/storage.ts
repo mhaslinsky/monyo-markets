@@ -85,10 +85,14 @@ export function openStateStore(dataDir: string, write: StateWriter = writeFileSy
     assertAvailable,
     save(next: State): void {
       assertAvailable();
+      let SaveError: typeof UnconfirmedSaveError = Error;
       try {
-        replaceFile(path, JSON.stringify(next), write, () => { status = "diverged"; });
+        replaceFile(path, JSON.stringify(next), write, () => {
+          status = "diverged";
+          SaveError = UnconfirmedSaveError;
+        });
       } catch (cause) {
-        throw new Error(`Cannot save ${path}: ${(cause as Error).message}`, { cause });
+        throw new SaveError(`Cannot save ${path}: ${(cause as Error).message}`, { cause });
       }
     },
     close(): void {

@@ -101,7 +101,7 @@ docker start monyo-markets
 docker network connect monyo-action-net monyo-site
 ```
 
-Reconnect any replacement site container to `monyo-action-net`. The site sends `POST http://monyo-markets:8081/action` with `Content-Type: application/json`. The body has exactly `kind: "balance"`, `actorId` (Slack user ID), `requestId` (lowercase UUID), and `at` (epoch milliseconds). Send the hex HMAC-SHA256 in `X-Action-Signature`, signing `v1\nPOST\n/action\n` followed by the exact body bytes. A successful response has `kind: "ok"`, `player` (null means no player yet), and `revision`. Other result kinds are `refused`, `failed`, and `outcome-unknown`. Only refusals carry display text.
+Reconnect any replacement site container to `monyo-action-net`. The site sends `POST http://monyo-markets:8081/action` with `Content-Type: application/json`. The body has exactly `kind: "balance"`, `actorId` (Slack user ID), `requestId` (lowercase UUID), and `at` (epoch milliseconds). Derive a 32-byte signing key with HKDF-SHA256 from the UTF-8 `ACTION_SECRET`, an empty salt, and UTF-8 info `monyo action channel v1`. Send the hex HMAC-SHA256 in `X-Action-Signature`, signing `v1\nPOST\n/action\n` followed by the exact body bytes. A successful response has `kind: "ok"`, `player` (null means no player yet), and `revision`. Other result kinds are `refused`, `failed`, and `outcome-unknown`. Only refusals carry display text.
 
 Check the listener before enabling the site client. Use the configured port in place of 8081.
 

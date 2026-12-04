@@ -11,6 +11,7 @@ import { openEngine } from "../src/engine.ts";
 import { buyFill, choiceBuyFill, choicePriceBasisPoints, choiceSellProceeds } from "../src/pricing.ts";
 import type { EngineOptions, JobDeclaration } from "../src/engine.ts";
 import { emptyState, parseState } from "../src/state.ts";
+import { UnconfirmedSaveError } from "../src/storage.ts";
 import type { State } from "../src/state.ts";
 
 const day = 86_400_000;
@@ -649,7 +650,9 @@ test("post-rename sync failure blocks actions until restart reloads the fill", (
   });
   syncBuiltinESMExports();
   try {
-    assert.throws(() => game.confirm("ALICE", pending.id, "fill"), /Cannot save .*injected directory sync failure/);
+    assert.throws(() => game.confirm("ALICE", pending.id, "fill"), {
+      constructor: UnconfirmedSaveError, message: /Cannot save .*injected directory sync failure/,
+    });
   } finally {
     sync.mock.restore();
     syncBuiltinESMExports();

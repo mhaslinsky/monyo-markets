@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -277,6 +279,31 @@ for (const membershipFailure of [false, true]) test(`${membershipFailure ? "Slac
   context.mock.method(App.prototype, "start", async () => { throw new Error("Socket Mode started"); });
   const env = startupEnv(mkdtempSync(join(options.dataDir, "startup-")));
   await assert.rejects(startSlack(env), membershipFailure ? /Slack channel membership initialization failed: missing_scope.*groups:read.*channels:read.*reinstall.*invite the bot/ : /Slack initialization failed: invalid_auth/);
+});
+
+test("an occupied action port leaves Bolt running and able to stop", async (context) => {
+  const { options } = fixture(context);
+  const server = createServer().listen(0);
+  context.after(() => server[Symbol.asyncDispose]());
+  await once(server, "listening");
+  const address = server.address();
+  assert(address && typeof address === "object");
+  context.mock.method(webApi.WebClient.prototype, "apiCall", async () => ({ ok: true, members: channelMembers }));
+  context.mock.method(App.prototype, "init", noop);
+  const start = context.mock.method(App.prototype, "start", noop);
+  const stop = context.mock.method(App.prototype, "stop", noop);
+  const exit = context.mock.method(process, "exit", () => undefined as never);
+  const log = context.mock.method(console, "error", () => {});
+  const env = { ...startupEnv(join(options.dataDir, "occupied")), ACTION_PORT: String(address.port), ACTION_SECRET: "test".repeat(8) };
+  await startSlack(env, options.now);
+  const shutdown = process.listeners("SIGTERM").at(-1);
+  assert(shutdown);
+  context.after(() => { process.off("SIGTERM", shutdown); process.off("SIGINT", shutdown); });
+  assert.equal(start.mock.callCount(), 1);
+  assert.deepEqual(log.mock.calls.map(({ arguments: [message] }) => message), ["Action listener unavailable. Slack will start."]);
+  await Reflect.apply(shutdown, undefined, []);
+  assert.equal(stop.mock.callCount(), 1);
+  assert.deepEqual(exit.mock.calls[0]?.arguments, [undefined]);
 });
 
 test("Bolt modal replay with a new trigger keeps one market", async (context) => {
