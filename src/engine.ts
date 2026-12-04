@@ -59,6 +59,7 @@ export type Action =
   | AdminAction;
 
 export const DEFAULT_BANKRUPTCY_THRESHOLD = 50;
+const ADMIN_BALANCE_LIMIT = 1_000_000_000;
 
 const weekMs = 7 * 24 * 60 * 60 * 1000;
 const easternMonth = new Intl.DateTimeFormat("en-US", {
@@ -72,7 +73,7 @@ function integer(value: number, name: string, minimum = Number.MIN_SAFE_INTEGER)
   return value;
 }
 
-function text(value: string, name: string): string {
+function text(value: unknown, name: string): string {
   if (typeof value !== "string" || value.trim() === "") throw new Error(`${name} is required`);
   return value;
 }
@@ -394,14 +395,16 @@ function applyAdminAction(
   if (reason.length > AUDIT_REASON_LIMIT) throw new Error(`Reason exceeds ${AUDIT_REASON_LIMIT} characters`);
   const { source, kind } = action;
   if (source !== "site" && source !== "slack") throw new Error("Invalid audit source");
-  const entry = { adminId, action: kind, reason, source, requestId, at: instant(now) };
+  const entry = { adminId, action: kind, reason, source, requestId: text(requestId, "Request ID"), at: instant(now) };
   if (kind === "adjustBalance") {
     const player = getEntry(state.players, text(action.playerId, "Player ID"));
     if (!player) throw new Error("Player not found");
     const delta = integer(action.delta, "Balance adjustment");
     if (delta === 0) throw new Error("Balance adjustment cannot be zero");
     const before = { balance: player.balance };
-    player.balance = integer(player.balance + delta, "Balance");
+    const balance = integer(player.balance + delta, "Balance");
+    if (Math.abs(balance) > ADMIN_BALANCE_LIMIT) throw new Error("Balance limit exceeded");
+    player.balance = balance;
     appendAudit(state, { ...entry, subject: action.playerId }, before, { balance: player.balance });
     return player;
   }
@@ -513,10 +516,8 @@ export function openEngine(options: EngineOptions) {
       if (actionKind === "setTheme" && !adminIds().includes(actorId)) {
         throw new Error("Only an admin can change the theme.");
       }
-      if (interactionId !== undefined && (recordInteraction || adminAction)) {
-        text(interactionId, "Interaction ID");
-      }
       if (recordInteraction) {
+        text(interactionId, "Interaction ID");
         const prior = getEntry(current.interactions, interactionId);
         if (prior) {
           if (!isKnownInteractionAction(prior.action)) throw new Error("That request was already handled.");

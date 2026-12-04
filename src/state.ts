@@ -157,7 +157,7 @@ function isAuditEntry(value: unknown): boolean {
     if (!isText(reason) || reason !== reason.trim() || reason.length > AUDIT_REASON_LIMIT) return false;
   }
   return isAdminId(adminId) && isText(subject) && isUtcDate(at)
-    && (requestId === undefined || isText(requestId))
+    && ((!newAction && requestId === undefined) || isText(requestId))
     && Array.isArray(changes) && (!newAction || changes.length > 0) && changes.every((change: unknown) =>
       isRecord(change) && Array.isArray(change.field) && change.field.length > 0
       && change.field.every((part: unknown) => typeof part === "string")

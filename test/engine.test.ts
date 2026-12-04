@@ -67,10 +67,12 @@ test("adjust balance validates inputs, skips allowances and saves only the balan
   for (const [override, error] of [
     [{ delta: 0 }, /cannot be zero/], [{ delta: 0.5 }, /safe integer/],
     [{ delta: Number.MAX_SAFE_INTEGER }, /Balance must be a safe integer/],
+    [{ delta: 1_000_000_000 }, /Balance limit exceeded/],
     [{ playerId: "UMISSING" }, /Player not found/], [{ reason: " " }, /Reason is required/],
     [{ reason: "a".repeat(501) }, /Reason exceeds/],
-  ] as const) assert.throws(() => game.act("UADMIN", { ...action, ...override }), error);
-  assert.throws(() => game.act("UOTHER", action), /Admin access required/);
+  ] as const) assert.throws(() => game.act("UADMIN", { ...action, ...override }, "refused"), error);
+  assert.throws(() => game.act("UADMIN", action), /Request ID is required/);
+  assert.throws(() => game.act("UOTHER", action, "refused"), /Admin access required/);
   assert.deepEqual(readFileSync(game.path), original);
   assert.equal(game.act("UADMIN", action, "request").balance, -100);
   const saved = parseState(readFileSync(game.path));
@@ -87,13 +89,27 @@ test("set admin checks membership on grant and retains a live last admin", (cont
   let active = true;
   const game = setup(context, { isActiveMember: (id) => active && id === "UNEW" });
   const grant = { kind: "setAdmin", userId: "UNEW", enabled: true, reason: "On call", source: "site" } as const;
-  assert.throws(() => game.act("UADMIN", { ...grant, userId: "UOTHER" }), /channel member/);
-  assert.throws(() => game.act("UADMIN", { ...grant, userId: "UADMIN", enabled: false }), /last admin/);
-  assert.deepEqual(game.act("UADMIN", grant), ["UADMIN", "UNEW"]);
+  const original = readFileSync(game.path);
+  for (const requestId of [undefined, " "]) assert.throws(() => game.act("UADMIN", grant, requestId), /Request ID is required/);
+  assert.throws(() => game.act("UADMIN", { ...grant, userId: "UOTHER" }, "refused"), /channel member/);
+  assert.throws(() => game.act("UADMIN", { ...grant, userId: "UADMIN", enabled: false }, "refused"), /last admin/);
+  assert.deepEqual(readFileSync(game.path), original);
+  assert.deepEqual(game.act("UADMIN", grant, "grant"), ["UADMIN", "UNEW"]);
+  const granted = readFileSync(game.path);
+  assert.throws(() => game.act("UADMIN", grant, "no-op"), /Admin status is unchanged/);
+  assert.deepEqual(readFileSync(game.path), granted);
   active = false;
-  assert.deepEqual(game.act("UNEW", { ...grant, userId: "UADMIN", enabled: false }), ["UNEW"]);
-  assert.throws(() => game.act("UADMIN", grant), /Admin access required/);
-  assert.deepEqual(parseState(readFileSync(game.path)).players, {});
+  assert.deepEqual(game.act("UNEW", { ...grant, userId: "UADMIN", enabled: false }, "revoke"), ["UNEW"]);
+  assert.throws(() => game.act("UADMIN", grant, "refused"), /Admin access required/);
+  const { players, auditLog } = parseState(readFileSync(game.path));
+  assert.deepEqual(players, {});
+  const common = { action: "setAdmin", source: "site", reason: "On call", at: new Date(start).toISOString() };
+  assert.deepEqual(auditLog, [
+    { ...common, adminId: "UNEW", subject: "UADMIN", requestId: "revoke",
+      changes: [{ field: ["admin"], before: true, after: false }] },
+    { ...common, adminId: "UADMIN", subject: "UNEW", requestId: "grant",
+      changes: [{ field: ["admin"], before: false, after: true }] },
+  ]);
 });
 
 test("Slack audits admin powers once and leaves creator paths out", (context) => {
@@ -128,7 +144,7 @@ test("audit saves atomically and retains the newest entries at the cap", (contex
   } });
   game.balance("ALICE");
   const action = { kind: "adjustBalance", playerId: "ALICE", delta: 1, reason: "Correction", source: "site" } as const;
-  game.act("UADMIN", action);
+  game.act("UADMIN", action, "initial");
   const saved = parseState(readFileSync(game.path));
   assert.ok(saved.auditLog?.length);
   saved.auditLog = Array(1000).fill(saved.auditLog[0]);
@@ -136,7 +152,7 @@ test("audit saves atomically and retains the newest entries at the cap", (contex
   game.restart();
   const original = readFileSync(game.path);
   failSave = true;
-  assert.throws(() => game.act("UADMIN", action), /write failure/);
+  assert.throws(() => game.act("UADMIN", action, "latest"), /write failure/);
   assert.deepEqual(readFileSync(game.path), original);
   failSave = false;
   assert.equal(game.act("UADMIN", action, "latest").balance, 1002);
