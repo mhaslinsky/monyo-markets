@@ -1,3 +1,6 @@
+import { isMarketArt } from "./site-card-art.ts";
+import type { MarketArt } from "./site-card-art.ts";
+
 export const schemaVersion = 1;
 
 export type JobDeclaration = "not-about-a-job" | "about-my-own-job" | "about-someone-elses-job";
@@ -13,6 +16,7 @@ export type Position = { shares: OutcomeCounts; netCredits: number };
 export type Market = {
   kind?: "binary" | "choice";
   choices?: string[];
+  art?: MarketArt;
   id: string;
   creatorId: string;
   excludedIds: string[];
@@ -65,6 +69,7 @@ export type Results = {
   close: MarketView;
   resolve: MarketView;
   exclude: MarketView;
+  setArt: MarketView;
   void: MarketView;
   quote: Quote;
   confirm: { kind: "requoted"; quote: Quote } | { kind: "filled"; quote: Quote; balance: number };
@@ -178,6 +183,7 @@ function isMarketFields(value: unknown): value is Record<string, unknown> & { ch
     return false;
   }
   const labels = isChoiceList(choices) ? choices : undefined;
+  if (Object.hasOwn(value, "art") && !isMarketArt(value.art)) delete value.art;
   if (!Object.hasOwn(value, "excludedIds")) value.excludedIds = [];
   return isText(value.id) && isText(value.creatorId) && isText(value.question) && isText(value.criteria)
     && isExcludedIds(value.excludedIds)
@@ -239,6 +245,7 @@ const resultValidators = {
   close: isMarketView,
   resolve: isMarketView,
   exclude: isMarketView,
+  setArt: isMarketView,
   void: isMarketView,
   quote: isQuote,
   confirm: isConfirmation,

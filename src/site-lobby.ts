@@ -1,4 +1,5 @@
 import type { SiteTheme } from "./site-themes.ts";
+import { renderCardArt } from "./site-card-art-render.ts";
 import { document, html } from "./site-html.ts";
 import { coin, flame, icon } from "./site-lobby-icons.ts";
 import type { SiteProfile } from "./site-profiles.ts";
@@ -270,11 +271,14 @@ function feature(entry: LobbyMarket, viewer: string, profiles: Profiles, holding
   const cells = [[days, "days"], [hours, "hrs"], [minutes, "min"]] as const;
   return html`<article class="feature" aria-label="Closing soonest">
     <div class="feature-head">
-      <div>
-        <div class="feature-top">${statusPill(status)}<span class="feature-kicker">Last call</span></div>
-        <h2 class="feature-q">${marketTitle(market)}</h2>
-        <div class="feature-by">${creator(market, viewer, profiles, holding)}</div>
+      <div class="market-sleeve">
+        <div>
+          <div class="feature-top">${statusPill(status)}<span class="feature-kicker">Last call</span></div>
+          <h2 class="feature-q">${marketTitle(market)}</h2>
+        </div>
+        ${renderCardArt(market)}
       </div>
+      <div class="feature-by">${creator(market, viewer, profiles, holding)}</div>
       <div class="clock" data-close-at="${new Date(Date.parse(market.closeAt)).toISOString()}" aria-label="${relativeTime(entry)}">
         ${append(cells.map(([value, label], index) => html`${index ? html`<i aria-hidden="true">:</i>` : empty}
           <span class="clock-cell"><b>${String(value).padStart(2, "0")}</b><small>${label}</small></span>`))}

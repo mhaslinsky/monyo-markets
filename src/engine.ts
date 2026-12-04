@@ -6,6 +6,8 @@ import type {
   JobDeclaration, Market, MarketView,
   Player, Position, Quote, Results, State,
 } from "./state.ts";
+import { isMarketArt } from "./site-card-art.ts";
+import type { MarketArt } from "./site-card-art.ts";
 import { openStateStore } from "./storage.ts";
 import type { StateWriter } from "./storage.ts";
 import { choiceHoldings, isUnsettled, leaderboard, markets, positions, status, view } from "./views.ts";
@@ -39,6 +41,7 @@ export type Action =
   | { kind: "post"; marketId: string; channel: string; ts: string }
   | { kind: "market" | "close" | "void"; marketId: string }
   | { kind: "resolve"; marketId: string; winner: string }
+  | { kind: "setArt"; marketId: string; art: MarketArt | null }
   | { kind: "exclude"; marketId: string; excludedIds: string[] }
   | ({ kind: "quote" } & Trade)
   | { kind: "confirm"; quoteId: string }
@@ -359,6 +362,18 @@ function applyAction(context: ActionContext, action: Action): Results[keyof Resu
       const market = findMarket(state, action.marketId);
       assertCanEditExclusions(actorId, context.config.adminIds.has(actorId), market);
       market.excludedIds = copyExcludedIds(action.excludedIds);
+      return view(market, now);
+    }
+    case "setArt": {
+      const market = findMarket(state, action.marketId);
+      if (actorId !== market.creatorId && !context.config.adminIds.has(actorId)) {
+        throw new Error("Only the creator or an admin can change market art");
+      }
+      if (action.art === null) delete market.art;
+      else {
+        if (!isMarketArt(action.art)) throw new Error("Invalid market art");
+        market.art = action.art;
+      }
       return view(market, now);
     }
     case "void": return voidMarket(context, findMarket(state, action.marketId));

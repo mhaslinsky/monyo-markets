@@ -1,3 +1,4 @@
+import { CARD_ART_STYLES } from "./site-card-art-style.ts";
 import { LEADERBOARD_MOTION_STYLES } from "./site-leaderboard-motion-style.ts";
 import { MARKET_PAGE_STYLES } from "./site-market-page-style.ts";
 import { RESULTS_MOTION_STYLES } from "./site-results-motion-style.ts";
@@ -243,7 +244,24 @@ button{font:inherit}
 .ch-px small{font-size:.65em;opacity:.75}
 .ch-mult{min-width:50px;text-align:right;font-family:var(--mono);font-size:11.5px;color:var(--text-2)}
 .lobby-hero{display:block;margin-bottom:4px}
-.feature{display:none}
+.feature{display:block;position:relative;overflow:hidden;padding:12px;margin-bottom:12px;border-radius:20px;border:1px solid var(--soon-line);
+  background:radial-gradient(520px 260px at 100% 0%,color-mix(in srgb,var(--base-soon-fill) 20%,transparent),transparent 65%),linear-gradient(135deg,color-mix(in srgb,var(--hype) 14%,var(--surface)),var(--surface) 70%);
+  box-shadow:var(--shadow),0 0 44px color-mix(in srgb,var(--soon-fill) 12%,transparent)}
+.feature-head{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center}
+.feature-head>.market-sleeve{grid-column:1/-1}
+.feature-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.feature-kicker{font-size:11.5px;font-weight:900;letter-spacing:.2em;text-transform:uppercase;color:var(--soon)}
+.feature-q{margin:12px 0 10px;font-size:24px;line-height:1.08;font-weight:900;font-style:italic;letter-spacing:-.02em}
+.feature-q a{text-decoration:none}
+.feature-q a::after{content:"";position:absolute;inset:0;z-index:1}
+.feature-by{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:15px;color:var(--text-2)}
+.feature .clock{justify-content:flex-end;max-width:220px}
+.feature .clock-cell{min-width:39px;padding-inline:4px}
+.feature .clock-cell b{font-size:21px}
+.feature .clock-when{text-align:right}
+.feature-grid{display:grid;gap:10px;margin-top:12px}
+.feature-odds{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.feature-grid .btn{min-height:44px}
 .promos{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;scroll-padding-inline:16px;scrollbar-width:none;margin:0 -16px;padding:0 16px}
 .promos::-webkit-scrollbar{display:none}
 .promo{
@@ -361,21 +379,10 @@ button{font:inherit}
   .lobby-hero:not(.has-feature) .promos{flex-direction:row}
   .lobby-hero:not(.has-feature) .promo{min-height:104px}
   .lobby-hero.has-feature{display:grid;grid-template-columns:minmax(0,1fr) 372px;gap:20px}
-  .feature{display:block;position:relative;overflow:hidden;padding:22px 24px 24px;border-radius:20px;border:1px solid var(--soon-line);
-    background:radial-gradient(520px 260px at 100% 0%,color-mix(in srgb,var(--base-soon-fill) 20%,transparent),transparent 65%),linear-gradient(135deg,color-mix(in srgb,var(--hype) 14%,var(--surface)),var(--surface) 70%);
-    box-shadow:var(--shadow),0 0 44px color-mix(in srgb,var(--soon-fill) 12%,transparent)}
-  .feature-head{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:24px;align-items:start}
-  .feature-top{display:flex;align-items:center;gap:10px}
-  .feature-kicker{font-size:11.5px;font-weight:900;letter-spacing:.2em;text-transform:uppercase;color:var(--soon)}
-  .feature-q{margin:12px 0 10px;font-size:30px;line-height:1.08;font-weight:900;font-style:italic;letter-spacing:-.02em}
-  .feature-q a{text-decoration:none}
-  .feature-q a::after{content:"";position:absolute;inset:0;z-index:1}
-  .feature-by{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:15px;color:var(--text-2)}
-  .feature .clock{justify-content:flex-end;max-width:220px}
-  .feature .clock-when{text-align:right}
-  .feature-grid{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px;align-items:stretch;margin-top:18px}
-  .feature-odds{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-  .feature-grid .btn{align-self:start;min-height:86px;padding:0 26px}
+  .feature{padding:14px 16px 18px;margin-bottom:0}
+  .feature-q{font-size:30px}
+  .feature-grid{grid-template-columns:minmax(0,1fr) auto;gap:16px}
+  .feature-grid .btn{min-height:86px;padding:0 26px}
   .promos{flex-direction:column;gap:14px;margin:0;padding:0;overflow:visible}
   .promo{flex:1 1 0;min-height:0}
   .promo-big{font-size:30px}
@@ -707,4 +714,5 @@ ${LOBBY_TAG_STYLES}
 ${LOBBY_MOTION_STYLES}
 ${COUNTDOWN_STYLES}
 ${THEME_STYLES}
+${CARD_ART_STYLES}
 `;
