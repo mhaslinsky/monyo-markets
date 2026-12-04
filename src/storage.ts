@@ -10,7 +10,7 @@ import type { State } from "./state.ts";
 
 export type StateWriter = (descriptor: number, contents: string) => void;
 
-function replaceFile(path: string, contents: string, write: StateWriter, markDiverged: () => void): void {
+export function replaceFile(path: string, contents: string, write: StateWriter, markDiverged: () => void): void {
   const directory = dirname(path);
   const temporary = join(directory, `.${randomUUID()}.tmp`);
   const file = openSync(temporary, "wx", 0o600);
