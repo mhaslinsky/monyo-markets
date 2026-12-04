@@ -1,7 +1,8 @@
 import type { AckFn, types, ViewErrorsResponseAction, ViewOutput, webApi } from "@slack/bolt";
 import type { Action, JobDeclaration, MarketView, openEngine, Side } from "./engine.ts";
+import { assertCanEditExclusions } from "./engine.ts";
 import { channelMembership } from "./membership.ts";
-import { createModal, creditsLine, escapeSlack, marketList, marketPost, quoteMessage, tradeModal } from "./slack-views.ts";
+import { createModal, creditsLine, escapeSlack, excludeModal, marketList, marketPost, quoteMessage, tradeModal } from "./slack-views.ts";
 
 type Client = {
   chat: Pick<webApi.WebClient["chat"], "postMessage" | "postEphemeral" | "update">;
@@ -10,7 +11,7 @@ type Client = {
 };
 
 type Options = {
-  engine: Pick<ReturnType<typeof openEngine>, "act">;
+  engine: Pick<ReturnType<typeof openEngine>, "act" | "readMarket">;
   client: Client;
   marketChannel: string;
   adminIds: readonly string[];
@@ -40,6 +41,7 @@ function createField(error: string): string {
   if (error.startsWith("Close time") || error.startsWith("Time must")) return "close";
   if (error.startsWith("Resolution criteria")) return "criteria";
   if (error.startsWith("Job declaration") || error.includes("someone else's job")) return "job";
+  if (error === "Invalid excluded player IDs.") return "excluded";
   return "question";
 }
 
@@ -175,6 +177,7 @@ export function marketHandlers({ engine, client, marketChannel, adminIds, member
         criteria: values.criteria?.value?.value ?? "",
         closeAt: (values.close?.value?.selected_date_time ?? NaN) * 1000,
         jobDeclaration: values.job?.value?.selected_option?.value as JobDeclaration,
+        excludedIds: values.excluded?.value?.selected_users ?? [],
       }, interactionId);
     } catch (error) {
       const refusal = message(error);
@@ -183,6 +186,21 @@ export function marketHandlers({ engine, client, marketChannel, adminIds, member
     }
     await ack();
     await syncPost(actorId, market.id, view.private_metadata);
+  }
+
+  async function submitExclude({ actorId, interactionId, view, ack }: Submission) {
+    if (!await admitted(actorId, (reply) => fieldError(ack, "excluded", reply.text))) return;
+    const marketId = view.private_metadata;
+    try {
+      engine.act(actorId, {
+        kind: "exclude", marketId, excludedIds: view.state.values.excluded?.value?.selected_users ?? [],
+      }, interactionId);
+    } catch (error) {
+      await fieldError(ack, "excluded", message(error));
+      return;
+    }
+    await ack();
+    await syncPost(actorId, marketId);
   }
 
   async function submitTrade({ actorId, interactionId, view, ack }: Submission) {
@@ -232,9 +250,15 @@ export function marketHandlers({ engine, client, marketChannel, adminIds, member
     const reply = (content: Reply) => respond({ response_type: "ephemeral", replace_original: false, ...content });
     await ack();
     try {
-      const opensForm = actionId === "market_buy" || actionId === "market_sell";
+      const opensForm = actionId === "market_buy" || actionId === "market_sell" || actionId === "market_exclude";
       if (!await admitted(actorId, reply, opensForm)) return;
       switch (actionId) {
+        case "market_exclude": {
+          const market = engine.readMarket(value);
+          assertCanEditExclusions(actorId, adminIds.includes(actorId), market);
+          await client.views.open({ trigger_id: triggerId, view: excludeModal(market) });
+          return;
+        }
         case "market_buy":
         case "market_sell":
           await client.views.open({
@@ -278,5 +302,5 @@ export function marketHandlers({ engine, client, marketChannel, adminIds, member
     }
   }
 
-  return { command, submitCreate, submitTrade, press, verifyMembership: membership.verify };
+  return { command, submitCreate, submitExclude, submitTrade, press, verifyMembership: membership.verify };
 }

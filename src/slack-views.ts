@@ -22,6 +22,17 @@ function input(block_id: string, label: string, element: types.InputBlock["eleme
   return { type: "input", block_id, label: plain(label), element };
 }
 
+function excludedPlayersInput(excludedIds: string[] = []): types.InputBlock {
+  return {
+    ...input("excluded", "Who can't bet", {
+      type: "multi_users_select", action_id: "value",
+      ...(excludedIds.length ? { initial_users: excludedIds } : {}),
+    }),
+    optional: true,
+    hint: plain("People who could sway the result"),
+  };
+}
+
 function textInput(max_length: number, multiline = false): types.PlainTextInput {
   return { type: "plain_text_input", action_id: "value", max_length, multiline };
 }
@@ -50,8 +61,16 @@ export function createModal(channel: string): types.ModalView {
       input("criteria", "Resolution criteria", textInput(500, true)),
       input("close", "Close time", { type: "datetimepicker", action_id: "value" }),
       input("job", "Is this about a job?", select(jobs)),
+      excludedPlayersInput(),
     ]),
     private_metadata: channel,
+  };
+}
+
+export function excludeModal(market: MarketView): types.ModalView {
+  return {
+    ...modal("market_exclude", "Who can't bet", "Save", [excludedPlayersInput(market.excludedIds)]),
+    private_metadata: market.id,
   };
 }
 
@@ -69,21 +88,30 @@ export function marketPost(market: MarketView) {
   const sectionLimit = 3000;
   const boundedText = (text: string, limit: number) =>
     escapeSlack(text).slice(0, limit).replace(/&[^;]*$|[\uD800-\uDBFF]$/g, "");
+  const voided = market.status === "voided";
   const status = market.settlement?.status === "resolved"
-    ? `Resolved: ${market.settlement.winner}` : market.status === "voided" ? "Voided" : market.status;
-  const details = market.status === "voided" ? "\nVoided"
+    ? `Resolved: ${market.settlement.winner}`
+    : market.status;
+  const details = voided
+    ? "\nVoided"
     : `\nCreated by <@${market.creatorId}> · ${status}\nYES ${percent(market.priceBasisPoints.YES)} · Closes ${eastern.format(Date.parse(market.closeAt))} ET`;
   const sections = [boundedText(market.question, sectionLimit - details.length) + details];
-  if (market.status !== "voided") sections.push(boundedText(market.criteria, sectionLimit));
-  const text = sections.join("\n");
+  if (!voided) sections.push(boundedText(market.criteria, sectionLimit));
   const blocks: types.KnownBlock[] = sections.map((section) =>
     ({ type: "section", text: { type: "mrkdwn", text: section, verbatim: true } }));
+  if (!voided && market.excludedIds.length) {
+    const exclusions = `Can't bet: ${market.excludedIds.map((id) => `<@${escapeSlack(id)}>`).join(", ")}`;
+    blocks.push({ type: "context", elements: [{ type: "mrkdwn", text: exclusions, verbatim: true }] });
+    sections.push(exclusions);
+  }
   const elements = market.status === "open"
     ? [button("Buy", "market_buy", market.id), button("Sell", "market_sell", market.id)]
     : [];
-  if (!market.settlement) elements.push(button("Report", "market_report", market.id));
+  if (!market.settlement) {
+    elements.push(button("Report", "market_report", market.id), button("Who can't bet", "market_exclude", market.id));
+  }
   if (elements.length) blocks.push({ type: "actions", elements });
-  return { text, blocks, unfurl_links: false, unfurl_media: false };
+  return { text: sections.join("\n"), blocks, unfurl_links: false, unfurl_media: false };
 }
 
 export function quoteMessage(market: MarketView, quote: Quote, moved = false) {
@@ -108,12 +136,16 @@ export function marketList(
   for (const market of markets.slice(first, first + pageSize)) {
     blocks.push(...marketPost(market).blocks.filter((block) => block.type === "section"));
     const controls: types.Button[] = [];
+    const canManageMarket = market.creatorId === actorId || admin;
     if (market.status === "open" && market.creatorId === actorId) {
       controls.push(button("Close", "market_close", market.id));
     }
-    if (market.status === "closed" && (market.creatorId === actorId || admin)) {
+    if (market.status === "closed" && canManageMarket) {
       controls.push(button("Resolve YES", "market_resolve_yes", market.id));
       controls.push(button("Resolve NO", "market_resolve_no", market.id));
+    }
+    if (!market.settlement && canManageMarket) {
+      controls.push(button("Who can't bet", "market_exclude", market.id));
     }
     if (admin && market.status !== "voided") controls.push(button("Void", "market_void", market.id));
     if (controls.length) blocks.push({ type: "actions", elements: controls });
