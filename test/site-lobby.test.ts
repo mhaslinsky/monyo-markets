@@ -106,11 +106,10 @@ test("choice ties have no favorite", () => {
   assert.doesNotMatch(body, /class="ch-fav"/);
 });
 
-test("future destinations are visibly disabled and have no links", () => {
+test("the balance and both Me tabs link to the profile", () => {
   const body = render([]);
-  assert.doesNotMatch(body, /href="\/(results|leaderboard|me)"/);
-  assert.deepEqual([...body.matchAll(/aria-disabled="true">.*?<span>(Results|Leaderboard|Me)<\/span>/gs)]
-    .map((match) => match[1]), ["Results", "Leaderboard", "Me", "Results", "Leaderboard", "Me"]);
+  assert.equal([...body.matchAll(/href="\/me"/g)].length, 3);
+  assert.match(body, /<a class="wallet" href="\/me">/);
 });
 
 test("names survive missing or rejected images", () => {

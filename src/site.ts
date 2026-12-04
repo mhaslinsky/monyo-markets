@@ -6,8 +6,9 @@ import { exchangeSlackCode, parseCookies, SESSION_COOKIE, siteCookies, slackUser
 import { html, page } from "./site-html.ts";
 import { renderLobby } from "./site-lobby.ts";
 import { STYLESHEET } from "./site-lobby-style.ts";
+import { renderProfile } from "./site-profiles-page.ts";
 import { parseDirectory, snapshotReader } from "./site-snapshots.ts";
-import { parseState } from "./state.ts";
+import { getEntry, parseState } from "./state.ts";
 
 const START_PATH = "/auth/start";
 const CALLBACK_PATH = "/auth/callback";
@@ -231,6 +232,14 @@ export function createSiteHandler(config: ReturnType<typeof siteConfig>, {
         const access = membership(userId);
         if (access.status !== 200) return membershipRefusal(access.status, true);
         const state = readState();
+        const player = /^\/players\/([^/]+)$/.exec(path);
+        if (path === "/me" || player) {
+          if (request.method !== "GET") return reply(405, "", { Allow: "GET" });
+          const subject = player ? decodeURIComponent(player[1]) : userId;
+          if (!getEntry(state.players, subject) && !access.directory.members.has(subject)) return reply(404);
+          return reply(200, renderProfile(state, userId, subject, access.directory.profiles, now()),
+            { "Content-Type": "text/html; charset=utf-8" });
+        }
         if (path === "/") {
           if (request.method !== "GET") return reply(405, "", { Allow: "GET" });
           return reply(200, renderLobby(state, userId, access.directory.profiles, now(), config.slackWorkspaceUrl, logMarketError),
