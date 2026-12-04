@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { LEADERBOARD_MOTION_STYLES } from "../src/site-leaderboard-motion-style.ts";
 import { renderLeaderboard } from "../src/site-leaderboard.ts";
 import { STYLESHEET } from "../src/site-lobby-style.ts";
 import { parseProfiles } from "../src/site-profiles.ts";
@@ -83,8 +84,8 @@ test("only the viewer's podium entry gets the glow class", () => {
 });
 
 test("reduced motion turns off every leaderboard animation", () => {
-  const css = STYLESHEET.replace(/\/\*[\s\S]*?\*\//g, "");
-  const motion = css.slice(css.indexOf("@keyframes lb-step-rise"));
+  assert.ok(STYLESHEET.includes(LEADERBOARD_MOTION_STYLES), "leaderboard styles must be loaded");
+  const motion = LEADERBOARD_MOTION_STYLES.replace(/\/\*[\s\S]*?\*\//g, "");
   const selectors = [...motion.matchAll(/^([^{}]+)\{[^{}]*animation:\s*lb-/gm)].map((match) => match[1].trim());
   assert.ok(selectors.length > 0, "leaderboard animations must be loaded");
   const reduced = [...motion.matchAll(/@media \(prefers-reduced-motion: ?reduce\)\s*\{([^{}]+)\{\s*animation:\s*none\s*;?\s*\}\s*\}/g)];
