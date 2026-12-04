@@ -54,7 +54,7 @@ test("empty standings and Court have explicit empty states", () => {
 
 test("equal top equity shows a tie and keeps user ID order", () => {
   const body = render({ ...emptyState(), players: { U02: player(100), U01: player(100) } });
-  assert.match(body, /class="pod pod-1"(?:(?!<\/div>)[^])*class="pod-name"><(?:span|a[^>]*)>U01<(?:(?!<\/div>)[^])*class="pod-sub">Tied</);
+  assert.match(body, /class="pod pod-1(?: [^"]*)?"(?:(?!<\/div>)[^])*class="pod-name"><(?:span|a[^>]*)>U01<(?:(?!<\/div>)[^])*class="pod-sub">Tied</);
 });
 
 test("rows show the viewer's cash and keep other cash private", () => {
@@ -77,12 +77,18 @@ test("Court gavel is hidden from assistive technology and cannot receive focus",
   assert.match(render(emptyState()), /id="court-h"[^>]*><svg(?=[^>]* aria-hidden="true")(?=[^>]* focusable="false")[^>]*>/);
 });
 
+test("only the viewer's podium entry gets the glow class", () => {
+  const body = render({ ...emptyState(), players: { U02: player(300), U01: player(200), U03: player(100) } });
+  assert.deepEqual([...body.matchAll(/class="pod (pod-[1-3]) is-me"/g)].map((match) => match[1]), ["pod-2"]);
+});
+
 test("reduced motion turns off every leaderboard animation", () => {
-  const motion = STYLESHEET.slice(STYLESHEET.indexOf("@keyframes lb-step-rise"));
-  const selectors = [...motion.matchAll(/^([^\n{}]+)\{[^{}]*animation:lb-/gm)].map((match) => match[1].trim());
+  const css = STYLESHEET.replace(/\/\*[\s\S]*?\*\//g, "");
+  const motion = css.slice(css.indexOf("@keyframes lb-step-rise"));
+  const selectors = [...motion.matchAll(/^([^{}]+)\{[^{}]*animation:\s*lb-/gm)].map((match) => match[1].trim());
   assert.ok(selectors.length > 0, "leaderboard animations must be loaded");
-  const reduced = motion.split("@media (prefers-reduced-motion:reduce)")[1];
-  assert.match(reduced, /\{animation:none\}/);
-  const disabled = reduced.slice(reduced.indexOf("{") + 1, reduced.indexOf("{animation:none}")).split(",").map((selector) => selector.trim());
+  const reduced = [...motion.matchAll(/@media \(prefers-reduced-motion: ?reduce\)\s*\{([^{}]+)\{\s*animation:\s*none\s*;?\s*\}\s*\}/g)];
+  assert.equal(reduced.length, 1, "expected one unconditional leaderboard reduced-motion block");
+  const disabled = reduced[0][1].split(",").map((selector) => selector.trim());
   assert.deepEqual(new Set(disabled), new Set(selectors));
 });

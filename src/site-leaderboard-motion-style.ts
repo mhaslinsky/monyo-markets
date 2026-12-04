@@ -38,7 +38,7 @@ export const LEADERBOARD_MOTION_STYLES = `
 :where(.p-leaderboard) .pod-crown {
   animation:lb-crown-bob 2600ms ease-in-out infinite;
 }
-:where(.p-leaderboard) .lrow.is-me {
+:where(.p-leaderboard) .is-me {
   animation:lb-row-glow 3200ms ease-in-out infinite;
 }
 :where(.p-leaderboard) .lb-gavel-arm {
@@ -62,7 +62,7 @@ export const LEADERBOARD_MOTION_STYLES = `
 @media (prefers-reduced-motion:reduce) {
   :where(.p-leaderboard) .pod-step::before,
   :where(.p-leaderboard) .pod-crown,
-  :where(.p-leaderboard) .lrow.is-me,
+  :where(.p-leaderboard) .is-me,
   :where(.p-leaderboard) .lb-gavel-arm,
   :where(.p-leaderboard) .court::after {animation:none}
 }

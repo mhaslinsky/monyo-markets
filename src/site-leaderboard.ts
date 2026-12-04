@@ -63,12 +63,13 @@ function equityGap(higher: PlayerStanding, lower: PlayerStanding) {
 
 function podium(player: PlayerStanding, rows: PlayerStanding[], viewer: string, profiles: Profiles) {
   const neighbor = player.rank === 1 ? rows[1] : rows[player.rank - 2];
+  const self = player.userId === viewer;
   const gap = neighbor && (player.equity === neighbor.equity ? "Tied" : player.rank === 1
     ? `Leads by ${equityGap(player, neighbor)}` : `${equityGap(neighbor, player)} back`);
-  return html`<div class="pod pod-${player.rank}" role="listitem">
+  return html`<div class="pod pod-${player.rank}${self ? " is-me" : ""}" role="listitem">
     ${player.rank === 1 ? html`<span class="pod-crown">${crown}</span>` : empty}
     <span class="pod-av">${avatar(player.userId, profiles)}</span>
-    <span class="pod-name">${sitePlayerName(player.userId, player.name)}${player.userId === viewer ? html` <span class="pill lb-you">You</span>` : empty}</span>
+    <span class="pod-name">${sitePlayerName(player.userId, player.name)}${self ? html` <span class="pill lb-you">You</span>` : empty}</span>
     <span class="pod-eq">${number.format(player.equity)}</span>
     ${gap ? html`<span class="pod-sub">${gap}</span>` : empty}
     ${resetChip(player.bankruptcyCount)}${bustFlag(player)}

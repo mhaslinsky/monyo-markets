@@ -488,7 +488,6 @@ button{font:inherit}
   .hlist{gap:8px}
 }
 ${MARKET_PAGE_STYLES}
-${RESULTS_MOTION_STYLES}
 
 :where(.p-leaderboard) .lb-head{margin-bottom:12px}
 :where(.p-leaderboard) .lb-layout{display:grid;gap:18px}
@@ -676,5 +675,6 @@ ${RESULTS_MOTION_STYLES}
 @media (prefers-reduced-motion:reduce){
   .confetti{animation:none}
 }
+${RESULTS_MOTION_STYLES}
 ${LEADERBOARD_MOTION_STYLES}
 `;
