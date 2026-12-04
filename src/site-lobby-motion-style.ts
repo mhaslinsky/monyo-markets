@@ -56,7 +56,8 @@ export const LOBBY_MOTION_STYLES = `
 @keyframes lobby-closing-throb{
   0%,100%{box-shadow:inset 0 0 0 2px transparent,inset 0 0 26px transparent}
   50%{
-    box-shadow:inset 0 0 0 2px var(--soon-line),inset 0 0 26px color-mix(in srgb,var(--soon-fill) 18%,transparent)
+    box-shadow:inset 0 0 0 2px var(--soon-line),
+      inset 0 0 26px color-mix(in srgb,var(--base-soon-fill) 18%,transparent)
   }
 }
 

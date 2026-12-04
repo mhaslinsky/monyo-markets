@@ -1,3 +1,4 @@
+import { activeTheme } from "./site-themes.ts";
 import { createServer } from "node:http";
 import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from "node:http";
 import { isIP } from "node:net";
@@ -236,34 +237,36 @@ export function createSiteHandler(config: ReturnType<typeof siteConfig>, {
         const access = membership(userId);
         if (access.status !== 200) return membershipRefusal(access.status, true);
         const state = readState();
+        const renderedAt = now();
+        const theme = activeTheme(renderedAt);
         const player = /^\/players\/([^/]+)$/.exec(path);
         if (path === "/me" || player) {
           if (request.method !== "GET") return reply(405, "", { Allow: "GET" });
           const subject = player ? decodeURIComponent(player[1]) : userId;
           if (player && (!/^[UW][A-Z0-9]{2,}$/.test(subject) ||
             (!getEntry(state.players, subject) && !access.directory.members.has(subject)))) return reply(404);
-          return reply(200, renderProfile(state, userId, subject, access.directory.profiles, now()),
+          return reply(200, renderProfile(state, userId, subject, access.directory.profiles, renderedAt, undefined, theme),
             { "Content-Type": "text/html; charset=utf-8" });
         }
         if (path === "/leaderboard") {
           if (request.method !== "GET") return reply(405, "", { Allow: "GET" });
-          return reply(200, renderLeaderboard(state, userId, access.directory.profiles, now()),
+          return reply(200, renderLeaderboard(state, userId, access.directory.profiles, renderedAt, undefined, theme),
             { "Content-Type": "text/html; charset=utf-8" });
         }
         if (path === "/results") {
           if (request.method !== "GET") return reply(405, "", { Allow: "GET" });
-          return reply(200, renderResults(state, userId, access.directory.profiles, now()),
+          return reply(200, renderResults(state, userId, access.directory.profiles, renderedAt, undefined, theme),
             { "Content-Type": "text/html; charset=utf-8" });
         }
         if (path === "/") {
           if (request.method !== "GET") return reply(405, "", { Allow: "GET" });
-          return reply(200, renderLobby(state, userId, access.directory.profiles, now(), config.slackWorkspaceUrl, logMarketError),
+          return reply(200, renderLobby(state, userId, access.directory.profiles, renderedAt, config.slackWorkspaceUrl, logMarketError, theme),
             { "Content-Type": "text/html; charset=utf-8" });
         }
         if (path === "/markets" || path.startsWith("/markets/")) {
           const id = path.slice("/markets/".length);
           if (request.method !== "GET") return reply(405, "", { Allow: "GET" });
-          const market = renderMarketPage(state, id, userId, access.directory.profiles, now(), config.slackWorkspaceUrl);
+          const market = renderMarketPage(state, id, userId, access.directory.profiles, renderedAt, config.slackWorkspaceUrl, theme);
           return market === undefined ? view(404, html`<h1>Market not found</h1><a href="/">Markets</a>`)
             : reply(200, market, { "Content-Type": "text/html; charset=utf-8" });
         }

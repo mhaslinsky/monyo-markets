@@ -1,0 +1,86 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { document, html } from "../src/site-html.ts";
+import { renderLobby } from "../src/site-lobby.ts";
+import { emptyState } from "../src/state.ts";
+import { STYLESHEET } from "../src/site-lobby-style.ts";
+import { THEME_STYLES } from "../src/site-theme-style.ts";
+
+const activeAt = async (date: string, override?: string) =>
+  (await import("../src/site-themes.ts")).activeTheme(Date.parse(date), override)?.name;
+
+test("Christmas covers December 1 through 26 in Eastern time", async () => {
+  assert.equal(await activeAt("2026-12-01T04:59:59Z"), undefined);
+  assert.equal(await activeAt("2026-12-01T05:00:00Z"), "christmas");
+  assert.equal(await activeAt("2026-12-04T17:00:00Z"), "christmas");
+  assert.equal(await activeAt("2026-12-27T04:59:59Z"), "christmas");
+  assert.equal(await activeAt("2026-12-27T05:00:00Z"), undefined);
+});
+
+test("a known override wins and an unknown override leaves the calendar in charge", async () => {
+  assert.equal(await activeAt("2026-07-04T17:00:00Z", "christmas"), "christmas");
+  assert.equal(await activeAt("2026-12-04T17:00:00Z", "missing"), "christmas");
+  assert.equal(await activeAt("invalid", "missing"), undefined);
+});
+
+test("theme definitions reject non-accent tokens in either scheme", async () => {
+  const { themes, defineThemes } = await import("../src/site-themes.ts");
+  const [christmas] = themes;
+  assert.throws(() => defineThemes([{ ...christmas, light: { "--bg": "#000000" } }]), /cannot override --bg/);
+  assert.throws(() => defineThemes([{ ...christmas, dark: { "--yes-fill": "#000000" } }]), /cannot override --yes-fill/);
+});
+
+test("the document keeps its exact base output without a theme", () => {
+  assert.equal(document("Example & sample", html`<main>Odds</main>`, "p-markets"), `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Example &amp; sample</title><link rel="stylesheet" href="/site.css"></head>
+<body class="p-markets"><main>Odds</main></body></html>`);
+});
+
+test("the active theme adds one decorative first child", () => {
+  const body = document("Markets", html`<main>Odds</main>`, "p-markets",
+    { name: "christmas" });
+  assert.match(body, /<body class="p-markets" data-theme="christmas"><div class="theme-fx theme-fx-christmas" aria-hidden="true"><\/div><main>/);
+  assert.equal(body.match(/class="theme-fx /g)?.length, 1);
+});
+
+test("Christmas uses blue-grey snow by default and white snow in dark mode", () => {
+  assert.match(THEME_STYLES, /\.theme-fx-christmas::before\{[^}]*background-image:[^;]*#768ca6/);
+  assert.match(THEME_STYLES, /@media \(prefers-color-scheme:dark\)\{\s*\.theme-fx-christmas::before\{[^}]*background-image:[^;]*rgba\(255,255,255/);
+});
+
+test("theme CSS rejects unsafe values and names and omits absent snow", async () => {
+  const { themes, defineThemes } = await import("../src/site-themes.ts");
+  const { themeStyles } = await import("../src/site-theme-style.ts");
+  const [christmas] = themes;
+  for (const value of ["#fff;--yes-fill:#000", "rgb(0,0,0)}body{color:red", "rgb(1,2)", "rgba(1,2,3,var(--alpha))", "#abcd"]) {
+    assert.throws(() => defineThemes([{ ...christmas, light: { "--live": value } }]), /invalid color/i);
+  }
+  assert.throws(() => defineThemes([{ ...christmas, name: 'winter"]' }]), /invalid theme name/i);
+  assert.doesNotMatch(themeStyles([{ ...christmas, decoration: null }]), /theme-fx|theme-snowfall/);
+});
+
+test("Eastern daylight time, year wrap, and holiday priority use the same picker", async () => {
+  const { themes, defineThemes, pickTheme } = await import("../src/site-themes.ts");
+  const [christmas] = themes;
+  const winter = { ...christmas, kind: "season" as const, name: "winter", end: { month: 2, day: 1 } };
+  const summer = { ...winter, name: "summer", start: { month: 7, day: 1 }, end: { month: 8, day: 31 } };
+  const definitions = defineThemes([winter, summer, christmas]);
+  const pick = (date: string) => pickTheme(definitions, Date.parse(date))?.name;
+  assert.deepEqual(["2026-07-01T03:59:59Z", "2026-07-01T04:00:00Z", "2026-12-04T12:00:00Z",
+    "2027-01-01T12:00:00Z", "2027-02-02T05:00:00Z"].map(pick),
+    [undefined, "summer", "christmas", "winter", undefined]);
+});
+
+test("the lobby escapes angle brackets and quotes in a theme banner", async () => {
+  const { themes } = await import("../src/site-themes.ts");
+  const body = renderLobby(emptyState(), "U123", new Map(), 0, "", undefined,
+    { ...themes[0], banner: '<snow "here">' });
+  assert.match(body, /<div class="theme-banner">&lt;snow &quot;here&quot;&gt;<\/div>/);
+});
+
+test("lobby odds backdrops use base closing-soon colors", () => {
+  assert.match(STYLESHEET, /\.mkt\.is-soon\{[^}]*background:linear-gradient\(160deg,var\(--base-soon-tint\)/);
+  assert.match(STYLESHEET, /\.feature\{display:block;[^}]*background:[^;]*color-mix\(in srgb,var\(--base-soon-fill\) 20%/);
+  assert.match(STYLESHEET, /@keyframes lobby-closing-throb\{[\s\S]*?50%\{\s*box-shadow:inset 0 0 0 2px var\(--soon-line\),\s*inset 0 0 26px color-mix\(in srgb,var\(--base-soon-fill\) 18%,transparent\)/);
+});

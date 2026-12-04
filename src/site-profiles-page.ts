@@ -1,3 +1,4 @@
+import type { SiteTheme } from "./site-themes.ts";
 import { DEFAULT_BANKRUPTCY_THRESHOLD } from "./engine.ts";
 import { document, html } from "./site-html.ts";
 import { coin } from "./site-lobby-icons.ts";
@@ -179,7 +180,9 @@ function historyRow({ market, position, result, date }: Settled) {
 }
 
 export function renderProfile(state: State, viewer: string, subject: string, profiles: Profiles, now: number,
-  logError: LogError = (id, error) => console.error("Profile data unavailable", id, error)): string {
+  logError: LogError = (id, error) => console.error("Profile data unavailable", id, error),
+  theme?: SiteTheme,
+): string {
   const own = viewer === subject;
   const active = own ? "me" : null;
   const byMarket = new Map<MarketView, Holding>();
@@ -222,5 +225,5 @@ export function renderProfile(state: State, viewer: string, subject: string, pro
         </div>
       </div>
     </main>
-    ${nav(true, entries.filter((entry) => entry.status !== "locked").length, active)}`, "p-profile");
+    ${nav(true, entries.filter((entry) => entry.status !== "locked").length, active)}`, "p-profile", theme);
 }
