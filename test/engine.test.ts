@@ -10,7 +10,7 @@ import type { TestContext } from "node:test";
 import { openEngine } from "../src/engine.ts";
 import { buyFill, choiceBuyFill, choicePriceBasisPoints, choiceSellProceeds } from "../src/pricing.ts";
 import type { EngineOptions, JobDeclaration } from "../src/engine.ts";
-import { emptyState, parseState } from "../src/state.ts";
+import { emptyState, isKnownAuditEntry, parseState } from "../src/state.ts";
 import { UnconfirmedSaveError } from "../src/storage.ts";
 import type { State } from "../src/state.ts";
 
@@ -132,12 +132,14 @@ test("Slack audits admin powers once and leaves creator paths out", (context) =>
   assert.deepEqual(saved.auditLog?.map(({ action, source, reason }) => [action, source, reason]),
     [["void", "slack", undefined], ["resolve", "slack", undefined], ["exclude", "slack", undefined]]);
   assert.equal(saved.auditLog?.[0].requestId, "void-request");
-  assert.deepEqual(saved.auditLog?.slice(0, 2).map(({ payout }) => payout), [
+  const knownAudit = saved.auditLog?.filter(isKnownAuditEntry);
+  assert.equal(knownAudit?.length, saved.auditLog?.length);
+  assert.deepEqual(knownAudit?.slice(0, 2).map(({ payout }) => payout), [
     { playersPaid: 0, totalCreditsPaid: "0" }, { playersPaid: 1, totalCreditsPaid: String(shares) },
   ]);
-  assert.ok(saved.auditLog?.every(({ changes }) => changes.every(({ field }) =>
+  assert.ok(knownAudit?.every(({ changes }) => changes.every(({ field }) =>
     ["settlement", "outstanding", "excludedIds"].includes(field[0]))));
-  assert.deepEqual(saved.auditLog?.[2].changes, [{ field: ["excludedIds"], before: ["ALICE"], after: [] }]);
+  assert.deepEqual(knownAudit?.[2].changes, [{ field: ["excludedIds"], before: ["ALICE"], after: [] }]);
   assert.throws(() => parseState(Buffer.from(JSON.stringify({ ...saved, auditLog: [null] }))), /auditLog/);
 });
 

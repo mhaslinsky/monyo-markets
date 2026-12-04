@@ -90,11 +90,15 @@ export type Results = {
 
 type InteractionAction = Exclude<keyof Results, "setArt" | "setTheme" | "adjustBalance" | "setAdmin">;
 
+type UnrecognizedAuditEntry = Pick<AuditEntry, "adminId" | "subject" | "at" | "source" | "requestId" | "reason">
+  & { action: string };
+type AuditLogEntry = AuditEntry | UnrecognizedAuditEntry;
+
 export type State = {
   schemaVersion: typeof schemaVersion;
   admins?: string[];
   revision?: number;
-  auditLog?: AuditEntry[];
+  auditLog?: AuditLogEntry[];
   players: Record<string, Player>;
   markets: Record<string, Market>;
   quotes: Record<string, { quote: Quote; shareGap: number | number[] }>;
@@ -147,18 +151,29 @@ function isAuditValue(value: unknown): boolean {
     || (Array.isArray(value) && value.every((item) => typeof item === "string"));
 }
 
+const adminAuditKinds = new Set(["adjustBalance", "setAdmin"]);
+const slackAuditKinds = new Set(["resolve", "void", "exclude"]);
+const reservedAuditKinds = new Set([...adminAuditKinds, ...slackAuditKinds].map((kind) => kind.toLowerCase()));
+
+export function isKnownAuditEntry(entry: AuditLogEntry): entry is AuditEntry {
+  return adminAuditKinds.has(entry.action) || slackAuditKinds.has(entry.action);
+}
+
 function isAuditEntry(value: unknown): boolean {
   if (!isRecord(value)) return false;
   const { action, adminId, subject, source, reason, requestId, at, changes, payout } = value;
-  const newAction = action === "adjustBalance" || action === "setAdmin";
-  if (newAction ? source !== "slack" && source !== "site"
-    : source !== "slack" || (action !== "void" && action !== "resolve" && action !== "exclude")) return false;
-  if (newAction || reason !== undefined) {
+  if (typeof action !== "string" || !/^[a-z][A-Za-z]*$/.test(action)) return false;
+  const requiresReason = adminAuditKinds.has(action);
+  const slackOnly = slackAuditKinds.has(action);
+  const known = requiresReason || slackOnly;
+  if (!known && reservedAuditKinds.has(action.toLowerCase())) return false;
+  if (source !== "slack" && (source !== "site" || slackOnly)) return false;
+  if (requiresReason || reason !== undefined) {
     if (!isText(reason) || reason !== reason.trim() || reason.length > AUDIT_REASON_LIMIT) return false;
   }
   return isAdminId(adminId) && isText(subject) && isUtcDate(at)
-    && ((!newAction && requestId === undefined) || isText(requestId))
-    && (payout === undefined || ((action === "resolve" || action === "void") && isRecord(payout)
+    && ((!requiresReason && requestId === undefined) || isText(requestId))
+    && (!known || payout === undefined || ((action === "resolve" || action === "void") && isRecord(payout)
       && isInteger(payout.playersPaid, 0) && typeof payout.totalCreditsPaid === "string"
       && /^(0|[1-9][0-9]*)$/.test(payout.totalCreditsPaid)))
     && Array.isArray(changes) && changes.length > 0 && changes.every((change: unknown) =>
