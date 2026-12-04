@@ -23,14 +23,27 @@ function render(entries: Market[], errors: string[] = []) {
   return renderResults(state, "U02", new Map(), now, (id) => errors.push(id));
 }
 
-test("winner tiles and ribbons use colors themes cannot override", () => {
-  const winnerRule = STYLESHEET.match(/\.res-win\{([^}]*)\}/)?.[1];
-  const ribbonRule = STYLESHEET.match(/\.res-ribbon\{([^}]*)\}/)?.[1];
-  assert.ok(winnerRule && ribbonRule);
-  const usedTokens = (rule: string) => [...new Set([...rule.matchAll(/var\((--[a-z-]+)\)/g)].map(([, token]) => token))];
-  assert.deepEqual(usedTokens(winnerRule), ["--win-fill"]);
-  assert.deepEqual(usedTokens(ribbonRule), ["--win"]);
-  assert.ok(usedTokens(winnerRule + ribbonRule).every((token) => !allowedThemeTokens.some((allowed) => allowed === token)));
+test("Results winner signals use colors themes cannot override", () => {
+  const rules = [
+    [/^\.res-win\{([^}]*)\}/m, ["--win-fill"]],
+    [/^\.res-ribbon\{([^}]*)\}/m, ["--win"]],
+    [/^\.rc-win\{([^}]*)\}/m, ["--win-fill"]],
+    [/^\.rc-tag\{([^}]*)\}/m, ["--win-fill"]],
+    [/^\.rc-crown\{([^}]*)\}/m, ["--win"]],
+    [/^\.res\.is-won\{([^}]*)\}/m, ["--win-line"]],
+    [/^\.stamp\{([^}]*)\}/m, ["--win-fill"]],
+    [/^\.res-paid b\{([^}]*)\}/m, ["--mono", "--win"]],
+    [/^\.confetti\{([^}]*)\}/m, ["--win-fill", "--yes-fill", "--hype-2"]],
+    [/^\.p-results \.pill-final\{([^}]*)\}/m, ["--win-fill"]],
+  ] as const;
+  const allowed = new Set<string>(allowedThemeTokens);
+  for (const [selector, expected] of rules) {
+    const rule = STYLESHEET.match(selector)?.[1];
+    assert.ok(rule, `Missing rule: ${selector}`);
+    const tokens = [...new Set([...rule.matchAll(/var\((--[\w-]+)\)/g)].map(([, token]) => token))];
+    assert.deepEqual(tokens, expected, selector.source);
+    assert.ok(tokens.every((token) => !allowed.has(token)), selector.source);
+  }
 });
 
 test("results sort by settlement date, then creation date for older records", () => {
