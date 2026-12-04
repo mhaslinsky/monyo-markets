@@ -9,12 +9,14 @@ const slackIssuer = "https://slack.com";
 
 type SlackConfig = { clientId: string; clientSecret: string; teamId: string; redirectUri: string };
 
+export const PROBE_COOKIE = "__Host-monyo_probe";
+
 export function parseCookies(header = "") {
   const cookies = new Map<string, string | undefined>();
   for (const pair of header.split(";")) {
     const [rawName, ...parts] = pair.trim().split("=");
     const name = rawName.trim();
-    if (name !== STATE_COOKIE && name !== SESSION_COOKIE) continue;
+    if (name !== STATE_COOKIE && name !== SESSION_COOKIE && name !== PROBE_COOKIE) continue;
     const rawValue = parts.join("=");
     const value = rawValue.replace(/^"(.*)"$/, "$1");
     const invalid = cookies.has(name) || name !== rawName || /[^\x21\x23-\x2b\x2d-\x3a\x3c-\x5b\x5d-\x7e]/.test(value);

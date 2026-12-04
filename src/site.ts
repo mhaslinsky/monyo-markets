@@ -3,7 +3,9 @@ import { createServer } from "node:http";
 import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from "node:http";
 import { isIP } from "node:net";
 import { join } from "node:path";
-import { exchangeSlackCode, parseCookies, SESSION_COOKIE, siteCookies, slackUser, STATE_COOKIE } from "./site-auth.ts";
+import { exchangeSlackCode, parseCookies, PROBE_COOKIE, SESSION_COOKIE, siteCookies, slackUser, STATE_COOKIE } from "./site-auth.ts";
+import { actionCsrf, actionThrottle, balanceClient, readActionForm, siteActionConfig } from "./site-actions.ts";
+import { signedCookies } from "./site-cookies.ts";
 import { html, page } from "./site-html.ts";
 import { renderLeaderboard } from "./site-leaderboard.ts";
 import { renderLobby } from "./site-lobby.ts";
@@ -16,6 +18,8 @@ import { parseDirectory, snapshotReader } from "./site-snapshots.ts";
 import { getEntry, parseState } from "./state.ts";
 
 const START_PATH = "/auth/start";
+const PROBE_PATH = "/probe/balance";
+const PROBE_COOKIE_AGE = 15;
 const CALLBACK_PATH = "/auth/callback";
 const PUBLIC = new Set([START_PATH, CALLBACK_PATH, "/healthz", "/favicon.ico", "/robots.txt", "/site.css", "/site.js"]);
 const SESSION_ONLY = new Set(["/auth/logout", "/refused"]);
@@ -51,6 +55,7 @@ export function siteConfig(env: NodeJS.ProcessEnv) {
   if (!/^\d+$/.test(portValue) || port < 1 || port > 65535) throw new Error("Invalid PORT");
   return {
     origin, host: url.host, secret, port, slackWorkspaceUrl, dataDir: required("DATA_DIR"),
+    action: siteActionConfig(env, secret),
     marketChannel: required("MARKET_CHANNEL_ID"),
     slack: {
       clientId: required("SLACK_CLIENT_ID"), clientSecret: required("SLACK_CLIENT_SECRET"),
@@ -60,6 +65,7 @@ export function siteConfig(env: NodeJS.ProcessEnv) {
 }
 
 type SiteRequest = Pick<IncomingMessage, "headers" | "method" | "url"> & {
+  body?: IncomingMessage;
   socket?: { remoteAddress?: string };
 };
 type Reply = { status: number; body: string; headers: OutgoingHttpHeaders };
@@ -143,6 +149,10 @@ export function createSiteHandler(config: ReturnType<typeof siteConfig>, {
   const readDirectory = snapshotReader(join(config.dataDir, "directory.json"), parseDirectory);
   const auth = siteCookies(config.secret, now);
   const allowAuth = authThrottle(now);
+  const probe = config.action && balanceClient(config.action, now, log);
+  const allowAction = actionThrottle(now);
+  const csrf = actionCsrf(config.secret);
+  const flash = signedCookies(config.secret, now);
   let exchanges = 0;
 
   function membership(userId: string | undefined):
@@ -196,6 +206,45 @@ export function createSiteHandler(config: ReturnType<typeof siteConfig>, {
     return reply(302, "", { Location: "/", "Set-Cookie": [clearState, auth.session(userId)] });
   }
 
+  async function balanceProbe(request: SiteRequest, cookies: RouteInput["cookies"], userId: string) {
+    if (!probe) return reply(404);
+    const session = cookies.get(SESSION_COOKIE);
+    if (!session) return reply(401);
+    if (request.method === "GET") {
+      const result = flash.verify(PROBE_COOKIE, cookies.get(PROBE_COOKIE), PROBE_COOKIE_AGE);
+      let message = "";
+      if (result?.userId === userId) {
+        if (result.balance === null) message = "No player yet";
+        if (typeof result.balance === "number") message = `Balance: ${result.balance}`;
+        if (typeof result.notice === "string") message = result.notice;
+      }
+      const page = view(200, html`${message ? html`<p>${message}</p>` : ""}<form method="post" action="${PROBE_PATH}">
+        <input type="hidden" name="csrf" value="${csrf.token(session)}"><button>Check balance</button></form>`);
+      if (cookies.has(PROBE_COOKIE)) page.headers["Set-Cookie"] = flash.clear(PROBE_COOKIE);
+      return page;
+    }
+    if (request.method !== "POST") return reply(405, "", { Allow: "GET, POST" });
+    const { origin, "sec-fetch-site": fetchSite } = request.headers;
+    const close = { Connection: "close" };
+    if (origin !== config.origin || (fetchSite !== undefined && fetchSite !== "same-origin")) return reply(403, "", close);
+    if (!request.body) return reply(400, "", close);
+    const fields = await readActionForm(request.body);
+    if (typeof fields === "number") return reply(fields, "", close);
+    if (!csrf.valid(session, fields.get("csrf"))) return reply(403);
+    if (fields.size !== 1) return reply(400);
+    const retryAfter = allowAction(userId);
+    if (retryAfter) return reply(429, "", { "Retry-After": retryAfter });
+    const result = await probe(userId);
+    if (result.kind === "refused" && result.status === 429) {
+      return reply(429, "", { "Retry-After": result.retryAfter });
+    }
+    const payload = result.kind === "ok" ? { balance: result.balance }
+      : { notice: result.kind === "refused" ? result.text : "Balance unavailable." };
+    return reply(303, "", {
+      Location: PROBE_PATH, "Set-Cookie": flash.sign(PROBE_COOKIE, { userId, ...payload }, PROBE_COOKIE_AGE),
+    });
+  }
+
   const routes = new Map<string, { method: string; handle: (input: RouteInput) => Reply | Promise<Reply> }>([
     ["/healthz", { method: "GET", handle: () => reply(200, "ok", { "Content-Type": "text/plain; charset=utf-8" }) }],
     ["/favicon.ico", { method: "GET", handle: () => reply(204) }],
@@ -236,6 +285,7 @@ export function createSiteHandler(config: ReturnType<typeof siteConfig>, {
       if (!SESSION_ONLY.has(path)) {
         const access = membership(userId);
         if (access.status !== 200) return membershipRefusal(access.status, true);
+        if (path === PROBE_PATH && userId) return balanceProbe(request, cookies, userId);
         const state = readState();
         const renderedAt = now();
         const theme = activeTheme(renderedAt, state.themeOverride);
@@ -318,7 +368,9 @@ export function startSite(env = process.env) {
   const config = siteConfig(env);
   const handle = createSiteHandler(config);
   async function send(request: IncomingMessage, response: ServerResponse, rejectExpectation = false) {
-    const result = await handle(request, rejectExpectation);
+    const result = await handle({
+      headers: request.headers, method: request.method, url: request.url, socket: request.socket, body: request,
+    }, rejectExpectation);
     response.writeHead(result.status, result.headers).end(result.body);
   }
   const unsupported = (request: IncomingMessage, response: ServerResponse) => send(request, response, true);
