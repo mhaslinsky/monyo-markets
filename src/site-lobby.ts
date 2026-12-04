@@ -15,7 +15,7 @@ const tabs = [
   ["markets", "Markets", "/"], ["results", "Results", "/results"],
   ["leaderboard", "Leaderboard", "/leaderboard"], ["me", "Me", "/me"],
 ] as const;
-const enabledTabs: ReadonlySet<(typeof tabs)[number][0]> = new Set(["markets", "leaderboard", "me"]);
+const enabledTabs: ReadonlySet<(typeof tabs)[number][0]> = new Set(["markets", "results", "leaderboard", "me"]);
 const filters = [
   ["all", "All"], ["live", "Live"], ["soon", "Closing soon"], ["locked", "Awaiting result"],
 ] as const;
@@ -54,7 +54,9 @@ function renderMarket(id: string, logError: MarketErrorLogger, render: () => Mar
 export function lobbyMarkets(state: State, now: number, summaries = markets(state, now)): LobbyMarket[] {
   const latestTrade = new Map<string, number>();
   for (const trade of state.trades) {
+    if (!trade || typeof trade.marketId !== "string" || typeof trade.at !== "string") continue;
     const time = Date.parse(trade.at);
+    if (!Number.isFinite(time)) continue;
     latestTrade.set(trade.marketId, Math.max(time, latestTrade.get(trade.marketId) ?? -Infinity));
   }
   return summaries.filter((market) => market.settlement === null).map((market): LobbyMarket => {

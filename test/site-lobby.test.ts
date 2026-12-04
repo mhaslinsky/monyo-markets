@@ -108,9 +108,10 @@ test("choice ties have no favorite", () => {
   assert.doesNotMatch(body, /class="ch-fav"/);
 });
 
-test("the balance and both Me tabs link to the profile", () => {
+test("both nav bars link to Results and Me, and the balance links to Me", () => {
   const body = render([]);
   assert.equal([...body.matchAll(/href="\/me"/g)].length, 3);
+  assert.equal([...body.matchAll(/href="\/results"/g)].length, 2);
   assert.match(body, /<a class="wallet" href="\/me">/);
 });
 
