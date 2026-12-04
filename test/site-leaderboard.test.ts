@@ -83,6 +83,6 @@ test("reduced motion turns off every leaderboard animation", () => {
   assert.ok(selectors.length > 0, "leaderboard animations must be loaded");
   const reduced = motion.split("@media (prefers-reduced-motion:reduce)")[1];
   assert.match(reduced, /\{animation:none\}/);
-  const disabled = reduced.slice(1, reduced.indexOf("{animation:none}")).split(",").map((selector) => selector.trim());
+  const disabled = reduced.slice(reduced.indexOf("{") + 1, reduced.indexOf("{animation:none}")).split(",").map((selector) => selector.trim());
   assert.deepEqual(new Set(disabled), new Set(selectors));
 });
