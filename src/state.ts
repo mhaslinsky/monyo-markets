@@ -149,7 +149,7 @@ function isAuditValue(value: unknown): boolean {
 
 function isAuditEntry(value: unknown): boolean {
   if (!isRecord(value)) return false;
-  const { action, adminId, subject, source, reason, requestId, at, changes } = value;
+  const { action, adminId, subject, source, reason, requestId, at, changes, payout } = value;
   const newAction = action === "adjustBalance" || action === "setAdmin";
   if (newAction ? source !== "slack" && source !== "site"
     : source !== "slack" || (action !== "void" && action !== "resolve" && action !== "exclude")) return false;
@@ -158,7 +158,10 @@ function isAuditEntry(value: unknown): boolean {
   }
   return isAdminId(adminId) && isText(subject) && isUtcDate(at)
     && ((!newAction && requestId === undefined) || isText(requestId))
-    && Array.isArray(changes) && (!newAction || changes.length > 0) && changes.every((change: unknown) =>
+    && (payout === undefined || ((action === "resolve" || action === "void") && isRecord(payout)
+      && isInteger(payout.playersPaid, 0) && typeof payout.totalCreditsPaid === "string"
+      && /^(0|[1-9][0-9]*)$/.test(payout.totalCreditsPaid)))
+    && Array.isArray(changes) && changes.length > 0 && changes.every((change: unknown) =>
       isRecord(change) && Array.isArray(change.field) && change.field.length > 0
       && change.field.every((part: unknown) => typeof part === "string")
       && isAuditValue(change.before) && isAuditValue(change.after)

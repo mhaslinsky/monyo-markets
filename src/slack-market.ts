@@ -361,5 +361,6 @@ export function marketHandlers({
     }
   }
 
-  return { command, submitCreate, submitExclude, submitTrade, submitResolve, press, checkMember: membership.checkMember, verifyMembership: membership.verify };
+  return { command, submitCreate, submitExclude, submitTrade, submitResolve, press,
+    checkMember: membership.checkMember, verifyMembership: membership.verify, isActiveMember: membership.isActiveMember };
 }

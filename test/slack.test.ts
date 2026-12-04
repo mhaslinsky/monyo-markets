@@ -12,7 +12,7 @@ import { openEngine } from "../src/engine.ts";
 import { themes } from "../src/site-themes.ts";
 import { marketHandlers } from "../src/slack-market.ts";
 import { marketList, marketPost } from "../src/slack-views.ts";
-import { slackConfig, startSlack } from "../src/slack.ts";
+import { openSlackMarket, slackConfig, startSlack } from "../src/slack.ts";
 import { emptyState, parseState } from "../src/state.ts";
 
 const now = Date.parse("2026-12-03T15:00:00Z");
@@ -25,16 +25,14 @@ function fixture(context: TestContext, members: webApi.WebClient["conversations"
   let clock = 0;
   const options = { dataDir, now: () => now, adminIds: ["UENV"], bankruptcyThreshold: 1001 };
   writeFileSync(join(dataDir, "state.json"), JSON.stringify({ ...emptyState(), admins: ["UADMIN"] }));
-  const engine = openEngine(options);
-  context.after(() => { engine[Symbol.dispose](); rmSync(dataDir, { recursive: true, force: true }); });
   const posts: { text?: string; blocks?: (types.Block | types.KnownBlock)[]; channel: string }[] = [];
   const replies: { text?: string; blocks?: (types.Block | types.KnownBlock)[]; response_type?: string }[] = [];
   const views: types.View[] = [];
   const errors: (ViewErrorsResponseAction | undefined)[] = [];
   const logs: string[] = [];
   const failures = { post: false };
-  const handlers = marketHandlers({
-    ...options, engine, schedule, membershipClient: { members }, monotonicNow: () => clock, marketChannel: location.channel, log: (message) => { logs.push(message); },
+  const { engine, handlers } = openSlackMarket(options, {
+    schedule, membershipClient: { members }, monotonicNow: () => clock, marketChannel: location.channel, log: (message) => { logs.push(message); },
     client: {
       chat: {
         postMessage: async (post) => { if (failures.post) throw new Error("Slack unavailable"); posts.push(post); return { ok: true, ...location }; },
@@ -45,6 +43,7 @@ function fixture(context: TestContext, members: webApi.WebClient["conversations"
       conversations: { open: async () => ({ ok: true, channel: { id: "DADMIN" } }) },
     },
   });
+  context.after(() => { engine[Symbol.dispose](); rmSync(dataDir, { recursive: true, force: true }); });
   let nextId = 0;
   const ack = context.mock.fn(noop);
   const interaction = (actorId: string) => ({ actorId, ...location, interactionId: String(++nextId), triggerId: "trigger-test", ack });
@@ -76,6 +75,19 @@ function fixture(context: TestContext, members: webApi.WebClient["conversations"
   const command = (text: string, actorId = "UPLAYER") => handlers.command({ ...interaction(actorId), text, respond });
   return { ack, create, quote, confirmValue, press, command, posts, replies, views, errors, handlers, submission, engine, options, logs, failures, advance: (ms: number) => { clock += ms; } };
 }
+
+test("admin grants require current Slack membership through the startup wiring", async (context) => {
+  const { engine, handlers, advance } = fixture(context);
+  const grant = { kind: "setAdmin", userId: "UPLAYER", enabled: true, reason: "On call", source: "site" } as const;
+  const apply = () => engine.act("UADMIN", grant, "grant");
+  assert.throws(apply, /channel member/);
+  await handlers.verifyMembership();
+  advance(60_000);
+  assert.equal(await handlers.checkMember("UPLAYER"), "member");
+  assert.throws(apply, /channel member/);
+  await handlers.verifyMembership();
+  assert.deepEqual(apply(), ["UADMIN", "UPLAYER"]);
+});
 
 test("theme status is ephemeral and only admins can change it", async (context) => {
   const { command, engine, options, replies } = fixture(context);

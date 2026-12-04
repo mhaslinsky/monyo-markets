@@ -115,8 +115,9 @@ test("set admin checks membership on grant and retains a live last admin", (cont
 test("Slack audits admin powers once and leaves creator paths out", (context) => {
   const game = setup(context);
   const { id: marketId } = game.create();
-  game.trade("ALICE", marketId, 20);
+  const { shares } = game.trade("ALICE", marketId, 20);
   game.act("OWNER", { kind: "exclude", marketId, excludedIds: ["ALICE"] });
+  game.act("UADMIN", { kind: "exclude", marketId, excludedIds: [] });
   game.act("UADMIN", { kind: "exclude", marketId, excludedIds: [] });
   game.close(marketId);
   game.act("UADMIN", { kind: "resolve", marketId, winner: "YES" });
@@ -131,7 +132,11 @@ test("Slack audits admin powers once and leaves creator paths out", (context) =>
   assert.deepEqual(saved.auditLog?.map(({ action, source, reason }) => [action, source, reason]),
     [["void", "slack", undefined], ["resolve", "slack", undefined], ["exclude", "slack", undefined]]);
   assert.equal(saved.auditLog?.[0].requestId, "void-request");
-  assert.ok(saved.auditLog?.[1].changes.some(({ field }) => field.join(".") === "balances.ALICE"));
+  assert.deepEqual(saved.auditLog?.slice(0, 2).map(({ payout }) => payout), [
+    { playersPaid: 0, totalCreditsPaid: "0" }, { playersPaid: 1, totalCreditsPaid: String(shares) },
+  ]);
+  assert.ok(saved.auditLog?.every(({ changes }) => changes.every(({ field }) =>
+    ["settlement", "outstanding", "excludedIds"].includes(field[0]))));
   assert.deepEqual(saved.auditLog?.[2].changes, [{ field: ["excludedIds"], before: ["ALICE"], after: [] }]);
   assert.throws(() => parseState(Buffer.from(JSON.stringify({ ...saved, auditLog: [null] }))), /auditLog/);
 });

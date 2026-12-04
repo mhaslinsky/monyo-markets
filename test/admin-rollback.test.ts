@@ -34,6 +34,7 @@ test("67d35c4 preserves admin state and audit through a rollback save", async (c
   } finally { engine[Symbol.dispose](); }
   const before = snapshotReader(path, parseState)();
   const beforeRaw = JSON.parse(readFileSync(path, "utf8"));
+  assert.equal(beforeRaw.revision, extraFields.revision + 4);
   assert.deepEqual(before.admins, ["UADMIN", "UTARGET"]);
   assert.deepEqual(before.interactions, {});
   assert.deepEqual(before.auditLog?.map(({ action, reason, requestId }) => [action, reason, requestId]),

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { appendAudit, AUDIT_REASON_LIMIT, auditMarketFields } from "./admin-audit.ts";
+import { appendAudit, AUDIT_REASON_LIMIT, auditMarketFields, summarizePayout } from "./admin-audit.ts";
 import type { AuditSource } from "./admin-audit.ts";
 import { activeTheme, isThemeOverride, themeOptions } from "./site-themes.ts";
 import { assertChoiceLimit, buyFill, choiceBuyFill, choiceSellProceeds, opposite, sellProceeds } from "./pricing.ts";
@@ -365,9 +365,11 @@ function applyMarketModeration(
 ): MarketView {
   const { state, actorId, now, requestId } = context;
   const market = findMarket(state, action.marketId);
-  const includeHoldings = action.kind !== "exclude";
+  const settlementAction = action.kind !== "exclude";
   const usesAdminPower = context.isAdmin && (action.kind === "void" || actorId !== market.creatorId);
-  const before = usesAdminPower ? structuredClone(auditMarketFields(state, market, includeHoldings)) : undefined;
+  const before = usesAdminPower ? auditMarketFields(market, settlementAction) : undefined;
+  const payout = usesAdminPower && settlementAction
+    ? summarizePayout(market, action.kind === "resolve" ? action.winner : undefined) : undefined;
   let result: MarketView;
   switch (action.kind) {
     case "resolve": result = resolveMarket(context, market, action.winner); break;
@@ -380,7 +382,7 @@ function applyMarketModeration(
   }
   if (before) {
     appendAudit(state, { adminId: actorId, action: action.kind, subject: market.id, source: "slack", requestId,
-      at: instant(now) }, before, auditMarketFields(state, market, includeHoldings));
+      at: instant(now), payout }, before, auditMarketFields(market, settlementAction));
   }
   return result;
 }
