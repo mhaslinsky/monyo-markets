@@ -3,23 +3,26 @@ import { createServer } from "node:http";
 import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from "node:http";
 import { isIP } from "node:net";
 import { join } from "node:path";
-import { exchangeSlackCode, parseCookies, PROBE_COOKIE, SESSION_COOKIE, siteCookies, slackUser, STATE_COOKIE } from "./site-auth.ts";
+import {
+  ANNOUNCEMENT_COOKIE, exchangeSlackCode, parseCookies, PROBE_COOKIE, SESSION_COOKIE, siteCookies, slackUser, STATE_COOKIE,
+} from "./site-auth.ts";
 import { actionCsrf, actionThrottle, balanceClient, readActionForm, siteActionConfig } from "./site-actions.ts";
-import { signedCookies } from "./site-cookies.ts";
+import { cookie, signedCookies } from "./site-cookies.ts";
 import { html, page } from "./site-html.ts";
 import { renderLeaderboard } from "./site-leaderboard.ts";
-import { renderLobby } from "./site-lobby.ts";
+import { DISMISS_ANNOUNCEMENT_PATH, renderLobby } from "./site-lobby.ts";
 import { renderMarketPage } from "./site-market-page.ts";
 import { STYLESHEET } from "./site-lobby-style.ts";
 import { SITE_SCRIPT } from "./site-script.ts";
 import { renderProfile } from "./site-profiles-page.ts";
 import { renderResults } from "./site-results.ts";
 import { parseDirectory, snapshotReader } from "./site-snapshots.ts";
-import { getEntry, parseState } from "./state.ts";
+import { getEntry, isAnnouncementId, parseState } from "./state.ts";
 
 const START_PATH = "/auth/start";
 const PROBE_PATH = "/probe/balance";
 const PROBE_COOKIE_AGE = 15;
+const ANNOUNCEMENT_COOKIE_AGE = 30 * 24 * 60 * 60;
 const CALLBACK_PATH = "/auth/callback";
 const PUBLIC = new Set([START_PATH, CALLBACK_PATH, "/healthz", "/favicon.ico", "/robots.txt", "/site.css", "/site.js"]);
 const SESSION_ONLY = new Set(["/auth/logout", "/refused"]);
@@ -206,10 +209,34 @@ export function createSiteHandler(config: ReturnType<typeof siteConfig>, {
     return reply(302, "", { Location: "/", "Set-Cookie": [clearState, auth.session(userId)] });
   }
 
-  async function balanceProbe(request: SiteRequest, cookies: RouteInput["cookies"], userId: string) {
+  async function actionForm(request: SiteRequest, session: string) {
+    const { origin, "sec-fetch-site": fetchSite } = request.headers;
+    const close = { Connection: "close" };
+    if (origin !== config.origin || (fetchSite !== undefined && fetchSite !== "same-origin")) {
+      return reply(403, "", close);
+    }
+    if (!request.body) return reply(400, "", close);
+    const fields = await readActionForm(request.body);
+    if (typeof fields === "number") return reply(fields, "", close);
+    if (!csrf.valid(session, fields.get("csrf"))) return reply(403);
+    return fields;
+  }
+
+  async function dismissAnnouncement(request: SiteRequest, session: string) {
+    if (request.method !== "POST") return reply(405, "", { Allow: "POST" });
+    const fields = await actionForm(request, session);
+    if (!(fields instanceof Map)) return fields;
+    const id = fields.get("id");
+    if (fields.size !== 2 || !isAnnouncementId(id)) return reply(400);
+    const headers: OutgoingHttpHeaders = { Location: `${config.origin}/` };
+    if (readState().announcement?.id === id) {
+      headers["Set-Cookie"] = cookie(ANNOUNCEMENT_COOKIE, id, ANNOUNCEMENT_COOKIE_AGE);
+    }
+    return reply(303, "", headers);
+  }
+
+  async function balanceProbe(request: SiteRequest, cookies: RouteInput["cookies"], userId: string, session: string) {
     if (!probe) return reply(404);
-    const session = cookies.get(SESSION_COOKIE);
-    if (!session) return reply(401);
     if (request.method === "GET") {
       const result = flash.verify(PROBE_COOKIE, cookies.get(PROBE_COOKIE), PROBE_COOKIE_AGE);
       let message = "";
@@ -224,13 +251,8 @@ export function createSiteHandler(config: ReturnType<typeof siteConfig>, {
       return page;
     }
     if (request.method !== "POST") return reply(405, "", { Allow: "GET, POST" });
-    const { origin, "sec-fetch-site": fetchSite } = request.headers;
-    const close = { Connection: "close" };
-    if (origin !== config.origin || (fetchSite !== undefined && fetchSite !== "same-origin")) return reply(403, "", close);
-    if (!request.body) return reply(400, "", close);
-    const fields = await readActionForm(request.body);
-    if (typeof fields === "number") return reply(fields, "", close);
-    if (!csrf.valid(session, fields.get("csrf"))) return reply(403);
+    const fields = await actionForm(request, session);
+    if (!(fields instanceof Map)) return fields;
     if (fields.size !== 1) return reply(400);
     const retryAfter = allowAction(userId);
     if (retryAfter) return reply(429, "", { "Retry-After": retryAfter });
@@ -276,16 +298,18 @@ export function createSiteHandler(config: ReturnType<typeof siteConfig>, {
     if ((path === START_PATH || path === CALLBACK_PATH) && !allowAuth(request)) return reply(429);
 
     const cookies = parseCookies(request.headers.cookie);
-    const userId = auth.user(cookies.get(SESSION_COOKIE));
+    const session = cookies.get(SESSION_COOKIE);
+    const userId = auth.user(session);
     if (!PUBLIC.has(path)) {
-      if (!userId) {
+      if (!userId || !session) {
         return request.method === "GET" && navigation(request.headers)
           ? view(200, html`<a href="/auth/start">Sign in with Slack</a>`) : reply(401);
       }
       if (!SESSION_ONLY.has(path)) {
         const access = membership(userId);
         if (access.status !== 200) return membershipRefusal(access.status, true);
-        if (path === PROBE_PATH && userId) return balanceProbe(request, cookies, userId);
+        if (path === PROBE_PATH) return balanceProbe(request, cookies, userId, session);
+        if (path === DISMISS_ANNOUNCEMENT_PATH) return dismissAnnouncement(request, session);
         const state = readState();
         const renderedAt = now();
         const theme = activeTheme(renderedAt, state.themeOverride);
@@ -310,8 +334,12 @@ export function createSiteHandler(config: ReturnType<typeof siteConfig>, {
         }
         if (path === "/") {
           if (request.method !== "GET") return reply(405, "", { Allow: "GET" });
-          return reply(200, renderLobby(state, userId, access.directory.profiles, renderedAt, config.slackWorkspaceUrl, logMarketError, theme),
-            { "Content-Type": "text/html; charset=utf-8" });
+          const announcementForm = state.announcement && {
+            csrf: csrf.token(session), dismissedId: cookies.get(ANNOUNCEMENT_COOKIE),
+          };
+          const lobby = renderLobby(state, userId, access.directory.profiles, renderedAt,
+            config.slackWorkspaceUrl, logMarketError, theme, announcementForm);
+          return reply(200, lobby, { "Content-Type": "text/html; charset=utf-8" });
         }
         if (path === "/markets" || path.startsWith("/markets/")) {
           const id = path.slice("/markets/".length);

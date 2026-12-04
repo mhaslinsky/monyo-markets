@@ -358,7 +358,17 @@ button{font:inherit}
 .lobby:has(#filter-locked:checked) .mkt:not(.is-locked){display:none}
 .sign-out{margin-top:20px}
 .sign-out button{min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--text);cursor:pointer}
+.announcement{
+  display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px;
+  padding:5px 12px;margin-bottom:12px;border:1px solid var(--line);border-radius:10px;
+  background:var(--surface-2);color:var(--text);overflow-wrap:anywhere
+}
+.announcement button{
+  min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:8px;
+  background:var(--surface);color:var(--text);font-size:14px;cursor:pointer
+}
 @media (min-width:960px){
+  .announcement button{min-height:26px}
   .wrap{padding:0 24px}
   .main{padding-top:24px;padding-bottom:56px}
   .tabbar{display:none}
