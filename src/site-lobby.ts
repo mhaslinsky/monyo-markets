@@ -266,7 +266,7 @@ function ticker(entries: LobbyMarket[]) {
 }
 
 export function sitePlayerName(userId: string, name: string) {
-  return enabledTabs.has("me") && /^[UW][A-Z0-9]+$/.test(userId)
+  return enabledTabs.has("me") && /^[UW][A-Z0-9]{2,}$/.test(userId)
     ? html`<a href="/players/${userId}">${name}</a>`
     : html`<span>${name}</span>`;
 }

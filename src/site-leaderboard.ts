@@ -77,17 +77,20 @@ function podium(player: PlayerStanding, rows: PlayerStanding[], viewer: string, 
 
 function rankingRow(player: PlayerStanding, previous: PlayerStanding, viewer: string, profiles: Profiles) {
   const self = player.userId === viewer;
+  const gap = equityGap(previous, player);
   const firstName = previous.name.trim().split(/\s+/)[0];
+  const caption = previous.equity === player.equity ? "Tied"
+    : self ? `${gap} to tie ${firstName}` : `${gap} back`;
   return html`<div class="lrow${self ? " is-me" : ""}" role="listitem">
     <span class="lrow-rank">${player.rank}</span>
     ${avatar(player.userId, profiles)}
     <span class="lrow-mid">
       <span class="lrow-name">${sitePlayerName(player.userId, player.name)}${self ? html`<span class="pill lb-you">You</span>` : empty}</span>
-      <span class="lrow-meta"><span class="lrow-bal">${coin}${number.format(player.balance)}</span>
+      <span class="lrow-meta">${self ? html`<span class="lrow-bal">${coin}${number.format(player.balance)}</span>` : empty}
         ${resetChip(player.bankruptcyCount)}${bustFlag(player)}</span>
     </span>
     <span class="lrow-r"><b class="lrow-eq">${number.format(player.equity)}</b>
-      <small>${self ? `${equityGap(previous, player)} to tie ${firstName}` : `${equityGap(previous, player)} back`}</small></span>
+      <small>${caption}</small></span>
   </div>`;
 }
 
@@ -106,8 +109,8 @@ function court(players: PlayerBalance[], profiles: Profiles) {
         <progress class="lb-reset-bar" aria-hidden="true" max="${resetters[0].bankruptcyCount}" value="${player.bankruptcyCount}"></progress>
         <b>×${number.format(player.bankruptcyCount)}</b>
       </li>`))}</ol>` : empty}
-      ${join(players.filter(underLine).map(({ name, balance }) => html`<p class="lb-brink">${flame}
-        <span><b>${name}</b> is under ${bustLine} with ${number.format(balance)} credits.</span></p>`))}
+      ${join(players.filter(underLine).map(({ name }) => html`<p class="lb-brink">${flame}
+        <span><b>${name}</b> <span class="pill lb-bust-flag">Under ${bustLine}</span></span></p>`))}
       <p class="court-note">Rank is based on equity.</p>
     </section>
   </aside>`;

@@ -508,15 +508,15 @@ ${MARKET_PAGE_STYLES}
 :where(.p-leaderboard) .bust-chip em{margin-left:3px;font-style:normal;font-family:var(--font);font-size:10px;letter-spacing:.06em;text-transform:uppercase}
 :where(.p-leaderboard) .lb-list{display:flex;flex-direction:column;gap:8px;margin-top:10px}
 :where(.p-leaderboard) .lb-cols{display:none}
-:where(.p-leaderboard) .lrow{display:grid;grid-template-columns:18px 40px minmax(0,1fr) minmax(0,auto);align-items:center;gap:8px;min-height:70px;padding:10px 14px 10px 10px;border-radius:14px;background:var(--surface);border:1px solid var(--line);text-decoration:none;box-shadow:var(--shadow)}
+:where(.p-leaderboard) .lrow{display:grid;grid-template-columns:18px 40px minmax(0,1fr) fit-content(34%);align-items:center;gap:8px;min-height:70px;padding:10px 14px 10px 10px;border-radius:14px;background:var(--surface);border:1px solid var(--line);text-decoration:none;box-shadow:var(--shadow)}
 :where(.p-leaderboard) .lrow-rank{font-family:var(--mono);font-weight:800;font-size:17px;text-align:center;color:var(--text-3)}
 :where(.p-leaderboard) .lrow-name{display:flex;align-items:center;gap:7px;font-weight:800;font-size:15px;flex-wrap:wrap}
 :where(.p-leaderboard) .lrow-meta{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:4px;font-size:12px;color:var(--text-3)}
 :where(.p-leaderboard) .lrow-bal{display:inline-flex;align-items:center;gap:4px;font-family:var(--mono);font-weight:700}
 :where(.p-leaderboard) .lrow-bal .i-coin{width:13px;height:13px}
-:where(.p-leaderboard) .lrow-r{text-align:right}
+:where(.p-leaderboard) .lrow-r{min-width:0;text-align:right;overflow-wrap:anywhere}
 :where(.p-leaderboard) .lrow-eq{display:block;font-family:var(--mono);font-size:21px;font-weight:800;letter-spacing:-.03em}
-:where(.p-leaderboard) .lrow-r small{display:block;font-size:11.5px;font-weight:700;color:var(--text-3);white-space:nowrap}
+:where(.p-leaderboard) .lrow-r small{display:block;font-size:11.5px;font-weight:700;color:var(--text-3)}
 :where(.p-leaderboard) .lrow.is-me{border-color:var(--gold-line);background:linear-gradient(90deg,var(--gold-tint),transparent 60%),var(--surface);box-shadow:var(--shadow),0 0 0 3px var(--gold-tint)}
 :where(.p-leaderboard) .lrow.is-me .lrow-rank{color:var(--gold)}
 :where(.p-leaderboard) .lrow.is-me .lrow-r small{color:var(--gold)}

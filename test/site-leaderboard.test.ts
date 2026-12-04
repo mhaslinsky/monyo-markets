@@ -30,9 +30,9 @@ test("Court flags balances below 50 and tallies resets", () => {
     U01: player(45), U02: player(50, 2), U03: player(49, 1),
   } }, parseProfiles({ U01: { name: "A & B" } }));
   assert.match(body, /<b>3<\/b> resets/);
-  assert.match(body, /<b>A &amp; B<\/b> is under 50 with 45 credits/);
-  assert.match(body, /<b>U03<\/b> is under 50 with 49 credits/);
-  assert.doesNotMatch(body, /<b>U02<\/b> is under 50/);
+  assert.match(body, /<b>A &amp; B<\/b> <span class="pill lb-bust-flag">Under 50<\/span>/);
+  assert.match(body, /<b>U03<\/b> <span class="pill lb-bust-flag">Under 50<\/span>/);
+  assert.doesNotMatch(body, /<b>U02<\/b> <span class="pill lb-bust-flag">Under 50/);
   assert.match(body, /×2<em>Repeat offender<\/em>/);
 });
 
@@ -53,5 +53,21 @@ test("empty standings and Court have explicit empty states", () => {
 
 test("equal top equity shows a tie and keeps user ID order", () => {
   const body = render({ ...emptyState(), players: { U02: player(100), U01: player(100) } });
-  assert.match(body, /class="pod pod-1"[^]*?U01[^]*?class="pod-sub">Tied</);
+  assert.match(body, /class="pod pod-1"(?:(?!<\/div>)[^])*class="pod-name"><(?:span|a[^>]*)>U01<(?:(?!<\/div>)[^])*class="pod-sub">Tied</);
+});
+
+test("rows show the viewer's cash and keep other cash private", () => {
+  const fixture = { ...market, positions: { U01: market.positions.U01, U02: market.positions.U01 } };
+  const body = render({ ...emptyState(), markets: { fixture }, players: {
+    U03: player(300), U04: player(250), U05: player(200), U01: player(37), U02: player(43),
+  } });
+  assert.deepEqual([...body.matchAll(/class="lrow-bal">[^]*?<\/svg>([\d,]+)/g)].map((match) => match[1]), ["37"]);
+});
+
+test("equal equity below the podium shows Tied for both row types", () => {
+  const body = render({ ...emptyState(), players: {
+    U03: player(300), U04: player(250), U00: player(100), U01: player(100), U05: player(100),
+  } });
+  assert.deepEqual([...body.matchAll(/class="lrow-eq">100<\/b>\s*<small>([^<]+)/g)].map((match) => match[1]),
+    ["Tied", "Tied"]);
 });
