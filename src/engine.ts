@@ -1,13 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { assertChoiceLimit, buyFill, choiceBuyFill, choiceLiquidation, choicePriceBasisPoints, choiceSellProceeds, opposite, priceBasisPoints, sellProceeds } from "./pricing.ts";
+import { assertChoiceLimit, buyFill, choiceBuyFill, choiceSellProceeds, opposite, sellProceeds } from "./pricing.ts";
 import type { Shares, Side } from "./pricing.ts";
 import { getEntry, isChoiceList, isExcludedIds, putEntry } from "./state.ts";
 import type {
-  JobDeclaration, LeaderboardRow, Market, MarketStatus, MarketView,
+  JobDeclaration, Market, MarketView,
   Player, Position, Quote, Results, State,
 } from "./state.ts";
 import { openStateStore } from "./storage.ts";
 import type { StateWriter } from "./storage.ts";
+import { choiceHoldings, isUnsettled, leaderboard, markets, positions, status, view } from "./views.ts";
 
 export type { Side } from "./pricing.ts";
 export type { JobDeclaration, LeaderboardRow, MarketView, Player, PositionView, Quote, Results } from "./state.ts";
@@ -131,25 +132,6 @@ function preparePlayer(state: State, actorId: string, now: number, config: Setti
     return { player: existing, changed: true };
   }
   return { player: existing, changed: false };
-}
-
-function status(market: Market, now: number): MarketStatus {
-  if (market.settlement) return market.settlement.status;
-  return market.earlyClosed || now >= Date.parse(market.closeAt) ? "closed" : "open";
-}
-
-function isUnsettled(market: Pick<Market, "settlement">): boolean {
-  return market.settlement === null;
-}
-
-function view(market: Market, now: number): MarketView {
-  const { positions, earlyClosed, ...summary } = market;
-  if (market.choices) {
-    return { ...summary, status: status(market, now),
-      priceBasisPoints: choicePriceBasisPoints(market.outstanding, market.choices, market.liquidity) };
-  }
-  const yes = priceBasisPoints(market.outstanding.YES - market.outstanding.NO, market.liquidity);
-  return { ...summary, status: status(market, now), priceBasisPoints: { YES: yes, NO: 10_000 - yes } };
 }
 
 function findMarket(state: State, marketId: string): Market {
@@ -354,39 +336,6 @@ function bankrupt(context: ActionContext): Player {
   return player;
 }
 
-function choiceHoldings(markets: Market[], actorId: string): Pick<Results["balance"], "choiceHoldings"> {
-  const holdings = markets.flatMap(({ choices, positions, question }) => {
-    const position = getEntry(positions, actorId);
-    return choices && position && choices.some((label) => position.shares[label] > 0)
-      ? [{ question, choices, shares: position.shares }] : [];
-  });
-  return holdings.length ? { choiceHoldings: holdings } : {};
-}
-
-function leaderboard(state: State): LeaderboardRow[] {
-  const unsettled = Object.values(state.markets).filter(isUnsettled);
-  const rows = Object.entries(state.players).map(([userId, player]) => {
-    let equity = player.balance;
-    for (const market of unsettled) {
-      const position = getEntry(market.positions, userId);
-      if (!position) continue;
-      if (market.choices) {
-        equity = integer(equity + choiceLiquidation(market.outstanding, position.shares, market.liquidity), "Equity");
-        continue;
-      }
-      const { YES: yes, NO: no } = position.shares;
-      const pairs = Math.min(yes, no);
-      const excess = sellProceeds(market.outstanding as Shares, yes >= no ? "YES" : "NO", Math.abs(yes - no), market.liquidity);
-      equity = integer(integer(equity + pairs, "Equity") + excess, "Equity");
-    }
-    return { userId, equity, bankruptcyCount: player.bankruptcyCount, ...choiceHoldings(unsettled, userId) };
-  });
-  return rows.sort((left, right) => {
-    if (left.equity !== right.equity) return left.equity > right.equity ? -1 : 1;
-    return left.userId < right.userId ? -1 : 1;
-  });
-}
-
 function applyAction(context: ActionContext, action: Action): Results[keyof Results] {
   const { state, player, actorId, now } = context;
   switch (action.kind) {
@@ -410,12 +359,8 @@ function applyAction(context: ActionContext, action: Action): Results[keyof Resu
     case "bankrupt": return bankrupt(context);
     case "balance": return { ...player, ...choiceHoldings(Object.values(state.markets).filter(isUnsettled), actorId) };
     case "market": return view(findMarket(state, action.marketId), now);
-    case "markets": return Object.values(state.markets).map((entry) => view(entry, now));
-    case "positions": return Object.values(state.markets).flatMap((entry) => {
-      const position = getEntry(entry.positions, actorId);
-      return position ? [{ ...position, marketId: entry.id, status: status(entry, now),
-        ...(entry.choices ? { choices: entry.choices } : {}) }] : [];
-    });
+    case "markets": return markets(state, now);
+    case "positions": return positions(state, actorId, now);
     case "leaderboard": return leaderboard(state);
     default: throw new Error("Unknown engine action");
   }
