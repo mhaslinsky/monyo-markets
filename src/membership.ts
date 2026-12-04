@@ -21,6 +21,7 @@ export function channelMembership({
   conversations, websiteConversations = () => conversations, marketChannel, isAdmin, monotonicNow, schedule, log,
 }: MembershipOptions) {
   let cache: { members: Set<string>; expiresAt: number } | undefined;
+  let slackCache: typeof cache;
 
   async function readMembers(client = conversations, signal?: AbortSignal) {
     const members = new Set<string>();
@@ -64,6 +65,7 @@ export function channelMembership({
     const expiresAt = monotonicNow() + CACHE_MS;
     const members = await within(lookup, deadlineMs, onTimeout);
     if (!cache || expiresAt >= cache.expiresAt) cache = { members, expiresAt };
+    if (lookup === readMembers && (!slackCache || expiresAt >= slackCache.expiresAt)) slackCache = { members, expiresAt };
     return members;
   }
 
@@ -112,5 +114,9 @@ export function channelMembership({
     }
   }
 
-  return { refusal, verify, checkMember };
+  function isActiveMember(actorId: string): boolean {
+    return !!slackCache && monotonicNow() < slackCache.expiresAt && slackCache.members.has(actorId);
+  }
+
+  return { refusal, verify, checkMember, isActiveMember };
 }

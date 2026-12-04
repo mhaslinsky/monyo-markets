@@ -58,6 +58,115 @@ function setup(context: TestContext, config: Partial<EngineOptions> = {}, initia
   };
 }
 
+test("adjust balance validates inputs, skips allowances and saves only the balance diff", (context) => {
+  const game = setup(context);
+  game.balance("UADMIN");
+  game.setTime(start + 7 * day);
+  const original = readFileSync(game.path);
+  const action = { kind: "adjustBalance", playerId: "UADMIN", delta: -1100, reason: "  Correction  ", source: "site" } as const;
+  for (const [override, error] of [
+    [{ delta: 0 }, /cannot be zero/], [{ delta: 0.5 }, /safe integer/],
+    [{ delta: Number.MAX_SAFE_INTEGER }, /Balance must be a safe integer/],
+    [{ delta: 1_000_000_000 }, /Balance limit exceeded/],
+    [{ playerId: "UMISSING" }, /Player not found/], [{ reason: " " }, /Reason is required/],
+    [{ reason: "a".repeat(501) }, /Reason exceeds/],
+  ] as const) assert.throws(() => game.act("UADMIN", { ...action, ...override }, "refused"), error);
+  assert.throws(() => game.act("UADMIN", action), /Request ID is required/);
+  assert.throws(() => game.act("UOTHER", action, "refused"), /Admin access required/);
+  assert.deepEqual(readFileSync(game.path), original);
+  assert.equal(game.act("UADMIN", action, "request").balance, -100);
+  const saved = parseState(readFileSync(game.path));
+  assert.equal(saved.players.UADMIN.allowancePeriodStart, start);
+  assert.deepEqual(saved.interactions, {});
+  assert.deepEqual(saved.auditLog, [{
+    adminId: "UADMIN", action: "adjustBalance", subject: "UADMIN", source: "site", requestId: "request",
+    reason: "Correction", at: new Date(start + 7 * day).toISOString(),
+    changes: [{ field: ["balance"], before: 1000, after: -100 }],
+  }]);
+});
+
+test("set admin checks membership on grant and retains a live last admin", (context) => {
+  let active = true;
+  const game = setup(context, { isActiveMember: (id) => active && id === "UNEW" });
+  const grant = { kind: "setAdmin", userId: "UNEW", enabled: true, reason: "On call", source: "site" } as const;
+  const original = readFileSync(game.path);
+  for (const requestId of [undefined, " "]) assert.throws(() => game.act("UADMIN", grant, requestId), /Request ID is required/);
+  assert.throws(() => game.act("UADMIN", { ...grant, userId: "UOTHER" }, "refused"), /channel member/);
+  assert.throws(() => game.act("UADMIN", { ...grant, userId: "UADMIN", enabled: false }, "refused"), /last admin/);
+  assert.deepEqual(readFileSync(game.path), original);
+  assert.deepEqual(game.act("UADMIN", grant, "grant"), ["UADMIN", "UNEW"]);
+  const granted = readFileSync(game.path);
+  assert.throws(() => game.act("UADMIN", grant, "no-op"), /Admin status is unchanged/);
+  assert.deepEqual(readFileSync(game.path), granted);
+  active = false;
+  assert.deepEqual(game.act("UNEW", { ...grant, userId: "UADMIN", enabled: false }, "revoke"), ["UNEW"]);
+  assert.throws(() => game.act("UADMIN", grant, "refused"), /Admin access required/);
+  const { players, auditLog } = parseState(readFileSync(game.path));
+  assert.deepEqual(players, {});
+  const common = { action: "setAdmin", source: "site", reason: "On call", at: new Date(start).toISOString() };
+  assert.deepEqual(auditLog, [
+    { ...common, adminId: "UNEW", subject: "UADMIN", requestId: "revoke",
+      changes: [{ field: ["admin"], before: true, after: false }] },
+    { ...common, adminId: "UADMIN", subject: "UNEW", requestId: "grant",
+      changes: [{ field: ["admin"], before: false, after: true }] },
+  ]);
+});
+
+test("Slack audits admin powers once and leaves creator paths out", (context) => {
+  const game = setup(context);
+  const { id: marketId } = game.create();
+  const { shares } = game.trade("ALICE", marketId, 20);
+  game.act("OWNER", { kind: "exclude", marketId, excludedIds: ["ALICE"] });
+  game.act("UADMIN", { kind: "exclude", marketId, excludedIds: [] });
+  game.act("UADMIN", { kind: "exclude", marketId, excludedIds: [] });
+  game.close(marketId);
+  game.act("UADMIN", { kind: "resolve", marketId, winner: "YES" });
+  const action = { kind: "void", marketId } as const;
+  game.act("UADMIN", action, "void-request");
+  game.act("UADMIN", action, "void-request");
+  const owned = game.create("UADMIN").id;
+  game.act("UADMIN", { kind: "exclude", marketId: owned, excludedIds: ["ALICE"] });
+  game.act("UADMIN", { kind: "close", marketId: owned });
+  game.act("UADMIN", { kind: "resolve", marketId: owned, winner: "NO" });
+  const saved = parseState(readFileSync(game.path));
+  assert.deepEqual(saved.auditLog?.map(({ action, source, reason }) => [action, source, reason]),
+    [["void", "slack", undefined], ["resolve", "slack", undefined], ["exclude", "slack", undefined]]);
+  assert.equal(saved.auditLog?.[0].requestId, "void-request");
+  assert.deepEqual(saved.auditLog?.slice(0, 2).map(({ payout }) => payout), [
+    { playersPaid: 0, totalCreditsPaid: "0" }, { playersPaid: 1, totalCreditsPaid: String(shares) },
+  ]);
+  assert.ok(saved.auditLog?.every(({ changes }) => changes.every(({ field }) =>
+    ["settlement", "outstanding", "excludedIds"].includes(field[0]))));
+  assert.deepEqual(saved.auditLog?.[2].changes, [{ field: ["excludedIds"], before: ["ALICE"], after: [] }]);
+  assert.throws(() => parseState(Buffer.from(JSON.stringify({ ...saved, auditLog: [null] }))), /auditLog/);
+});
+
+test("audit saves atomically and retains the newest entries at the cap", (context) => {
+  let failSave = false;
+  const game = setup(context, { writeState: (descriptor, contents) => {
+    if (failSave) throw new Error("write failure");
+    writeFileSync(descriptor, contents);
+  } });
+  game.balance("ALICE");
+  const action = { kind: "adjustBalance", playerId: "ALICE", delta: 1, reason: "Correction", source: "site" } as const;
+  game.act("UADMIN", action, "initial");
+  const saved = parseState(readFileSync(game.path));
+  assert.ok(saved.auditLog?.length);
+  saved.auditLog = Array(1000).fill(saved.auditLog[0]);
+  writeFileSync(game.path, JSON.stringify(saved));
+  game.restart();
+  const original = readFileSync(game.path);
+  failSave = true;
+  assert.throws(() => game.act("UADMIN", action, "latest"), /write failure/);
+  assert.deepEqual(readFileSync(game.path), original);
+  failSave = false;
+  assert.equal(game.act("UADMIN", action, "latest").balance, 1002);
+  const log = parseState(readFileSync(game.path)).auditLog;
+  assert.equal(log?.length, 1000);
+  assert.equal(log?.[0].requestId, "latest");
+  assert.throws(() => parseState(Buffer.from(JSON.stringify({ ...saved, auditLog: [...saved.auditLog!, log![0]] }))), /auditLog/);
+});
+
 test("prices move together and fills retain the newest 5,000 trade prices", (context) => {
   const game = setup(context);
   const market = game.create();

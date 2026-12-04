@@ -1,3 +1,6 @@
+import { isDeepStrictEqual } from "node:util";
+import { AUDIT_LOG_LIMIT, AUDIT_REASON_LIMIT } from "./admin-audit.ts";
+import type { AuditEntry } from "./admin-audit.ts";
 import { isMarketArt } from "./market-art.ts";
 import type { MarketArt } from "./market-art.ts";
 import { isThemeOverride } from "./site-themes.ts";
@@ -71,6 +74,8 @@ export type Results = {
   resolve: MarketView;
   exclude: MarketView;
   setArt: MarketView;
+  adjustBalance: Player;
+  setAdmin: string[];
   void: MarketView;
   quote: Quote;
   confirm: { kind: "requoted"; quote: Quote } | { kind: "filled"; quote: Quote; balance: number };
@@ -83,12 +88,13 @@ export type Results = {
   setTheme: null;
 };
 
-type InteractionAction = Exclude<keyof Results, "setArt" | "setTheme">;
+type InteractionAction = Exclude<keyof Results, "setArt" | "setTheme" | "adjustBalance" | "setAdmin">;
 
 export type State = {
   schemaVersion: typeof schemaVersion;
   admins?: string[];
   revision?: number;
+  auditLog?: AuditEntry[];
   players: Record<string, Player>;
   markets: Record<string, Market>;
   quotes: Record<string, { quote: Quote; shareGap: number | number[] }>;
@@ -134,6 +140,32 @@ function isUtcDate(value: unknown): boolean {
   if (typeof value !== "string") return false;
   const timestamp = Date.parse(value);
   return Number.isFinite(timestamp) && new Date(timestamp).toISOString() === value;
+}
+
+function isAuditValue(value: unknown): boolean {
+  return value === null || typeof value === "boolean" || typeof value === "string" || isInteger(value)
+    || (Array.isArray(value) && value.every((item) => typeof item === "string"));
+}
+
+function isAuditEntry(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  const { action, adminId, subject, source, reason, requestId, at, changes, payout } = value;
+  const newAction = action === "adjustBalance" || action === "setAdmin";
+  if (newAction ? source !== "slack" && source !== "site"
+    : source !== "slack" || (action !== "void" && action !== "resolve" && action !== "exclude")) return false;
+  if (newAction || reason !== undefined) {
+    if (!isText(reason) || reason !== reason.trim() || reason.length > AUDIT_REASON_LIMIT) return false;
+  }
+  return isAdminId(adminId) && isText(subject) && isUtcDate(at)
+    && ((!newAction && requestId === undefined) || isText(requestId))
+    && (payout === undefined || ((action === "resolve" || action === "void") && isRecord(payout)
+      && isInteger(payout.playersPaid, 0) && typeof payout.totalCreditsPaid === "string"
+      && /^(0|[1-9][0-9]*)$/.test(payout.totalCreditsPaid)))
+    && Array.isArray(changes) && changes.length > 0 && changes.every((change: unknown) =>
+      isRecord(change) && Array.isArray(change.field) && change.field.length > 0
+      && change.field.every((part: unknown) => typeof part === "string")
+      && isAuditValue(change.before) && isAuditValue(change.after)
+      && !isDeepStrictEqual(change.before, change.after));
 }
 
 function isSide(value: unknown): boolean {
@@ -314,7 +346,7 @@ const stateValidators = {
   players: isPlayer,
   markets: isMarket,
   quotes: isPendingQuote,
-} satisfies Record<Exclude<keyof State, "schemaVersion" | "trades" | "revision" | "admins" | "themeOverride" | "interactions">, (value: unknown, players: unknown) => boolean>;
+} satisfies Record<Exclude<keyof State, "schemaVersion" | "trades" | "revision" | "auditLog" | "admins" | "themeOverride" | "interactions">, (value: unknown, players: unknown) => boolean>;
 
 export function parseState(bytes: Buffer): State {
   const state: unknown = JSON.parse(bytes.toString("utf8"));
@@ -333,6 +365,10 @@ export function parseState(bytes: Buffer): State {
   }
   if (!Object.hasOwn(state, "revision")) state.revision = 0;
   if (!isInteger(state.revision, 0)) throw new Error("Invalid state field: revision");
+  if (Object.hasOwn(state, "auditLog") && (!Array.isArray(state.auditLog)
+    || state.auditLog.length > AUDIT_LOG_LIMIT || !state.auditLog.every(isAuditEntry))) {
+    throw new Error("Invalid state field: auditLog");
+  }
   if (!Object.hasOwn(state, "trades")) state.trades = [];
   if (!Array.isArray(state.trades) || !state.trades.every(isTrade)) {
     throw new Error("Invalid state field: trades");

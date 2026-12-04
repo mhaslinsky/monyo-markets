@@ -5,6 +5,7 @@ import type { BlockButtonAction, ViewSubmitAction } from "@slack/bolt";
 import { actionConfig, startActionListener } from "./action-listener.ts";
 import { publishDirectory } from "./directory.ts";
 import { openEngine } from "./engine.ts";
+import type { EngineOptions } from "./engine.ts";
 import { marketHandlers } from "./slack-market.ts";
 import { isAdminId } from "./state.ts";
 
@@ -32,15 +33,20 @@ export function slackConfig(env: NodeJS.ProcessEnv) {
   return { token, appToken, marketChannel, adminIds, dataDir };
 }
 
+export function openSlackMarket(options: EngineOptions, slack: Omit<Parameters<typeof marketHandlers>[0], "engine">) {
+  const engine = openEngine({ ...options, isActiveMember: (id) => handlers.isActiveMember(id) });
+  const handlers = marketHandlers({ ...slack, engine });
+  return { engine, handlers };
+}
+
 export async function startSlack(env = process.env, now = Date.now, monotonicNow = () => performance.now()) {
   const actions = actionConfig(env);
   const config = slackConfig(env);
   const app = new App({ token: config.token, appToken: config.appToken, socketMode: true, deferInitialization: true });
-  const engine = openEngine({ dataDir: config.dataDir, adminIds: config.adminIds, now });
   const membershipOptions = { rejectRateLimitedCalls: true, retryConfig: { retries: 0 } };
   const membershipClient = new webApi.WebClient(config.token, membershipOptions);
-  const handlers = marketHandlers({
-    marketChannel: config.marketChannel, engine, monotonicNow, client: app.client,
+  const { engine, handlers } = openSlackMarket({ dataDir: config.dataDir, adminIds: config.adminIds, now }, {
+    marketChannel: config.marketChannel, monotonicNow, client: app.client,
     membershipClient: membershipClient.conversations,
     websiteMembershipClient: (signal) => new webApi.WebClient(config.token, {
       ...membershipOptions, fetch: (url, options) => fetch(url, { ...options, signal }),

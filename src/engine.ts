@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
+import { appendAudit, AUDIT_REASON_LIMIT, auditMarketFields, summarizePayout } from "./admin-audit.ts";
+import type { AuditSource } from "./admin-audit.ts";
 import { activeTheme, isThemeOverride, themeOptions } from "./site-themes.ts";
 import { assertChoiceLimit, buyFill, choiceBuyFill, choiceSellProceeds, opposite, sellProceeds } from "./pricing.ts";
 import type { Shares, Side } from "./pricing.ts";
-import { appendTrade, getEntry, isAdminIds, isChoiceList, isExcludedIds, isKnownInteractionAction, putEntry } from "./state.ts";
+import { appendTrade, getEntry, isAdminId, isAdminIds, isChoiceList, isExcludedIds, isKnownInteractionAction, putEntry } from "./state.ts";
 import type {
   JobDeclaration, Market, MarketView,
   Player, Position, Quote, Results, State,
@@ -20,6 +22,7 @@ export type EngineOptions = {
   dataDir: string;
   now: () => number;
   adminIds?: readonly string[];
+  isActiveMember?: (userId: string) => boolean;
   liquidity?: number;
   unsettledLimit?: number;
   weeklyCreationLimit?: number;
@@ -32,6 +35,10 @@ export type EngineOptions = {
 };
 
 type Trade = Pick<Quote, "marketId" | "trade" | "side" | "amount">;
+type AdminAction = { reason: string; source: AuditSource } & (
+  | { kind: "adjustBalance"; playerId: string; delta: number }
+  | { kind: "setAdmin"; userId: string; enabled: boolean }
+);
 type Creation = {
   question: string; criteria: string; closeAt: number; jobDeclaration: JobDeclaration; excludedIds?: string[];
   marketKind?: Market["kind"]; choices?: string[];
@@ -40,16 +47,19 @@ type Creation = {
 export type Action =
   | ({ kind: "create" } & Creation)
   | { kind: "post"; marketId: string; channel: string; ts: string }
-  | { kind: "market" | "close" | "void"; marketId: string }
+  | { kind: "market" | "close"; marketId: string }
+  | { kind: "void"; marketId: string }
   | { kind: "resolve"; marketId: string; winner: string }
   | { kind: "setArt"; marketId: string; art: MarketArt | null }
   | { kind: "exclude"; marketId: string; excludedIds: string[] }
   | ({ kind: "quote" } & Trade)
   | { kind: "confirm"; quoteId: string }
   | { kind: "setTheme"; selection: string }
-  | { kind: "bankrupt" | "balance" | "positions" | "markets" | "leaderboard" };
+  | { kind: "bankrupt" | "balance" | "positions" | "markets" | "leaderboard" }
+  | AdminAction;
 
 export const DEFAULT_BANKRUPTCY_THRESHOLD = 50;
+const ADMIN_BALANCE_LIMIT = 1_000_000_000;
 
 const weekMs = 7 * 24 * 60 * 60 * 1000;
 const easternMonth = new Intl.DateTimeFormat("en-US", {
@@ -63,7 +73,7 @@ function integer(value: number, name: string, minimum = Number.MIN_SAFE_INTEGER)
   return value;
 }
 
-function text(value: string, name: string): string {
+function text(value: unknown, name: string): string {
   if (typeof value !== "string" || value.trim() === "") throw new Error(`${name} is required`);
   return value;
 }
@@ -111,6 +121,7 @@ type ActionContext = {
   isAdmin: boolean;
   player: Player;
   now: number;
+  requestId?: string;
 };
 
 function allowancePeriodStart(now: number, period: Settings["allowancePeriod"]): number {
@@ -349,7 +360,69 @@ function bankrupt(context: ActionContext): Player {
   return player;
 }
 
-function applyAction(context: ActionContext, action: Exclude<Action, { kind: "setTheme" }>): Results[keyof Results] {
+function applyMarketModeration(
+  context: ActionContext, action: Extract<Action, { kind: "resolve" | "void" | "exclude" }>,
+): MarketView {
+  const { state, actorId, now, requestId } = context;
+  const market = findMarket(state, action.marketId);
+  const settlementAction = action.kind !== "exclude";
+  const usesAdminPower = context.isAdmin && (action.kind === "void" || actorId !== market.creatorId);
+  const before = usesAdminPower ? auditMarketFields(market, settlementAction) : undefined;
+  const payout = usesAdminPower && settlementAction
+    ? summarizePayout(market, action.kind === "resolve" ? action.winner : undefined) : undefined;
+  let result: MarketView;
+  switch (action.kind) {
+    case "resolve": result = resolveMarket(context, market, action.winner); break;
+    case "void": result = voidMarket(context, market); break;
+    case "exclude":
+      assertCanEditExclusions(actorId, context.isAdmin, market);
+      market.excludedIds = copyExcludedIds(action.excludedIds);
+      result = view(market, now);
+      break;
+  }
+  if (before) {
+    appendAudit(state, { adminId: actorId, action: action.kind, subject: market.id, source: "slack", requestId,
+      at: instant(now), payout }, before, auditMarketFields(market, settlementAction));
+  }
+  return result;
+}
+
+function applyAdminAction(
+  state: State, action: AdminAction, adminId: string, now: number, requestId: string | undefined,
+  isActiveMember: EngineOptions["isActiveMember"],
+): Results[AdminAction["kind"]] {
+  const admins = state.admins ?? [];
+  if (!admins.includes(adminId)) throw new Error("Admin access required");
+  const reason = text(action.reason, "Reason").trim();
+  if (reason.length > AUDIT_REASON_LIMIT) throw new Error(`Reason exceeds ${AUDIT_REASON_LIMIT} characters`);
+  const { source, kind } = action;
+  if (source !== "site" && source !== "slack") throw new Error("Invalid audit source");
+  const entry = { adminId, action: kind, reason, source, requestId: text(requestId, "Request ID"), at: instant(now) };
+  if (kind === "adjustBalance") {
+    const player = getEntry(state.players, text(action.playerId, "Player ID"));
+    if (!player) throw new Error("Player not found");
+    const delta = integer(action.delta, "Balance adjustment");
+    if (delta === 0) throw new Error("Balance adjustment cannot be zero");
+    const before = { balance: player.balance };
+    const balance = integer(player.balance + delta, "Balance");
+    if (Math.abs(balance) > ADMIN_BALANCE_LIMIT) throw new Error("Balance limit exceeded");
+    player.balance = balance;
+    appendAudit(state, { ...entry, subject: action.playerId }, before, { balance: player.balance });
+    return player;
+  }
+
+  const { userId, enabled } = action;
+  if (!isAdminId(userId) || typeof enabled !== "boolean") throw new Error("Invalid admin change");
+  const wasAdmin = admins.includes(userId);
+  if (enabled === wasAdmin) throw new Error("Admin status is unchanged");
+  if (enabled && isActiveMember?.(userId) !== true) throw new Error("Admin must be a channel member");
+  if (!enabled && admins.length === 1) throw new Error("Cannot remove the last admin");
+  state.admins = enabled ? [...admins, userId] : admins.filter((id) => id !== userId);
+  appendAudit(state, { ...entry, subject: userId }, { admin: wasAdmin }, { admin: enabled });
+  return state.admins;
+}
+
+function applyAction(context: ActionContext, action: Exclude<Action, AdminAction | { kind: "setTheme" }>): Results[keyof Results] {
   const { state, player, actorId, now } = context;
   switch (action.kind) {
     case "create": return createMarket(context, action);
@@ -359,13 +432,9 @@ function applyAction(context: ActionContext, action: Exclude<Action, { kind: "se
       return view(market, now);
     }
     case "close": return closeMarket(context, findMarket(state, action.marketId));
-    case "resolve": return resolveMarket(context, findMarket(state, action.marketId), action.winner);
-    case "exclude": {
-      const market = findMarket(state, action.marketId);
-      assertCanEditExclusions(actorId, context.isAdmin, market);
-      market.excludedIds = copyExcludedIds(action.excludedIds);
-      return view(market, now);
-    }
+    case "resolve":
+    case "exclude":
+    case "void": return applyMarketModeration(context, action);
     case "setArt": {
       const market = findMarket(state, action.marketId);
       if (actorId !== market.creatorId && !context.isAdmin) {
@@ -378,7 +447,6 @@ function applyAction(context: ActionContext, action: Exclude<Action, { kind: "se
       }
       return view(market, now);
     }
-    case "void": return voidMarket(context, findMarket(state, action.marketId));
     case "quote": return quoteTrade(context, action);
     case "confirm": return confirmTrade(context, action.quoteId);
     case "bankrupt": return bankrupt(context);
@@ -445,7 +513,8 @@ export function openEngine(options: EngineOptions) {
       store.assertAvailable();
       text(actorId, "Acting user ID");
       const actionKind = action.kind;
-      const recordInteraction = actionKind !== "setArt" && actionKind !== "setTheme" && interactionId !== undefined;
+      const adminAction = actionKind === "adjustBalance" || actionKind === "setAdmin";
+      const recordInteraction = !adminAction && actionKind !== "setArt" && actionKind !== "setTheme" && interactionId !== undefined;
       if (actionKind === "setTheme" && !adminIds().includes(actorId)) {
         throw new Error("Only an admin can change the theme.");
       }
@@ -463,15 +532,19 @@ export function openEngine(options: EngineOptions) {
       instant(now);
       const state = structuredClone(current);
       let changed = false;
-      let result: Results[keyof Results] = null;
+      let result: Results[keyof Results];
       if (action.kind === "setTheme") {
         if (action.selection === "auto") delete state.themeOverride;
         else if (isThemeOverride(action.selection)) state.themeOverride = action.selection;
         else throw new Error(`Unknown theme.\n${themeOptions}`);
+        result = null;
+      } else if (adminAction) {
+        result = applyAdminAction(state, action, actorId, now, interactionId, options.isActiveMember);
       } else {
         const prepared = preparePlayer(state, actorId, now, config);
         changed = prepared.changed;
-        result = applyAction({ state, config, actorId, isAdmin: adminIds().includes(actorId), player: prepared.player, now }, action);
+        result = applyAction({ state, config, actorId, isAdmin: adminIds().includes(actorId), player: prepared.player,
+          now, requestId: interactionId }, action);
       }
       if (recordInteraction) {
         putEntry(state.interactions, interactionId, { actorId, action: actionKind, result: structuredClone(result) });
