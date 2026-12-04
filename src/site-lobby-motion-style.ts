@@ -45,12 +45,18 @@ export const LOBBY_MOTION_STYLES = `
   96%,100%{transform:translateX(100%)}
 }
 
-.mkt.is-soon{animation:lobby-closing-throb 2.8s ease-in-out infinite}
+.mkt.is-soon::after,.feature:has(.feature-top > .pill-soon)::after{
+  content:"";
+  position:absolute;
+  inset:0;
+  border-radius:inherit;
+  pointer-events:none;
+  animation:lobby-closing-throb 2.8s ease-in-out infinite;
+}
 @keyframes lobby-closing-throb{
+  0%,100%{box-shadow:inset 0 0 0 2px transparent,inset 0 0 26px transparent}
   50%{
-    border-color:var(--soon-fill);
-    box-shadow:inset 0 0 0 2px var(--soon-line),inset 0 0 26px color-mix(in srgb,var(--soon-fill) 18%,transparent),
-      0 0 24px color-mix(in srgb,var(--soon-fill) 24%,transparent)
+    box-shadow:inset 0 0 0 2px var(--soon-line),inset 0 0 26px color-mix(in srgb,var(--soon-fill) 18%,transparent)
   }
 }
 
@@ -60,6 +66,7 @@ export const LOBBY_MOTION_STYLES = `
 }
 
 @media (prefers-reduced-motion:reduce){
-  .p-markets .pill-live,.mkt-tags > .pill::after,.p-markets .tile::after,.mkt.is-soon,.mkt.is-locked{animation:none}
+  .p-markets .pill-live,.mkt-tags > .pill::after,.p-markets .tile::after,
+  .mkt.is-soon::after,.feature:has(.feature-top > .pill-soon)::after,.mkt.is-locked{animation:none}
 }
 `;

@@ -3,15 +3,16 @@ import test from "node:test";
 
 test("reduced motion disables every lobby motion animation", async () => {
   const { LOBBY_MOTION_STYLES } = await import("../src/site-lobby-motion-style.ts");
-  const mediaStart = LOBBY_MOTION_STYLES.indexOf("@media (prefers-reduced-motion:reduce)");
-  assert.ok(mediaStart >= 0);
+  const css = LOBBY_MOTION_STYLES.replace(/\/\*[\s\S]*?\*\//g, "");
+  const reduced = css.match(/^@media \(prefers-reduced-motion: ?reduce\)\s*\{((?:[^{}]+\{[^{}]*\}\s*)+)\}\s*$/m);
+  assert.ok(reduced, "Expected an unconditional reduced-motion media block");
   const rules = /([^{}]+)\{([^{}]*)\}/g;
   const disabled = new Set(
-    [...LOBBY_MOTION_STYLES.slice(mediaStart).matchAll(rules)]
+    [...reduced[1].matchAll(rules)]
       .filter(([, , declarations]) => /(?:^|;)\s*animation\s*:\s*none\s*(?:;|$)/.test(declarations))
       .flatMap(([, selectors]) => selectors.split(",").map((selector) => selector.trim())),
   );
-  const animated = [...LOBBY_MOTION_STYLES.slice(0, mediaStart).matchAll(rules)]
+  const animated = [...css.replace(reduced[0], "").matchAll(rules)]
     .filter(([, , declarations]) => /(?:^|;)\s*animation\s*:/.test(declarations));
   assert.ok(animated.length > 0);
   for (const [, selectors] of animated) {
