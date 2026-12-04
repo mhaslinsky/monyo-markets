@@ -571,6 +571,14 @@ test("unknown interactions survive a later save byte for byte", (context) => {
   assert.equal(warn.mock.callCount(), 1);
 });
 
+test("interaction kinds reject case and whitespace variants", () => {
+  for (const action of ["CREATE", "create ", " Confirm ", "settheme", "setArt"]) {
+    const interactions = { saved: { actorId: "OWNER", action, result: null } };
+    assert.throws(() => parseState(Buffer.from(JSON.stringify({ ...emptyState(), interactions }))),
+      { message: "Invalid state field: interactions" }, action);
+  }
+});
+
 test("position without a player refuses startup and preserves the backup", (context) => {
   const game = setup(context);
   game.trade("ALICE", game.create().id, 20);

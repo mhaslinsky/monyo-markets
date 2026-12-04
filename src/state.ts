@@ -271,6 +271,10 @@ const resultValidators = {
   setTheme: (value) => value === null,
 } satisfies Record<InteractionAction, Validator>;
 
+const reservedInteractionActions = new Set(
+  [...Object.keys(resultValidators), "setArt"].map((action) => action.toLowerCase()),
+);
+
 export function isKnownInteractionAction(action: string): action is InteractionAction {
   return Object.hasOwn(resultValidators, action);
 }
@@ -282,6 +286,9 @@ function validateInteractions(entries: unknown): void {
   for (const entry of Object.values(entries)) {
     if (!isRecord(entry) || !isText(entry.action)) throw new Error(invalid);
     if (!isKnownInteractionAction(entry.action)) {
+      if (!/^[a-z][A-Za-z]*$/.test(entry.action) || reservedInteractionActions.has(entry.action.toLowerCase())) {
+        throw new Error(invalid);
+      }
       unknown++;
     } else if (!isText(entry.actorId) || !resultValidators[entry.action](entry.result)) {
       throw new Error(invalid);
