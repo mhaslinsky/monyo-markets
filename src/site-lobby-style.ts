@@ -1,9 +1,9 @@
 import { LEADERBOARD_MOTION_STYLES } from "./site-leaderboard-motion-style.ts";
-import { COUNTDOWN_STYLES } from "./site-countdown-style.ts";
 import { MARKET_PAGE_STYLES } from "./site-market-page-style.ts";
 import { RESULTS_MOTION_STYLES } from "./site-results-motion-style.ts";
 import { LOBBY_TAG_STYLES } from "./site-lobby-tags-style.ts";
 import { LOBBY_MOTION_STYLES } from "./site-lobby-motion-style.ts";
+import { COUNTDOWN_STYLES } from "./site-countdown-style.ts";
 
 export const STYLESHEET = `
 body:not(.p-markets,.p-profile){font:1rem/1.5 system-ui,sans-serif;margin:0}
@@ -509,7 +509,6 @@ button{font:inherit}
   .plist{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
   .hlist{gap:8px}
 }
-${MARKET_PAGE_STYLES}
 
 :where(.p-leaderboard) .lb-head{margin-bottom:12px}
 :where(.p-leaderboard) .lb-layout{display:grid;gap:18px}
@@ -697,6 +696,7 @@ ${MARKET_PAGE_STYLES}
 @media (prefers-reduced-motion:reduce){
   .confetti{animation:none}
 }
+${MARKET_PAGE_STYLES}
 ${RESULTS_MOTION_STYLES}
 ${LEADERBOARD_MOTION_STYLES}
 ${LOBBY_TAG_STYLES}
