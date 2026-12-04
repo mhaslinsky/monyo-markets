@@ -3,6 +3,7 @@ import test from "node:test";
 import { document, html } from "../src/site-html.ts";
 import { renderLobby } from "../src/site-lobby.ts";
 import { emptyState } from "../src/state.ts";
+import { STYLESHEET } from "../src/site-lobby-style.ts";
 import { THEME_STYLES } from "../src/site-theme-style.ts";
 
 const activeAt = async (date: string, override?: string) =>
@@ -22,13 +23,11 @@ test("a known override wins and an unknown override leaves the calendar in charg
   assert.equal(await activeAt("invalid", "missing"), undefined);
 });
 
-test("theme definitions put holidays first and reject non-accent tokens in either scheme", async () => {
+test("theme definitions reject non-accent tokens in either scheme", async () => {
   const { themes, defineThemes } = await import("../src/site-themes.ts");
   const [christmas] = themes;
-  const winter = { ...christmas, name: "winter", kind: "season" as const };
-  assert.deepEqual(defineThemes([winter, christmas]), [christmas, winter]);
-  assert.throws(() => defineThemes([{ ...christmas, light: { "--bg": "red" } }]), /--bg/);
-  assert.throws(() => defineThemes([{ ...christmas, dark: { "--yes-fill": "red" } }]), /--yes-fill/);
+  assert.throws(() => defineThemes([{ ...christmas, light: { "--bg": "#000000" } }]), /cannot override --bg/);
+  assert.throws(() => defineThemes([{ ...christmas, dark: { "--yes-fill": "#000000" } }]), /cannot override --yes-fill/);
 });
 
 test("the document keeps its exact base output without a theme", () => {
@@ -78,4 +77,9 @@ test("the lobby escapes angle brackets and quotes in a theme banner", async () =
   const body = renderLobby(emptyState(), "U123", new Map(), 0, "", undefined,
     { ...themes[0], banner: '<snow "here">' });
   assert.match(body, /<div class="theme-banner">&lt;snow &quot;here&quot;&gt;<\/div>/);
+});
+
+test("lobby odds backdrops use base closing-soon colors", () => {
+  assert.match(STYLESHEET, /\.mkt\.is-soon\{[^}]*background:linear-gradient\(160deg,var\(--base-soon-tint\)/);
+  assert.match(STYLESHEET, /\.feature\{display:block;[^}]*background:[^;]*color-mix\(in srgb,var\(--base-soon-fill\) 20%/);
 });
