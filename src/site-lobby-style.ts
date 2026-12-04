@@ -1,6 +1,7 @@
 import { LEADERBOARD_MOTION_STYLES } from "./site-leaderboard-motion-style.ts";
 import { MARKET_PAGE_STYLES } from "./site-market-page-style.ts";
 import { RESULTS_MOTION_STYLES } from "./site-results-motion-style.ts";
+import { LOBBY_TAG_STYLES } from "./site-lobby-tags-style.ts";
 
 export const STYLESHEET = `
 body:not(.p-markets,.p-profile){font:1rem/1.5 system-ui,sans-serif;margin:0}
@@ -677,4 +678,5 @@ ${MARKET_PAGE_STYLES}
 }
 ${RESULTS_MOTION_STYLES}
 ${LEADERBOARD_MOTION_STYLES}
+${LOBBY_TAG_STYLES}
 `;
