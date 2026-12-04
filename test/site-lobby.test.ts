@@ -5,6 +5,7 @@ import { parseDirectory } from "../src/site-snapshots.ts";
 import { emptyState } from "../src/state.ts";
 import type { Market } from "../src/state.ts";
 
+const workspaceUrl = "https://fixture.slack.com/";
 const now = Date.parse("2026-12-03T18:00:00Z");
 const hours = (value: number) => new Date(now + value * 3_600_000).toISOString();
 
@@ -19,13 +20,13 @@ function market(id: string, overrides: Partial<Market> = {}): Market {
 
 function render(entries: Market[], profiles: ReadonlyMap<string, { name: string; image: string | null }> = new Map()) {
   return renderLobby({ ...emptyState(), markets: Object.fromEntries(entries.map((entry) => [entry.id, entry])) },
-    "U02", profiles, now);
+    "U02", profiles, now, workspaceUrl);
 }
 
 test("lobby status follows close time and settlement", () => {
   const body = render([
     market("live"), market("soon", { closeAt: hours(71), createdAt: hours(-47) }),
-    market("closed", { closeAt: hours(0) }), market("early", { earlyClosed: true }),
+    market("closed", { closeAt: hours(0) }), market("early", { earlyClosed: true, closeAt: hours(-2) }),
     market("settled", { settlement: { status: "resolved", winner: "YES" } }),
     market("void", { settlement: { status: "voided" } }),
   ]);
@@ -34,6 +35,7 @@ test("lobby status follows close time and settlement", () => {
   assert.match(body, />Live<\/span>/);
   assert.match(body, />Closing soon<\/span>/);
   assert.match(body, />Awaiting result<\/span>/);
+  assert.match(body, />Closed early<\/span>/);
   assert.match(body, />New<\/span>/);
   assert.doesNotMatch(body, /href="\/markets\/(settled|void)"/);
 });
@@ -54,14 +56,14 @@ test("market text and profile names are escaped", () => {
 });
 
 test("missing and malformed profiles fall back to the user ID", () => {
-  for (const profiles of [undefined, [], { U01: { name: "Ignore me", image: 42 } }]) {
+  for (const profiles of [undefined, [], { U01: { name: 42, image: null } }]) {
     const directory = parseDirectory(Buffer.from(JSON.stringify({
       version: 1, channel: "C01", updatedAt: hours(0), memberIds: ["U01"], profiles,
     })));
     assert.ok(directory.members.has("U01"));
     const body = render([market("fallback")], directory.profiles);
     assert.match(body, /by U01/);
-    assert.match(body, /aria-hidden="true">U0<\/span>/);
+    assert.match(body, /aria-hidden="true">U0<\/span><span>by U01<\/span>/);
   }
 });
 
@@ -73,7 +75,48 @@ test("open cards sort by most recent trade, then creation time", () => {
     state.trades.push({ marketId, at: hours(offset), userId: "U02", trade: "buy", side: "YES",
       shares: 1, credits: 1, prices: { YES: 5000, NO: 5000 } });
   }
-  const body = renderLobby(state, "U02", new Map(), now);
+  const body = renderLobby(state, "U02", new Map(), now, workspaceUrl);
   assert.deepEqual([...body.matchAll(/<h3 class="mkt-q"><a href="\/markets\/([^"]+)/g)].map((match) => match[1]),
     ["latest-trade", "earlier-trade", "newer", "older"]);
+});
+
+test("binary odds preserve basis-point precision and exact payouts", () => {
+  const body = render([
+    market("near-even", { liquidity: 50, outstanding: { YES: 1, NO: 0 } }),
+    market("near-certain", { liquidity: 1_000, outstanding: { YES: 7600, NO: 0 } }),
+  ]);
+  assert.deepEqual([...body.matchAll(/class="tile-px">([\d.]+)<small>%/g)].map((match) => match[1]),
+    ["50.5", "49.5", "50.5", "49.5", "99.95", "0.05"]);
+  assert.match(body, /pays 2000\.00x/);
+  assert.match(body, /NO 0\.05%/);
+});
+
+test("only posted markets link to their Slack message permalink", () => {
+  const body = render([market("unposted"), market("posted", {
+    closeAt: hours(-1), post: { channel: "C123", ts: "1764684600.000200" },
+  })]);
+  assert.deepEqual([...body.matchAll(/href="(https:\/\/[^"]+)"/g)].map((match) => match[1]),
+    ["https://fixture.slack.com/archives/C123/p1764684600000200"]);
+});
+
+test("choice ties have no favorite", () => {
+  const body = render([market("tied", {
+    kind: "choice", choices: ["First", "Second"], outstanding: { First: 0, Second: 0 },
+  })]);
+  assert.doesNotMatch(body, /class="ch-fav"/);
+});
+
+test("future destinations are visibly disabled and have no links", () => {
+  const body = render([]);
+  assert.doesNotMatch(body, /href="\/(results|leaderboard|me)"/);
+  assert.deepEqual([...body.matchAll(/aria-disabled="true">.*?<span>(Results|Leaderboard|Me)<\/span>/gs)]
+    .map((match) => match[1]), ["Results", "Leaderboard", "Me", "Results", "Leaderboard", "Me"]);
+});
+
+test("names survive missing or rejected images", () => {
+  const directory = parseDirectory(Buffer.from(JSON.stringify({
+    version: 1, channel: "C01", updatedAt: hours(0), memberIds: ["U01"],
+    profiles: { U01: { name: "Sam", image: "http://example.com/photo" }, U02: { name: "Jamie" } },
+  })));
+  assert.deepEqual([...directory.profiles.values()], [{ name: "Sam", image: null }, { name: "Jamie", image: null }]);
 });
