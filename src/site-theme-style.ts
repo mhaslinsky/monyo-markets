@@ -28,15 +28,15 @@ type SnowLayer = {
 };
 
 const christmasSnow: readonly SnowLayer[] = [
-  { seed: 381, count: 76, spread: [.15, .45], blur: 0, opacity: .42, duration: 62, delay: 17, sway: ".9vw" },
-  { seed: 694, count: 68, spread: [.5, 1], blur: .35, opacity: .59, duration: 43, delay: 30, sway: "-1.8vw" },
-  { seed: 947, count: 57, spread: [1, 1.9], blur: 1, opacity: .78, duration: 27, delay: 8, sway: "2.9vw" },
+  { seed: 381, count: 276, spread: [0, .5], blur: 0, opacity: .6, duration: 58, delay: 17, sway: ".9vw" },
+  { seed: 694, count: 194, spread: [.75, 1.5], blur: .4, opacity: .8, duration: 36, delay: 24, sway: "-1.8vw" },
+  { seed: 947, count: 90, spread: [1.75, 3.25], blur: 3, opacity: .95, duration: 20, delay: 8, sway: "2.9vw" },
 ];
 
 const winterSnow: readonly SnowLayer[] = [
-  { seed: 128, count: 49, spread: [.05, .3], blur: 0, opacity: .38, duration: 81, delay: 23, sway: "-.7vw" },
-  { seed: 532, count: 38, spread: [.3, .75], blur: .25, opacity: .51, duration: 56, delay: 32, sway: "1.5vw" },
-  { seed: 768, count: 30, spread: [.7, 1.3], blur: .65, opacity: .68, duration: 36, delay: 12, sway: "-2.2vw" },
+  { seed: 128, count: 166, spread: [0, .3], blur: 0, opacity: .6, duration: 62, delay: 23, sway: "-.7vw" },
+  { seed: 532, count: 116, spread: [.75, 1.2], blur: .4, opacity: .8, duration: 38, delay: 30, sway: "1.5vw" },
+  { seed: 768, count: 54, spread: [1.75, 2.55], blur: 2.5, opacity: .95, duration: 22, delay: 12, sway: "-2.2vw" },
 ];
 
 const snowLayerSuffixes = ["::before", "::after", ">.snow-layer"];
@@ -48,12 +48,12 @@ function snowShadows({ seed, count, spread, blur }: SnowLayer): string {
     state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
     return state / 2 ** 32;
   };
-  const shadows = Array.from({ length: count }, () => {
-    const left = (Math.floor(random() * 12000) - 1000) / 100;
-    const top = Math.floor(random() * snowTileHeight * 100);
-    const radius = (spread[0] + random() * (spread[1] - spread[0])).toFixed(2);
+  const shadows = Array.from({ length: count }, (_, index) => {
+    const left = (Math.floor(random() * 1060) - 30) / 10;
+    const top = Math.floor((index + random()) * snowTileHeight * 10 / count);
+    const radius = Math.round((spread[0] + random() * (spread[1] - spread[0])) * 20) / 20;
     const shape = `${blur}px ${radius}px`;
-    return `${left}vw ${top / 100}vh ${shape},${left}vw ${(top - snowTileHeight * 100) / 100}vh ${shape}`;
+    return `${left}vw ${top / 10}vh ${shape},${left}vw ${(top - snowTileHeight * 10) / 10}vh ${shape}`;
   });
   return shadows.join(",");
 }
@@ -73,12 +73,12 @@ function snowMotionStyles(containers: string): string {
   const group = `:is(${containers})`;
   // Both ends of the path frame the same part of a tile, away from the outer edges.
   return `
-${group}{contain:strict;color:#7188a0}
+${group}{contain:strict;color:#6f86a3}
 @media (prefers-color-scheme:dark){
   ${group}{color:#fff}
 }
 ${snowLayerSuffixes.map((suffix) => `${group}${suffix}`).join(",")}{
-  content:"";position:absolute;top:0;left:0;width:1px;height:1px;border-radius:50%;
+  content:"";position:absolute;top:0;left:0;width:1.5px;height:1.5px;border-radius:50%;
   will-change:transform;
 }
 @keyframes theme-snowfall{

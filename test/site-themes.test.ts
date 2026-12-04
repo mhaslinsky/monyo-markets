@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
+import { gzipSync } from "node:zlib";
 import { document, html } from "../src/site-html.ts";
 import { renderLobby } from "../src/site-lobby.ts";
 import { emptyState, parseState } from "../src/state.ts";
@@ -65,15 +66,16 @@ test("both snow themes emit three shadow layers with light and dark colors", () 
       assert.ok(THEME_STYLES.includes(`.theme-fx-${name}${layer}{\n  box-shadow:`), `${name}${layer}`);
     }
   }
-  assert.match(THEME_STYLES, /color:#7188a0/);
+  assert.match(THEME_STYLES, /color:#6f86a3/);
   assert.match(THEME_STYLES, /@media \(prefers-color-scheme:dark\)\{[^{}]*\{color:#fff\}/);
 });
 
-test("snow CSS is deterministic, asset-free and under 24 KiB", () => {
+test("snow CSS is deterministic, asset-free and under 64 KB raw and 16 KB gzipped", () => {
   const css = themeStyles(snowThemes);
   assert.equal(themeStyles(snowThemes), css);
   assert.doesNotMatch(css, /url\(/i);
-  assert.ok(Buffer.byteLength(css) < 24 * 1024);
+  assert.ok(Buffer.byteLength(css) < 64_000);
+  assert.ok(gzipSync(css).length < 16_000);
 });
 
 test("reduced motion hides the theme effect and non-snow decoration CSS matches the base", () => {
