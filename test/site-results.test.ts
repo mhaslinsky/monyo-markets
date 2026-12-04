@@ -54,6 +54,14 @@ test("equal closing prices and choice rounding ties have no favorite badge", () 
   assert.doesNotMatch(body, /pill-(upset|fav)/);
 });
 
+test("a rounding point does not give one of two tied leaders the favorite badge", () => {
+  const body = render([market("rounding tie", {
+    kind: "choice", choices: ["Alpha", "Beta", "Gamma"], liquidity: 100_000,
+    outstanding: { Alpha: 0, Beta: 2, Gamma: 2 }, settlement: { status: "resolved", winner: "Beta" },
+  })]);
+  assert.doesNotMatch(body, /pill-(upset|fav)/);
+});
+
 test("a lower-priced winner is an upset when the leaders are tied", () => {
   const body = render([market("tied leaders", {
     kind: "choice", choices: ["Alpha", "Beta", "Gamma"], outstanding: { Alpha: 101, Beta: 101, Gamma: 1 },

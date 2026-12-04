@@ -92,9 +92,10 @@ function ranked(market: MarketView) {
   return outcomes(market).sort((left, right) => right.price - left.price);
 }
 
-export function favoriteOutcome(market: MarketView, [first, second]: readonly Pick<Outcome, "label" | "price">[]) {
-  if (first && second && first.price > second.price &&
-      market.outstanding[first.label] > market.outstanding[second.label]) return first.label;
+export function leadingOutcomes(market: MarketView) {
+  const labels = market.choices ?? ["YES", "NO"];
+  const highestShares = Math.max(...labels.map((label) => market.outstanding[label]));
+  return labels.filter((label) => market.outstanding[label] === highestShares);
 }
 
 export function statusPill(status: LobbyMarket["status"]) {
@@ -172,7 +173,8 @@ export function marketOdds(entry: LobbyMarket, large = false) {
   const { market, status } = entry;
   const odds = market.choices ? ranked(market) : outcomes(market);
   const final = status === "locked";
-  const favorite = market.choices && favoriteOutcome(market, odds);
+  const leaders = market.choices ? leadingOutcomes(market) : [];
+  const favorite = leaders.length === 1 ? leaders[0] : undefined;
   const shown = large ? odds : odds.slice(0, 3);
   const rows = market.choices ? html`<div class="ch-list">${append(shown.map(({ label, price, color }) =>
     html`<div class="ch-row ${color}">

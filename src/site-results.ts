@@ -1,5 +1,5 @@
 import { document, html } from "./site-html.ts";
-import { avatar, favoriteOutcome, lobbyMarkets, marketTitle, nav, oddsPercent, renderMarket, siteHeader } from "./site-lobby.ts";
+import { avatar, leadingOutcomes, lobbyMarkets, marketTitle, nav, oddsPercent, renderMarket, siteHeader } from "./site-lobby.ts";
 import { coin, icon } from "./site-lobby-icons.ts";
 import type { SiteProfile } from "./site-profiles.ts";
 import { getEntry, isChoiceList } from "./state.ts";
@@ -62,10 +62,10 @@ function resultFor(state: State, raw: Market, market: MarketView, viewer: string
   if (!winner && settlement.status !== "voided") throw new Error("Invalid winning outcome");
   const paid = winner ? getEntry(market.outstanding, winner.label) : 0;
   if (paid === undefined || !Number.isSafeInteger(paid) || paid < 0) throw new Error("Invalid credits paid");
-  const favorite = favoriteOutcome(market, [...odds].sort((left, right) => right.price - left.price));
-  const upset = winner && odds.some(({ label, price }) =>
-    price > winner.price && market.outstanding[label] > market.outstanding[winner.label]);
-  const badge = upset ? "upset" : winner && favorite === winner.label ? "favorite" : undefined;
+  const leaders = winner ? leadingOutcomes(market) : [];
+  const badge = !winner ? undefined
+    : !leaders.includes(winner.label) ? "upset"
+    : leaders.length === 1 ? "favorite" : undefined;
   return {
     market, settledAt: timestamp(settlement.settledAt), kind: winner ? market.choices ? "choice" : "bin" : "void",
     odds, winner, badge, paid,
