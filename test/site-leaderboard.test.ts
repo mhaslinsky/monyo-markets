@@ -1,0 +1,52 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { renderLeaderboard } from "../src/site-leaderboard.ts";
+import { parseProfiles } from "../src/site-profiles.ts";
+import { emptyState, parseState } from "../src/state.ts";
+import type { Market, State } from "../src/state.ts";
+
+const now = Date.parse("2026-12-03T18:00:00Z");
+const player = (balance: number, bankruptcyCount = 0) =>
+  ({ balance, bankruptcyCount, allowancePeriodStart: 0, bankruptcyMonth: null });
+const market: Market = {
+  id: "fixture", question: "Fixture?", creatorId: "U01", excludedIds: [], criteria: "Criteria",
+  jobDeclaration: "not-about-a-job", createdAt: "2026-12-01T18:00:00.000Z", closeAt: "2026-12-05T18:00:00.000Z",
+  earlyClosed: false, settlement: null, liquidity: 100, outstanding: { YES: 100, NO: 100 },
+  positions: { U01: { shares: { YES: 100, NO: 100 }, netCredits: 0 } },
+};
+const render = (state: State, profiles = parseProfiles({})) => renderLeaderboard(state, "U01", profiles, now, () => {});
+
+test("podium and remaining rows rank by equity", () => {
+  const body = render({ ...emptyState(), markets: { fixture: market }, players: {
+    U05: player(60), U03: player(100), U04: player(70), U02: player(98), U01: player(45),
+  } });
+  assert.deepEqual([...body.matchAll(/class="(?:pod|lrow)-name"><(?:span|a[^>]*)>(U\d+)</g)].map((match) => match[1]),
+    ["U01", "U03", "U02", "U04", "U05"]);
+  assert.match(body, /U01.*\n\s*<span class="pod-eq">145/);
+});
+
+test("Court flags balances below 50 and tallies resets", () => {
+  const body = render({ ...emptyState(), markets: { fixture: market }, players: {
+    U01: player(45), U02: player(50, 2), U03: player(49, 1),
+  } }, parseProfiles({ U01: { name: "A & B" } }));
+  assert.match(body, /<b>3<\/b> resets/);
+  assert.match(body, /<b>A &amp; B<\/b> is under 50 with 45 credits/);
+  assert.match(body, /<b>U03<\/b> is under 50 with 49 credits/);
+  assert.doesNotMatch(body, /<b>U02<\/b> is under 50/);
+  assert.match(body, /Repeat offender/);
+});
+
+test("a stored balance whose equity overflows leaves the other ranks visible", () => {
+  const state = parseState(Buffer.from(JSON.stringify({ ...emptyState(), markets: { fixture: market }, players: {
+    U01: player(Number.MAX_SAFE_INTEGER), U02: player(100),
+  } })));
+  const body = render(state);
+  assert.match(body, /1 player couldn't be ranked/);
+  assert.match(body, /class="pod-name"><(?:span|a[^>]*)>U02</);
+});
+
+test("empty standings and Court have explicit empty states", () => {
+  const body = render(emptyState());
+  assert.match(body, /No players yet/);
+  assert.match(body, /<b>0<\/b> resets/);
+});
