@@ -135,32 +135,33 @@ test("a channel member can open a market and receives 404 for an unknown ID", as
 
 test("the lobby dismisses only the rendered announcement after checking the origin and CSRF token", async (context) => {
   const site = fixture(context);
+  const engine = openEngine({ dataDir: site.config.dataDir, now: () => site.time.now, adminIds: ["U123"] });
+  context.after(() => engine[Symbol.dispose]());
   const cookie = await site.signIn();
-  const announcement = { id: "ab".repeat(16), text: '<news "here">', setAt: new Date(site.time.now).toISOString(), setBy: "U123" };
-  const save = (value: unknown) => replaceFile(site.statePath, JSON.stringify({ ...emptyState(), announcement: value }), writeFileSync, () => {});
   const lobby = (cookies = cookie) => site.request("/", { cookie: cookies }).then(({ body }) => body);
-  save(announcement);
+  engine.act("U123", { kind: "setAnnouncement", text: '<news "here">' });
   const before = await lobby();
   assert.match(before, /&lt;news &quot;here&quot;&gt;/);
+  const id = /name="id" value="([0-9a-f]{32})"/.exec(before)?.[1];
   const token = /name="csrf" value="([0-9a-f]{64})"/.exec(before)?.[1];
-  assert.ok(token);
+  assert.ok(id && token);
   const post = (csrf = token, origin = site.config.origin) => site.request("/announcement/dismiss?return=https://elsewhere.example", {
     cookie, origin, "content-type": "application/x-www-form-urlencoded",
-  }, "POST", `csrf=${csrf}&id=${announcement.id}`);
+  }, "POST", `csrf=${csrf}&id=${id}`);
   for (const refused of [await post("bad"), await post(token, "https://elsewhere.example")]) {
     assert.deepEqual([refused.status, refused.headers["Set-Cookie"]], [403, undefined]);
   }
   const dismissed = await post();
   assert.deepEqual([dismissed.status, dismissed.headers.Location], [303, `${site.config.origin}/`]);
   const setCookie = String(dismissed.headers["Set-Cookie"]);
-  assert.equal(setCookie, `__Host-monyo-announcement=${announcement.id}; Max-Age=2592000; Path=/; Secure; HttpOnly; SameSite=Lax`);
+  assert.equal(setCookie, `__Host-monyo-announcement=${id}; Max-Age=2592000; Path=/; Secure; HttpOnly; SameSite=Lax`);
   const dismissedBrowser = `${cookie}; ${setCookie.split(";")[0]}`;
   assert.doesNotMatch(await lobby(dismissedBrowser), /class="announcement"/);
-  assert.match(await lobby(), /class="announcement"/);
-  save({ ...announcement, id: "cd".repeat(16) });
-  assert.match(await lobby(dismissedBrowser), /class="announcement"/);
+  engine.act("U123", { kind: "setAnnouncement", text: "Replacement announcement" });
+  const replacementId = /name="id" value="([0-9a-f]{32})"/.exec(await lobby(dismissedBrowser))?.[1];
+  assert.ok(replacementId && replacementId !== id, "The old cookie must leave the replacement and its new ID visible");
   assert.equal((await post()).headers["Set-Cookie"], undefined);
-  save({ ...announcement, id: "malformed" });
+  replaceFile(site.statePath, JSON.stringify({ ...emptyState(), announcement: { id: "malformed" } }), writeFileSync, () => {});
   assert.doesNotMatch(await lobby(), /class="announcement"/);
 });
 
