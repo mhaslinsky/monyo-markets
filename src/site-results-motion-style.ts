@@ -1,7 +1,6 @@
 export const RESULTS_MOTION_STYLES = `
 .p-results .stamp{
   animation:results-stamp-slam .5s ease-out;
-  transform-origin:left center;
 }
 
 .p-results .pill-upset{
