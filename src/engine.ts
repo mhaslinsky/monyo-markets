@@ -6,8 +6,8 @@ import type {
   JobDeclaration, Market, MarketView,
   Player, Position, Quote, Results, State,
 } from "./state.ts";
-import { isMarketArt } from "./site-card-art.ts";
-import type { MarketArt } from "./site-card-art.ts";
+import { isMarketArt } from "./market-art.ts";
+import type { MarketArt } from "./market-art.ts";
 import { openStateStore } from "./storage.ts";
 import type { StateWriter } from "./storage.ts";
 import { choiceHoldings, isUnsettled, leaderboard, markets, positions, status, view } from "./views.ts";

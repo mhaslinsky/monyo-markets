@@ -1,5 +1,6 @@
-import { isMarketArt, pickMarketArt } from "./site-card-art.ts";
-import type { MarketArt } from "./site-card-art.ts";
+import { pickMarketArt } from "./site-card-art.ts";
+import { isMarketArt } from "./market-art.ts";
+import type { MarketArt } from "./market-art.ts";
 import { html } from "./site-html.ts";
 import type { Market } from "./state.ts";
 

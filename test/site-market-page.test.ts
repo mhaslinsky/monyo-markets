@@ -80,8 +80,9 @@ test("the market clock carries its close time", () => {
 
 test("market hero picks art from whole words in fixed order", () => {
   for (const [question, expected] of [
-    ["Coffee with the DJ?", "record"], ["Will we get COFFEE?", "coffee"],
+    ["Coffee while the DJ spins vinyl?", "record"], ["Will we get COFFEE?", "coffee"],
     ["Will the train arrive?", "train"], ["Will training finish?", "neutral"], ["", "neutral"],
+    ["Record present party sun die hours minutes", "neutral"], ["Will it be sunny?", "sun"],
   ]) {
     assert.equal(render(fixture({ question }))?.match(/data-market-art="([^"]+)"/)?.[1], expected, question);
   }

@@ -382,7 +382,7 @@ button{font:inherit}
   .feature{padding:14px 16px 18px;margin-bottom:0}
   .feature-q{font-size:30px}
   .feature-grid{grid-template-columns:minmax(0,1fr) auto;gap:16px}
-  .feature-grid .btn{min-height:86px;padding:0 26px}
+  .feature-grid .btn{align-self:start;min-height:86px;padding:0 26px}
   .promos{flex-direction:column;gap:14px;margin:0;padding:0;overflow:visible}
   .promo{flex:1 1 0;min-height:0}
   .promo-big{font-size:30px}

@@ -1,12 +1,16 @@
 export const CARD_ART_STYLES = `
 .market-sleeve{
-  --sleeve-light:color-mix(in srgb,var(--hype) 68%,#261543);
   display:grid;grid-template-columns:minmax(0,1fr) clamp(78px,23%,156px);align-items:center;gap:10px;
   min-width:0;padding:12px 14px 12px 16px;border-radius:14px;overflow:hidden;
-  background:linear-gradient(90deg,#211444 4%,#211444aa 38%,transparent 76%),
-    radial-gradient(circle at center,#f0ccff48 .7px,transparent 1px) right center/6px 6px repeat,
-    linear-gradient(104deg,#211444 12%,var(--sleeve-light) 78%,#824d88);
+  background:#211444;
   color:#fff;
+}
+@supports (color: color-mix(in srgb,#000,#fff)){
+  .market-sleeve{
+    background:linear-gradient(90deg,#211444 4%,#211444aa 38%,transparent 76%),
+      radial-gradient(circle at center,#f0ccff48 .7px,transparent 1px) right center/6px 6px repeat,
+      linear-gradient(104deg,#211444 12%,color-mix(in srgb,var(--hype) 68%,#261543) 78%,#824d88);
+  }
 }
 .market-sleeve .mk-q,.market-sleeve .feature-q{text-wrap:balance;overflow-wrap:anywhere}
 .market-sleeve .feature-q{margin:8px 0 0}
