@@ -5,9 +5,9 @@ import { getEntry } from "./state.ts";
 import type { MarketView, State } from "./state.ts";
 import { markets, positions } from "./views.ts";
 
-const HOUR = 3_600_000;
-const number = new Intl.NumberFormat("en-US");
-const eastern = new Intl.DateTimeFormat("en-US", {
+export const HOUR = 3_600_000;
+export const number = new Intl.NumberFormat("en-US");
+export const eastern = new Intl.DateTimeFormat("en-US", {
   timeZone: "America/New_York", weekday: "short", month: "short", day: "numeric",
   hour: "numeric", minute: "2-digit",
 });
@@ -23,7 +23,7 @@ const filters = [
 type Markup = ReturnType<typeof html>;
 type MarketErrorLogger = (marketId: string, error: unknown) => void;
 type Profiles = ReadonlyMap<string, SiteProfile>;
-type LobbyMarket = {
+export type LobbyMarket = {
   market: MarketView;
   created: number;
   remaining: number;
@@ -34,10 +34,13 @@ type Outcome = { label: string; price: number; color: string };
 type Holding = ReturnType<typeof positions>[number];
 
 const empty = html``;
-const append = (parts: Markup[]) => parts.reduce((before, next) => html`${before}${next}`, empty);
+export const append = (parts: Markup[]) => parts.reduce((before, next) => html`${before}${next}`, empty);
+export function isMarketId(id: string) {
+  return id.length === 36 && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id);
+}
+
 export function marketTitle({ id, question }: MarketView) {
-  const valid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id);
-  return valid ? html`<a href="/markets/${id}">${question}</a>` : html`${question}`;
+  return isMarketId(id) ? html`<a href="/markets/${id}">${question}</a>` : html`${question}`;
 }
 
 function renderMarket(id: string, logError: MarketErrorLogger, render: () => Markup): Markup | undefined {
@@ -74,7 +77,7 @@ export function lobbyMarkets(state: State, now: number, summaries = markets(stat
   });
 }
 
-function outcomes(market: MarketView): Outcome[] {
+export function outcomes(market: MarketView): Outcome[] {
   const yes = market.priceBasisPoints.YES;
   const labels = market.choices ?? ["YES", "NO"];
   return labels.map((label, index) => ({
@@ -93,7 +96,7 @@ export function statusPill(status: LobbyMarket["status"]) {
   return html`<span class="pill pill-live"><span class="dot"></span>Live</span>`;
 }
 
-function remainingParts(duration: number) {
+export function remainingParts(duration: number) {
   const minutes = Math.floor(Math.abs(duration) / 60_000);
   return { days: Math.floor(minutes / 1440), hours: Math.floor(minutes / 60) % 24, minutes: minutes % 60 };
 }
@@ -128,13 +131,13 @@ function creator(market: MarketView, viewer: string, profiles: Profiles, holding
     ${shares ? html`<span class="chip-you">${coin}You hold ${shares}</span>` : empty}`;
 }
 
-function slackLink(entry: LobbyMarket, viewer: string, workspaceUrl: string, large = false) {
+export function slackLink(entry: LobbyMarket, viewer: string, workspaceUrl: string, large = false) {
   const { market, status } = entry;
-  if (!market.post) return empty;
+  if (!market.post) return undefined;
   const { channel, ts } = market.post;
-  if (!/^[CGD][A-Z0-9]{2,}$/.test(channel) || !/^\d+\.\d+$/.test(ts)) return empty;
+  if (typeof ts !== "string" || !/^[CGD][A-Z0-9]{2,}$/.test(channel) || !/^\d+\.\d+$/.test(ts) || ts !== ts.trim()) return undefined;
   const timestamp = ts.replace(".", "");
-  const canBet = status !== "locked" && !market.excludedIds.includes(viewer);
+  const canBet = market.status === "open" && status !== "locked" && !market.excludedIds.includes(viewer);
   return html`<a class="btn ${canBet ? "btn-slack" : "btn-ghost"} ${large ? "btn-xl" : ""}"
     href="${workspaceUrl}archives/${channel}/p${timestamp}">${icon("slack")}${canBet ? "Bet in Slack" : "Open in Slack"}</a>`;
 }
@@ -154,7 +157,7 @@ function oddsBar(odds: Outcome[]) {
   </svg>`;
 }
 
-function marketOdds(entry: LobbyMarket, large = false) {
+export function marketOdds(entry: LobbyMarket, large = false) {
   const { market, status } = entry;
   const odds = market.choices ? ranked(market) : outcomes(market);
   const final = status === "locked";
@@ -198,7 +201,7 @@ function card(entry: LobbyMarket, viewer: string, profiles: Profiles, holding: H
     <div class="mkt-odds ${status === "locked" ? "is-final" : ""}">${marketOdds(entry)}</div>
     <div class="mkt-foot">
       <span class="mkt-vol"><b>${number.format(shares)}</b> shares in play${split ? html`<span class="mkt-split"><i> · </i>${split}</span>` : empty}</span>
-      ${slackLink(entry, viewer, workspaceUrl)}
+      ${slackLink(entry, viewer, workspaceUrl) ?? empty}
     </div>
   </article>`;
 }
@@ -220,7 +223,7 @@ function feature(entry: LobbyMarket, viewer: string, profiles: Profiles, holding
         <span class="clock-when">${eastern.format(Date.parse(market.closeAt))} ET</span>
       </div>
     </div>
-    <div class="feature-grid"><div class="feature-odds">${marketOdds(entry, true)}</div>${slackLink(entry, viewer, workspaceUrl, true)}</div>
+    <div class="feature-grid"><div class="feature-odds">${marketOdds(entry, true)}</div>${slackLink(entry, viewer, workspaceUrl, true) ?? empty}</div>
   </article>`;
 }
 

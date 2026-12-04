@@ -1,3 +1,5 @@
+import { MARKET_PAGE_STYLES } from "./site-market-page-style.ts";
+
 export const STYLESHEET = `
 body:not(.p-markets,.p-profile){font:1rem/1.5 system-ui,sans-serif;margin:0}
 body:not(.p-markets,.p-profile) main{max-width:42rem;margin:3rem auto;padding:0 1rem}
@@ -482,4 +484,5 @@ button{font:inherit}
   .plist{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
   .hlist{gap:8px}
 }
+${MARKET_PAGE_STYLES}
 `;

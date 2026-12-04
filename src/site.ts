@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { exchangeSlackCode, parseCookies, SESSION_COOKIE, siteCookies, slackUser, STATE_COOKIE } from "./site-auth.ts";
 import { html, page } from "./site-html.ts";
 import { renderLobby } from "./site-lobby.ts";
+import { renderMarketPage } from "./site-market-page.ts";
 import { STYLESHEET } from "./site-lobby-style.ts";
 import { renderProfile } from "./site-profiles-page.ts";
 import { parseDirectory, snapshotReader } from "./site-snapshots.ts";
@@ -215,8 +216,7 @@ export function createSiteHandler(config: ReturnType<typeof siteConfig>, {
     } }],
   ]);
 
-  async function dispatch(request: SiteRequest, url: URL, rejectExpectation: boolean): Promise<Reply> {
-    const path = url.pathname;
+  async function dispatch(request: SiteRequest, url: URL, path: string, rejectExpectation: boolean): Promise<Reply> {
     if (path !== "/healthz" && request.headers.host?.toLowerCase() !== config.host.toLowerCase()) return reply(400);
     if (rejectExpectation) return reply(417);
     if ((path === START_PATH || path === CALLBACK_PATH) && !allowAuth(request)) return reply(429);
@@ -246,6 +246,13 @@ export function createSiteHandler(config: ReturnType<typeof siteConfig>, {
           return reply(200, renderLobby(state, userId, access.directory.profiles, now(), config.slackWorkspaceUrl, logMarketError),
             { "Content-Type": "text/html; charset=utf-8" });
         }
+        if (path === "/markets" || path.startsWith("/markets/")) {
+          const id = path.slice("/markets/".length);
+          if (request.method !== "GET") return reply(405, "", { Allow: "GET" });
+          const market = renderMarketPage(state, id, userId, access.directory.profiles, now(), config.slackWorkspaceUrl);
+          return market === undefined ? view(404, html`<h1>Market not found</h1><a href="/">Markets</a>`)
+            : reply(200, market, { "Content-Type": "text/html; charset=utf-8" });
+        }
       }
     }
     const route = routes.get(path);
@@ -259,15 +266,17 @@ export function createSiteHandler(config: ReturnType<typeof siteConfig>, {
     let url: URL | undefined;
     try {
       url = requestUrl(request.url, config.origin);
-      path = url.pathname;
-      decodeURI(request.url ?? "");
+      const rawPath = request.url?.split("?", 1)[0] ?? "";
+      const marketPath = rawPath.startsWith("/markets/");
+      path = marketPath ? rawPath : url.pathname;
+      decodeURI(marketPath ? url.search : request.url ?? "");
     } catch {
       url = undefined;
     }
     let response = reply(400);
     if (url) {
       try {
-        response = await dispatch(request, url, rejectExpectation);
+        response = await dispatch(request, url, path, rejectExpectation);
       } catch {
         response = reply(500);
       }
