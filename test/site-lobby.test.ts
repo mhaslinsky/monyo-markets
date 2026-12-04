@@ -24,7 +24,8 @@ function render(entries: Market[], profiles: ReadonlyMap<string, { name: string;
 }
 
 test("ticker fills both halves and exposes each question once", () => {
-  for (const questions of [["First market?"], ["First market?", "Second market?"]]) {
+  const shortQuestions = Array.from({ length: 10 }, (_, index) => `Win ${index}?`);
+  for (const questions of [shortQuestions.slice(0, 1), shortQuestions]) {
     const ancestors: { hidden: boolean; copy: boolean }[] = [];
     const readable: string[] = [], firstHalf: string[] = [], copy: string[] = [];
     for (const [tag, closing, question] of render(questions.map((title) => market(title)))
@@ -37,7 +38,9 @@ test("ticker fills both halves and exposes each question once", () => {
       if (!ancestors.some((parent) => parent.hidden)) readable.push(question);
     }
     assert.deepEqual(readable.sort(), questions);
-    assert.deepEqual(firstHalf.toSorted(), questions.flatMap((title) => Array(8 / questions.length).fill(title)));
+    const halfWidth = firstHalf.reduce((width, question) => width + 58 + 6 * (question.length + "YES 50%NO 50%".length), 0);
+    assert.ok(halfWidth >= 2800, `Estimated half width was ${halfWidth} px for ${questions.length} markets`);
+    assert.deepEqual(firstHalf.toSorted(), questions.flatMap((title) => Array(firstHalf.length / questions.length).fill(title)));
     assert.deepEqual(copy, firstHalf);
   }
 });
