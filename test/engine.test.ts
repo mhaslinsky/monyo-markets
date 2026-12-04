@@ -10,7 +10,7 @@ import type { TestContext } from "node:test";
 import { openEngine } from "../src/engine.ts";
 import { buyFill, choiceBuyFill, choicePriceBasisPoints, choiceSellProceeds } from "../src/pricing.ts";
 import type { EngineOptions, JobDeclaration } from "../src/engine.ts";
-import { parseState } from "../src/state.ts";
+import { emptyState, parseState } from "../src/state.ts";
 import type { State } from "../src/state.ts";
 
 const day = 86_400_000;
@@ -548,6 +548,37 @@ test("nested state corruption refuses startup before overwriting the backup", (c
   }
 });
 
+test("an unrecognized create interaction still blocks replay", (context) => {
+  const game = setup(context);
+  const action = { kind: "create", question: "Will it rain?", criteria: "Weather report",
+    closeAt: start + day, jobDeclaration: "not-about-a-job" } as const;
+  game.act("OWNER", action, "create-id");
+  const saved = readFileSync(game.path, "utf8").replace('"action":"create"', '"action":"creat"');
+  writeFileSync(game.path, saved);
+  game.restart();
+  assert.throws(() => game.act("OWNER", action, "create-id"), { message: "That request was already handled." });
+  assert.equal(readFileSync(game.path, "utf8"), saved);
+});
+
+test("unknown interactions survive a later save byte for byte", (context) => {
+  const game = setup(context);
+  const warn = context.mock.method(console, "warn", () => {});
+  const interactions = { future: { actorId: "ALICE", action: "constructor", result: { nested: [null, 42] }, version: 2 } };
+  writeFileSync(game.path, JSON.stringify({ ...emptyState(), interactions }));
+  game.restart();
+  game.create();
+  assert.ok(readFileSync(game.path, "utf8").includes(`"interactions":${JSON.stringify(interactions)}`));
+  assert.equal(warn.mock.callCount(), 1);
+});
+
+test("interaction kinds reject case and whitespace variants", () => {
+  for (const action of ["CREATE", "create ", " Confirm ", "settheme", "setArt", "setTheme"]) {
+    const interactions = { saved: { actorId: "OWNER", action, result: null } };
+    assert.throws(() => parseState(Buffer.from(JSON.stringify({ ...emptyState(), interactions }))),
+      { message: "Invalid state field: interactions" }, action);
+  }
+});
+
 test("position without a player refuses startup and preserves the backup", (context) => {
   const game = setup(context);
   game.trade("ALICE", game.create().id, 20);
@@ -707,5 +738,7 @@ test("invalid stored market and interaction art is discarded on load", (context)
   state.interactions.read.result.art = { invalid: true };
   const parsed = parseState(Buffer.from(JSON.stringify(state)));
   assert.equal(Object.hasOwn(parsed.markets[id], "art"), false);
-  assert.equal(Object.hasOwn(parsed.interactions.read.result, "art"), false);
+  const savedResult = parsed.interactions.read.result;
+  assert.ok(typeof savedResult === "object" && savedResult !== null);
+  assert.equal(Object.hasOwn(savedResult, "art"), false);
 });

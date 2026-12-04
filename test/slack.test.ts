@@ -7,6 +7,7 @@ import type { TestContext } from "node:test";
 import { App, webApi } from "@slack/bolt";
 import type { types, ViewErrorsResponseAction, ViewStateValue } from "@slack/bolt";
 import { openEngine } from "../src/engine.ts";
+import { themes } from "../src/site-themes.ts";
 import { marketHandlers } from "../src/slack-market.ts";
 import { marketList, marketPost } from "../src/slack-views.ts";
 import { slackConfig, startSlack } from "../src/slack.ts";
@@ -73,6 +74,35 @@ function fixture(context: TestContext, members: webApi.WebClient["conversations"
   const command = (text: string, actorId = "UPLAYER") => handlers.command({ ...interaction(actorId), text, respond });
   return { ack, create, quote, confirmValue, press, command, posts, replies, views, errors, handlers, submission, engine, options, logs, failures, advance: (ms: number) => { clock += ms; } };
 }
+
+test("theme status is ephemeral and only admins can change it", async (context) => {
+  const { command, engine, options, replies } = fixture(context);
+  const path = join(options.dataDir, "state.json");
+  const optionsText = `Themes: ${themes.map(({ name }) => name).join(", ")}. Also: off, auto`;
+  await command("theme");
+  const initial = replies.at(-1);
+  engine.act("UADMIN", { kind: "markets" }, "existing");
+  await command("theme off", "UADMIN");
+  const saved = readFileSync(path, "utf8");
+  assert.deepEqual(replies.at(-1), { response_type: "ephemeral", text: `Theme: off (override)\n${optionsText}` });
+  assert.equal(JSON.parse(saved).themeOverride, "off");
+  await command("theme auto", "USTRANGER");
+  assert.equal(replies.at(-1)?.text, "Only an admin can change the theme.");
+  await command("theme missing", "UADMIN");
+  const unknown = replies.at(-1)?.text;
+  assert.equal(readFileSync(path, "utf8"), saved);
+  await command("theme auto", "UADMIN");
+  assert.deepEqual(replies.at(-1), initial);
+  await command("theme christmas", "UADMIN");
+  engine.act("UADMIN", { kind: "setTheme", selection: "valentines" }, "console-theme");
+  assert.deepEqual(JSON.parse(readFileSync(path, "utf8")).interactions, { existing: { actorId: "UADMIN", action: "markets", result: [] } });
+  assert.deepEqual(initial, { response_type: "ephemeral", text: `Theme: christmas (calendar)\n${optionsText}` });
+  assert.equal(unknown, `Unknown theme.\n${optionsText}`);
+  engine[Symbol.dispose]();
+  const reopened = openEngine(options);
+  context.after(() => reopened[Symbol.dispose]());
+  assert.deepEqual(reopened.themeStatus(), { name: "valentines", source: "override" });
+});
 
 test("create opens a modal with the market fields", async (context) => {
   const { command, views } = fixture(context);

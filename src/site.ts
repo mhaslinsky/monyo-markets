@@ -238,7 +238,7 @@ export function createSiteHandler(config: ReturnType<typeof siteConfig>, {
         if (access.status !== 200) return membershipRefusal(access.status, true);
         const state = readState();
         const renderedAt = now();
-        const theme = activeTheme(renderedAt);
+        const theme = activeTheme(renderedAt, state.themeOverride);
         const player = /^\/players\/([^/]+)$/.exec(path);
         if (path === "/me" || player) {
           if (request.method !== "GET") return reply(405, "", { Allow: "GET" });

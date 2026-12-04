@@ -24,7 +24,9 @@ const rgbColor = new RegExp(`^(?:${rgb}|${rgba})$`, "i");
 export function defineThemes(definitions: readonly SiteTheme[]): readonly SiteTheme[] {
   const allowed = new Set<string>(allowedThemeTokens);
   for (const theme of definitions) {
-    if (!/^[a-z][a-z0-9-]*$/.test(theme.name)) throw new Error(`Invalid theme name: ${theme.name}`);
+    if (!/^[a-z][a-z0-9-]*$/.test(theme.name) || theme.name === "off" || theme.name === "auto") {
+      throw new Error(`Invalid theme name: ${theme.name}`);
+    }
     for (const tokens of [theme.light, theme.dark]) {
       for (const [token, value] of Object.entries(tokens)) {
         if (!allowed.has(token)) throw new Error(`Theme ${theme.name} cannot override ${token}`);
@@ -197,6 +199,12 @@ const holidays = [{
 
 export const themes = defineThemes([christmas, ...holidays, ...seasons]);
 
+export const themeOptions = `Themes: ${themes.map(({ name }) => name).join(", ")}. Also: off, auto`;
+
+export function isThemeOverride(value: unknown): value is string {
+  return value === "off" || themes.some(({ name }) => name === value);
+}
+
 const easternDate = new Intl.DateTimeFormat("en-US", {
   timeZone: "America/New_York", month: "2-digit", day: "2-digit",
 });
@@ -210,6 +218,7 @@ export function activeTheme(now: number, override?: string): SiteTheme | undefin
 }
 
 export function pickTheme(definitions: readonly SiteTheme[], now: number, override?: string): SiteTheme | undefined {
+  if (override === "off") return undefined;
   const forced = definitions.find((theme) => theme.name === override);
   if (forced) return forced;
   if (!Number.isFinite(new Date(now).getTime())) return undefined;

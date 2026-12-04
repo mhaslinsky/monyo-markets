@@ -1,5 +1,6 @@
 import { isMarketArt } from "./market-art.ts";
 import type { MarketArt } from "./market-art.ts";
+import { isThemeOverride } from "./site-themes.ts";
 
 export const schemaVersion = 1;
 
@@ -79,9 +80,10 @@ export type Results = {
   market: MarketView;
   markets: MarketView[];
   leaderboard: LeaderboardRow[];
+  setTheme: null;
 };
 
-type InteractionAction = Exclude<keyof Results, "setArt">;
+type InteractionAction = Exclude<keyof Results, "setArt" | "setTheme">;
 
 export type State = {
   schemaVersion: typeof schemaVersion;
@@ -89,8 +91,9 @@ export type State = {
   players: Record<string, Player>;
   markets: Record<string, Market>;
   quotes: Record<string, { quote: Quote; shareGap: number | number[] }>;
-  interactions: Record<string, { actorId: string; action: InteractionAction; result: Results[InteractionAction] }>;
+  interactions: Record<string, { action: string; actorId?: unknown; result?: unknown }>;
   trades: TradeRecord[];
+  themeOverride?: string;
 };
 
 export function emptyState(): State {
@@ -267,9 +270,30 @@ const resultValidators = {
   leaderboard: (value) => Array.isArray(value) && value.every(isLeaderboardRow),
 } satisfies Record<InteractionAction, Validator>;
 
-function isInteraction(value: unknown): boolean {
-  return isRecord(value) && isText(value.actorId) && isText(value.action)
-    && getEntry<Validator>(resultValidators, value.action)?.(value.result) === true;
+const reservedInteractionActions = new Set(
+  [...Object.keys(resultValidators), "setArt", "setTheme"].map((action) => action.toLowerCase()),
+);
+
+export function isKnownInteractionAction(action: string): action is InteractionAction {
+  return Object.hasOwn(resultValidators, action);
+}
+
+function validateInteractions(entries: unknown): void {
+  const invalid = "Invalid state field: interactions";
+  if (!isRecord(entries)) throw new Error(invalid);
+  let unknown = 0;
+  for (const entry of Object.values(entries)) {
+    if (!isRecord(entry) || !isText(entry.action)) throw new Error(invalid);
+    if (!isKnownInteractionAction(entry.action)) {
+      if (!/^[a-z][A-Za-z]*$/.test(entry.action) || reservedInteractionActions.has(entry.action.toLowerCase())) {
+        throw new Error(invalid);
+      }
+      unknown++;
+    } else if (!isText(entry.actorId) || !resultValidators[entry.action](entry.result)) {
+      throw new Error(invalid);
+    }
+  }
+  if (unknown > 0) console.warn(`Retained ${unknown} interaction entries with unknown actions`);
 }
 
 function isTrade(value: unknown): boolean {
@@ -289,8 +313,7 @@ const stateValidators = {
   players: isPlayer,
   markets: isMarket,
   quotes: isPendingQuote,
-  interactions: isInteraction,
-} satisfies Record<Exclude<keyof State, "schemaVersion" | "trades" | "admins">, (value: unknown, players: unknown) => boolean>;
+} satisfies Record<Exclude<keyof State, "schemaVersion" | "trades" | "admins" | "themeOverride" | "interactions">, (value: unknown, players: unknown) => boolean>;
 
 export function parseState(bytes: Buffer): State {
   const state: unknown = JSON.parse(bytes.toString("utf8"));
@@ -303,12 +326,17 @@ export function parseState(bytes: Buffer): State {
       throw new Error(`Invalid state field: ${field}`);
     }
   }
+  validateInteractions(state.interactions);
   if (Object.hasOwn(state, "admins") && !isAdminIds(state.admins)) {
     throw new Error("Invalid state field: admins");
   }
   if (!Object.hasOwn(state, "trades")) state.trades = [];
   if (!Array.isArray(state.trades) || !state.trades.every(isTrade)) {
     throw new Error("Invalid state field: trades");
+  }
+  if (Object.hasOwn(state, "themeOverride") && !isThemeOverride(state.themeOverride)) {
+    console.warn("Ignoring invalid state field: themeOverride");
+    delete state.themeOverride;
   }
   return state as State;
 }
