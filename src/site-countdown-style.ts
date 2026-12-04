@@ -1,16 +1,20 @@
 export const COUNTDOWN_STYLES = `
-.feature .clock:has(.clock-seconds) {
+.clock:has(.clock-seconds) {
   gap: 3px;
 }
-.feature .clock:has(.clock-seconds) .clock-cell {
+.clock:has(.clock-seconds) .clock-cell {
   min-width: 31px;
   padding-inline: 3px;
 }
-.feature .clock:has(.clock-seconds) .clock-cell b {
+.clock:has(.clock-seconds) .clock-cell b {
   font-size: 20px;
 }
-.feature .clock:has(.clock-seconds)>i {
+.clock:has(.clock-seconds)>i {
   font-size: 14px;
+}
+
+.clock:has(.clock-seconds) .clock-lead {
+  width: 100%;
 }
 
 @keyframes countdown-flash {
