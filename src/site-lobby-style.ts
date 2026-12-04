@@ -23,6 +23,7 @@ button{font:inherit}
   --yes:#007f44;--yes-fill:#00c46a;--yes-tint:#e2f6eb;--yes-line:#9fdcbc;
   --no:#cc1239;--no-fill:#ff3d64;--no-tint:#fde8ed;--no-line:#f3b0c0;
   --gold:#8c5c00;--gold-fill:#ffc83d;--gold-tint:#fff4d6;--gold-line:#e8c468;
+  --win:#8c5c00;--win-fill:#ffc83d;
   --hype:#6a3df5;--hype-2:#e0218f;
   --live:#e5173a;
   --base-soon-fill:#ff9f1a;--base-soon-tint:#fff0dc;
@@ -41,6 +42,7 @@ button{font:inherit}
     --yes:#1ef28f;--yes-fill:#1ef28f;--yes-tint:rgba(30,242,143,.09);--yes-line:rgba(30,242,143,.36);
     --no:#ff5a78;--no-fill:#ff4d6d;--no-tint:rgba(255,77,109,.10);--no-line:rgba(255,77,109,.38);
     --gold:#ffc83d;--gold-fill:#ffc83d;--gold-tint:rgba(255,200,61,.09);--gold-line:rgba(255,200,61,.42);
+    --win:#ffc83d;--win-fill:#ffc83d;
     --hype:#8a5cff;--hype-2:#ff3dbb;
     --live:#ff2b4a;
     --base-soon-tint:rgba(255,159,26,.11);
@@ -627,8 +629,8 @@ button{font:inherit}
 .stamp .i{width:22px;height:22px}
 .res-odds{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:8px}
 .res-tile{position:relative;display:flex;flex-direction:column;padding:12px 14px;border-radius:12px;background:var(--surface-2);box-shadow:inset 0 0 0 1px var(--line)}
-.res-win{background:linear-gradient(150deg,color-mix(in srgb,var(--gold-fill) 24%,transparent),color-mix(in srgb,var(--gold-fill) 5%,transparent));box-shadow:inset 0 0 0 1.5px var(--gold-fill),0 0 26px color-mix(in srgb,var(--gold-fill) 22%,transparent)}
-.res-ribbon{display:inline-flex;align-items:center;gap:4px;margin-bottom:4px;font-size:10px;font-weight:900;letter-spacing:.12em;text-transform:uppercase;color:var(--gold)}
+.res-win{background:linear-gradient(150deg,color-mix(in srgb,var(--win-fill) 24%,transparent),color-mix(in srgb,var(--win-fill) 5%,transparent));box-shadow:inset 0 0 0 1.5px var(--win-fill),0 0 26px color-mix(in srgb,var(--win-fill) 22%,transparent)}
+.res-ribbon{display:inline-flex;align-items:center;gap:4px;margin-bottom:4px;font-size:10px;font-weight:900;letter-spacing:.12em;text-transform:uppercase;color:var(--win)}
 .res-ribbon .i{width:13px;height:13px}
 .res-side{font-size:13px;font-weight:900;letter-spacing:.12em;color:var(--text-2)}
 .res-win.res-yes .res-side{color:var(--yes)} .res-win.res-no .res-side{color:var(--no)}

@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { STYLESHEET } from "../src/site-lobby-style.ts";
+import { allowedThemeTokens } from "../src/site-themes.ts";
 import { renderResults } from "../src/site-results.ts";
 import { emptyState } from "../src/state.ts";
 import type { Market } from "../src/state.ts";
@@ -20,6 +22,16 @@ function render(entries: Market[], errors: string[] = []) {
   const state = { ...emptyState(), markets: Object.fromEntries(entries.map((entry) => [entry.id, entry])) };
   return renderResults(state, "U02", new Map(), now, (id) => errors.push(id));
 }
+
+test("winner tiles and ribbons use colors themes cannot override", () => {
+  const winnerRule = STYLESHEET.match(/\.res-win\{([^}]*)\}/)?.[1];
+  const ribbonRule = STYLESHEET.match(/\.res-ribbon\{([^}]*)\}/)?.[1];
+  assert.ok(winnerRule && ribbonRule);
+  const usedTokens = (rule: string) => [...new Set([...rule.matchAll(/var\((--[a-z-]+)\)/g)].map(([, token]) => token))];
+  assert.deepEqual(usedTokens(winnerRule), ["--win-fill"]);
+  assert.deepEqual(usedTokens(ribbonRule), ["--win"]);
+  assert.ok(usedTokens(winnerRule + ribbonRule).every((token) => !allowedThemeTokens.some((allowed) => allowed === token)));
+});
 
 test("results sort by settlement date, then creation date for older records", () => {
   const body = render([
