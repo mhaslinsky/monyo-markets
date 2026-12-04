@@ -82,4 +82,5 @@ test("the lobby escapes angle brackets and quotes in a theme banner", async () =
 test("lobby odds backdrops use base closing-soon colors", () => {
   assert.match(STYLESHEET, /\.mkt\.is-soon\{[^}]*background:linear-gradient\(160deg,var\(--base-soon-tint\)/);
   assert.match(STYLESHEET, /\.feature\{display:block;[^}]*background:[^;]*color-mix\(in srgb,var\(--base-soon-fill\) 20%/);
+  assert.match(STYLESHEET, /@keyframes lobby-closing-throb\{[\s\S]*?50%\{\s*box-shadow:inset 0 0 0 2px var\(--soon-line\),\s*inset 0 0 26px color-mix\(in srgb,var\(--base-soon-fill\) 18%,transparent\)/);
 });
