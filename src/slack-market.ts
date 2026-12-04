@@ -73,7 +73,7 @@ export function marketHandlers({
     postUpdates.set(marketId, promise);
     try {
       await previous;
-      const market = engine.act(actorId, { kind: "market", marketId });
+      const market = engine.readMarket(marketId);
       if (market.post) {
         try {
           await client.chat.update({ ...market.post, ...marketPost(market) });
@@ -361,6 +361,6 @@ export function marketHandlers({
     }
   }
 
-  return { command, submitCreate, submitExclude, submitTrade, submitResolve, press,
+  return { command, submitCreate, submitExclude, submitTrade, submitResolve, press, syncPost,
     checkMember: membership.checkMember, verifyMembership: membership.verify, isActiveMember: membership.isActiveMember };
 }

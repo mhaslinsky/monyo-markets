@@ -7,10 +7,16 @@ type AuditValue = string | number | boolean | null | string[];
 type AuditFields = { [field: string]: AuditValue | AuditFields };
 type AuditChange = { field: string[]; before: AuditValue; after: AuditValue };
 
+export const ADMIN_ACTIONS = [
+  "adjustBalance", "setAdmin", "close", "editMarket", "reopenMarket", "undoBankruptcy", "resetPlayer",
+] as const;
+type AdminActionKind = typeof ADMIN_ACTIONS[number];
+
 export type AuditSource = "slack" | "site";
 export type AuditEntry = {
   adminId: string;
-  action: "adjustBalance" | "setAdmin" | "resolve" | "void" | "exclude";
+  action: AdminActionKind | "resolve" | "void" | "exclude";
+  bankruptPlayers?: string[];
   subject: string;
   changes: AuditChange[];
   payout?: { playersPaid: number; totalCreditsPaid: string };

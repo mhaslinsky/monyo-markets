@@ -20,7 +20,7 @@ export function isUnsettled(market: Pick<Market, "settlement">): boolean {
 }
 
 export function view(market: Market, now: number): MarketView {
-  const { positions, earlyClosed, ...summary } = market;
+  const { positions, earlyClosed, lastReopenedSettlementAt, ...summary } = market;
   if (market.choices) {
     return { ...summary, status: status(market, now),
       priceBasisPoints: choicePriceBasisPoints(market.outstanding, market.choices, market.liquidity) };

@@ -856,3 +856,91 @@ test("invalid stored market and interaction art is discarded on load", (context)
   assert.ok(typeof savedResult === "object" && savedResult !== null);
   assert.equal(Object.hasOwn(savedResult, "art"), false);
 });
+
+const adminDetails = { reason: "  Correction  ", source: "site" } as const;
+
+for (const winner of ["YES", "Rain"]) {
+  test(`reopen and resolve restores credits for ${winner} after a sell`, (context) => {
+    const game = setup(context);
+    const { id } = winner === "YES" ? game.create() : game.createChoice(["Rain", "Snow", "Sun"]);
+    game.trade("ALICE", id, 60, winner);
+    game.trade("ALICE", id, 2, winner, "sell");
+    game.trade("BOB", id, 25, winner === "YES" ? "NO" : "Snow");
+    game.close(id);
+    const resolved = game.resolve(id, winner);
+    game.act("UADMIN", { ...adminDetails, kind: "adjustBalance", playerId: "ALICE", delta: -game.balance("ALICE") }, "drain");
+    const before = parseState(readFileSync(game.path));
+    const reopen = { ...adminDetails, kind: "reopenMarket", marketId: id, expectedSettlement: resolved.settlement } as const;
+    assert.throws(() => game.quote("ALICE", id, 1, winner), /not open/);
+    assert.throws(() => game.act("UADMIN", { ...reopen, expectedSettlement: null }, "stale"), /Settlement changed/);
+    assert.equal(game.act("UADMIN", reopen, "reopen").status, "closed");
+    const reopened = parseState(readFileSync(game.path));
+    assert.equal(reopened.players.ALICE.balance, -before.markets[id].positions.ALICE.shares[winner]);
+    assert.throws(() => game.act("UADMIN", reopen, "again"), /resolved market/);
+    assert.throws(() => game.quote("ALICE", id, 1, winner), /not open/);
+    game.resolve(id, winner);
+    const after = parseState(readFileSync(game.path));
+    assert.deepEqual(after.players, before.players);
+    assert.deepEqual(after.markets[id].positions, before.markets[id].positions);
+    assert.throws(() => game.act("UADMIN", reopen, "stale-after-resolve"), /Settlement changed/);
+  });
+}
+
+test("reopen keeps and lists bankruptcy, which admins can undo once", (context) => {
+  const game = setup(context);
+  const { id } = game.create();
+  game.trade("ALICE", id, 60);
+  game.close(id);
+  const { settlement } = game.resolve(id);
+  game.act("UADMIN", { ...adminDetails, kind: "adjustBalance", playerId: "ALICE", delta: -game.balance("ALICE") }, "drain");
+  game.setTime(start + 1);
+  game.act("ALICE", { kind: "bankrupt" });
+  game.act("UADMIN", { ...adminDetails, kind: "reopenMarket", marketId: id, expectedSettlement: settlement }, "reopen");
+  const state = parseState(readFileSync(game.path));
+  const reopenAudit = state.auditLog?.[0];
+  assert.ok(reopenAudit && isKnownAuditEntry(reopenAudit));
+  assert.deepEqual(reopenAudit.bankruptPlayers, ["ALICE"]);
+  assert.equal(state.players.ALICE.bankruptcyCount, 1);
+  const undo = { ...adminDetails, kind: "undoBankruptcy", playerId: "ALICE" } as const;
+  const player = game.act("UADMIN", undo, "undo");
+  assert.equal(player.balance, state.players.ALICE.balance - 500);
+  assert.equal(player.bankruptcyCount, 0);
+  assert.equal(player.bankruptcyMonth, null);
+  assert.throws(() => game.act("UADMIN", undo, "again"), /No recorded bankruptcy/);
+});
+
+test("admin edit and close require valid input, and reset keeps positions and drops quotes", (context) => {
+  const game = setup(context);
+  const { id } = game.createChoice(["Rain", "Snow"]);
+  game.trade("ALICE", id, 40, "Rain");
+  const pending = game.quote("ALICE", id, 5, "Rain");
+  const edit = { ...adminDetails, kind: "editMarket", marketId: id } as const;
+  const before = readFileSync(game.path);
+  assert.throws(() => game.act("UADMIN", edit, "noop"), /unchanged/);
+  assert.throws(() => game.act("UADMIN", { ...edit, question: "New" }), /Request ID is required/);
+  assert.throws(() => game.act("UADMIN", { ...edit, closeAt: start }, "past"), /future/);
+  assert.throws(() => game.act("OWNER", { ...edit, question: "New" }, "other"), /Admin access/);
+  assert.throws(() => game.act("UADMIN", { ...edit, question: " " }, "blank"), /Question is required/);
+  assert.throws(() => game.act("UADMIN", { kind: "close", marketId: id }), /Reason is required/);
+  assert.throws(() => game.resolve(id, "Rain"), /Only a closed market/);
+  assert.deepEqual(readFileSync(game.path), before);
+  assert.equal(game.act("UADMIN", { ...adminDetails, kind: "close", marketId: id }, "close").status, "closed");
+  const edited = game.act("UADMIN", { ...edit, question: "New", closeAt: start + 2 * day }, "edit");
+  assert.equal(edited.status, "open");
+  assert.deepEqual(edited.choices, ["Rain", "Snow"]);
+  const reset = { ...adminDetails, kind: "resetPlayer", playerId: "ALICE" } as const;
+  assert.equal(game.act("UADMIN", reset, "reset").balance, 1000);
+  assert.throws(() => game.confirm("ALICE", pending.id), /already used or has expired/);
+  assert.throws(() => game.act("UADMIN", reset, "again"), /unchanged/);
+  const state = parseState(readFileSync(game.path));
+  assert.deepEqual(state.markets[id].positions, parseState(before).markets[id].positions);
+  assert.deepEqual(state.interactions, {});
+  assert.deepEqual(state.auditLog?.map(({ requestId, reason }) => [requestId, reason]),
+    [["reset", "Correction"], ["edit", "Correction"], ["close", "Correction"]]);
+  game.close(id);
+  game.resolve(id, "Rain");
+  assert.throws(() => game.act("UADMIN", { ...edit, question: "Settled" }, "settled"), /already settled/);
+  const { settlement } = game.voidMarket(id);
+  assert.throws(() => game.act("UADMIN", { ...adminDetails, kind: "reopenMarket", marketId: id,
+    expectedSettlement: settlement }, "voided"), /resolved market/);
+});

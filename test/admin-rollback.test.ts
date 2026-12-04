@@ -31,21 +31,41 @@ test("67d35c4 preserves admin state and audit through a rollback save", async (c
     engine.act("UTARGET", { kind: "balance" });
     engine.act("UADMIN", { kind: "adjustBalance", playerId: "UTARGET", delta: -12, reason: "  Correction  ", source: "site" }, "adjust-request");
     engine.act("UADMIN", { kind: "setAdmin", userId: "UTARGET", enabled: true, reason: "Backup admin", source: "site" }, "grant-request");
+    const audit = { reason: "Correction", source: "site" } as const;
+    const { id: marketId } = engine.act("UTARGET", { kind: "create", question: "Rain?", criteria: "Weather report",
+      closeAt: 1000, jobDeclaration: "not-about-a-job" });
+    engine.act("UADMIN", { ...audit, kind: "editMarket", marketId, criteria: "Official weather report" }, "edit-request");
+    engine.act("UADMIN", { ...audit, kind: "close", marketId }, "close-request");
+    const { settlement } = engine.act("UTARGET", { kind: "resolve", marketId, winner: "YES" });
+    engine.act("UADMIN", { ...audit, kind: "reopenMarket", marketId, expectedSettlement: settlement }, "reopen-request");
+    engine.act("UADMIN", { ...audit, kind: "adjustBalance", playerId: "UTARGET", delta: -1000 }, "drain-request");
+    engine.act("UTARGET", { kind: "bankrupt" });
+    engine.act("UADMIN", { ...audit, kind: "undoBankruptcy", playerId: "UTARGET" }, "undo-request");
+    engine.act("UADMIN", { ...audit, kind: "resetPlayer", playerId: "UTARGET" }, "reset-request");
+    engine.act("UADMIN", { ...audit, kind: "adjustBalance", playerId: "UTARGET", delta: -1000 }, "final-drain-request");
+    engine.act("UTARGET", { kind: "bankrupt" });
   } finally { engine[Symbol.dispose](); }
   const before = snapshotReader(path, parseState)();
   const beforeRaw = JSON.parse(readFileSync(path, "utf8"));
-  assert.equal(beforeRaw.revision, extraFields.revision + 4);
+  assert.equal(beforeRaw.revision, extraFields.revision + 15);
   assert.deepEqual(before.admins, ["UADMIN", "UTARGET"]);
   assert.deepEqual(before.interactions, {});
   assert.deepEqual(before.auditLog?.map(({ action, reason, requestId }) => [action, reason, requestId]),
-    [["setAdmin", "Backup admin", "grant-request"], ["adjustBalance", "Correction", "adjust-request"]]);
+    [["adjustBalance", "Correction", "final-drain-request"], ["resetPlayer", "Correction", "reset-request"],
+      ["undoBankruptcy", "Correction", "undo-request"], ["adjustBalance", "Correction", "drain-request"],
+      ["reopenMarket", "Correction", "reopen-request"], ["close", "Correction", "close-request"],
+      ["editMarket", "Correction", "edit-request"], ["setAdmin", "Backup admin", "grant-request"],
+      ["adjustBalance", "Correction", "adjust-request"]]);
   const previous = openPrevious(options);
   try { previous.act("UROLLBACK", { kind: "balance" }); } finally { previous[Symbol.dispose](); }
   const saved = parseState(readFileSync(path));
   assert.ok(saved.players.UROLLBACK);
   assert.deepEqual(saved.admins, before.admins);
   assert.deepEqual(saved.auditLog, before.auditLog);
-  assert.equal(saved.players.UTARGET.balance, 988);
+  assert.deepEqual(saved.markets, before.markets);
+  assert.deepEqual(saved.players.UTARGET, before.players.UTARGET);
+  assert.deepEqual(saved.players.UTARGET.lastBankruptcy,
+    { delta: 500, priorCount: 0, priorMonth: null, at: new Date(0).toISOString() });
   const raw = JSON.parse(readFileSync(path, "utf8"));
   assert.equal(raw.revision, beforeRaw.revision);
   assert.deepEqual(raw.idempotency, extraFields.idempotency);
