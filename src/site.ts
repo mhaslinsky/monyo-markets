@@ -8,6 +8,7 @@ import { renderLeaderboard } from "./site-leaderboard.ts";
 import { renderLobby } from "./site-lobby.ts";
 import { renderMarketPage } from "./site-market-page.ts";
 import { STYLESHEET } from "./site-lobby-style.ts";
+import { SITE_SCRIPT } from "./site-script.ts";
 import { renderProfile } from "./site-profiles-page.ts";
 import { renderResults } from "./site-results.ts";
 import { parseDirectory, snapshotReader } from "./site-snapshots.ts";
@@ -15,14 +16,14 @@ import { getEntry, parseState } from "./state.ts";
 
 const START_PATH = "/auth/start";
 const CALLBACK_PATH = "/auth/callback";
-const PUBLIC = new Set([START_PATH, CALLBACK_PATH, "/healthz", "/favicon.ico", "/robots.txt", "/site.css"]);
+const PUBLIC = new Set([START_PATH, CALLBACK_PATH, "/healthz", "/favicon.ico", "/robots.txt", "/site.css", "/site.js"]);
 const SESSION_ONLY = new Set(["/auth/logout", "/refused"]);
 const CHANNEL_REQUIRED = "You need to be in #monyo-markets to see this.";
 const DIRECTORY_UNAVAILABLE = "Couldn't check channel membership. Try again.";
 const SIGN_IN_FAILED = "Couldn't sign in with Slack.";
 const HEADERS = {
   "Cache-Control": "private, no-store",
-  "Content-Security-Policy": "default-src 'none'; style-src 'self'; img-src 'self' https://*.slack-edge.com https://secure.gravatar.com; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+  "Content-Security-Policy": "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' https://*.slack-edge.com https://secure.gravatar.com; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
   "X-Content-Type-Options": "nosniff",
   "Strict-Transport-Security": "max-age=31536000",
   "X-Robots-Tag": "noindex",
@@ -199,6 +200,7 @@ export function createSiteHandler(config: ReturnType<typeof siteConfig>, {
     ["/favicon.ico", { method: "GET", handle: () => reply(204) }],
     ["/robots.txt", { method: "GET", handle: () => reply(200, "User-agent: *\nDisallow: /\n", { "Content-Type": "text/plain; charset=utf-8" }) }],
     ["/site.css", { method: "GET", handle: () => reply(200, STYLESHEET, { "Content-Type": "text/css; charset=utf-8" }) }],
+    ["/site.js", { method: "GET", handle: () => reply(200, SITE_SCRIPT, { "Content-Type": "text/javascript; charset=utf-8" }) }],
     [START_PATH, { method: "GET", handle: () => {
       const start = auth.start(config.slack);
       return reply(302, "", { Location: start.url, "Set-Cookie": start.cookie });

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { renderLobby } from "../src/site-lobby.ts";
+import { remainingParts, renderLobby } from "../src/site-lobby.ts";
 import { parseDirectory } from "../src/site-snapshots.ts";
 import { emptyState } from "../src/state.ts";
 import type { Market } from "../src/state.ts";
@@ -227,4 +227,15 @@ test("Longshot includes exact 10.00% and excludes 10.43% and closed markets", ()
   });
   assert.deepEqual([...render([priced("ten", 2197), priced("over-ten", 2150), priced("closed", 2197, hours(0))])
     .matchAll(/>Longshot<\/span>[\s\S]*?<h3 class="mkt-q">([^<]+)/g)].map((match) => match[1]), ["ten"]);
+});
+
+test("the featured clock carries its close time", () => {
+  assert.ok(render([market("live")]).includes(`class="clock" data-close-at="${hours(72)}"`));
+});
+
+test("remaining time splits into four units and clamps at zero", () => {
+  assert.deepEqual([remainingParts(90_123_999), remainingParts(0), remainingParts(-1000)], [
+    { days: 1, hours: 1, minutes: 2, seconds: 3 },
+    ...Array.from({ length: 2 }, () => ({ days: 0, hours: 0, minutes: 0, seconds: 0 })),
+  ]);
 });

@@ -136,13 +136,18 @@ export function statusPill(status: LobbyMarket["status"]) {
 }
 
 export function remainingParts(duration: number) {
-  const minutes = Math.floor(Math.abs(duration) / 60_000);
-  return { days: Math.floor(minutes / 1440), hours: Math.floor(minutes / 60) % 24, minutes: minutes % 60 };
+  const seconds = Math.floor(Math.max(0, duration) / 1000);
+  return {
+    days: Math.floor(seconds / 86_400),
+    hours: Math.floor(seconds / 3600) % 24,
+    minutes: Math.floor(seconds / 60) % 60,
+    seconds: seconds % 60,
+  };
 }
 
 export function relativeTime(entry: LobbyMarket) {
   if (entry.earlyClosed) return "Closed early";
-  const { days, hours, minutes } = remainingParts(entry.remaining);
+  const { days, hours, minutes } = remainingParts(Math.abs(entry.remaining));
   const time = days ? `${days}d ${hours}h` : hours ? `${hours}h` : `${minutes}m`;
   return entry.status === "locked" ? `Closed ${time} ago` : `Closes in ${time}`;
 }
@@ -269,7 +274,7 @@ function feature(entry: LobbyMarket, viewer: string, profiles: Profiles, holding
         <h2 class="feature-q">${marketTitle(market)}</h2>
         <div class="feature-by">${creator(market, viewer, profiles, holding)}</div>
       </div>
-      <div class="clock" aria-label="${relativeTime(entry)}">
+      <div class="clock" data-close-at="${new Date(Date.parse(market.closeAt)).toISOString()}" aria-label="${relativeTime(entry)}">
         ${append(cells.map(([value, label], index) => html`${index ? html`<i aria-hidden="true">:</i>` : empty}
           <span class="clock-cell"><b>${String(value).padStart(2, "0")}</b><small>${label}</small></span>`))}
         <span class="clock-when">${eastern.format(Date.parse(market.closeAt))} ET</span>
@@ -428,5 +433,6 @@ export function renderLobby(
       </section>
       <form class="sign-out" method="post" action="/auth/logout"><button>Sign out</button></form>
     </main>
-    ${nav(true, open.length, "markets")}`, "p-markets");
+    ${nav(true, open.length, "markets")}
+    <script src="/site.js" defer></script>`, "p-markets");
 }
