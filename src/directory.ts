@@ -14,6 +14,11 @@ type DirectoryClient = Pick<webApi.WebClient["conversations"], "members"> &
   Pick<webApi.WebClient["users"], "info">;
 type Profile = { name: string; image: string | null };
 type CachedProfile = { profile: Profile; expiresAt: number };
+type PublishedMembership = {
+  updatedAt: string;
+  memberIds: string[];
+  profileIds: string[];
+};
 
 type DirectoryOptions = {
   dataDir: string;
@@ -59,6 +64,7 @@ function readProfile(result: Awaited<ReturnType<DirectoryClient["info"]>>): Prof
 
 function isRateLimited(error: unknown): boolean {
   return error instanceof webApi.WebAPIRateLimitedError ||
+    (error instanceof Error && error.message.startsWith("Retry header did not contain a valid timeout (url: ")) ||
     (error instanceof webApi.WebAPIHTTPError && error.statusCode === 429) ||
     (error instanceof webApi.WebAPIPlatformError &&
       (("status" in error.data && error.data.status === 429) ||
@@ -103,7 +109,10 @@ export function publishDirectory({
   const shutdown = new AbortController();
   const cache = new Map<string, CachedProfile>();
   let nextScopeLog = -Infinity;
-  let refreshing = false;
+  let refreshingMembers = false;
+  let enrichingProfiles = false;
+  let latestMembership: PublishedMembership | undefined;
+  let publishedContents: string | undefined;
 
   function cachedProfiles(ids: string[]) {
     const profiles: [string, Profile][] = [];
@@ -114,10 +123,20 @@ export function publishDirectory({
     return profiles.length ? Object.fromEntries(profiles) : undefined;
   }
 
+  function writeMembership({ updatedAt, memberIds, profileIds }: PublishedMembership, force = false) {
+    const contents = JSON.stringify({
+      version: 1, updatedAt, channel: marketChannel, memberIds, profiles: cachedProfiles(profileIds),
+    });
+    if (!force && contents === publishedContents) return;
+    replaceFile(path, contents, writeFileSync, () => {});
+    publishedContents = contents;
+  }
+
   async function loadProfiles(ids: string[]) {
     const signal = AbortSignal.any([shutdown.signal, AbortSignal.timeout(PROFILE_BUDGET_MS)]);
     const slack = client(signal);
     const pending = ids.values();
+    const foundProfiles = new Map<string, CachedProfile>();
     let missingScope = false;
     let rateLimited = false;
 
@@ -131,7 +150,7 @@ export function publishDirectory({
           try {
             const found = readProfile(await slack.info({ user: userId }));
             if (found && !signal.aborted) {
-              cache.set(userId, { profile: found, expiresAt: monotonicNow() + PROFILE_TTL_MS });
+              foundProfiles.set(userId, { profile: found, expiresAt: monotonicNow() + PROFILE_TTL_MS });
             }
           } catch (error) {
             if (error instanceof webApi.WebAPIPlatformError && error.data.error === "missing_scope") {
@@ -149,13 +168,27 @@ export function publishDirectory({
     }
 
     await Promise.all(Array.from({ length: Math.min(ids.length, PROFILE_CONCURRENCY) }, worker));
+    if (shutdown.signal.aborted) return;
     if (missingScope) cache.clear();
-    return cachedProfiles(ids);
+    else for (const [userId, cached] of foundProfiles) cache.set(userId, cached);
   }
 
-  async function refresh(firstWrite = () => {}) {
-    if (refreshing || shutdown.signal.aborted) return;
-    refreshing = true;
+  async function enrich(ids: string[]) {
+    if (enrichingProfiles || shutdown.signal.aborted) return;
+    enrichingProfiles = true;
+    try {
+      await loadProfiles(ids);
+      if (!shutdown.signal.aborted && latestMembership) writeMembership(latestMembership);
+    } catch (error) {
+      if (!shutdown.signal.aborted) log("Slack directory profiles failed", error);
+    } finally {
+      enrichingProfiles = false;
+    }
+  }
+
+  async function refresh() {
+    if (refreshingMembers || shutdown.signal.aborted) return;
+    refreshingMembers = true;
     try {
       const updatedAt = new Date(now()).toISOString();
       const deadline = monotonicNow() + DEADLINE_MS;
@@ -168,30 +201,19 @@ export function publishDirectory({
       } catch (error) {
         if (!shutdown.signal.aborted) log("Slack directory player IDs failed", error);
       }
-      const ids = [...eligible].slice(0, PROFILE_LIMIT);
-      const membership = { version: 1, updatedAt, channel: marketChannel, memberIds: [...memberIds] };
-      const write = (contents: string) => replaceFile(path, contents, writeFileSync, () => {});
-      const published = JSON.stringify({ ...membership, profiles: cachedProfiles(ids) });
-      write(published);
-      firstWrite();
-
-      try {
-        const profiles = await loadProfiles(ids);
-        const enriched = JSON.stringify({ ...membership, profiles });
-        if (!shutdown.signal.aborted && enriched !== published) write(enriched);
-      } catch (error) {
-        if (!shutdown.signal.aborted) log("Slack directory profiles failed", error);
-      }
+      const membership = { updatedAt, memberIds: [...memberIds], profileIds: [...eligible].slice(0, PROFILE_LIMIT) };
+      writeMembership(membership, true);
+      latestMembership = membership;
+      void enrich(membership.profileIds);
     } catch (error) {
       if (!shutdown.signal.aborted) log("Slack directory refresh failed", error);
     } finally {
-      refreshing = false;
+      refreshingMembers = false;
     }
   }
 
-  const { promise: initial, resolve: firstWrite } = Promise.withResolvers<void>();
-  void refresh(firstWrite).finally(firstWrite);
-  const cancel = schedule(() => refresh(), REFRESH_MS);
+  const initial = refresh();
+  const cancel = schedule(refresh, REFRESH_MS);
   return {
     initial,
     stop() {

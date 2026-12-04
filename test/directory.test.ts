@@ -123,7 +123,7 @@ test("startup publishes membership before the held profile and keeps its timesta
     dataDir, marketChannel: "C123", now: () => now, monotonicNow: () => now, playerIds: () => ["former", "overflow"],
     client: () => ({ members: async () => ({ ok: true, members }), async info({ user }) {
       calls++;
-      if (limited) throw new webApi.WebAPIRateLimitedError(60);
+      if (limited) throw new Error("Retry header did not contain a valid timeout (url: https://slack.com/api/users.info, retry-after header: null)");
       await held.promise;
       return { ok: true, user: { real_name: user, profile: { image_72: images[Number(user)] } } };
     } }),
@@ -135,12 +135,16 @@ test("startup publishes membership before the held profile and keeps its timesta
   const membership = { version: 1, channel: "C123", memberIds: members, updatedAt: new Date(0).toISOString() };
   assert.deepEqual([read(), calls], [membership, 8]);
   now = 1000;
+  members[498] = "new-member";
+  await tick();
+  membership.updatedAt = new Date(now).toISOString();
+  assert.deepEqual([read(), calls], [membership, 8]);
   held.resolve();
   await turn();
   const { profiles, ...enrichedMembership } = read();
-  assert.deepEqual([enrichedMembership, calls, Object.keys(profiles).sort()], [membership, 500, [...members, "former"].sort()]);
+  assert.deepEqual([enrichedMembership, calls, Object.keys(profiles).sort()], [membership, 500, [...members.slice(0, 498), "former"].sort()]);
   assert.deepEqual(images.map((_, index) => profiles[index]), images.map((_, index) =>
     ({ name: String(index), image: index === 0 ? "https://secure.gravatar.com/photo" : null })));
-  limited = true; now += 3_600_000; await tick();
+  limited = true; now += 3_600_000; await tick(); await turn();
   assert.deepEqual([calls, read().profiles], [508, profiles]);
 });
