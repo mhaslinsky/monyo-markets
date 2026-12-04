@@ -306,10 +306,12 @@ function ticker(entries: LobbyMarket[]) {
   }));
   return html`<div class="ticker" aria-label="Current odds">
     <span class="ticker-label"><span class="dot"></span>Odds</span>
-    <div class="ticker-viewport" tabindex="0"><div class="ticker-track">
-      ${entries.length ? items
-        : html`<span class="tk">No markets</span>`}
-    </div></div>
+    <div class="ticker-viewport" tabindex="0">
+      ${entries.length ? html`<div class="ticker-track">
+        <span class="ticker-items">${items}</span>
+        <span aria-hidden="true" class="ticker-dup">${items}</span>
+      </div>` : html`<span class="tk">No markets</span>`}
+    </div>
   </div>`;
 }
 

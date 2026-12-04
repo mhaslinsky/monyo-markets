@@ -98,11 +98,28 @@ button{font:inherit}
   clip-path:polygon(0 0,100% 0,calc(100% - 10px) 100%,0 100%)
 }
 .ticker-viewport{
-  flex:1; min-width:0; overflow-x:auto; scrollbar-width:none;
+  flex:1; min-width:0; overflow:hidden; scrollbar-width:none;
   -webkit-mask-image:linear-gradient(90deg,transparent,#000 18px,#000 calc(100% - 28px),transparent);
   mask-image:linear-gradient(90deg,transparent,#000 18px,#000 calc(100% - 28px),transparent)
 }
-.ticker-track{display:inline-flex;white-space:nowrap}
+.ticker-track{
+  display:inline-flex;
+  width:max-content;
+  min-width:200%;
+  white-space:nowrap;
+  animation:tick 60s linear infinite
+}
+.ticker-items,.ticker-dup{
+  display:inline-flex;
+  flex:1 0 auto
+}
+.ticker-viewport:hover .ticker-track,
+.ticker-viewport:focus .ticker-track{
+  animation-play-state:paused
+}
+@keyframes tick{
+  to{transform:translateX(-50%)}
+}
 .tk{display:inline-flex;align-items:center;gap:8px;padding:0 20px 0 14px;border-right:1px solid rgba(255,255,255,.1)}
 .tk-q{color:#b9c4d6;font-weight:700}
 .tk-price{font-family:var(--mono);font-weight:800}
@@ -403,6 +420,12 @@ button{font:inherit}
 
 @media (prefers-reduced-motion:reduce){
   .dot::after{animation:none}
+  .ticker-viewport{overflow-x:auto}
+  .ticker-track{
+    min-width:0;
+    animation:none
+  }
+  .ticker-dup{display:none}
 }
 
 .pf-layout{display:grid;gap:18px}

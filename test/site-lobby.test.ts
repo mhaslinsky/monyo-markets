@@ -23,6 +23,21 @@ function render(entries: Market[], profiles: ReadonlyMap<string, { name: string;
     "U02", profiles, now, workspaceUrl);
 }
 
+test("ticker shows each question once plus an aria-hidden copy", () => {
+  const [original, copy] = render([market("First market?"), market("Second market?")])
+    .split('<span aria-hidden="true" class="ticker-dup">');
+  const questions = [...original.matchAll(/class="tk-q">([^<]+)/g)].map((match) => match[1]);
+  assert.deepEqual(questions.sort(), ["First market?", "Second market?"]);
+  assert.ok(copy, "ticker should include an aria-hidden copy");
+  assert.deepEqual([...copy.matchAll(/class="tk-q">([^<]+)/g)].map((match) => match[1]).sort(), questions);
+});
+
+test("empty ticker shows one placeholder and no copy", () => {
+  const body = render([]);
+  assert.equal(body.match(/<span class="tk">No markets<\/span>/g)?.length, 1);
+  assert.doesNotMatch(body, /aria-hidden="true" class="ticker-dup"/);
+});
+
 test("lobby status follows close time and settlement", () => {
   const body = render([
     market("live"), market("soon", { closeAt: hours(71), createdAt: hours(-47) }),
