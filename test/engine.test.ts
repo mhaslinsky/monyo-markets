@@ -738,5 +738,7 @@ test("invalid stored market and interaction art is discarded on load", (context)
   state.interactions.read.result.art = { invalid: true };
   const parsed = parseState(Buffer.from(JSON.stringify(state)));
   assert.equal(Object.hasOwn(parsed.markets[id], "art"), false);
-  assert.equal(Object.hasOwn(parsed.interactions.read.result, "art"), false);
+  const savedResult = parsed.interactions.read.result;
+  assert.ok(typeof savedResult === "object" && savedResult !== null);
+  assert.equal(Object.hasOwn(savedResult, "art"), false);
 });
