@@ -3,11 +3,11 @@ import test from "node:test";
 import { STYLESHEET } from "../src/site-lobby-style.ts";
 
 test("reduced motion disables every results animation, including the existing fall", async () => {
-  assert.ok(STYLESHEET.includes("results-stamp-slam"), "Results motion stylesheet is missing");
   const { RESULTS_MOTION_STYLES } = await import("../src/site-results-motion-style.ts");
-  assert.ok(STYLESHEET.includes(RESULTS_MOTION_STYLES));
-  const [motion, reduced] = RESULTS_MOTION_STYLES.split("@media (prefers-reduced-motion:reduce){");
-  assert.ok(reduced, "Reduced motion rules are missing");
+  assert.ok(STYLESHEET.includes(RESULTS_MOTION_STYLES), "Results motion stylesheet is missing");
+  const css = RESULTS_MOTION_STYLES.replace(/\/\*[\s\S]*?\*\//g, " ");
+  const [motion, reduced] = css.split(/^[ \t]*@media \(prefers-reduced-motion: ?reduce\)[ \t]*\{/m);
+  assert.ok(reduced, "Expected a media block guarded only by prefers-reduced-motion: reduce");
   const [disabledSelectors, reset] = reduced.trim().split("{");
   assert.equal(reset.split("}")[0].trim(), "animation:none");
   const animations = motion.split("}").flatMap((rule: string) => {
