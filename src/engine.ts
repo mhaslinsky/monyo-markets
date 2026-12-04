@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { activeTheme, isThemeOverride, themeOptions } from "./site-themes.ts";
 import { assertChoiceLimit, buyFill, choiceBuyFill, choiceSellProceeds, opposite, sellProceeds } from "./pricing.ts";
 import type { Shares, Side } from "./pricing.ts";
-import { appendTrade, getEntry, isAdminIds, isChoiceList, isExcludedIds, putEntry } from "./state.ts";
+import { appendTrade, getEntry, isAdminIds, isChoiceList, isExcludedIds, isKnownInteractionAction, putEntry } from "./state.ts";
 import type {
   JobDeclaration, Market, MarketView,
   Player, Position, Quote, Results, State,
@@ -446,6 +446,7 @@ export function openEngine(options: EngineOptions) {
         text(interactionId, "Interaction ID");
         const prior = getEntry(current.interactions, interactionId);
         if (prior) {
+          if (!isKnownInteractionAction(prior.action)) throw new Error("That request was already handled.");
           if (prior.actorId !== actorId || prior.action !== actionKind) throw new Error("Interaction ID already used");
           return structuredClone(prior.result) as Results[TAction["kind"]];
         }

@@ -548,11 +548,26 @@ test("nested state corruption refuses startup before overwriting the backup", (c
   }
 });
 
-test("future interaction kinds are dropped with one warning", (context) => {
+test("an unrecognized create interaction still blocks replay", (context) => {
+  const game = setup(context);
+  const action = { kind: "create", question: "Will it rain?", criteria: "Weather report",
+    closeAt: start + day, jobDeclaration: "not-about-a-job" } as const;
+  game.act("OWNER", action, "create-id");
+  const saved = readFileSync(game.path, "utf8").replace('"action":"create"', '"action":"creat"');
+  writeFileSync(game.path, saved);
+  game.restart();
+  assert.throws(() => game.act("OWNER", action, "create-id"), { message: "That request was already handled." });
+  assert.equal(readFileSync(game.path, "utf8"), saved);
+});
+
+test("unknown interactions survive a later save byte for byte", (context) => {
+  const game = setup(context);
   const warn = context.mock.method(console, "warn", () => {});
-  const known = { actorId: "ALICE", action: "markets", result: [] };
-  const interactions = { known, first: { ...known, action: "future" }, second: { ...known, action: "constructor" } };
-  assert.deepEqual(parseState(Buffer.from(JSON.stringify({ ...emptyState(), interactions }))).interactions, { known });
+  const interactions = { future: { actorId: "ALICE", action: "constructor", result: { nested: [null, 42] }, version: 2 } };
+  writeFileSync(game.path, JSON.stringify({ ...emptyState(), interactions }));
+  game.restart();
+  game.create();
+  assert.ok(readFileSync(game.path, "utf8").includes(`"interactions":${JSON.stringify(interactions)}`));
   assert.equal(warn.mock.callCount(), 1);
 });
 

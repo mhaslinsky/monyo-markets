@@ -91,7 +91,7 @@ export type State = {
   players: Record<string, Player>;
   markets: Record<string, Market>;
   quotes: Record<string, { quote: Quote; shareGap: number | number[] }>;
-  interactions: Record<string, { actorId: string; action: InteractionAction; result: Results[InteractionAction] }>;
+  interactions: Record<string, { action: string; actorId?: unknown; result?: unknown }>;
   trades: TradeRecord[];
   themeOverride?: string;
 };
@@ -271,21 +271,23 @@ const resultValidators = {
   setTheme: (value) => value === null,
 } satisfies Record<InteractionAction, Validator>;
 
+export function isKnownInteractionAction(action: string): action is InteractionAction {
+  return Object.hasOwn(resultValidators, action);
+}
+
 function validateInteractions(entries: unknown): void {
   const invalid = "Invalid state field: interactions";
   if (!isRecord(entries)) throw new Error(invalid);
-  let dropped = 0;
-  for (const [id, entry] of Object.entries(entries)) {
-    if (!isRecord(entry) || !isText(entry.actorId) || !isText(entry.action)) throw new Error(invalid);
-    const validate = getEntry<Validator>(resultValidators, entry.action);
-    if (validate === undefined) {
-      delete entries[id];
-      dropped++;
-    } else if (!validate(entry.result)) {
+  let unknown = 0;
+  for (const entry of Object.values(entries)) {
+    if (!isRecord(entry) || !isText(entry.action)) throw new Error(invalid);
+    if (!isKnownInteractionAction(entry.action)) {
+      unknown++;
+    } else if (!isText(entry.actorId) || !resultValidators[entry.action](entry.result)) {
       throw new Error(invalid);
     }
   }
-  if (dropped > 0) console.warn(`Dropped ${dropped} interaction entries with unknown actions`);
+  if (unknown > 0) console.warn(`Retained ${unknown} interaction entries with unknown actions`);
 }
 
 function isTrade(value: unknown): boolean {
