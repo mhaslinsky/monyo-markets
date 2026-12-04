@@ -241,7 +241,6 @@ ${accentRules(definitions, "light")}
 @media (prefers-color-scheme:dark){
 ${accentRules(definitions, "dark")}
 }
-.theme-banner{padding:8px 12px;margin-bottom:12px;border-radius:10px;background:var(--gold-tint);color:var(--gold);border:1px solid var(--gold-line);font-weight:800}
 @media (width < 960px){
   .p-market .bigodds{background:${pageBackground("--base-glow-1", "--base-glow-2")};background-attachment:fixed}
 }

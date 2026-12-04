@@ -3,7 +3,6 @@ import { createHash } from "node:crypto";
 import test from "node:test";
 import { gzipSync } from "node:zlib";
 import { document, html } from "../src/site-html.ts";
-import { renderLobby } from "../src/site-lobby.ts";
 import { emptyState, parseState } from "../src/state.ts";
 import { STYLESHEET } from "../src/site-lobby-style.ts";
 import { SNOW_TILE_HEIGHT_VH, THEME_STYLES, themeStyles } from "../src/site-theme-style.ts";
@@ -113,13 +112,6 @@ test("Eastern daylight time, year wrap, and holiday priority use the same picker
   assert.deepEqual(["2026-07-01T03:59:59Z", "2026-07-01T04:00:00Z", "2026-12-04T12:00:00Z",
     "2027-01-01T12:00:00Z", "2027-02-02T05:00:00Z"].map(pick),
     [undefined, "summer", "christmas", "winter", undefined]);
-});
-
-test("the lobby escapes angle brackets and quotes in a theme banner", async () => {
-  const { themes } = await import("../src/site-themes.ts");
-  const body = renderLobby(emptyState(), "U123", new Map(), 0, "", undefined,
-    { ...themes[0], banner: '<snow "here">' });
-  assert.match(body, /<div class="theme-banner">&lt;snow &quot;here&quot;&gt;<\/div>/);
 });
 
 test("lobby odds backdrops use base closing-soon colors", () => {

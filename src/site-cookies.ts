@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
-function cookie(name: string, value: string, seconds: number) {
+export function cookie(name: string, value: string, seconds: number) {
   return `${name}=${value}; Max-Age=${seconds}; Path=/; Secure; HttpOnly; SameSite=Lax`;
 }
 

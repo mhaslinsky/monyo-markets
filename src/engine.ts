@@ -1,11 +1,14 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { appendAudit, AUDIT_REASON_LIMIT, auditMarketFields, summarizePayout } from "./admin-audit.ts";
 import type { AuditEntry, AuditSource } from "./admin-audit.ts";
 import { activeTheme, isThemeOverride, themeOptions } from "./site-themes.ts";
 import { assertChoiceLimit, buyFill, choiceBuyFill, choiceSellProceeds, opposite, sellProceeds } from "./pricing.ts";
 import type { Shares, Side } from "./pricing.ts";
-import { appendTrade, getEntry, isAdminId, isAdminIds, isChoiceList, isExcludedIds, isKnownInteractionAction, putEntry } from "./state.ts";
+import {
+  ANNOUNCEMENT_TEXT_LIMIT, appendTrade, getEntry, isAdminId, isAdminIds, isAnnouncementText, isChoiceList,
+  isExcludedIds, isKnownInteractionAction, putEntry,
+} from "./state.ts";
 import type {
   JobDeclaration, Market, MarketView,
   Player, Position, Quote, Results, State,
@@ -63,6 +66,7 @@ export type Action =
   | ({ kind: "quote" } & Trade)
   | { kind: "confirm"; quoteId: string }
   | { kind: "setTheme"; selection: string }
+  | { kind: "setAnnouncement"; text: string | null }
   | { kind: "bankrupt" | "balance" | "positions" | "markets" | "leaderboard" }
   | AdminAction;
 
@@ -534,7 +538,22 @@ function applyAdminAction(
   return state.admins;
 }
 
-function applyAction(context: ActionContext, action: Exclude<Action, AdminAction | { kind: "setTheme" }>): Results[keyof Results] {
+function changeAnnouncement(state: State, actorId: string, value: string | null, setAt: string, requestId?: string) {
+  const next = typeof value === "string" ? value.trim() : value;
+  if (next !== null && !isAnnouncementText(next)) {
+    throw new Error(`Announcement must be 1 to ${ANNOUNCEMENT_TEXT_LIMIT} characters.`);
+  }
+  const before = state.announcement;
+  if (next === (before?.text ?? null)) throw new Error("Announcement is unchanged.");
+  if (next === null) delete state.announcement;
+  else state.announcement = { id: randomBytes(16).toString("hex"), text: next, setAt, setBy: actorId };
+  appendAudit(state, {
+    adminId: actorId, action: "setAnnouncement", subject: "lobby", source: "slack", at: setAt,
+    requestId: requestId === undefined ? undefined : text(requestId, "Request ID"),
+  }, { id: before?.id ?? null, text: before?.text ?? null }, { id: state.announcement?.id ?? null, text: next });
+}
+
+function applyAction(context: ActionContext, action: Exclude<Action, AdminAction | { kind: "setTheme" | "setAnnouncement" }>): Results[keyof Results] {
   const { state, player, actorId, now } = context;
   switch (action.kind) {
     case "create": return createMarket(context, action);
@@ -635,7 +654,8 @@ export function openEngine(options: EngineOptions) {
       const adminAction = actionKind === "adjustBalance" || actionKind === "setAdmin" || actionKind === "editMarket"
         || actionKind === "reopenMarket" || actionKind === "undoBankruptcy" || actionKind === "resetPlayer"
         || (actionKind === "close" && ("reason" in action || "source" in action));
-      const recordInteraction = !adminAction && actionKind !== "setArt" && actionKind !== "setTheme" && interactionId !== undefined;
+      const recordInteraction = !adminAction && actionKind !== "setArt" && actionKind !== "setTheme"
+        && actionKind !== "setAnnouncement" && interactionId !== undefined;
       if (actionKind === "setTheme" && !adminIds().includes(actorId)) {
         throw new Error("Only an admin can change the theme.");
       }
@@ -650,7 +670,7 @@ export function openEngine(options: EngineOptions) {
       }
 
       const now = options.now();
-      instant(now);
+      const at = instant(now);
       const state = structuredClone(current);
       let changed = false;
       let result: Results[keyof Results];
@@ -658,6 +678,10 @@ export function openEngine(options: EngineOptions) {
         if (action.selection === "auto") delete state.themeOverride;
         else if (isThemeOverride(action.selection)) state.themeOverride = action.selection;
         else throw new Error(`Unknown theme.\n${themeOptions}`);
+        result = null;
+      } else if (action.kind === "setAnnouncement") {
+        if (!adminIds().includes(actorId)) throw new Error("Only an admin can change the announcement.");
+        changeAnnouncement(state, actorId, action.text, at, interactionId);
         result = null;
       } else if (adminAction) {
         result = applyAdminAction(state, action, actorId, now, interactionId, options.isActiveMember, config);

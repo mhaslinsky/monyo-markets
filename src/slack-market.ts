@@ -155,6 +155,17 @@ export function marketHandlers({
     try {
       const subcommand = input.text.trim();
       const reply = (content: Reply) => respond({ response_type: "ephemeral", ...content });
+      const announcementCommand = /^announcement(?:\s+(\S+)(?:\s+([\s\S]+))?)?$/.exec(subcommand);
+      if (announcementCommand) {
+        const [, operation, content] = announcementCommand;
+        if ((operation === "set" && content) || (operation === "clear" && !content)) {
+          engine.act(actorId, { kind: "setAnnouncement", text: content ?? null }, interactionId);
+          await reply({ text: operation === "set" ? "Announcement set." : "Announcement cleared." });
+        } else {
+          await reply({ text: "Usage: /market announcement set <text> or /market announcement clear." });
+        }
+        return;
+      }
       const themeCommand = /^theme(?:\s+([\s\S]+))?$/.exec(subcommand);
       if (themeCommand) {
         const selection = themeCommand[1]?.toLowerCase();
@@ -193,7 +204,7 @@ export function marketHandlers({
       const details = personal(actorId, subcommand);
       await respond({
         response_type: "ephemeral",
-        text: details === undefined ? "/market create | list | balance | positions | leaderboard | bankrupt | theme" : `${details}\n${creditsLine}`,
+        text: details === undefined ? "/market create | list | balance | positions | leaderboard | bankrupt | theme | announcement" : `${details}\n${creditsLine}`,
       });
     } catch (error) {
       await respond({ response_type: "ephemeral", text: escapeSlack(message(error)) });

@@ -11,7 +11,6 @@ export type SiteTheme = {
   light: Readonly<Record<string, string>>;
   dark: Readonly<Record<string, string>>;
   decoration: "snow" | "light-snow" | "petals" | "sun-glare" | "leaves" | "fireworks" | "hearts" | null;
-  banner: string;
 };
 
 const hexColor = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
@@ -71,7 +70,6 @@ const christmas = {
     "--glow-2": "rgba(36,157,99,.21)",
   },
   decoration: "snow",
-  banner: "Have a merry Christmas!",
 } satisfies SiteTheme;
 
 const seasons = [
@@ -91,7 +89,6 @@ const seasons = [
       "--glow-1": "rgba(65,135,206,.26)", "--glow-2": "rgba(65,173,215,.18)",
     },
     decoration: "light-snow",
-    banner: "Winter has arrived.",
   },
   {
     name: "spring",
@@ -109,7 +106,6 @@ const seasons = [
       "--glow-1": "rgba(103,186,66,.24)", "--glow-2": "rgba(218,86,151,.22)",
     },
     decoration: "petals",
-    banner: "Spring is in bloom.",
   },
   {
     name: "summer",
@@ -127,7 +123,6 @@ const seasons = [
       "--glow-1": "rgba(231,163,36,.24)", "--glow-2": "rgba(25,173,164,.21)",
     },
     decoration: "sun-glare",
-    banner: "Summer is here.",
   },
   {
     name: "fall",
@@ -145,7 +140,6 @@ const seasons = [
       "--glow-1": "rgba(232,116,37,.25)", "--glow-2": "rgba(200,64,54,.22)",
     },
     decoration: "leaves",
-    banner: "The leaves are turning.",
   },
 ] satisfies SiteTheme[];
 
@@ -171,7 +165,6 @@ const holidays = [{
     "--soon": "#d1dceb",
   },
   decoration: "fireworks",
-  banner: "Happy New Year!",
 }, {
   name: "valentines",
   kind: "holiday",
@@ -194,7 +187,6 @@ const holidays = [{
     "--soon": "#ffacb7",
   },
   decoration: "hearts",
-  banner: "Happy Valentine's Day!",
 }] satisfies SiteTheme[];
 
 export const themes = defineThemes([christmas, ...holidays, ...seasons]);
