@@ -2,12 +2,20 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { document, html } from "../src/site-html.ts";
 import { renderLobby } from "../src/site-lobby.ts";
-import { emptyState } from "../src/state.ts";
+import { emptyState, parseState } from "../src/state.ts";
 import { STYLESHEET } from "../src/site-lobby-style.ts";
 import { THEME_STYLES } from "../src/site-theme-style.ts";
 
 const activeAt = async (date: string, override?: string) =>
   (await import("../src/site-themes.ts")).activeTheme(Date.parse(date), override)?.name;
+
+test("old state and invalid theme settings load as calendar mode", (context) => {
+  const warn = context.mock.method(console, "warn", () => {});
+  for (const state of [emptyState(), { ...emptyState(), themeOverride: "missing" }]) {
+    assert.deepEqual(parseState(Buffer.from(JSON.stringify(state))), emptyState());
+  }
+  assert.equal(warn.mock.callCount(), 1);
+});
 
 test("Christmas covers December 1 through 26 in Eastern time", async () => {
   assert.equal(await activeAt("2026-12-01T04:59:59Z"), "fall");

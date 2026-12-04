@@ -1,5 +1,6 @@
 import { isMarketArt } from "./market-art.ts";
 import type { MarketArt } from "./market-art.ts";
+import { isThemeOverride } from "./site-themes.ts";
 
 export const schemaVersion = 1;
 
@@ -79,6 +80,7 @@ export type Results = {
   market: MarketView;
   markets: MarketView[];
   leaderboard: LeaderboardRow[];
+  setTheme: null;
 };
 
 type InteractionAction = Exclude<keyof Results, "setArt">;
@@ -91,6 +93,7 @@ export type State = {
   quotes: Record<string, { quote: Quote; shareGap: number | number[] }>;
   interactions: Record<string, { actorId: string; action: InteractionAction; result: Results[InteractionAction] }>;
   trades: TradeRecord[];
+  themeOverride?: string;
 };
 
 export function emptyState(): State {
@@ -265,6 +268,7 @@ const resultValidators = {
   markets: (value) => Array.isArray(value) && value.every(isMarketView),
   positions: (value) => Array.isArray(value) && value.every(isPositionView),
   leaderboard: (value) => Array.isArray(value) && value.every(isLeaderboardRow),
+  setTheme: (value) => value === null,
 } satisfies Record<InteractionAction, Validator>;
 
 function isInteraction(value: unknown): boolean {
@@ -290,7 +294,7 @@ const stateValidators = {
   markets: isMarket,
   quotes: isPendingQuote,
   interactions: isInteraction,
-} satisfies Record<Exclude<keyof State, "schemaVersion" | "trades" | "admins">, (value: unknown, players: unknown) => boolean>;
+} satisfies Record<Exclude<keyof State, "schemaVersion" | "trades" | "admins" | "themeOverride">, (value: unknown, players: unknown) => boolean>;
 
 export function parseState(bytes: Buffer): State {
   const state: unknown = JSON.parse(bytes.toString("utf8"));
@@ -309,6 +313,10 @@ export function parseState(bytes: Buffer): State {
   if (!Object.hasOwn(state, "trades")) state.trades = [];
   if (!Array.isArray(state.trades) || !state.trades.every(isTrade)) {
     throw new Error("Invalid state field: trades");
+  }
+  if (Object.hasOwn(state, "themeOverride") && !isThemeOverride(state.themeOverride)) {
+    console.warn("Ignoring invalid state field: themeOverride");
+    delete state.themeOverride;
   }
   return state as State;
 }

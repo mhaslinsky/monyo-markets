@@ -6,6 +6,7 @@ import type { IncomingHttpHeaders } from "node:http";
 import test from "node:test";
 import type { TestContext } from "node:test";
 import { createContext, runInContext } from "node:vm";
+import { openEngine } from "../src/engine.ts";
 import { createSiteHandler, siteConfig } from "../src/site.ts";
 import { SESSION_COOKIE, STATE_COOKIE } from "../src/site-auth.ts";
 import { signedCookies } from "../src/site-cookies.ts";
@@ -72,6 +73,22 @@ function fixture(context: TestContext, fetchToken?: typeof fetch) {
   }
   return { request, start, signIn, time, claims, exchanges, logs, warnings, directory, directoryPath, statePath, config };
 }
+
+test("the next lobby request follows the admin's theme setting", async (context) => {
+  const site = fixture(context);
+  const engine = openEngine({ dataDir: site.config.dataDir, now: () => site.time.now, adminIds: ["U123"] });
+  context.after(() => engine[Symbol.dispose]());
+  const headers = { cookie: await site.signIn() };
+  engine.act("U123", { kind: "setTheme", selection: "off" });
+  assert.doesNotMatch((await site.request("/", headers)).body, /data-theme=/);
+  engine.act("U123", { kind: "setTheme", selection: "auto" });
+  assert.match((await site.request("/", headers)).body, /data-theme="christmas"/);
+  site.time.now = Date.parse("2026-07-04T16:00:00Z");
+  site.directory();
+  headers.cookie = await site.signIn();
+  engine.act("U123", { kind: "setTheme", selection: "christmas" });
+  assert.match((await site.request("/", headers)).body, /data-theme="christmas"/);
+});
 
 test("a channel member can open a market and receives 404 for an unknown ID", async (context) => {
   const site = fixture(context);

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { activeTheme, isThemeOverride, themeNames } from "./site-themes.ts";
 import { assertChoiceLimit, buyFill, choiceBuyFill, choiceSellProceeds, opposite, sellProceeds } from "./pricing.ts";
 import type { Shares, Side } from "./pricing.ts";
 import { appendTrade, getEntry, isAdminIds, isChoiceList, isExcludedIds, putEntry } from "./state.ts";
@@ -45,6 +46,7 @@ export type Action =
   | { kind: "exclude"; marketId: string; excludedIds: string[] }
   | ({ kind: "quote" } & Trade)
   | { kind: "confirm"; quoteId: string }
+  | { kind: "setTheme"; selection: string }
   | { kind: "bankrupt" | "balance" | "positions" | "markets" | "leaderboard" };
 
 export const DEFAULT_BANKRUPTCY_THRESHOLD = 50;
@@ -347,7 +349,7 @@ function bankrupt(context: ActionContext): Player {
   return player;
 }
 
-function applyAction(context: ActionContext, action: Action): Results[keyof Results] {
+function applyAction(context: ActionContext, action: Exclude<Action, { kind: "setTheme" }>): Results[keyof Results] {
   const { state, player, actorId, now } = context;
   switch (action.kind) {
     case "create": return createMarket(context, action);
@@ -425,11 +427,21 @@ export function openEngine(options: EngineOptions) {
       instant(now);
       return structuredClone(view(findMarket(current, marketId), now));
     },
+    themeStatus(): { name: string | undefined; source: "calendar" | "override" } {
+      store.assertAvailable();
+      return {
+        name: activeTheme(options.now(), current.themeOverride)?.name,
+        source: current.themeOverride === undefined ? "calendar" : "override",
+      };
+    },
     act<TAction extends Action>(actorId: string, action: TAction, interactionId?: string): Results[TAction["kind"]] {
       store.assertAvailable();
       text(actorId, "Acting user ID");
       const actionKind = action.kind;
       const recordInteraction = actionKind !== "setArt" && interactionId !== undefined;
+      if (actionKind === "setTheme" && !adminIds().includes(actorId)) {
+        throw new Error("Only an admin can change the theme.");
+      }
       if (recordInteraction) {
         text(interactionId, "Interaction ID");
         const prior = getEntry(current.interactions, interactionId);
@@ -442,8 +454,17 @@ export function openEngine(options: EngineOptions) {
       const now = options.now();
       instant(now);
       const state = structuredClone(current);
-      const { player, changed } = preparePlayer(state, actorId, now, config);
-      const result = applyAction({ state, config, actorId, isAdmin: adminIds().includes(actorId), player, now }, action);
+      let changed = false;
+      let result: Results[keyof Results] = null;
+      if (action.kind === "setTheme") {
+        if (action.selection === "auto") delete state.themeOverride;
+        else if (isThemeOverride(action.selection)) state.themeOverride = action.selection;
+        else throw new Error(`Unknown theme.\nThemes: ${themeNames}`);
+      } else {
+        const prepared = preparePlayer(state, actorId, now, config);
+        changed = prepared.changed;
+        result = applyAction({ state, config, actorId, isAdmin: adminIds().includes(actorId), player: prepared.player, now }, action);
+      }
       if (recordInteraction) {
         putEntry(state.interactions, interactionId, { actorId, action: actionKind, result: structuredClone(result) });
       }

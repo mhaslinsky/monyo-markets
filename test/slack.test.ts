@@ -74,6 +74,29 @@ function fixture(context: TestContext, members: webApi.WebClient["conversations"
   return { ack, create, quote, confirmValue, press, command, posts, replies, views, errors, handlers, submission, engine, options, logs, failures, advance: (ms: number) => { clock += ms; } };
 }
 
+test("theme status is ephemeral and only admins can change it", async (context) => {
+  const { command, engine, options, replies } = fixture(context);
+  const path = join(options.dataDir, "state.json");
+  await command("theme");
+  assert.match(replies.at(-1)?.text ?? "", /christmas.*calendar/);
+  assert.equal(replies.at(-1)?.response_type, "ephemeral");
+  await command("theme off", "UADMIN");
+  assert.match(replies.at(-1)?.text ?? "", /off.*override/);
+  const saved = readFileSync(path, "utf8");
+  await command("theme auto", "USTRANGER");
+  assert.equal(replies.at(-1)?.text, "Only an admin can change the theme.");
+  await command("theme missing", "UADMIN");
+  assert.match(replies.at(-1)?.text ?? "", /Unknown theme.*\n.*christmas/);
+  assert.equal(readFileSync(path, "utf8"), saved);
+  await command("theme auto", "UADMIN");
+  assert.match(replies.at(-1)?.text ?? "", /christmas.*calendar/);
+  await command("theme christmas", "UADMIN");
+  engine[Symbol.dispose]();
+  const reopened = openEngine(options);
+  context.after(() => reopened[Symbol.dispose]());
+  assert.deepEqual(reopened.themeStatus(), { name: "christmas", source: "override" });
+});
+
 test("create opens a modal with the market fields", async (context) => {
   const { command, views } = fixture(context);
   await command("create");

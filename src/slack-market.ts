@@ -2,6 +2,7 @@ import type { AckFn, types, ViewErrorsResponseAction, ViewOutput, webApi } from 
 import type { Action, JobDeclaration, MarketView, openEngine } from "./engine.ts";
 import { assertCanEditExclusions } from "./engine.ts";
 import { channelMembership } from "./membership.ts";
+import { themeNames } from "./site-themes.ts";
 import { createModal, creditsLine, escapeSlack, excludeModal, marketList, marketPost, quoteMessage, resolveModal, tradeModal } from "./slack-views.ts";
 import type { BalanceView } from "./state.ts";
 
@@ -12,7 +13,7 @@ type Client = {
 };
 
 type Options = {
-  engine: Pick<ReturnType<typeof openEngine>, "act" | "readMarket" | "adminIds">;
+  engine: Pick<ReturnType<typeof openEngine>, "act" | "readMarket" | "adminIds" | "themeStatus">;
   client: Client;
   marketChannel: string;
   membershipClient: Parameters<typeof channelMembership>[0]["conversations"];
@@ -149,6 +150,20 @@ export function marketHandlers({ engine, client, marketChannel, membershipClient
     try {
       const subcommand = input.text.trim();
       const reply = (content: Reply) => respond({ response_type: "ephemeral", ...content });
+      const themeCommand = /^theme(?:\s+([\s\S]+))?$/.exec(subcommand);
+      if (themeCommand) {
+        const selection = themeCommand[1]?.toLowerCase();
+        if (selection !== undefined) {
+          if (!isAdmin(actorId)) {
+            await reply({ text: "Only an admin can change the theme." });
+            return;
+          }
+          engine.act(actorId, { kind: "setTheme", selection }, interactionId);
+        }
+        const { name, source } = engine.themeStatus();
+        await reply({ text: `Theme: ${name ?? "off"} (${source})\nThemes: ${themeNames}` });
+        return;
+      }
       if (!await admitted(actorId, reply, subcommand === "create")) return;
       if (subcommand === "create") {
         await client.views.open({ trigger_id: interactionId, view: createModal(channel) });
@@ -173,7 +188,7 @@ export function marketHandlers({ engine, client, marketChannel, membershipClient
       const details = personal(actorId, subcommand);
       await respond({
         response_type: "ephemeral",
-        text: details === undefined ? "/market create | list | balance | positions | leaderboard | bankrupt" : `${details}\n${creditsLine}`,
+        text: details === undefined ? "/market create | list | balance | positions | leaderboard | bankrupt | theme" : `${details}\n${creditsLine}`,
       });
     } catch (error) {
       await respond({ response_type: "ephemeral", text: escapeSlack(message(error)) });
