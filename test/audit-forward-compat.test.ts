@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { openEngine } from "../src/engine.ts";
-import { emptyState, parseState } from "../src/state.ts";
+import { emptyState, isKnownAuditEntry, parseState } from "../src/state.ts";
 
 const entry = {
   adminId: "UADMIN", action: "futureAction", subject: "UTARGET", at: new Date(0).toISOString(),
@@ -26,7 +26,12 @@ test("unrecognized audit entries survive an engine load and save intact", (conte
   try {
     assert.equal(engine.act("UTARGET", { kind: "balance" }).balance, 1000);
   } finally { engine[Symbol.dispose](); }
-  assert.equal(JSON.stringify(parseState(readFileSync(path)).auditLog?.[0]), JSON.stringify(entry));
+  const saved = parseState(readFileSync(path));
+  assert.equal(saved.revision, 1);
+  const retained = saved.auditLog?.[0];
+  assert.ok(retained);
+  assert.equal(isKnownAuditEntry(retained), false);
+  assert.equal(JSON.stringify(retained), JSON.stringify(entry));
 });
 
 test("unrecognized audit entries require valid common fields", () => {
@@ -42,5 +47,7 @@ test("known audit kinds keep strict validation and reject aliases", () => {
     assert.throws(() => parseState(stateWith({ ...common, action, reason: undefined })), /Invalid state field: auditLog/);
   }
   assert.throws(() => parseState(stateWith({ ...entry, action: "adjustBalance" })), /Invalid state field: auditLog/);
-  assert.equal(parseState(stateWith({ ...common, action: "adjustBalance" })).auditLog?.length, 1);
+  const known = parseState(stateWith({ ...common, action: "adjustBalance" })).auditLog?.[0];
+  assert.ok(known && isKnownAuditEntry(known));
+  assert.deepEqual(known.changes, common.changes);
 });

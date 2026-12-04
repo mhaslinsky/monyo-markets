@@ -90,11 +90,15 @@ export type Results = {
 
 type InteractionAction = Exclude<keyof Results, "setArt" | "setTheme" | "adjustBalance" | "setAdmin">;
 
+type UnrecognizedAuditEntry = Pick<AuditEntry, "adminId" | "subject" | "at" | "source" | "requestId" | "reason">
+  & { action: string };
+type AuditLogEntry = AuditEntry | UnrecognizedAuditEntry;
+
 export type State = {
   schemaVersion: typeof schemaVersion;
   admins?: string[];
   revision?: number;
-  auditLog?: AuditEntry[];
+  auditLog?: AuditLogEntry[];
   players: Record<string, Player>;
   markets: Record<string, Market>;
   quotes: Record<string, { quote: Quote; shareGap: number | number[] }>;
@@ -150,6 +154,10 @@ function isAuditValue(value: unknown): boolean {
 const adminAuditKinds = new Set(["adjustBalance", "setAdmin"]);
 const slackAuditKinds = new Set(["resolve", "void", "exclude"]);
 const reservedAuditKinds = new Set([...adminAuditKinds, ...slackAuditKinds].map((kind) => kind.toLowerCase()));
+
+export function isKnownAuditEntry(entry: AuditLogEntry): entry is AuditEntry {
+  return adminAuditKinds.has(entry.action) || slackAuditKinds.has(entry.action);
+}
 
 function isAuditEntry(value: unknown): boolean {
   if (!isRecord(value)) return false;
