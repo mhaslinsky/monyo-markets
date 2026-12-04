@@ -5,6 +5,7 @@ import { replaceFile } from "./storage.ts";
 
 const REFRESH_MS = 60_000;
 const DEADLINE_MS = 10_000;
+const PROFILE_BUDGET_MS = 8_000;
 const PROFILE_TTL_MS = 3_600_000;
 const PROFILE_LIMIT = 500;
 const PROFILE_CONCURRENCY = 8;
@@ -25,12 +26,20 @@ type DirectoryOptions = {
   schedule?: (tick: () => Promise<void>, interval: number) => () => void;
 };
 
+function isProfileImageHost(hostname: string): boolean {
+  if (hostname === "secure.gravatar.com") return true;
+  const suffix = ".slack-edge.com";
+  return hostname.endsWith(suffix) && hostname.slice(0, -suffix.length).split(".").every(Boolean);
+}
+
 function profileImage(value: unknown): string | null {
   if (typeof value !== "string") return null;
-  const url = URL.parse(value);
-  if (url?.protocol === "https:" &&
-      (url.hostname.endsWith(".slack-edge.com") || url.hostname === "secure.gravatar.com")) {
-    return value;
+  const input = value.trim();
+  if (!/^https:\/\/[^:/?#@\\\s]+(?:[/?#]|$)/i.test(input)) return null;
+  const url = URL.parse(input);
+  if (url?.protocol === "https:" && !url.username && !url.password && !url.port &&
+      isProfileImageHost(url.hostname)) {
+    return url.href;
   }
   return null;
 }
@@ -38,7 +47,7 @@ function profileImage(value: unknown): string | null {
 function readProfile(result: Awaited<ReturnType<DirectoryClient["info"]>>): Profile | undefined {
   if (!result.ok || !result.user) return;
   const { profile, name } = result.user;
-  for (const candidate of [profile?.display_name, profile?.real_name, name]) {
+  for (const candidate of [profile?.display_name, profile?.real_name, result.user.real_name, name]) {
     if (typeof candidate !== "string") continue;
     const trimmed = candidate.trim();
     if (trimmed) {
@@ -46,6 +55,39 @@ function readProfile(result: Awaited<ReturnType<DirectoryClient["info"]>>): Prof
       return { name: displayName, image: profileImage(profile?.image_72) };
     }
   }
+}
+
+function isRateLimited(error: unknown): boolean {
+  return error instanceof webApi.WebAPIRateLimitedError ||
+    (error instanceof webApi.WebAPIHTTPError && error.statusCode === 429) ||
+    (error instanceof webApi.WebAPIPlatformError &&
+      (("status" in error.data && error.data.status === 429) ||
+        ["429", "ratelimited", "rate_limited"].includes(error.data.error)));
+}
+
+async function readMembers(
+  slack: DirectoryClient, channel: string, signal: AbortSignal, deadline: number, monotonicNow: () => number,
+) {
+  const memberIds = new Set<string>();
+  const cursors = new Set<string>();
+  let cursor: string | undefined;
+  do {
+    const page = await slack.members({ channel, cursor, limit: 1000 });
+    signal.throwIfAborted();
+    if (monotonicNow() >= deadline) throw new Error("Slack directory deadline exceeded");
+    if (!page.ok || !Array.isArray(page.members) ||
+        !page.members.every((member) => typeof member === "string" && member.length > 0)) {
+      throw new Error("Slack did not return channel members");
+    }
+    for (const member of page.members) memberIds.add(member);
+    const nextCursor: unknown = page.response_metadata?.next_cursor;
+    if (nextCursor !== undefined) {
+      if (typeof nextCursor !== "string" || cursors.has(nextCursor)) throw new Error("Invalid Slack directory cursor");
+      cursors.add(nextCursor);
+    }
+    cursor = nextCursor;
+  } while (cursor);
+  return memberIds;
 }
 
 function scheduleInterval(tick: () => Promise<void>, interval: number) {
@@ -63,24 +105,33 @@ export function publishDirectory({
   let nextScopeLog = -Infinity;
   let refreshing = false;
 
-  async function loadProfiles(slack: DirectoryClient, ids: string[], signal: AbortSignal) {
-    const profiles = new Map<string, Profile>();
+  function cachedProfiles(ids: string[]) {
+    const profiles: [string, Profile][] = [];
+    for (const userId of ids) {
+      const cached = cache.get(userId);
+      if (cached) profiles.push([userId, cached.profile]);
+    }
+    return profiles.length ? Object.fromEntries(profiles) : undefined;
+  }
+
+  async function loadProfiles(ids: string[]) {
+    const signal = AbortSignal.any([shutdown.signal, AbortSignal.timeout(PROFILE_BUDGET_MS)]);
+    const slack = client(signal);
     const pending = ids.values();
     let missingScope = false;
+    let rateLimited = false;
 
     async function worker() {
-      while (!missingScope) {
+      while (!missingScope && !rateLimited && !signal.aborted) {
         const next = pending.next();
         if (next.done) return;
         const userId = next.value;
         const cached = cache.get(userId);
-        let profile = cached?.profile;
-        if (!signal.aborted && (!cached || monotonicNow() >= cached.expiresAt)) {
+        if (!cached || monotonicNow() >= cached.expiresAt) {
           try {
             const found = readProfile(await slack.info({ user: userId }));
             if (found && !signal.aborted) {
-              profile = found;
-              cache.set(userId, { profile, expiresAt: monotonicNow() + PROFILE_TTL_MS });
+              cache.set(userId, { profile: found, expiresAt: monotonicNow() + PROFILE_TTL_MS });
             }
           } catch (error) {
             if (error instanceof webApi.WebAPIPlatformError && error.data.error === "missing_scope") {
@@ -91,54 +142,46 @@ export function publishDirectory({
                 log("Slack users.info missing_scope", error);
               }
             }
+            if (isRateLimited(error)) rateLimited = true;
           }
         }
-        if (profile) profiles.set(userId, profile);
       }
     }
 
     await Promise.all(Array.from({ length: Math.min(ids.length, PROFILE_CONCURRENCY) }, worker));
-    if (!missingScope && profiles.size) return Object.fromEntries(profiles);
+    if (missingScope) cache.clear();
+    return cachedProfiles(ids);
   }
 
-  async function refresh() {
+  async function refresh(firstWrite = () => {}) {
     if (refreshing || shutdown.signal.aborted) return;
     refreshing = true;
     try {
       const updatedAt = new Date(now()).toISOString();
       const deadline = monotonicNow() + DEADLINE_MS;
       const signal = AbortSignal.any([shutdown.signal, AbortSignal.timeout(DEADLINE_MS)]);
-      const slack = client(signal);
-      const memberIds = new Set<string>();
-      const cursors = new Set<string>();
-      let cursor: string | undefined;
-      do {
-        const page = await slack.members({ channel: marketChannel, cursor, limit: 1000 });
-        signal.throwIfAborted();
-        if (monotonicNow() >= deadline) throw new Error("Slack directory deadline exceeded");
-        if (!page.ok || !Array.isArray(page.members) ||
-            !page.members.every((member) => typeof member === "string" && member.length > 0)) {
-          throw new Error("Slack did not return channel members");
-        }
-        for (const member of page.members) memberIds.add(member);
-        const nextCursor: unknown = page.response_metadata?.next_cursor;
-        if (nextCursor !== undefined) {
-          if (typeof nextCursor !== "string" || cursors.has(nextCursor)) throw new Error("Invalid Slack directory cursor");
-          cursors.add(nextCursor);
-        }
-        cursor = nextCursor;
-      } while (cursor);
-      let profiles: Record<string, Profile> | undefined;
+      const memberIds = await readMembers(client(signal), marketChannel, signal, deadline, monotonicNow);
+      if (shutdown.signal.aborted) return;
+      const eligible = new Set(memberIds);
       try {
-        const ids = [...new Set([...memberIds, ...playerIds()])].slice(0, PROFILE_LIMIT);
-        profiles = await loadProfiles(slack, ids, signal);
+        for (const playerId of playerIds()) eligible.add(playerId);
+      } catch (error) {
+        if (!shutdown.signal.aborted) log("Slack directory player IDs failed", error);
+      }
+      const ids = [...eligible].slice(0, PROFILE_LIMIT);
+      const membership = { version: 1, updatedAt, channel: marketChannel, memberIds: [...memberIds] };
+      const write = (contents: string) => replaceFile(path, contents, writeFileSync, () => {});
+      const published = JSON.stringify({ ...membership, profiles: cachedProfiles(ids) });
+      write(published);
+      firstWrite();
+
+      try {
+        const profiles = await loadProfiles(ids);
+        const enriched = JSON.stringify({ ...membership, profiles });
+        if (!shutdown.signal.aborted && enriched !== published) write(enriched);
       } catch (error) {
         if (!shutdown.signal.aborted) log("Slack directory profiles failed", error);
       }
-      if (shutdown.signal.aborted) return;
-      replaceFile(path, JSON.stringify({
-        version: 1, updatedAt, channel: marketChannel, memberIds: [...memberIds], profiles,
-      }), writeFileSync, () => {});
     } catch (error) {
       if (!shutdown.signal.aborted) log("Slack directory refresh failed", error);
     } finally {
@@ -146,8 +189,9 @@ export function publishDirectory({
     }
   }
 
-  const initial = refresh();
-  const cancel = schedule(refresh, REFRESH_MS);
+  const { promise: initial, resolve: firstWrite } = Promise.withResolvers<void>();
+  void refresh(firstWrite).finally(firstWrite);
+  const cancel = schedule(() => refresh(), REFRESH_MS);
   return {
     initial,
     stop() {

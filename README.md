@@ -12,7 +12,7 @@ Play credits. Can never be redeemed (maybe).
 
 Only members of the market channel can play; admins always can. Add or remove players by inviting them to that channel or removing them from it. If you change the app's scopes, reinstall it from **Install App**.
 
-Reinstall the Slack app to grant `users:read`. Until then, the website shows Slack user IDs.
+The website shows names once the PER-794 lobby is deployed and the Slack app is reinstalled with `users:read`. Until then, it shows Slack user IDs.
 
 Create a private `.env` file in Docker env-file format (`NAME=value`, one per line):
 
