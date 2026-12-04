@@ -147,18 +147,18 @@ test("the lobby dismisses only the rendered announcement after checking the orig
   const post = (csrf = token, origin = site.config.origin) => site.request("/announcement/dismiss?return=https://elsewhere.example", {
     cookie, origin, "content-type": "application/x-www-form-urlencoded",
   }, "POST", `csrf=${csrf}&id=${id}`);
-  for (const refused of [await post("bad"), await post(token, "https://elsewhere.example")]) {
-    assert.deepEqual([refused.status, refused.headers["Set-Cookie"]], [403, undefined]);
-  }
+  const refused = [await post("bad"), await post(token, "https://elsewhere.example")];
+  assert.deepEqual(refused.map(({ status, headers }) => [status, headers["Set-Cookie"]]), [[403, undefined], [403, undefined]]);
   const dismissed = await post();
   assert.deepEqual([dismissed.status, dismissed.headers.Location], [303, `${site.config.origin}/`]);
-  const setCookie = String(dismissed.headers["Set-Cookie"]);
-  assert.equal(setCookie, `__Host-monyo-announcement=${id}; Max-Age=2592000; Path=/; Secure; HttpOnly; SameSite=Lax`);
-  const dismissedBrowser = `${cookie}; ${setCookie.split(";")[0]}`;
+  assert.equal(dismissed.headers["Set-Cookie"], `__Host-monyo-announcement=${id}; Max-Age=2592000; Path=/; Secure; HttpOnly; SameSite=Lax`);
+  const dismissedBrowser = `${cookie}; ${String(dismissed.headers["Set-Cookie"]).split(";")[0]}`;
   assert.doesNotMatch(await lobby(dismissedBrowser), /class="announcement"/);
   engine.act("U123", { kind: "setAnnouncement", text: "Replacement announcement" });
-  const replacementId = /name="id" value="([0-9a-f]{32})"/.exec(await lobby(dismissedBrowser))?.[1];
+  const replacement = await lobby(dismissedBrowser);
+  const replacementId = /name="id" value="([0-9a-f]{32})"/.exec(replacement)?.[1];
   assert.ok(replacementId && replacementId !== id, "The old cookie must leave the replacement and its new ID visible");
+  assert.match(replacement, /<span>Replacement announcement<\/span>/, "The replacement text must be rendered");
   assert.equal((await post()).headers["Set-Cookie"], undefined);
   const malformed = { id: "malformed", text: "Announcement", setAt: new Date(site.time.now).toISOString(), setBy: "U123" };
   replaceFile(site.statePath, JSON.stringify({ ...emptyState(), announcement: malformed }), writeFileSync, () => {});
