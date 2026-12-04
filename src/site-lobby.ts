@@ -2,7 +2,7 @@ import { document, html } from "./site-html.ts";
 import { coin, flame, icon } from "./site-lobby-icons.ts";
 import type { SiteProfile } from "./site-profiles.ts";
 import { getEntry } from "./state.ts";
-import type { MarketView, State } from "./state.ts";
+import type { MarketView, State, TradeRecord } from "./state.ts";
 import { markets, positions } from "./views.ts";
 
 export const HOUR = 3_600_000;
@@ -51,12 +51,17 @@ export function renderMarket(id: string, logError: MarketErrorLogger, render: ()
   }
 }
 
+function tradeTime(trade: TradeRecord) {
+  if (!trade || typeof trade.marketId !== "string" || typeof trade.at !== "string") return undefined;
+  const time = Date.parse(trade.at);
+  return Number.isFinite(time) ? time : undefined;
+}
+
 export function lobbyMarkets(state: State, now: number, summaries = markets(state, now)): LobbyMarket[] {
   const latestTrade = new Map<string, number>();
   for (const trade of state.trades) {
-    if (!trade || typeof trade.marketId !== "string" || typeof trade.at !== "string") continue;
-    const time = Date.parse(trade.at);
-    if (!Number.isFinite(time)) continue;
+    const time = tradeTime(trade);
+    if (time === undefined) continue;
     latestTrade.set(trade.marketId, Math.max(time, latestTrade.get(trade.marketId) ?? -Infinity));
   }
   return summaries.filter((market) => market.settlement === null).map((market): LobbyMarket => {
@@ -77,6 +82,32 @@ export function lobbyMarkets(state: State, now: number, summaries = markets(stat
     }
     return right.created - left.created;
   });
+}
+
+function mostActiveMarket(entries: LobbyMarket[], trades: readonly TradeRecord[], now: number) {
+  const openIds = new Set(entries.filter(({ status }) => status !== "locked").map(({ market }) => market.id));
+  const activity = new Map<string, { count: number; latest: number }>();
+  const cutoff = now - 24 * HOUR;
+
+  for (const trade of trades) {
+    const time = tradeTime(trade);
+    if (time === undefined || time < cutoff || time >= now || !openIds.has(trade.marketId)) continue;
+    const previous = activity.get(trade.marketId);
+    activity.set(trade.marketId, {
+      count: (previous?.count ?? 0) + 1,
+      latest: Math.max(previous?.latest ?? time, time),
+    });
+  }
+
+  let winner: string | undefined;
+  let best = { count: 0, latest: -Infinity };
+  for (const [id, recent] of activity) {
+    if (recent.count > best.count || (recent.count === best.count && recent.latest > best.latest)) {
+      winner = id;
+      best = recent;
+    }
+  }
+  return winner;
 }
 
 export function outcomes(market: MarketView): Outcome[] {
@@ -195,9 +226,18 @@ export function marketOdds(entry: LobbyMarket, large = false) {
   return html`${rows}${oddsBar(odds)}`;
 }
 
-function card(entry: LobbyMarket, viewer: string, profiles: Profiles, holding: Holding | undefined, now: number, workspaceUrl: string) {
+function card(
+  entry: LobbyMarket, viewer: string, profiles: Profiles, holding: Holding | undefined, now: number,
+  workspaceUrl: string, isMostActive: boolean,
+) {
   const { market, status, created } = entry;
   const isNew = now >= created && now - created < 48 * HOUR;
+  const isLongshot = status !== "locked" && outcomes(market).some(({ price }) => price <= 1_000);
+  const tags = [
+    isNew ? html`<span class="pill pill-new">New</span>` : empty,
+    isMostActive ? html`<span class="pill tag-most-action">Most action</span>` : empty,
+    isLongshot ? html`<span class="pill tag-longshot">Longshot</span>` : empty,
+  ];
   const shares = (market.choices ?? ["YES", "NO"]).reduce((total, label) => total + market.outstanding[label], 0);
   const split = market.choices ? `${market.choices.length} choices`
     : shares > 0 ? `${Math.round(100 * market.outstanding.YES / shares)}% on YES` : "";
@@ -205,7 +245,7 @@ function card(entry: LobbyMarket, viewer: string, profiles: Profiles, holding: H
   return html`<article class="mkt is-${status}">
     <div class="mkt-status">${statusPill(status)}
       <span class="mkt-when ${status === "soon" ? "is-hot" : ""}">${icon(status === "locked" ? "lock" : "clock")}${relativeTime(entry)}</span>
-      <span class="mkt-tags">${isNew ? html`<span class="pill pill-new">New</span>` : empty}</span>
+      <span class="mkt-tags">${append(tags)}</span>
     </div>
     <h3 class="mkt-q">${marketTitle(market)}</h3>
     <div class="mkt-by">${creator(market, viewer, profiles, holding)}</div>
@@ -326,9 +366,11 @@ export function renderLobby(
 ): string {
   const holdings = new Map(positions(state, viewer, now).map((holding) => [holding.marketId, holding]));
   const candidates = lobbyMarkets(state, now);
+  const mostActive = mostActiveMarket(candidates, state.trades, now);
   const cards = candidates.flatMap((entry) => {
     const id = entry.market.id;
-    const markup = renderMarket(id, logError, () => card(entry, viewer, profiles, holdings.get(id), now, workspaceUrl));
+    const markup = renderMarket(id, logError,
+      () => card(entry, viewer, profiles, holdings.get(id), now, workspaceUrl, id === mostActive));
     return markup ? [{ entry, markup }] : [];
   });
   const entries = cards.map(({ entry }) => entry);

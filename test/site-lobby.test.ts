@@ -172,3 +172,31 @@ test("extra outstanding fields do not change share totals or the YES split", () 
   const body = render([market("extra-shares", { outstanding: { YES: 7, NO: 3, extra: 20 } })]);
   assert.match(body, /<b>10<\/b> shares in play<span class="mkt-split"><i> · <\/i>70% on YES/);
 });
+
+test("Most action counts recent trades on open markets and breaks ties by latest trade", () => {
+  const entries = [market("leader"), market("challenger"), market("closed", { closeAt: hours(0) })];
+  const state = { ...emptyState(), markets: Object.fromEntries(entries.map((entry) => [entry.id, entry])) };
+  const addTrade = (marketId: string, at: string) => state.trades.push({
+    marketId, at, userId: "U02", trade: "buy", side: "YES", shares: 1, credits: 1, prices: { YES: 5000, NO: 5000 },
+  });
+  const tagged = () => [...renderLobby(state, "U02", new Map(), now, workspaceUrl)
+    .matchAll(/>Most action<\/span>[\s\S]*?<h3 class="mkt-q">([^<]+)/g)].map((match) => match[1]);
+  for (const offset of [-25, 1]) addTrade("challenger", hours(offset));
+  addTrade("challenger", "invalid");
+  for (const offset of [-1, -2, -3]) addTrade("closed", hours(offset));
+  assert.deepEqual(tagged(), []);
+  addTrade("leader", hours(-24));
+  addTrade("leader", hours(-3));
+  addTrade("challenger", hours(-1));
+  assert.deepEqual(tagged(), ["leader"]);
+  addTrade("challenger", hours(-4));
+  assert.deepEqual(tagged(), ["challenger"]);
+});
+
+test("Longshot includes exact 10.00% and excludes 10.43% and closed markets", () => {
+  const priced = (id: string, gap: number, closeAt = hours(72)) => market(id, {
+    liquidity: 1000, outstanding: { YES: gap, NO: 0 }, closeAt,
+  });
+  assert.deepEqual([...render([priced("ten", 2197), priced("over-ten", 2150), priced("closed", 2197, hours(0))])
+    .matchAll(/>Longshot<\/span>[\s\S]*?<h3 class="mkt-q">([^<]+)/g)].map((match) => match[1]), ["ten"]);
+});
