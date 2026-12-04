@@ -168,7 +168,7 @@ function openPositions(entries: OpenMarket[], byMarket: ReadonlyMap<MarketView, 
 
 function historyRow({ market, position, result, date }: Settled) {
   const shares = holdings(position);
-  const outcome = market.settlement?.status === "resolved" ? `${market.settlement.winner} won` : "Refunded";
+  const outcome = market.settlement?.status === "resolved" ? `${market.settlement.winner} won` : "Trades reversed";
   return html`<article class="hrow is-${result}">
     <span class="hrow-badge">${results[result].label}</span>
     <div class="hrow-mid"><h3 class="hrow-q">${marketTitle(market)}</h3>
