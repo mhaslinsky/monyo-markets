@@ -1,3 +1,4 @@
+import type { SiteTheme } from "./site-themes.ts";
 import { document, html } from "./site-html.ts";
 import { coin, flame, icon } from "./site-lobby-icons.ts";
 import type { SiteProfile } from "./site-profiles.ts";
@@ -383,6 +384,7 @@ export function siteHeader(viewer: string, balance: number, profiles: Profiles, 
 export function renderLobby(
   state: State, viewer: string, profiles: Profiles, now: number, workspaceUrl: string,
   logError: MarketErrorLogger = (id, error) => console.error("Lobby market render failed", id, error),
+  theme?: SiteTheme,
 ): string {
   const holdings = new Map(positions(state, viewer, now).map((holding) => [holding.marketId, holding]));
   const candidates = lobbyMarkets(state, now);
@@ -410,7 +412,8 @@ export function renderLobby(
   return document("Markets · Monyo Markets", html`
     ${siteHeader(viewer, getEntry(state.players, viewer)?.balance ?? 1000, profiles, entries, "markets")}
     <main class="wrap main">
-      <section class="lobby-hero ${featured ? "has-feature" : ""}">
+      ${theme ? html`<div class="theme-banner">${theme.banner}</div>
+      ` : empty}<section class="lobby-hero ${featured ? "has-feature" : ""}">
         ${featured ?? empty}${promos}
       </section>
       <section class="lobby" aria-labelledby="lobby-heading">
@@ -434,5 +437,5 @@ export function renderLobby(
       <form class="sign-out" method="post" action="/auth/logout"><button>Sign out</button></form>
     </main>
     ${nav(true, open.length, "markets")}
-    <script src="/site.js" defer></script>`, "p-markets");
+    <script src="/site.js" defer></script>`, "p-markets", theme);
 }

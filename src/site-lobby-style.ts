@@ -1,4 +1,5 @@
 import { LEADERBOARD_MOTION_STYLES } from "./site-leaderboard-motion-style.ts";
+import { THEME_STYLES } from "./site-theme-style.ts";
 import { MARKET_PAGE_STYLES } from "./site-market-page-style.ts";
 import { RESULTS_MOTION_STYLES } from "./site-results-motion-style.ts";
 import { LOBBY_TAG_STYLES } from "./site-lobby-tags-style.ts";
@@ -702,4 +703,5 @@ ${LEADERBOARD_MOTION_STYLES}
 ${LOBBY_TAG_STYLES}
 ${LOBBY_MOTION_STYLES}
 ${COUNTDOWN_STYLES}
+${THEME_STYLES}
 `;

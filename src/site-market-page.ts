@@ -1,3 +1,4 @@
+import type { SiteTheme } from "./site-themes.ts";
 import { document, html } from "./site-html.ts";
 import { coin, icon } from "./site-lobby-icons.ts";
 import {
@@ -117,6 +118,7 @@ function marketStats(market: MarketView) {
 
 export function renderMarketPage(
   state: State, id: string, viewer: string, profiles: Profiles, now: number, workspaceUrl: string,
+  theme?: SiteTheme,
 ): string | undefined {
   const stored = isMarketId(id) ? getEntry(state.markets, id) : undefined;
   if (!stored || stored.id !== id) return undefined;
@@ -167,5 +169,5 @@ export function renderMarketPage(
       </div>
     </main>
     ${nav(true, openCount, "markets")}
-    <script src="/site.js" defer></script>`, "p-markets p-market");
+    <script src="/site.js" defer></script>`, "p-markets p-market", theme);
 }

@@ -1,3 +1,4 @@
+import type { SiteTheme } from "./site-themes.ts";
 const safe = Symbol("html");
 type SafeHtml = { readonly [safe]: string };
 const escapes: Record<string, string> = {
@@ -15,11 +16,13 @@ export function html(parts: TemplateStringsArray, ...values: (SafeHtml | string 
   };
 }
 
-export function document(title: string, content: SafeHtml, bodyClass = ""): string {
+export function document(title: string, content: SafeHtml, bodyClass = "", theme?: Pick<SiteTheme, "name">): string {
+  const themeAttribute = theme ? html` data-theme="${theme.name}"` : html``;
+  const decoration = theme ? html`<div class="theme-fx theme-fx-${theme.name}" aria-hidden="true"></div>` : html``;
   return html`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${title}</title><link rel="stylesheet" href="/site.css"></head>
-<body${bodyClass ? html` class="${bodyClass}"` : html``}>${content}</body></html>`[safe];
+<body${bodyClass ? html` class="${bodyClass}"` : html``}${themeAttribute}>${decoration}${content}</body></html>`[safe];
 }
 
 export function page(title: string, content: SafeHtml): string {

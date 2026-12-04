@@ -1,3 +1,4 @@
+import type { SiteTheme } from "./site-themes.ts";
 import { document, html } from "./site-html.ts";
 import { avatar, siteHeader, siteMarketSummary, nav, sitePlayerName } from "./site-lobby.ts";
 import { coin, flame } from "./site-lobby-icons.ts";
@@ -121,6 +122,7 @@ function court(players: PlayerBalance[], profiles: Profiles) {
 export function renderLeaderboard(
   state: State, viewer: string, profiles: Profiles, now: number,
   logError: LogError = (id, error) => console.error("Leaderboard render failed", id, error),
+  theme?: SiteTheme,
 ): string {
   const players = new Map(Object.entries(state.players).map(([userId, { balance, bankruptcyCount }]) =>
     [userId, { userId, name: profiles.get(userId)?.name ?? userId, balance, bankruptcyCount }]));
@@ -154,5 +156,5 @@ export function renderLeaderboard(
       </div>
       <form class="sign-out" method="post" action="/auth/logout"><button>Sign out</button></form>
     </main>
-    ${nav(true, openCount, "leaderboard")}`, "p-markets p-leaderboard");
+    ${nav(true, openCount, "leaderboard")}`, "p-markets p-leaderboard", theme);
 }

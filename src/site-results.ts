@@ -1,3 +1,4 @@
+import type { SiteTheme } from "./site-themes.ts";
 import { document, html } from "./site-html.ts";
 import { avatar, leadingOutcomes, lobbyMarkets, marketTitle, nav, oddsPercent, renderMarket, siteHeader } from "./site-lobby.ts";
 import { coin, icon } from "./site-lobby-icons.ts";
@@ -149,6 +150,7 @@ function recap(results: Result[]) {
 export function renderResults(
   state: State, viewer: string, profiles: Profiles, now: number,
   logError: (id: string, error: unknown) => void = (id, error) => console.error("Result render failed", id, error),
+  theme?: SiteTheme,
 ): string {
   const views: MarketView[] = [];
   const results: Result[] = [];
@@ -200,5 +202,5 @@ export function renderResults(
         <p class="res-empty">No matching results</p>
       </div>` : html`<p class="res-empty">No results yet</p>`}
     </main>
-    ${nav(true, openCount, "results")}`, "p-markets p-results");
+    ${nav(true, openCount, "results")}`, "p-markets p-results", theme);
 }
