@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { appendAudit, AUDIT_REASON_LIMIT, auditMarketFields, summarizePayout } from "./admin-audit.ts";
-import type { AuditSource } from "./admin-audit.ts";
+import type { AuditEntry, AuditSource } from "./admin-audit.ts";
 import { activeTheme, isThemeOverride, themeOptions } from "./site-themes.ts";
 import { assertChoiceLimit, buyFill, choiceBuyFill, choiceSellProceeds, opposite, sellProceeds } from "./pricing.ts";
 import type { Shares, Side } from "./pricing.ts";
@@ -35,7 +36,14 @@ export type EngineOptions = {
 };
 
 type Trade = Pick<Quote, "marketId" | "trade" | "side" | "amount">;
+type AdminMarketAction =
+  | { kind: "close"; marketId: string }
+  | { kind: "editMarket"; marketId: string; question?: string; criteria?: string; closeAt?: number }
+  | { kind: "reopenMarket"; marketId: string; expectedSettlement: Market["settlement"] };
 type AdminAction = { reason: string; source: AuditSource } & (
+  | AdminMarketAction
+  | { kind: "undoBankruptcy"; playerId: string }
+  | { kind: "resetPlayer"; playerId: string }
   | { kind: "adjustBalance"; playerId: string; delta: number }
   | { kind: "setAdmin"; userId: string; enabled: boolean }
 );
@@ -136,11 +144,15 @@ function allowancePeriodStart(now: number, period: Settings["allowancePeriod"]):
   return date.getTime();
 }
 
+function initialPlayer(periodStart: number): Player {
+  return { balance: 1000, allowancePeriodStart: periodStart, bankruptcyCount: 0, bankruptcyMonth: null };
+}
+
 function preparePlayer(state: State, actorId: string, now: number, config: Settings) {
   const periodStart = allowancePeriodStart(now, config.allowancePeriod);
   const existing = getEntry(state.players, actorId);
   if (!existing) {
-    const player = { balance: 1000, allowancePeriodStart: periodStart, bankruptcyCount: 0, bankruptcyMonth: null };
+    const player = initialPlayer(periodStart);
     putEntry(state.players, actorId, player);
     return { player, changed: true };
   }
@@ -211,11 +223,10 @@ function createMarket(context: ActionContext, input: Creation): MarketView {
   return view(market, now);
 }
 
-function closeMarket(context: ActionContext, market: Market): MarketView {
-  if (context.actorId !== market.creatorId) throw new Error("Only the creator can close this market");
-  if (status(market, context.now) !== "open") throw new Error("Market is not open");
+function closeMarket(market: Market, now: number): MarketView {
+  if (status(market, now) !== "open") throw new Error("Market is not open");
   market.earlyClosed = true;
-  return view(market, context.now);
+  return view(market, now);
 }
 
 function recordCredits(player: Player, position: Position, credits: number): void {
@@ -233,7 +244,9 @@ function resolveMarket(context: ActionContext, market: Market, winner: string): 
   for (const [userId, position] of Object.entries(market.positions)) {
     recordCredits(state.players[userId], position, position.shares[winner]);
   }
-  market.settlement = { status: "resolved", winner, settledAt: instant(now) };
+  const previousSettlement = market.lastReopenedSettlementAt;
+  const settledAt = previousSettlement === undefined ? now : Math.max(now, Date.parse(previousSettlement) + 1);
+  market.settlement = { status: "resolved", winner, settledAt: instant(settledAt) };
   return view(market, now);
 }
 
@@ -336,6 +349,11 @@ function confirmTrade(context: ActionContext, quoteId: string): Results["confirm
   return { kind: "filled", quote: original, balance: player.balance };
 }
 
+function effectiveBankruptcyAt(player: Player): string | undefined {
+  const bankruptcy = player.lastBankruptcy;
+  return bankruptcy?.undone ? bankruptcy.priorAt : bankruptcy?.at;
+}
+
 function bankrupt(context: ActionContext): Player {
   const { state, actorId, player, config, now } = context;
   if (player.balance >= config.bankruptcyThreshold) throw new Error("Balance is above the bankruptcy limit");
@@ -354,6 +372,12 @@ function bankrupt(context: ActionContext): Player {
   if (player.bankruptcyMonth && player.bankruptcyMonth >= period) {
     throw new Error("Bankruptcy already used this month");
   }
+  const priorAt = effectiveBankruptcyAt(player);
+  player.lastBankruptcy = {
+    delta: integer(config.bankruptcyReset - player.balance, "Bankruptcy adjustment"),
+    priorCount: player.bankruptcyCount, priorMonth: player.bankruptcyMonth, at: instant(now),
+    ...(priorAt === undefined ? {} : { priorAt }),
+  };
   player.balance = config.bankruptcyReset;
   player.bankruptcyMonth = period;
   player.bankruptcyCount = integer(player.bankruptcyCount + 1, "Bankruptcy count");
@@ -387,9 +411,70 @@ function applyMarketModeration(
   return result;
 }
 
+type AuditDetails = Omit<AuditEntry, "changes" | "subject">;
+
+function applyAdminMarket(state: State, action: AdminMarketAction, entry: AuditDetails, now: number): MarketView {
+  const market = findMarket(state, action.marketId);
+  const details = { ...entry, subject: market.id };
+  if (action.kind === "reopenMarket") {
+    const settlement = market.settlement;
+    if (settlement?.status !== "resolved") throw new Error("Only a resolved market can be reopened");
+    if (!isDeepStrictEqual(settlement, action.expectedSettlement)) throw new Error("Settlement changed");
+    const before = { ...auditMarketFields(market, true), earlyClosed: market.earlyClosed };
+    const bankruptPlayers: string[] = [];
+    const settledAt = settlement.settledAt;
+    for (const [userId, position] of Object.entries(market.positions)) {
+      const player = state.players[userId];
+      recordCredits(player, position, -position.shares[settlement.winner]);
+      const bankruptcyAt = effectiveBankruptcyAt(player);
+      if (settledAt === undefined ? player.bankruptcyCount > 0
+        : bankruptcyAt !== undefined && Date.parse(bankruptcyAt) >= Date.parse(settledAt)) {
+        bankruptPlayers.push(userId);
+      }
+    }
+    if (settlement.settledAt !== undefined) market.lastReopenedSettlementAt = settlement.settledAt;
+    market.settlement = null;
+    market.earlyClosed = true;
+    appendAudit(state, { ...details, bankruptPlayers, ...(settledAt === undefined ? { settlementTimeNotRecorded: true } : {}) },
+      before, { ...auditMarketFields(market, true), earlyClosed: true });
+  } else {
+    const fields = () => ({ question: market.question, criteria: market.criteria, closeAt: market.closeAt, earlyClosed: market.earlyClosed });
+    const before = fields();
+    if (action.kind === "close") closeMarket(market, now);
+    else {
+      if (!isUnsettled(market)) throw new Error("Market is already settled");
+      if (action.question !== undefined) market.question = text(action.question, "Question");
+      if (action.criteria !== undefined) market.criteria = text(action.criteria, "Resolution criteria");
+      if (action.closeAt !== undefined) {
+        market.closeAt = instant(action.closeAt);
+        if (action.closeAt <= now) throw new Error("Betting must close in the future.");
+        market.earlyClosed = false;
+      }
+    }
+    const after = fields();
+    if (isDeepStrictEqual(before, after)) throw new Error("Market is unchanged");
+    if (action.kind === "editMarket") {
+      for (const [quoteId, pending] of Object.entries(state.quotes)) {
+        if (pending.quote.marketId === market.id) delete state.quotes[quoteId];
+      }
+    }
+    appendAudit(state, details, before, after);
+  }
+  return view(market, now);
+}
+
+function auditPlayerFields(player: Player) {
+  const { balance, allowancePeriodStart, bankruptcyCount, bankruptcyMonth, lastBankruptcy } = player;
+  return { balance, allowancePeriodStart, bankruptcyCount, bankruptcyMonth, lastBankruptcy: {
+    delta: lastBankruptcy?.delta ?? null, priorCount: lastBankruptcy?.priorCount ?? null,
+    priorMonth: lastBankruptcy?.priorMonth ?? null, at: lastBankruptcy?.at ?? null,
+    priorAt: lastBankruptcy?.priorAt ?? null, undone: lastBankruptcy?.undone ?? false,
+  } };
+}
+
 function applyAdminAction(
   state: State, action: AdminAction, adminId: string, now: number, requestId: string | undefined,
-  isActiveMember: EngineOptions["isActiveMember"],
+  isActiveMember: EngineOptions["isActiveMember"], config: Settings,
 ): Results[AdminAction["kind"]] {
   const admins = state.admins ?? [];
   if (!admins.includes(adminId)) throw new Error("Admin access required");
@@ -398,6 +483,33 @@ function applyAdminAction(
   const { source, kind } = action;
   if (source !== "site" && source !== "slack") throw new Error("Invalid audit source");
   const entry = { adminId, action: kind, reason, source, requestId: text(requestId, "Request ID"), at: instant(now) };
+  if ("marketId" in action) return applyAdminMarket(state, action, entry, now);
+  if (kind === "resetPlayer" || kind === "undoBankruptcy") {
+    const player = getEntry(state.players, text(action.playerId, "Player ID"));
+    if (!player) throw new Error("Player not found");
+    const details = { ...entry, subject: action.playerId };
+    const before = auditPlayerFields(player);
+    if (kind === "undoBankruptcy") {
+      const bankruptcy = player.lastBankruptcy;
+      if (!bankruptcy || bankruptcy.undone || player.bankruptcyCount !== bankruptcy.priorCount + 1) {
+        throw new Error("No recorded bankruptcy to undo");
+      }
+      player.balance = integer(player.balance - bankruptcy.delta, "Balance");
+      player.bankruptcyCount = bankruptcy.priorCount;
+      player.bankruptcyMonth = bankruptcy.priorMonth;
+      bankruptcy.undone = true;
+      appendAudit(state, details, before, auditPlayerFields(player));
+    } else {
+      const quotes = Object.entries(state.quotes).filter(([, pending]) => pending.quote.actorId === action.playerId);
+      Object.assign(player, initialPlayer(allowancePeriodStart(now, config.allowancePeriod)));
+      delete player.lastBankruptcy;
+      const after = auditPlayerFields(player);
+      if (!quotes.length && isDeepStrictEqual(before, after)) throw new Error("Player is unchanged");
+      for (const [quoteId] of quotes) delete state.quotes[quoteId];
+      appendAudit(state, details, { ...before, pendingQuotes: quotes.length }, { ...after, pendingQuotes: 0 });
+    }
+    return player;
+  }
   if (kind === "adjustBalance") {
     const player = getEntry(state.players, text(action.playerId, "Player ID"));
     if (!player) throw new Error("Player not found");
@@ -431,7 +543,14 @@ function applyAction(context: ActionContext, action: Exclude<Action, AdminAction
       market.post = { channel: text(action.channel, "Post channel"), ts: text(action.ts, "Post timestamp") };
       return view(market, now);
     }
-    case "close": return closeMarket(context, findMarket(state, action.marketId));
+    case "close": {
+      const market = findMarket(state, action.marketId);
+      if (actorId !== market.creatorId) {
+        if (context.isAdmin) throw new Error("Reason is required");
+        throw new Error("Only the creator or an admin can close this market");
+      }
+      return closeMarket(market, now);
+    }
     case "resolve":
     case "exclude":
     case "void": return applyMarketModeration(context, action);
@@ -513,7 +632,9 @@ export function openEngine(options: EngineOptions) {
       store.assertAvailable();
       text(actorId, "Acting user ID");
       const actionKind = action.kind;
-      const adminAction = actionKind === "adjustBalance" || actionKind === "setAdmin";
+      const adminAction = actionKind === "adjustBalance" || actionKind === "setAdmin" || actionKind === "editMarket"
+        || actionKind === "reopenMarket" || actionKind === "undoBankruptcy" || actionKind === "resetPlayer"
+        || (actionKind === "close" && ("reason" in action || "source" in action));
       const recordInteraction = !adminAction && actionKind !== "setArt" && actionKind !== "setTheme" && interactionId !== undefined;
       if (actionKind === "setTheme" && !adminIds().includes(actorId)) {
         throw new Error("Only an admin can change the theme.");
@@ -539,7 +660,7 @@ export function openEngine(options: EngineOptions) {
         else throw new Error(`Unknown theme.\n${themeOptions}`);
         result = null;
       } else if (adminAction) {
-        result = applyAdminAction(state, action, actorId, now, interactionId, options.isActiveMember);
+        result = applyAdminAction(state, action, actorId, now, interactionId, options.isActiveMember, config);
       } else {
         const prepared = preparePlayer(state, actorId, now, config);
         changed = prepared.changed;

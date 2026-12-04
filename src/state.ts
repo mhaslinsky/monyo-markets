@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { AUDIT_LOG_LIMIT, AUDIT_REASON_LIMIT } from "./admin-audit.ts";
+import { ADMIN_ACTIONS, AUDIT_LOG_LIMIT, AUDIT_REASON_LIMIT } from "./admin-audit.ts";
 import type { AuditEntry } from "./admin-audit.ts";
 import { isMarketArt } from "./market-art.ts";
 import type { MarketArt } from "./market-art.ts";
@@ -9,11 +9,15 @@ export const schemaVersion = 1;
 
 export type JobDeclaration = "not-about-a-job" | "about-my-own-job" | "about-someone-elses-job";
 export type MarketStatus = "open" | "closed" | "resolved" | "voided";
+type Bankruptcy = {
+  delta: number; priorCount: number; priorMonth: string | null; at: string; priorAt?: string; undone?: true;
+};
 export type Player = {
   balance: number;
   allowancePeriodStart: number;
   bankruptcyCount: number;
   bankruptcyMonth: string | null;
+  lastBankruptcy?: Bankruptcy;
 };
 type OutcomeCounts = Record<string, number>;
 export type Position = { shares: OutcomeCounts; netCredits: number };
@@ -31,12 +35,13 @@ export type Market = {
   closeAt: string;
   earlyClosed: boolean;
   settlement: ({ status: "resolved"; winner: string } | { status: "voided" }) & { settledAt?: string } | null;
+  lastReopenedSettlementAt?: string;
   liquidity: number;
   outstanding: OutcomeCounts;
   post?: { channel: string; ts: string };
   positions: Record<string, Position>;
 };
-export type MarketView = Omit<Market, "positions" | "earlyClosed"> & {
+export type MarketView = Omit<Market, "positions" | "earlyClosed" | "lastReopenedSettlementAt"> & {
   status: MarketStatus;
   priceBasisPoints: OutcomeCounts;
 };
@@ -75,6 +80,10 @@ export type Results = {
   exclude: MarketView;
   setArt: MarketView;
   adjustBalance: Player;
+  editMarket: MarketView;
+  reopenMarket: MarketView;
+  undoBankruptcy: Player;
+  resetPlayer: Player;
   setAdmin: string[];
   void: MarketView;
   quote: Quote;
@@ -88,7 +97,8 @@ export type Results = {
   setTheme: null;
 };
 
-type InteractionAction = Exclude<keyof Results, "setArt" | "setTheme" | "adjustBalance" | "setAdmin">;
+type InteractionAction = Exclude<keyof Results, "setArt" | "setTheme" | "adjustBalance" | "setAdmin"
+  | "editMarket" | "reopenMarket" | "undoBankruptcy" | "resetPlayer">;
 
 type UnrecognizedAuditEntry = Pick<AuditEntry, "adminId" | "subject" | "at" | "source" | "requestId" | "reason">
   & { action: string };
@@ -151,7 +161,7 @@ function isAuditValue(value: unknown): boolean {
     || (Array.isArray(value) && value.every((item) => typeof item === "string"));
 }
 
-const adminAuditKinds = new Set(["adjustBalance", "setAdmin"]);
+const adminAuditKinds = new Set<string>(ADMIN_ACTIONS);
 const slackAuditKinds = new Set(["resolve", "void", "exclude"]);
 const reservedAuditKinds = new Set([...adminAuditKinds, ...slackAuditKinds].map((kind) => kind.toLowerCase()));
 
@@ -161,7 +171,7 @@ export function isKnownAuditEntry(entry: AuditLogEntry): entry is AuditEntry {
 
 function isAuditEntry(value: unknown): boolean {
   if (!isRecord(value)) return false;
-  const { action, adminId, subject, source, reason, requestId, at, changes, payout } = value;
+  const { action, adminId, subject, source, reason, requestId, at, changes, payout, bankruptPlayers, settlementTimeNotRecorded } = value;
   if (typeof action !== "string" || !/^[a-z][A-Za-z]*$/.test(action)) return false;
   const requiresReason = adminAuditKinds.has(action);
   const slackOnly = slackAuditKinds.has(action);
@@ -176,6 +186,10 @@ function isAuditEntry(value: unknown): boolean {
     && (!known || payout === undefined || ((action === "resolve" || action === "void") && isRecord(payout)
       && isInteger(payout.playersPaid, 0) && typeof payout.totalCreditsPaid === "string"
       && /^(0|[1-9][0-9]*)$/.test(payout.totalCreditsPaid)))
+    && (!known || bankruptPlayers === undefined || (action === "reopenMarket"
+      && Array.isArray(bankruptPlayers) && bankruptPlayers.every(isText)))
+    && (!known || settlementTimeNotRecorded === undefined
+      || (action === "reopenMarket" && settlementTimeNotRecorded === true))
     && Array.isArray(changes) && changes.length > 0 && changes.every((change: unknown) =>
       isRecord(change) && Array.isArray(change.field) && change.field.length > 0
       && change.field.every((part: unknown) => typeof part === "string")
@@ -209,7 +223,14 @@ function isShares(value: unknown, choices: string[] | undefined): boolean {
 
 function isPlayer(value: unknown): boolean {
   return isRecord(value) && isInteger(value.balance) && isInteger(value.allowancePeriodStart)
-    && isInteger(value.bankruptcyCount, 0) && (value.bankruptcyMonth === null || isText(value.bankruptcyMonth));
+    && isInteger(value.bankruptcyCount, 0) && (value.bankruptcyMonth === null || isText(value.bankruptcyMonth))
+    && (value.lastBankruptcy === undefined || isBankruptcy(value.lastBankruptcy));
+}
+
+function isBankruptcy(value: unknown): boolean {
+  return isRecord(value) && isInteger(value.delta) && isInteger(value.priorCount, 0)
+    && (value.priorMonth === null || isText(value.priorMonth)) && isUtcDate(value.at)
+    && (value.priorAt === undefined || isUtcDate(value.priorAt)) && (value.undone === undefined || value.undone === true);
 }
 
 function isPosition(value: unknown, choices: string[] | undefined): value is Record<string, unknown> {
@@ -262,6 +283,7 @@ export function isExcludedIds(value: unknown): value is string[] {
 function isMarket(value: unknown, players: unknown): boolean {
   if (!isRecord(players)) return false;
   return isMarketFields(value) && typeof value.earlyClosed === "boolean"
+    && (value.lastReopenedSettlementAt === undefined || isUtcDate(value.lastReopenedSettlementAt))
     && isRecord(value.positions) && Object.entries(value.positions).every(([ownerId, position]) =>
       Object.hasOwn(players, ownerId) && isPosition(position, value.choices));
 }
@@ -319,7 +341,7 @@ const resultValidators = {
 } satisfies Record<InteractionAction, Validator>;
 
 const reservedInteractionActions = new Set(
-  [...Object.keys(resultValidators), "setArt", "setTheme"].map((action) => action.toLowerCase()),
+  [...Object.keys(resultValidators), ...ADMIN_ACTIONS, "setArt", "setTheme"].map((action) => action.toLowerCase()),
 );
 
 export function isKnownInteractionAction(action: string): action is InteractionAction {
