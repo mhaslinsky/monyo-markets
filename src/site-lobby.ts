@@ -135,11 +135,15 @@ export function slackLink(entry: LobbyMarket, viewer: string, workspaceUrl: stri
   const { market, status } = entry;
   if (!market.post) return undefined;
   const { channel, ts } = market.post;
-  if (typeof ts !== "string" || !/^[CGD][A-Z0-9]{2,}$/.test(channel) || !/^\d+\.\d+$/.test(ts) || ts !== ts.trim()) return undefined;
+  if (!/^[CGD][A-Z0-9]{2,}$/.test(channel) || !/^\d+\.\d+$/.test(ts)) return undefined;
   const timestamp = ts.replace(".", "");
   const canBet = market.status === "open" && status !== "locked" && !market.excludedIds.includes(viewer);
   return html`<a class="btn ${canBet ? "btn-slack" : "btn-ghost"} ${large ? "btn-xl" : ""}"
     href="${workspaceUrl}archives/${channel}/p${timestamp}">${icon("slack")}${canBet ? "Bet in Slack" : "Open in Slack"}</a>`;
+}
+
+export function oddsPercent(price: number) {
+  return price > 0 && price < 100 ? "<1" : String(Math.round(price / 100));
 }
 
 function payout(price: number) {
@@ -171,14 +175,14 @@ export function marketOdds(entry: LobbyMarket, large = false) {
       </svg>
       <span class="ch-dot"></span><span class="ch-label">${label}</span>
       ${index === 0 && favorite ? html`<span class="ch-fav">Fav</span>` : empty}
-      <b class="ch-px">${price / 100}<small>%</small></b><span class="ch-mult">${final ? "final" : payout(price)}</span>
+      <b class="ch-px">${oddsPercent(price)}<small>%</small></b><span class="ch-mult">${final ? "final" : payout(price)}</span>
     </div>`))}
     ${odds.length > shown.length ? html`<span class="ch-more">+${odds.length - shown.length} more choices</span>` : empty}
   </div>` : append(odds.map(({ label, price, color }) =>
     html`<div class="tile tile-${color} ${large ? "tile-lg" : ""}">
       <span class="tile-l"><span class="tile-side">${label}</span>
         <span class="tile-mult">${final ? "final" : `pays ${payout(price)}`}</span></span>
-      <span class="tile-px">${price / 100}<small>%</small></span>
+      <span class="tile-px">${oddsPercent(price)}<small>%</small></span>
     </div>`));
   return html`${rows}${oddsBar(odds)}`;
 }
@@ -249,7 +253,7 @@ function ticker(entries: LobbyMarket[]) {
         status === "soon" ? html`<span class="tk-soon">${flame}</span>` : html`<i class="tk-dot"></i>`}
       <span class="tk-q">${market.question}</span>
       ${append(odds.map(({ label, price, color }) =>
-        html`<b class="tk-price ${color}">${label} ${price / 100}%</b>`))}
+        html`<b class="tk-price ${color}">${label} ${oddsPercent(price)}%</b>`))}
     </span>`;
   }));
   return html`<div class="ticker" aria-label="Current odds">

@@ -13,6 +13,9 @@ export const MARKET_PAGE_STYLES = `
 .p-market .clock-calm .clock-cell b{color:#eef2f8;text-shadow:none}
 .p-market .clock-calm .clock-cell small{color:#8d98ab}
 .p-market .clock-calm>i{color:var(--text-3)}
+.mk-void{margin-top:16px;padding:16px;border:1px solid var(--line-2);border-radius:12px;background:var(--locked-tint)}
+.mk-void strong{display:block;font-size:18px}
+.mk-void p{color:var(--text-2)}
 .bigodds{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:16px}
 .bigodds .tile-lg{padding-inline:12px;min-height:86px;gap:5px}
 .bigodds .tile-px{font-size:clamp(19px,5.7vw,32px)}
@@ -45,6 +48,7 @@ export const MARKET_PAGE_STYLES = `
 .mypos-outcomes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:14px}
 .mypos-outcomes>div,.mypos-net{display:flex;justify-content:space-between;align-items:center;gap:6px;padding:9px 10px;border-radius:10px;background:var(--surface-2);font-size:12px;font-weight:800}
 .mypos-outcomes b,.mypos-net b{font:800 17px var(--mono)}
+.mypos-outcomes b,.mypos-net b{white-space:nowrap;flex-shrink:0}
 .mypos-outcomes>div:has(.positive){background:var(--yes-tint);color:var(--yes)}
 .mypos-outcomes>div:has(.negative){background:var(--no-tint);color:var(--no)}
 .mypos-outcomes .positive{color:var(--yes)}

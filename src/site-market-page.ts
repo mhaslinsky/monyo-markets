@@ -1,7 +1,7 @@
 import { document, html } from "./site-html.ts";
 import { coin, icon } from "./site-lobby-icons.ts";
 import {
-  append, avatar, eastern, HOUR, isMarketId, lobbyMarkets, marketOdds, nav, number, outcomes,
+  append, avatar, eastern, HOUR, isMarketId, lobbyMarkets, marketOdds, nav, number, oddsPercent, outcomes,
   relativeTime, remainingParts, siteHeader, slackLink, statusPill,
 } from "./site-lobby.ts";
 import type { LobbyMarket } from "./site-lobby.ts";
@@ -144,9 +144,12 @@ export function renderMarketPage(
           </div>
           ${countdown(entry)}
         </div>
-        <div class="bigodds ${status === "locked" ? "is-final" : ""}">${marketOdds(entry, true)}
-          ${market.choices ? empty : html`<p class="crowd">Crowd says <b>${market.priceBasisPoints.YES / 100}% YES</b></p>`}
-        </div>
+        ${market.status === "voided" ? html`<div class="mk-void">
+          <strong>Voided</strong><p>All trades reversed</p>
+        </div>` : html`<div class="bigodds ${status === "locked" ? "is-final" : ""}">
+          ${marketOdds(entry, true)}
+          ${market.choices ? empty : html`<p class="crowd">Crowd says <b>${oddsPercent(market.priceBasisPoints.YES)}% YES</b></p>`}
+        </div>`}
       </section>
       <aside class="mk-rail">
         ${action}

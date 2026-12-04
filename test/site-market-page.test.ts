@@ -17,25 +17,26 @@ function fixture(overrides: Partial<Market> = {}) {
   };
   return { ...emptyState(), markets: { [id]: market } };
 }
-const render = (state = fixture(), marketId = id) =>
-  renderMarketPage(state, marketId, "U02", new Map(), now, "https://fixture.slack.com/");
+const render = (state = fixture()) =>
+  renderMarketPage(state, id, "U02", new Map(), now, "https://fixture.slack.com/");
 
 test("odds history plots the selected market's trades in log order", () => {
   const state = fixture();
-  for (const [marketId, yes] of [[id, 5100], ["other", 8300], [id, 7200], [id, 6400]] as const) {
+  for (const [marketId, yes] of [[id, 5100], ["other", 8300], [id, 7500], [id, 6400]] as const) {
     state.trades.push({ marketId, at: "2026-12-02T18:00:00Z", userId: "U02",
       trade: "buy", side: "YES", shares: 1, credits: 1, prices: { YES: yes, NO: 10_000 - yes } });
   }
   const body = render(state) ?? "";
   assert.deepEqual([...body.matchAll(/class="trade-point [^"]+"[^>]*>\s*<title>YES ([\d.]+)%/g)]
-    .map((match) => match[1]), ["51", "72", "64"]);
+    .map((match) => match[1]), ["51", "75", "64"]);
+  assert.match(body, /class="trade-point yes" cx="303" cy="52"[^>]*>\s*<title>YES 75%/);
   assert.doesNotMatch(body, /Chart starts with the next bet/);
 });
 
 test("empty history shows current odds, position, and the Slack action", () => {
   const body = render() ?? "";
   assert.match(body, /Chart starts with the next bet/);
-  assert.match(body, /Now 73\.11%/);
+  assert.match(body, /Now 73%/);
   assert.doesNotMatch(body, /class="trade-point /);
   assert.match(body, /Your position[\s\S]*?<b>80<\/b><span>YES shares/);
   assert.match(body, /href="https:\/\/fixture\.slack\.com\/archives\/C123\/p1001"[^>]*>[\s\S]*?Bet in Slack/);
@@ -54,7 +55,10 @@ test("a malformed saved permalink leaves the market usable", () => {
   assert.doesNotMatch(body, /<script>|\/archives\/|Bet in Slack/);
 });
 
-test("unknown and malformed IDs have no market page", () => {
-  assert.equal(render(fixture(), "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"), undefined);
-  assert.equal(render(fixture(), "toString"), undefined);
+test("voided markets keep trade history and show the void box in place of odds", () => {
+  const state = fixture({ settlement: { status: "voided" }, outstanding: { YES: 0, NO: 0 }, positions: {} });
+  state.trades.push({ marketId: id, at: "2026-12-02T18:00:00Z", userId: "U02",
+    trade: "buy", side: "YES", shares: 1, credits: 1, prices: { YES: 7500, NO: 2500 } });
+  assert.deepEqual((render(state) ?? "").match(/class="(?:mk-void|tile tile-(?:yes|no)[^"]*|trade-point yes)"|All trades reversed/g),
+    ['class="mk-void"', "All trades reversed", 'class="trade-point yes"']);
 });

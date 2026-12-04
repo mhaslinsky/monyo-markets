@@ -82,15 +82,15 @@ test("open cards sort by most recent trade, then creation time", () => {
     ["latest-trade", "earlier-trade", "newer", "older"]);
 });
 
-test("binary odds preserve basis-point precision and exact payouts", () => {
+test("binary odds round display odds and preserve exact payouts", () => {
   const body = render([
     market("near-even", { liquidity: 50, outstanding: { YES: 1, NO: 0 } }),
     market("near-certain", { liquidity: 1_000, outstanding: { YES: 7600, NO: 0 } }),
   ]);
-  assert.deepEqual([...body.matchAll(/class="tile-px">([\d.]+)<small>%/g)].map((match) => match[1]),
-    ["50.5", "49.5", "50.5", "49.5", "99.95", "0.05"]);
+  assert.deepEqual([...body.matchAll(/class="tile-px">([^<]+)<small>%/g)].map((match) => match[1]),
+    ["51", "50", "51", "50", "100", "&lt;1"]);
   assert.match(body, /pays 2000\.00x/);
-  assert.match(body, /NO 0\.05%/);
+  assert.match(body, /NO &lt;1%/);
 });
 
 test("only posted markets link to their Slack message permalink", () => {

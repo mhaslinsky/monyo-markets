@@ -1,5 +1,5 @@
 import { html } from "./site-html.ts";
-import { append, outcomes } from "./site-lobby.ts";
+import { append, oddsPercent, outcomes } from "./site-lobby.ts";
 import type { MarketView, TradeRecord } from "./state.ts";
 
 const plotWidth = 600;
@@ -23,7 +23,7 @@ export function oddsChart(market: MarketView, trades: readonly TradeRecord[]) {
   const leading = series.reduce((best, outcome) => outcome.price > best.price ? outcome : best);
   const indexX = (index: number) => records.length === 1 ? plotWidth / 2
     : 28 + index * (plotWidth - 50) / (records.length - 1);
-  const current = leading.price / 100;
+  const current = oddsPercent(leading.price);
   const currentY = plotY(leading.price);
   const labelTop = Math.max(3, currentY - 28);
   const graph = records.length ? html`
@@ -35,7 +35,7 @@ export function oddsChart(market: MarketView, trades: readonly TradeRecord[]) {
       const outcome = series.find(({ label }) => label === side) ?? leading;
       const price = prices[outcome.label];
       return html`<circle class="trade-point ${outcome.color}" cx="${indexX(index)}" cy="${plotY(price)}" r="3">
-        <title>${outcome.label} ${price / 100}%</title></circle>`;
+        <title>${outcome.label} ${oddsPercent(price)}%</title></circle>`;
     }))}`
     : html`<line class="chart-now ${leading.color}" x1="0" x2="${plotWidth - 22}"
         y1="${currentY}" y2="${currentY}"/>
