@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import type { TestContext } from "node:test";
 import { openEngine } from "../src/engine.ts";
-import { choiceBuyFill, choicePriceBasisPoints, choiceSellProceeds } from "../src/pricing.ts";
+import { buyFill, choiceBuyFill, choicePriceBasisPoints, choiceSellProceeds } from "../src/pricing.ts";
 import type { EngineOptions, JobDeclaration } from "../src/engine.ts";
 import type { State } from "../src/state.ts";
 
@@ -108,12 +108,16 @@ test("choice settlement pays only the winner and void reverses the ledger", (con
 });
 
 for (const [name, outstanding, choice, budget, shares, partialSell] of [
-  ["midpoint underflow", { YES: 800, NO: 0 }, "NO", 750, 1549, 1496],
-  ["midpoint cancellation", { A: 100, B: 60, C: 0 }, "C", 40, 139, 117],
+  ["midpoint with tiny tails", { YES: 4000, NO: 0 }, "NO", 3500, 7499, 6960],
+  ["midpoint cancellation", { A: 1000, B: 600, C: 0 }, "C", 400, 1399, 1170],
 ] as const) test(`choice pricing guards ${name}`, () => {
-  const fill = choiceBuyFill(outstanding, choice, budget, 1);
-  const proceeds = choiceSellProceeds({ ...outstanding, [choice]: shares + 1 }, choice, partialSell, 1);
+  const fill = choiceBuyFill(outstanding, choice, budget, 10);
+  const proceeds = choiceSellProceeds({ ...outstanding, [choice]: shares + 1 }, choice, partialSell, 10);
   assert.deepEqual([fill.shares, proceeds], [shares, budget - 1]);
+});
+
+test("choice buys refuse to exceed the market limit", () => {
+  assert.throws(() => choiceBuyFill({ A: 5000, B: 0 }, "A", 2, 10), /This market is at its limit\./);
 });
 
 test("seeded choice trades keep 10000 basis points and closed trade cycles never profit", () => {
@@ -122,7 +126,7 @@ test("seeded choice trades keep 10000 basis points and closed trade cycles never
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     return (seed >>> 16) % limit;
   };
-  for (const [count, liquidity] of [[2, 1], [3, 100], [7, 17], [10, 500], [3, Number.MAX_SAFE_INTEGER]]) {
+  for (const [count, liquidity] of [[2, 10], [3, 100], [7, 17], [10, 500], [3, 100_000]]) {
     const labels = Array.from({ length: count }, (_, index) => String(index));
     const starting = Object.fromEntries(labels.map((label) => [label, next(1600)]));
     const outstanding = { ...starting };
@@ -136,6 +140,8 @@ test("seeded choice trades keep 10000 basis points and closed trade cycles never
         const sell = next(buy.shares);
         outstanding[label] += buy.shares;
         checkPrices();
+        const roundTripLoss = buy.credits - choiceSellProceeds(outstanding, label, buy.shares, liquidity);
+        assert.ok(roundTripLoss >= 0 && roundTripLoss <= 2, `round-trip loss ${roundTripLoss} at liquidity ${liquidity}`);
         net += choiceSellProceeds(outstanding, label, sell, liquidity) - buy.credits;
         outstanding[label] -= sell;
         checkPrices();
@@ -183,13 +189,8 @@ test("house loss stays within the LMSR bound with either winner", (context) => {
   }
 });
 
-test("crossing the price midpoint keeps the underflowed buy cost", (context) => {
-  const game = setup(context, { liquidity: 1 });
-  const { id } = game.create();
-  assert.equal(game.trade("ALICE", id, 800, "YES").shares, 800);
-  const fill = game.trade("BOB", id, 750, "NO");
-  assert.equal(fill.shares, 1549);
-  assert.equal(fill.credits, 750);
+test("binary pricing keeps the underflowed midpoint buy cost", () => {
+  assert.deepEqual(buyFill({ YES: 800, NO: 0 }, "NO", 750, 1), { shares: 1549, credits: 750 });
 });
 
 test("1,000 seeded trades keep whole credits, shares and ledger entries", (context) => {
@@ -490,7 +491,8 @@ test("a binary market saved without kind or exclusions reloads and trades", (con
   writeFileSync(game.path, JSON.stringify(state));
   game.restart();
   assert.deepEqual(game.market(id).priceBasisPoints, { YES: 5000, NO: 5000 });
-  assert.equal(game.trade("ALICE", id, 40).side, "YES");
+  const fill = game.trade("ALICE", id, 40);
+  assert.equal(game.market(id).outstanding.YES, fill.shares);
 });
 
 test("nested state corruption refuses startup before overwriting the backup", (context) => {

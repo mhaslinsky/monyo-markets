@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { buyFill, choiceBuyFill, choiceLiquidation, choicePriceBasisPoints, choiceSellProceeds, opposite, priceBasisPoints, sellProceeds } from "./pricing.ts";
+import { assertChoiceLimit, buyFill, choiceBuyFill, choiceLiquidation, choicePriceBasisPoints, choiceSellProceeds, opposite, priceBasisPoints, sellProceeds } from "./pricing.ts";
 import type { Shares, Side } from "./pricing.ts";
 import { getEntry, isChoiceList, isExcludedIds, putEntry } from "./state.ts";
 import type {
@@ -81,9 +81,11 @@ function settings(options: EngineOptions) {
   if (allowancePeriod !== "weekly" && allowancePeriod !== "monthly" && allowancePeriod !== "quarterly") {
     throw new Error("Allowance period must be weekly, monthly or quarterly");
   }
+  const liquidity = integer(options.liquidity ?? 100, "Liquidity", 10);
+  if (liquidity > 100_000) throw new Error("Liquidity must be at most 100000");
   return {
     adminIds: new Set(options.adminIds),
-    liquidity: integer(options.liquidity ?? 100, "Liquidity", 1),
+    liquidity,
     unsettledLimit: integer(options.unsettledLimit ?? 5, "Unsettled limit", 0),
     weeklyCreationLimit: integer(options.weeklyCreationLimit ?? 10, "Weekly creation limit", 0),
     allowanceAmount: integer(options.allowanceAmount ?? 100, "Allowance", 0),
@@ -268,6 +270,9 @@ function tradeTerms(context: ActionContext, market: Market, input: Trade) {
   if (input.trade !== "sell") throw new Error("Trade must be a buy or sell");
   const held = getEntry(market.positions, context.actorId)?.shares[input.side] ?? 0;
   if (input.amount === 0 || input.amount > held) throw new Error("Sell requires a positive share count you hold");
+  if (market.choices) {
+    assertChoiceLimit(market.choices.map((label) => outstanding[label] - (label === input.side ? input.amount : 0)), liquidity);
+  }
   const credits = market.choices
     ? choiceSellProceeds(outstanding, input.side, input.amount, liquidity)
     : sellProceeds(outstanding as Shares, input.side as Side, input.amount, liquidity);

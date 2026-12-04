@@ -74,57 +74,42 @@ export function choicePriceBasisPoints(outstanding: Record<string, number>, choi
   return Object.fromEntries(choices.map((label, index) => [label, prices[index]]));
 }
 
-function choiceCost(others: number[], liquidity: number) {
-  const peak = Math.max(...others);
-  const offset = logSumOffset(others, peak, liquidity);
-  const softplus = (value: number) => Math.log1p(Math.exp(value));
-  const guardedRound = (adjustment: number, scale: number, rounding: typeof Math.ceil) => {
-    const uncertainty = Math.max(Number.MIN_VALUE, 32 * Number.EPSILON * scale);
-    return rounding(adjustment + (rounding === Math.ceil ? uncertainty : -uncertainty));
-  };
-  return (start: number, end: number, rounding: typeof Math.ceil) => {
-    const quantity = end - start;
-    const startGap = (start - peak) / liquidity - offset;
-    const endGap = (end - peak) / liquidity - offset;
-    const fraction = -Math.expm1(-quantity / liquidity);
-    if (endGap <= 0) {
-      const cost = liquidity * Math.log1p(Math.exp(endGap) * fraction / (1 + Math.exp(startGap)));
-      return guardedRound(cost, cost * (1 + Math.abs(endGap) + offset), rounding);
-    }
-    if (startGap >= 0) {
-      const discount = liquidity * Math.log1p(Math.exp(-startGap) * fraction / (1 + Math.exp(-endGap)));
-      return quantity + guardedRound(-discount, discount * (1 + startGap + offset), rounding);
-    }
-    const endTail = softplus(-endGap);
-    const startTail = softplus(startGap);
-    const scale = liquidity * (endTail * (1 + endGap) + startTail * (1 - startGap) + offset);
-    return end - peak + guardedRound(liquidity * (endTail - startTail - offset), scale, rounding);
-  };
+function choiceCost(quantities: number[], next: number[], liquidity: number): number {
+  const startPeak = Math.max(...quantities);
+  const endPeak = Math.max(...next);
+  return endPeak - startPeak
+    + liquidity * (logSumOffset(next, endPeak, liquidity) - logSumOffset(quantities, startPeak, liquidity));
 }
 
-function otherQuantities(outstanding: Record<string, number>, choice: string): number[] {
-  return Object.keys(outstanding).filter((label) => label !== choice).map((label) => outstanding[label]);
+export function assertChoiceLimit(quantities: number[], liquidity: number): void {
+  if (Math.max(...quantities) - Math.min(...quantities) > 500 * liquidity) {
+    throw new Error("This market is at its limit.");
+  }
 }
 
 export function choiceBuyFill(outstanding: Record<string, number>, choice: string, budget: number, liquidity: number) {
   const start = outstanding[choice];
-  const cost = choiceCost(otherQuantities(outstanding, choice), liquidity);
-  const charge = (quantity: number) => Math.max(1, Math.min(quantity, cost(start, start + quantity, Math.ceil)));
+  const others = Object.keys(outstanding).filter((label) => label !== choice).map((label) => outstanding[label]);
+  const quantities = [...others, start];
+  const charge = (quantity: number) => Math.max(1, Math.min(quantity,
+    Math.ceil(choiceCost(quantities, [...others, start + quantity], liquidity) + 1e-6)));
   let least = 0;
-  let most = Number.MAX_SAFE_INTEGER - start;
+  const firstOverLimit = 500 * liquidity + 1 - (start - Math.min(...others));
+  let most = Math.min(firstOverLimit, Number.MAX_SAFE_INTEGER - start);
   while (least < most) {
     const candidate = least + Math.ceil((most - least) / 2);
     if (charge(candidate) <= budget) least = candidate;
     else most = candidate - 1;
   }
+  assertChoiceLimit([...others, start + least], liquidity);
   return { shares: least, credits: least === 0 ? 0 : charge(least) };
 }
 
 export function choiceSellProceeds(outstanding: Record<string, number>, choice: string, quantity: number, liquidity: number) {
   if (quantity === 0) return 0;
-  const end = outstanding[choice];
-  const cost = choiceCost(otherQuantities(outstanding, choice), liquidity);
-  return Math.max(0, Math.min(quantity - 1, cost(end - quantity, end, Math.floor)));
+  const before = Object.values(outstanding);
+  const after = Object.keys(outstanding).map((label) => outstanding[label] - (label === choice ? quantity : 0));
+  return Math.max(0, Math.min(quantity - 1, Math.floor(choiceCost(after, before, liquidity) - 1e-6)));
 }
 
 export function choiceLiquidation(outstanding: Record<string, number>, held: Record<string, number>, liquidity: number) {

@@ -92,6 +92,7 @@ test("choice markets show prices and allow members to trade and the creator to p
     const view = views.at(-1) as types.ModalView;
     assert.deepEqual(((view.blocks[0] as types.InputBlock).element as types.StaticSelect).options?.map((option) => option.value),
       ["Rain", "<!channel>", "Clear"]);
+    assert.equal(JSON.parse(view.private_metadata ?? "").trade, trade);
     await handlers.submitTrade(submission("UPLAYER", view.private_metadata ?? "", {
       side: selection("<!channel>"), amount: field({ value: trade === "buy" ? "100" : "1" }),
     }));
@@ -109,10 +110,12 @@ test("choice markets show prices and allow members to trade and the creator to p
   const resolve = actions.elements.find((element) => element.action_id === "market_resolve_choice") as types.Button;
   assert.ok(resolve.action_id && resolve.value);
   await press("UCREATOR", resolve.action_id, resolve.value);
-  assert.equal((views.at(-1) as types.ModalView).callback_id, "market_resolve");
-  await handlers.submitResolve(submission("UOUTSIDE", market.id, { winner: selection("<!channel>") }));
+  const { callback_id, private_metadata } = views.at(-1) as types.ModalView;
+  assert.equal(callback_id, "market_resolve");
+  assert.equal(private_metadata, market.id);
+  await handlers.submitResolve(submission("UOUTSIDE", private_metadata, { winner: selection("<!channel>") }));
   assert.match(errors.at(-1)?.errors?.winner ?? "", /Join/);
-  await handlers.submitResolve(submission("UCREATOR", market.id, { winner: selection("<!channel>") }));
+  await handlers.submitResolve(submission("UCREATOR", private_metadata, { winner: selection("<!channel>") }));
   assert.match(posts.at(-1)?.text ?? "", /Resolved: &lt;!channel&gt;/);
 });
 
