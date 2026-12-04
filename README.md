@@ -35,6 +35,32 @@ Use the same named volume when replacing the container to keep markets and balan
 
 A named volume needs no permission setup. Before bind-mounting a host directory at `/data`, run `sudo chown 1000:1000 <host dir>` so the container's `node` user can write to it.
 
+## Website
+
+Add `https://monyo-markets.haslinsky.net/auth/callback` to the Slack app's redirect URLs. The site requests `openid profile` when a visitor signs in.
+
+Create a separate private `.env.site` file:
+
+| Variable | Value |
+| --- | --- |
+| `SITE_ORIGIN` | `https://monyo-markets.haslinsky.net` |
+| `SLACK_CLIENT_ID` | Client ID from the Slack app's Basic Information |
+| `SLACK_CLIENT_SECRET` | Client secret from the same Slack app |
+| `SLACK_TEAM_ID` | Slack workspace ID |
+| `MARKET_CHANNEL_ID` | Same channel ID as the bot |
+| `SESSION_SECRET` | Random secret at least 32 bytes long |
+| `DATA_DIR` | `/data` |
+| `PORT` | `8080` |
+
+Run the site on the Docker network shared with cloudflared. The example mounts the bot volume read-only and publishes no host port.
+
+```sh
+docker run -d --name monyo-site --network monyo-site-net --env-file .env.site \
+  -v monyo-data:/data:ro monyo-markets node src/site.ts
+```
+
+The site needs an existing `state.json` to start. It refuses everyone once the last successful channel member read is more than three minutes old.
+
 ## Restore from backup
 
 Stop the bot and save a copy of the current state before replacing it. The copy and the restored file stay on the named volume.
