@@ -1,0 +1,253 @@
+import { createServer } from "node:http";
+import type { IncomingMessage, OutgoingHttpHeaders } from "node:http";
+import { isIP } from "node:net";
+import { join } from "node:path";
+import { exchangeSlackCode, parseCookies, SESSION_COOKIE, siteCookies, slackUser, STATE_COOKIE } from "./site-auth.ts";
+import { html, page } from "./site-html.ts";
+import { parseDirectory, snapshotReader } from "./site-snapshots.ts";
+import { parseState } from "./state.ts";
+
+const PUBLIC = new Set(["/auth/start", "/auth/callback", "/healthz", "/favicon.ico", "/robots.txt", "/site.css"]);
+const SESSION_ONLY = new Set(["/auth/logout", "/refused"]);
+const CHANNEL_REQUIRED = "You need to be in #monyo-markets to see this.";
+const DIRECTORY_UNAVAILABLE = "Couldn't check channel membership. Try again.";
+const SIGN_IN_FAILED = "Couldn't sign in with Slack.";
+const HEADERS = {
+  "Cache-Control": "private, no-store",
+  "Content-Security-Policy": "default-src 'none'; style-src 'self'; img-src 'self' https://*.slack-edge.com https://secure.gravatar.com; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+  "X-Content-Type-Options": "nosniff",
+  "Strict-Transport-Security": "max-age=31536000",
+  "X-Robots-Tag": "noindex",
+};
+const STYLESHEET = "body{font:1rem/1.5 system-ui,sans-serif;margin:0}main{max-width:42rem;margin:3rem auto;padding:0 1rem}button{font:inherit}";
+const SIGN_OUT = html`<form method="post" action="/auth/logout"><button>Sign out</button></form>`;
+
+export function siteConfig(env: NodeJS.ProcessEnv) {
+  function required(name: string) {
+    const value = env[name]?.trim();
+    if (!value) throw new Error(`${name} is required`);
+    return value;
+  }
+  const origin = required("SITE_ORIGIN");
+  const url = new URL(origin);
+  if (url.protocol !== "https:" || url.origin !== origin) throw new Error("SITE_ORIGIN must be an HTTPS origin");
+  const secret = required("SESSION_SECRET");
+  if (Buffer.byteLength(secret) < 32) throw new Error("SESSION_SECRET must be at least 32 bytes");
+  const portValue = required("PORT");
+  const port = Number(portValue);
+  if (!/^\d+$/.test(portValue) || port < 1 || port > 65535) throw new Error("Invalid PORT");
+  return {
+    origin, host: url.host, secret, port, dataDir: required("DATA_DIR"),
+    marketChannel: required("MARKET_CHANNEL_ID"),
+    slack: {
+      clientId: required("SLACK_CLIENT_ID"), clientSecret: required("SLACK_CLIENT_SECRET"),
+      teamId: required("SLACK_TEAM_ID"), redirectUri: `${origin}/auth/callback`,
+    },
+  };
+}
+
+type SiteRequest = Pick<IncomingMessage, "headers" | "method" | "url"> & {
+  socket?: { remoteAddress?: string };
+};
+type Reply = { status: number; body: string; headers: OutgoingHttpHeaders };
+type RouteInput = {
+  request: SiteRequest; url: URL; cookies: Map<string, string>; userId?: string;
+};
+
+function reply(status: number, body = "", headers: OutgoingHttpHeaders = {}): Reply {
+  return { status, body, headers };
+}
+
+function view(status: number, content: ReturnType<typeof html>) {
+  return reply(status, page("Monyo Markets", content), { "Content-Type": "text/html; charset=utf-8" });
+}
+
+function refusal(status: number, message: string, signedIn: boolean) {
+  return view(status, html`<p>${message}</p>${signedIn ? SIGN_OUT : ""}`);
+}
+
+function navigation(headers: SiteRequest["headers"]) {
+  const mode = headers["sec-fetch-mode"];
+  const dest = headers["sec-fetch-dest"];
+  if (mode !== undefined || dest !== undefined) return mode === "navigate" && dest === "document";
+  return headers.accept?.split(",").some((type) => type.split(";")[0].trim() === "text/html") ?? false;
+}
+
+function authThrottle(now: () => number) {
+  const requests = new Map<string, number>();
+  let window = -1;
+  return ({ headers, socket }: SiteRequest) => {
+    const minute = Math.floor(now() / 60_000);
+    if (minute !== window) {
+      requests.clear();
+      window = minute;
+    }
+    const connectingIp = headers["cf-connecting-ip"];
+    const client = typeof connectingIp === "string" && isIP(connectingIp) ? connectingIp : socket?.remoteAddress ?? "";
+    const count = requests.get(client);
+    if (count === 10 || (count === undefined && requests.size >= 4096)) return false;
+    requests.set(client, (count ?? 0) + 1);
+    return true;
+  };
+}
+
+function requestUrl(target: string | undefined, origin: string) {
+  if (!target || !target.startsWith("/") || /^\/[\\/]/.test(target) || /[\x00-\x20\x7f#]/.test(target)) {
+    throw new Error("Malformed request URL");
+  }
+  return new URL(target, origin);
+}
+
+export function createSiteHandler(config: ReturnType<typeof siteConfig>, {
+  now = Date.now, fetchToken = fetch, log = console.log, logSnapshotError = console.error,
+} = {}) {
+  const readState = snapshotReader(join(config.dataDir, "state.json"), parseState,
+    () => logSnapshotError("state.json reload failed"));
+  readState();
+  const readDirectory = snapshotReader(join(config.dataDir, "directory.json"), parseDirectory);
+  const auth = siteCookies(config.secret, now);
+  const allowAuth = authThrottle(now);
+  let exchanges = 0;
+
+  function membership(userId: string | undefined) {
+    try {
+      const directory = readDirectory();
+      const age = now() - directory.updatedAt;
+      if (directory.channel === config.marketChannel && age <= 180_000 && age >= -30_000) {
+        return userId && directory.members.has(userId) ? 200 : 403;
+      }
+    } catch {
+      return 503;
+    }
+    return 503;
+  }
+
+  function membershipRefusal(status: number, signedIn: boolean) {
+    return refusal(status, status === 403 ? CHANNEL_REQUIRED : DIRECTORY_UNAVAILABLE, signedIn);
+  }
+
+  async function callback({ url, cookies, userId: sessionUser }: RouteInput) {
+    if (url.searchParams.has("error")) return refusal(400, SIGN_IN_FAILED, false);
+    const code = url.searchParams.get("code");
+    const nonce = auth.nonce(cookies.get(STATE_COOKIE), url.searchParams.get("state"));
+    if (!nonce || !code) return refusal(400, SIGN_IN_FAILED, false);
+    if (exchanges >= 4) return refusal(429, "Too many sign-in requests. Try again.", false);
+
+    exchanges++;
+    let token: string;
+    try {
+      token = await exchangeSlackCode(fetchToken, config.slack, code);
+    } catch {
+      const failed = refusal(502, SIGN_IN_FAILED, false);
+      failed.headers["Set-Cookie"] = auth.clearState();
+      return failed;
+    } finally {
+      exchanges--;
+    }
+    const userId = slackUser(token, config.slack, nonce, now());
+    const clearState = auth.clearState();
+    if (!userId) {
+      const failed = refusal(400, SIGN_IN_FAILED, false);
+      failed.headers["Set-Cookie"] = clearState;
+      return failed;
+    }
+    const status = membership(userId);
+    if (status !== 200) {
+      const denied = membershipRefusal(status, status === 503 && sessionUser !== undefined);
+      denied.headers["Set-Cookie"] = status === 403 ? [clearState, auth.clearSession()] : clearState;
+      return denied;
+    }
+    return reply(302, "", { Location: "/", "Set-Cookie": [clearState, auth.session(userId)] });
+  }
+
+  const routes = new Map<string, { method: string; handle: (input: RouteInput) => Reply | Promise<Reply> }>([
+    ["/", { method: "GET", handle: () => view(200, html`<p>You're in.</p>${SIGN_OUT}`) }],
+    ["/healthz", { method: "GET", handle: () => reply(200, "ok", { "Content-Type": "text/plain; charset=utf-8" }) }],
+    ["/favicon.ico", { method: "GET", handle: () => reply(204) }],
+    ["/robots.txt", { method: "GET", handle: () => reply(200, "User-agent: *\nDisallow: /\n", { "Content-Type": "text/plain; charset=utf-8" }) }],
+    ["/site.css", { method: "GET", handle: () => reply(200, STYLESHEET, { "Content-Type": "text/css; charset=utf-8" }) }],
+    ["/auth/start", { method: "GET", handle: () => {
+      const start = auth.start(config.slack);
+      return reply(302, "", { Location: start.url, "Set-Cookie": start.cookie });
+    } }],
+    ["/auth/callback", { method: "GET", handle: callback }],
+    ["/auth/logout", { method: "POST", handle: ({ request }) => {
+      const { headers } = request;
+      if (headers.origin !== config.origin) return reply(403);
+      if (headers["transfer-encoding"] || (headers["content-length"] && headers["content-length"] !== "0")) {
+        return reply(400, "", { Connection: "close" });
+      }
+      return reply(303, "", { Location: "/", "Set-Cookie": auth.clearSession() });
+    } }],
+    ["/refused", { method: "GET", handle: ({ userId }) => {
+      const status = membership(userId);
+      return status === 200 ? reply(302, "", { Location: "/" }) : membershipRefusal(status, true);
+    } }],
+  ]);
+
+  async function dispatch(request: SiteRequest, url: URL): Promise<Reply> {
+    const path = url.pathname;
+    if (path !== "/healthz" && request.headers.host?.toLowerCase() !== config.host.toLowerCase()) return reply(400);
+    if (path.startsWith("/auth/") && !allowAuth(request)) return reply(429);
+
+    let cookies: Map<string, string>;
+    try {
+      cookies = parseCookies(request.headers.cookie);
+    } catch {
+      return reply(400);
+    }
+    const userId = auth.user(cookies.get(SESSION_COOKIE));
+    if (!PUBLIC.has(path)) {
+      if (!userId) {
+        return request.method === "GET" && navigation(request.headers)
+          ? view(200, html`<a href="/auth/start">Sign in with Slack</a>`) : reply(401);
+      }
+      if (!SESSION_ONLY.has(path)) {
+        const status = membership(userId);
+        if (status !== 200) return membershipRefusal(status, true);
+        readState();
+      }
+    }
+    const route = routes.get(path);
+    if (!route) return reply(404);
+    if (request.method !== route.method) return reply(405, "", { Allow: route.method });
+    return route.handle({ request, url, cookies, userId });
+  }
+
+  return async (request: SiteRequest) => {
+    let path = "-";
+    let url: URL | undefined;
+    try {
+      url = requestUrl(request.url, config.origin);
+      path = url.pathname;
+      decodeURI(request.url ?? "");
+    } catch {
+      url = undefined;
+    }
+    let response = reply(400);
+    if (url) {
+      try {
+        response = await dispatch(request, url);
+      } catch {
+        response = reply(500);
+      }
+    }
+    log(`${request.method ?? "-"} ${path} ${response.status}`);
+    response.headers = {
+      ...HEADERS, "Referrer-Policy": path === "/auth/callback" ? "no-referrer" : "same-origin",
+      ...response.headers,
+    };
+    return response;
+  };
+}
+
+export function startSite(env = process.env) {
+  const config = siteConfig(env);
+  const handle = createSiteHandler(config);
+  return createServer(async (request, response) => {
+    const result = await handle(request);
+    response.writeHead(result.status, result.headers).end(result.body);
+  }).listen(config.port, "0.0.0.0");
+}
+
+if (import.meta.main) startSite();
