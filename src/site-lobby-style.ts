@@ -413,6 +413,7 @@ button{font:inherit}
 .pcard-name{margin-top:6px;font-size:24px;line-height:1.05;font-weight:900;font-style:italic;letter-spacing:-.02em}
 .pcard-rank{margin-top:4px;font-size:13px;color:var(--text-2)}
 .pf-stats{position:relative;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:16px 0 6px}
+.pf-stats-public>.pf-stat:first-child{grid-column:1/-1}
 .pf-stat{padding:11px 12px;border-radius:12px;background:var(--surface-2);box-shadow:inset 0 0 0 1px var(--line)}
 .pf-stat dt,.form-l{font-size:10.5px;font-weight:900;letter-spacing:.12em;text-transform:uppercase;color:var(--text-3)}
 .pf-stat dd{margin:4px 0 0;display:flex;align-items:center;flex-wrap:wrap;gap:6px;font-family:var(--mono);font-size:24px;font-weight:800;letter-spacing:-.03em}
