@@ -119,11 +119,58 @@ ${layers}{
 `;
 }
 
+function fireworksStyles(layers: string): string {
+  if (!layers) return "";
+  return `
+${layers}::before,${layers}::after{
+  content:"";position:absolute;width:92px;height:92px;border-radius:50%;
+  border:2px dashed #8c6109;box-shadow:0 0 0 11px rgba(130,93,14,.23),inset 0 0 0 10px rgba(130,93,14,.24);
+  animation:theme-fireworks-burst 6s ease-out infinite;
+}
+${layers}::before{top:23%;left:max(-24px,-2vw);animation-delay:-1.2s}
+${layers}::after{top:42%;right:max(-24px,-2vw);border-color:#647089;box-shadow:0 0 0 9px rgba(87,100,128,.24);animation-delay:-4.2s}
+@media (prefers-color-scheme:dark){
+  ${layers}::before{border-color:#ffd572;box-shadow:0 0 0 11px rgba(255,213,114,.32),inset 0 0 0 10px rgba(255,213,114,.26)}
+  ${layers}::after{border-color:#d4e0f4;box-shadow:0 0 0 9px rgba(212,224,244,.32)}
+}
+@keyframes theme-fireworks-burst{
+  0%{opacity:0;transform:scale(.12)}
+  12%{opacity:.7}
+  50%,100%{opacity:0;transform:scale(2.15)}
+}
+`;
+}
+
+function heartsStyles(layers: string): string {
+  if (!layers) return "";
+  return `
+${layers}::before,${layers}::after{
+  content:"";position:absolute;bottom:0;width:28px;height:26px;
+  clip-path:path("M14 25C11 22 0 15 0 8A7.6 7.6 0 0 1 14 4A7.6 7.6 0 0 1 28 8C28 15 17 22 14 25Z");
+  animation:theme-hearts-rise 14s linear infinite;
+}
+${layers}::before{left:clamp(6px,1.4vw,28px);background:#aa2553;animation-delay:-3s}
+${layers}::after{right:clamp(6px,1.4vw,28px);background:#c33144;animation-delay:-9s}
+@media (prefers-color-scheme:dark){
+  ${layers}::before{background:#ff8abb}
+  ${layers}::after{background:#ff768e}
+}
+@keyframes theme-hearts-rise{
+  0%{opacity:0;transform:translateY(24px) rotate(-16deg) scale(.8)}
+  18%,80%{opacity:.52}
+  100%{opacity:0;transform:translateY(-100vh) rotate(16deg) scale(1.35)}
+}
+`;
+}
+
 function decorationStyles(definitions: readonly SiteTheme[]): string {
-  const selectors = (kind: NonNullable<SiteTheme["decoration"]>) => definitions.filter(({ decoration }) => decoration === kind)
-    .map(({ name }) => `.theme-fx-${name}::before`).join(",");
+  const namesFor = (kind: NonNullable<SiteTheme["decoration"]>) => definitions.filter(({ decoration }) => decoration === kind)
+    .map(({ name }) => `.theme-fx-${name}`);
+  const selectors = (kind: NonNullable<SiteTheme["decoration"]>) => namesFor(kind).map((selector) => `${selector}::before`).join(",");
   const christmasSnow = selectors("snow");
   const winterSnow = selectors("light-snow");
+  const fireworks = namesFor("fireworks");
+  const hearts = namesFor("hearts");
   const snowLayers = [christmasSnow, winterSnow].filter(Boolean).join(",");
   if (!definitions.some(({ decoration }) => decoration !== null)) return "";
   return `
@@ -139,6 +186,8 @@ ${lightSnowStyles(winterSnow)}
 ${petalStyles(selectors("petals"))}
 ${glareStyles(selectors("sun-glare"))}
 ${leafStyles(selectors("leaves"))}
+${fireworksStyles(fireworks.length ? `:is(${fireworks.join(",")})` : "")}
+${heartsStyles(hearts.length ? `:is(${hearts.join(",")})` : "")}
 @media (prefers-reduced-motion:reduce){
   .theme-fx{display:none}
 }
