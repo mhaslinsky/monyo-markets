@@ -96,10 +96,14 @@ export async function startSlack(env = process.env, now = Date.now, monotonicNow
     await handlers.verifyMembership();
     directory = publishDirectory({
       ...config, now, monotonicNow,
-      client: (signal) => new webApi.WebClient(config.token, {
-        ...membershipOptions,
-        fetch: (url, options) => fetch(url, { ...options, signal }),
-      }).conversations,
+      playerIds: () => engine.playerIds(),
+      client: (signal) => {
+        const client = new webApi.WebClient(config.token, {
+          ...membershipOptions,
+          fetch: (url, options) => fetch(url, { ...options, signal }),
+        });
+        return { members: client.conversations.members, info: client.users.info };
+      },
       log: (message, error) => console.error(message, error),
     });
     await directory.initial;

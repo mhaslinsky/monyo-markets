@@ -380,6 +380,10 @@ export function openEngine(options: EngineOptions) {
   let current = store.state;
 
   return {
+    playerIds(): string[] {
+      store.assertAvailable();
+      return Object.keys(current.players);
+    },
     readMarket(marketId: string): MarketView {
       store.assertAvailable();
       const now = options.now();
