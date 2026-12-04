@@ -1,5 +1,5 @@
 import { document, html } from "./site-html.ts";
-import { avatar, favoriteOutcome, lobbyMarkets, marketTitle, nav, renderMarket, siteHeader } from "./site-lobby.ts";
+import { avatar, favoriteOutcome, lobbyMarkets, marketTitle, nav, oddsPercent, renderMarket, siteHeader } from "./site-lobby.ts";
 import { coin, icon } from "./site-lobby-icons.ts";
 import type { SiteProfile } from "./site-profiles.ts";
 import { getEntry, isChoiceList } from "./state.ts";
@@ -87,14 +87,14 @@ function renderOdds({ market, odds, winner }: Result) {
     ${append(ranked.map((item) => html`<div class="rc-row ${item.color} ${item === winner ? "rc-win" : ""}">
       ${item === winner ? html`<span class="rc-crown">${crown}</span>` : html`<span class="ch-dot"></span>`}
       <span class="rc-label">${item.label}</span>${item === winner ? html`<span class="rc-tag">Winner</span>` : empty}
-      <span class="rc-px">${item.price / 100}%</span>
+      <span class="rc-px">${oddsPercent(item.price)}%</span>
     </div>`))}
     <span class="rc-note">Odds at close</span>
   </div>`;
   return html`<div class="res-odds">
     ${append(ranked.map((item) => html`<div class="res-tile ${item === winner ? "res-win" : "res-lose"} ${item.color}">
       ${item === winner ? html`<span class="res-ribbon">${crown}Winner</span>` : empty}
-      <span class="res-side">${item.label}</span><span class="res-px">${item.price / 100}<small>%</small></span>
+      <span class="res-side">${item.label}</span><span class="res-px">${oddsPercent(item.price)}<small>%</small></span>
       <span class="res-mult">at close</span>
     </div>`))}
   </div>`;
