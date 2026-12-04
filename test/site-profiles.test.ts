@@ -1,5 +1,10 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
+import { siteCookies } from "../src/site-auth.ts";
+import { createSiteHandler, siteConfig } from "../src/site.ts";
 import { renderProfile } from "../src/site-profiles-page.ts";
 import { emptyState, parseState } from "../src/state.ts";
 import type { Market } from "../src/state.ts";
@@ -47,7 +52,7 @@ test("someone else's page shows the equity gap and hides their open positions", 
   assert.match(page, /behind you/);
   assert.match(page, /First settlement/);
   assert.match(page, /Open question/);
-  assert.doesNotMatch(page, /Open positions|Bust line|Pays if YES wins|Net if won/);
+  assert.doesNotMatch(page, /Open positions|Bust line|If YES wins|Net if won/);
 });
 
 test("stored values that overflow equity leaves the profile and history available", () => {
@@ -60,4 +65,43 @@ test("stored values that overflow equity leaves the profile and history availabl
   assert.match(page, /First settlement/);
   assert.match(page, /\+25 settled/);
   assert.match(page, /<dt>Equity<\/dt><dd>Unavailable<\/dd>/);
+});
+
+
+test("own open position adds its payout to the stored cash flow", () => {
+  const page = renderProfile(fixture(), "U02", "U02", new Map(), now);
+  assert.match(page, /<dt>Net if won<\/dt><dd class="pf-pos">\+34<\/dd>/);
+});
+
+test("settled history keeps the position on its own record when IDs collide", () => {
+  const state = fixture();
+  state.markets.open.id = state.markets.won.id;
+  state.markets.open.positions.U02.shares.YES = 71;
+  const page = renderProfile(state, "U01", "U02", new Map(), now);
+  assert.match(page, /\+25 settled/);
+  assert.doesNotMatch(page, /71 YES/);
+});
+
+test("profile routes use the validated snapshots and channel gate", async (context) => {
+  const dataDir = mkdtempSync(join(tmpdir(), "monyo-profile-"));
+  context.after(() => rmSync(dataDir, { recursive: true, force: true }));
+  const config = siteConfig({ SITE_ORIGIN: "https://fixture.example", SLACK_CLIENT_ID: "client",
+    SLACK_CLIENT_SECRET: "secret", SLACK_WORKSPACE_URL: "https://fixture.slack.com/", SLACK_TEAM_ID: "T123",
+    MARKET_CHANNEL_ID: "C123", SESSION_SECRET: "fixture".repeat(8), DATA_DIR: dataDir, PORT: "8080" });
+  writeFileSync(join(dataDir, "state.json"), JSON.stringify(fixture()));
+  writeFileSync(join(dataDir, "directory.json"), JSON.stringify({
+    version: 1, updatedAt: date(0), channel: "C123", memberIds: ["U01", "U02", " "],
+  }));
+  const handle = createSiteHandler(config, { now: () => now, log: () => {},
+    fetchToken: () => { throw new Error("Unexpected Slack call"); } });
+  for (const [path, method, viewer, expected, open] of [
+    ["/me", "GET", "U02", 200, true], ["/players/U02", "GET", "U01", 200, false],
+    ["/players/U99", "GET", "U02", 404], ["/players/%20", "GET", "U02", 404],
+    ["/players/%FF", "GET", "U02", 400], ["/me", "POST", "U02", 405], ["/me", "GET", "U99", 403],
+  ] as const) await context.test(`${method} ${path} as ${viewer} returns ${expected}`, async () => {
+    const cookie = siteCookies(config.secret, () => now).session(viewer).split(";")[0];
+    const response = await handle({ url: path, method, headers: { host: config.host, cookie } });
+    assert.equal(response.status, expected);
+    if (open !== undefined) assert.equal(response.body.includes("Net if won"), open);
+  });
 });

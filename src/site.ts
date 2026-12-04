@@ -236,7 +236,8 @@ export function createSiteHandler(config: ReturnType<typeof siteConfig>, {
         if (path === "/me" || player) {
           if (request.method !== "GET") return reply(405, "", { Allow: "GET" });
           const subject = player ? decodeURIComponent(player[1]) : userId;
-          if (!getEntry(state.players, subject) && !access.directory.members.has(subject)) return reply(404);
+          if (player && (!/^[UW][A-Z0-9]{2,}$/.test(subject) ||
+            (!getEntry(state.players, subject) && !access.directory.members.has(subject)))) return reply(404);
           return reply(200, renderProfile(state, userId, subject, access.directory.profiles, now()),
             { "Content-Type": "text/html; charset=utf-8" });
         }

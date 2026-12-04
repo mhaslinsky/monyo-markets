@@ -1,15 +1,15 @@
+import { DEFAULT_BANKRUPTCY_THRESHOLD } from "./engine.ts";
 import { document, html } from "./site-html.ts";
 import { coin } from "./site-lobby-icons.ts";
 import { avatar, lobbyMarkets, marketTitle, nav, relativeTime, siteHeader, statusPill } from "./site-lobby.ts";
 import type { SiteProfile } from "./site-profiles.ts";
 import { getEntry } from "./state.ts";
-import type { LeaderboardRow, MarketView, PositionView, State } from "./state.ts";
-import { leaderboard, positions, view } from "./views.ts";
+import type { LeaderboardRow, MarketView, Position, State } from "./state.ts";
+import { leaderboard, view } from "./views.ts";
 
 const credits = new Intl.NumberFormat("en-US");
 const signedCredits = new Intl.NumberFormat("en-US", { signDisplay: "exceptZero" });
 const easternDate = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", month: "short", day: "numeric" });
-const bustLine = 50;
 const startingBalance = 1000;
 const empty = html``;
 const skull = html`<svg class="i" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -25,13 +25,14 @@ const results = {
 type Markup = ReturnType<typeof html>;
 type Profiles = ReadonlyMap<string, SiteProfile>;
 type LogError = (id: string, error: unknown) => void;
-type Settled = { market: MarketView; position: PositionView; result: keyof typeof results; date: number };
+type Holding = Position & Pick<MarketView, "choices">;
+type Settled = { market: MarketView; position: Holding; result: keyof typeof results; date: number };
 type OpenMarket = ReturnType<typeof lobbyMarkets>[number];
 
 const append = (items: Markup[]) => items.reduce((before, next) => html`${before}${next}`, empty);
 const netClass = (net: number | bigint) => net > 0 ? "pf-pos" : net < 0 ? "pf-neg" : "";
 
-function holdings(position: PositionView) {
+function holdings(position: Holding) {
   return (position.choices ?? ["YES", "NO"]).flatMap((label, index) => {
     const count = position.shares[label];
     return count > 0 ? [{ label, count, color: position.choices ? `s-choice choice-${index + 1}` :
@@ -44,10 +45,11 @@ function shareList(shares: ReturnType<typeof holdings>) {
     html`${index ? " + " : ""}<span class="${color}">${credits.format(count)} ${label}</span>`));
 }
 
-function settledPositions(entries: MarketView[], byMarket: Map<string, PositionView>): Settled[] {
+function settledPositions(entries: MarketView[], byMarket: ReadonlyMap<MarketView, Holding>): Settled[] {
   return entries.flatMap((market): Settled[] => {
-    const position = byMarket.get(market.id);
-    if (!position || !market.settlement) return [];
+    if (!market.settlement) return [];
+    const position = byMarket.get(market);
+    if (!position) return [];
     const result = market.settlement.status === "voided" ? "void" :
       position.netCredits > 0 ? "won" : position.netCredits < 0 ? "lost" : "even";
     return [{ market, position, result, date: Date.parse(market.settlement.settledAt ?? "") }];
@@ -70,6 +72,7 @@ function formGuide(history: Settled[]) {
 }
 
 function bustMeter(balance: number) {
+  const bustLine = DEFAULT_BANKRUPTCY_THRESHOLD;
   const max = Math.max(startingBalance, balance);
   const fill = Math.max(0, balance) / max * 1000;
   const mark = bustLine / max * 1000;
@@ -130,7 +133,7 @@ function playerCard(state: State, viewer: string, subject: string, profiles: Pro
   </section>`;
 }
 
-function openRow(entry: OpenMarket, position: PositionView, shares: ReturnType<typeof holdings>) {
+function openRow(entry: OpenMarket, position: Holding, shares: ReturnType<typeof holdings>) {
   return html`<article class="prow is-${entry.status}">
     <div class="prow-top">${statusPill(entry.status)}<span class="prow-when">${relativeTime(entry)}</span></div>
     <h3 class="prow-q">${marketTitle(entry.market)}</h3>
@@ -147,10 +150,10 @@ function openRow(entry: OpenMarket, position: PositionView, shares: ReturnType<t
   </article>`;
 }
 
-function openPositions(entries: OpenMarket[], byMarket: Map<string, PositionView>) {
+function openPositions(entries: OpenMarket[], byMarket: ReadonlyMap<MarketView, Holding>) {
   const rows = [...entries].sort((left, right) => Number(left.status === "locked") - Number(right.status === "locked") ||
     left.remaining - right.remaining).flatMap((entry) => {
-    const position = byMarket.get(entry.market.id);
+    const position = byMarket.get(entry.market);
     if (!position) return [];
     const shares = holdings(position);
     return shares.length ? [openRow(entry, position, shares)] : [];
@@ -177,16 +180,21 @@ export function renderProfile(state: State, viewer: string, subject: string, pro
   logError: LogError = (id, error) => console.error("Profile data unavailable", id, error)): string {
   const own = viewer === subject;
   const active = own ? "me" : null;
+  const byMarket = new Map<MarketView, Holding>();
   const summaries = Object.values(state.markets).flatMap((market) => {
     try {
-      return [view(market, now)];
+      const summary = view(market, now);
+      if (own || market.settlement) {
+        const position = getEntry(market.positions, subject);
+        if (position) byMarket.set(summary, { ...position, choices: summary.choices });
+      }
+      return [summary];
     } catch (error) {
       logError(market.id, error);
       return [];
     }
   });
   const entries = lobbyMarkets(state, now, summaries);
-  const byMarket = new Map(positions(state, subject, now).map((position) => [position.marketId, position]));
   const history = settledPositions(summaries, byMarket);
   const settled = history.reduce((net, { position }) => net + BigInt(position.netCredits), 0n);
   let board: LeaderboardRow[] | undefined;
