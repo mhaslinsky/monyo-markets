@@ -54,6 +54,14 @@ test("equal closing prices and choice rounding ties have no favorite badge", () 
   assert.doesNotMatch(body, /pill-(upset|fav)/);
 });
 
+test("a lower-priced winner is an upset when the leaders are tied", () => {
+  const body = render([market("tied leaders", {
+    kind: "choice", choices: ["Alpha", "Beta", "Gamma"], outstanding: { Alpha: 101, Beta: 101, Gamma: 1 },
+    settlement: { status: "resolved", winner: "Gamma" },
+  })]);
+  assert.match(body, /class="pill pill-upset"/);
+});
+
 test("voided markets show the refund and the viewer's outcome", () => {
   const body = render([market("voided", {
     settlement: { status: "voided" }, positions: { U02: { shares: { YES: 0, NO: 0 }, netCredits: 0 } },

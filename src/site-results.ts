@@ -16,7 +16,7 @@ type Result = {
   kind: "bin" | "choice" | "void";
   odds: Odds[];
   winner?: Odds;
-  favorite?: string;
+  badge?: "favorite" | "upset";
   paid: number;
   viewer: ViewerResult;
 };
@@ -62,9 +62,13 @@ function resultFor(state: State, raw: Market, market: MarketView, viewer: string
   if (!winner && settlement.status !== "voided") throw new Error("Invalid winning outcome");
   const paid = winner ? getEntry(market.outstanding, winner.label) : 0;
   if (paid === undefined || !Number.isSafeInteger(paid) || paid < 0) throw new Error("Invalid credits paid");
+  const favorite = favoriteOutcome(market, [...odds].sort((left, right) => right.price - left.price));
+  const upset = winner && odds.some(({ label, price }) =>
+    price > winner.price && market.outstanding[label] > market.outstanding[winner.label]);
+  const badge = upset ? "upset" : winner && favorite === winner.label ? "favorite" : undefined;
   return {
     market, settledAt: timestamp(settlement.settledAt), kind: winner ? market.choices ? "choice" : "bin" : "void",
-    odds, winner, favorite: favoriteOutcome(market, [...odds].sort((left, right) => right.price - left.price)), paid,
+    odds, winner, badge, paid,
     viewer: viewerResult(state, raw, viewer, now),
   };
 }
@@ -101,10 +105,10 @@ function renderOdds({ market, odds, winner }: Result) {
 }
 
 function renderCard(result: Result, profiles: Profiles, featured: boolean) {
-  const { market, kind, favorite, winner, paid, viewer, settledAt } = result;
+  const { market, kind, winner, paid, viewer, settledAt } = result;
   const creator = profiles.get(market.creatorId)?.name ?? market.creatorId;
   const closed = Number.isFinite(settledAt) ? html`<span class="res-when">Settled ${eastern.format(settledAt)}</span>` : empty;
-  const badge = !favorite ? empty : favorite === winner?.label
+  const badge = !result.badge ? empty : result.badge === "favorite"
     ? html`<span class="pill pill-fav">Favorite won</span>`
     : html`<span class="pill pill-upset">${bolt}Upset</span>`;
   const final = winner ? html`<span class="pill pill-final">${check}Final</span>
