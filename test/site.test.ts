@@ -260,3 +260,31 @@ test("a channel member can open the leaderboard", async (context) => {
   assert.equal(response.status, 200);
   assert.match(response.body, /<h1[^>]*>Leaderboard<\/h1>/);
 });
+
+test("results are reached through membership and show the signed-in viewer's outcome", async (context) => {
+  const site = fixture(context);
+  site.directory(["U123", "U456"]);
+  const snapshot = emptyState();
+  const player = { balance: 1000, allowancePeriodStart: 0, bankruptcyCount: 0, bankruptcyMonth: null };
+  snapshot.players = { U123: player, U456: player };
+  const at = new Date(site.time.now).toISOString();
+  snapshot.markets.final = {
+    id: "final", creatorId: "U123", question: "Same market", criteria: "Criteria",
+    jobDeclaration: "not-about-a-job", createdAt: at, closeAt: at, excludedIds: [],
+    earlyClosed: false, liquidity: 100, outstanding: { YES: 20, NO: 10 },
+    settlement: { status: "resolved", winner: "YES", settledAt: at },
+    positions: { U123: { shares: { YES: 20, NO: 0 }, netCredits: 8 },
+      U456: { shares: { YES: 0, NO: 10 }, netCredits: -4 } },
+  };
+  replaceFile(site.statePath, JSON.stringify(snapshot), writeFileSync, () => {});
+  const winner = await site.signIn();
+  site.claims["https://slack.com/user_id"] = "U456";
+  const loser = await site.signIn();
+  for (const [cookie, outcome] of [[winner, /You won<\/span><b>\+8/], [loser, /You lost on 10 NO<\/span><b>-4/]] as const) {
+    const response = await site.request("/results", { cookie });
+    assert.equal(response.status, 200);
+    assert.match(response.body, outcome);
+  }
+  site.directory(["U123"]);
+  assert.equal((await site.request("/results", { cookie: loser })).status, 403);
+});

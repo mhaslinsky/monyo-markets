@@ -1,9 +1,9 @@
 import { document, html } from "./site-html.ts";
-import { avatar, lobbyMarkets, marketTitle, nav, renderMarket, siteHeader } from "./site-lobby.ts";
+import { avatar, favoriteOutcome, lobbyMarkets, marketTitle, nav, renderMarket, siteHeader } from "./site-lobby.ts";
 import { coin, icon } from "./site-lobby-icons.ts";
 import type { SiteProfile } from "./site-profiles.ts";
 import { getEntry, isChoiceList } from "./state.ts";
-import type { Market, MarketView, State, TradeRecord } from "./state.ts";
+import type { Market, MarketView, State } from "./state.ts";
 import { positions, view } from "./views.ts";
 
 type Markup = ReturnType<typeof html>;
@@ -16,7 +16,7 @@ type Result = {
   kind: "bin" | "choice" | "void";
   odds: Odds[];
   winner?: Odds;
-  upset: boolean;
+  favorite?: string;
   paid: number;
   viewer: ViewerResult;
 };
@@ -37,15 +37,6 @@ function timestamp(value: string | undefined) {
   return Number.isFinite(parsed) ? parsed : -Infinity;
 }
 
-function latestTrades(trades: State["trades"]) {
-  const latest = new Map<string, TradeRecord>();
-  for (const trade of trades) {
-    if (!trade || typeof trade.marketId !== "string" || timestamp(trade.at) === -Infinity) continue;
-    if (timestamp(trade.at) >= timestamp(latest.get(trade.marketId)?.at)) latest.set(trade.marketId, trade);
-  }
-  return latest;
-}
-
 function viewerResult(state: State, raw: Market, labels: string[], viewer: string, now: number): ViewerResult {
   const holding = positions({ ...state, markets: { [raw.id]: raw } }, viewer, now)[0];
   if (!holding) return { kind: "none", net: 0, shares: "" };
@@ -57,34 +48,31 @@ function viewerResult(state: State, raw: Market, labels: string[], viewer: strin
   return { kind: net > 0 ? "win" : net < 0 ? "loss" : "even", net, shares };
 }
 
-function resultFor(state: State, raw: Market, market: MarketView, trade: TradeRecord | undefined, viewer: string, now: number): Result {
+function resultFor(state: State, raw: Market, market: MarketView, viewer: string, now: number): Result {
   const settlement = market.settlement;
   if (!settlement) throw new Error("Missing settlement");
   const labels = market.choices ?? ["YES", "NO"];
-  const prices = trade ? trade.prices : view({
-    ...raw, outstanding: Object.fromEntries(labels.map((label) => [label, 0])),
-  }, now).priceBasisPoints;
-  const odds = labels.map((label, index) => {
-    const price = getEntry(prices, label);
+  const odds = settlement.status === "voided" ? [] : labels.map((label, index) => {
+    const price = getEntry(market.priceBasisPoints, label);
     if (price === undefined || !Number.isInteger(price) || price < 0 || price > 10_000) {
       throw new Error("Invalid closing price");
     }
     return { label, price, color: market.choices ? `choice-${index + 1}` : label === "YES" ? "res-yes" : "res-no" };
   });
-  if (odds.reduce((total, item) => total + item.price, 0) !== 10_000) throw new Error("Invalid closing prices");
+  if (odds.length && odds.reduce((total, item) => total + item.price, 0) !== 10_000) throw new Error("Invalid closing prices");
   const winner = settlement.status === "resolved" ? odds.find(({ label }) => label === settlement.winner) : undefined;
   if (!winner && settlement.status !== "voided") throw new Error("Invalid winning outcome");
   const paid = winner ? getEntry(market.outstanding, winner.label) : 0;
   if (paid === undefined || !Number.isSafeInteger(paid) || paid < 0) throw new Error("Invalid credits paid");
   return {
     market, settledAt: timestamp(settlement.settledAt), kind: winner ? market.choices ? "choice" : "bin" : "void",
-    odds, winner, upset: !!winner && odds.some(({ price }) => price > winner.price), paid,
+    odds, winner, favorite: favoriteOutcome(market, [...odds].sort((left, right) => right.price - left.price)), paid,
     viewer: viewerResult(state, raw, labels, viewer, now),
   };
 }
 
 function renderViewer({ kind, net, shares }: ViewerResult) {
-  if (kind === "void") return html`<div class="you-res you-void"><span>${refund}You got your credits back</span></div>`;
+  if (kind === "void") return html`<div class="you-res you-void"><span>${refund}Your trades were reversed</span></div>`;
   if (kind === "none") return html`<div class="you-res you-void">You didn’t trade</div>`;
   if (kind === "even") return html`<div class="you-res you-void">You broke even</div>`;
   const label = shares ? `You lost on ${shares}` : "You lost";
@@ -93,8 +81,7 @@ function renderViewer({ kind, net, shares }: ViewerResult) {
 
 function renderOdds({ market, odds, winner }: Result) {
   if (!winner) return html`<div class="void-box">
-    <span class="void-stamp">VOID</span><p>Everyone got their credits back</p>
-    <div class="void-odds">${append(odds.map(({ label, price }) => html`<span>${label} ${price / 100}%</span>`))}</div>
+    <span class="void-stamp">VOID</span><p>All trades reversed</p>
   </div>`;
   const ranked = [winner, ...odds.filter((item) => item !== winner).sort((left, right) => right.price - left.price)];
   if (market.choices) return html`<div class="res-choices">
@@ -115,11 +102,14 @@ function renderOdds({ market, odds, winner }: Result) {
 }
 
 function renderCard(result: Result, profiles: Profiles, featured: boolean) {
-  const { market, kind, upset, winner, paid, viewer, settledAt } = result;
+  const { market, kind, favorite, winner, paid, viewer, settledAt } = result;
   const creator = profiles.get(market.creatorId)?.name ?? market.creatorId;
   const closed = Number.isFinite(settledAt) ? html`<span class="res-when">Settled ${eastern.format(settledAt)}</span>` : empty;
+  const badge = !favorite ? empty : favorite === winner?.label
+    ? html`<span class="pill pill-fav">Favorite won</span>`
+    : html`<span class="pill pill-upset">${bolt}Upset</span>`;
   const final = winner ? html`<span class="pill pill-final">${check}Final</span>
-    ${upset ? html`<span class="pill pill-upset">${bolt}Upset</span>` : html`<span class="pill pill-fav">Favorite won</span>`}`
+    ${badge}`
     : html`<span class="pill pill-void">${refund}Void</span>`;
   return html`<article class="res ${winner ? "is-won" : "is-void"}${featured ? " res-featured" : ""}" data-w="${kind}">
     ${featured && winner ? html`<span class="confetti" aria-hidden="true"></span>` : empty}
@@ -157,7 +147,6 @@ export function renderResults(
   state: State, viewer: string, profiles: Profiles, now: number,
   logError: (id: string, error: unknown) => void = (id, error) => console.error("Result render failed", id, error),
 ): string {
-  const latest = latestTrades(state.trades);
   const views: MarketView[] = [];
   const results: Result[] = [];
   let dropped = 0;
@@ -168,7 +157,7 @@ export function renderResults(
         throw new Error("Invalid market text");
       }
       const market = view(raw, now);
-      if (market.settlement) results.push(resultFor(state, raw, market, latest.get(market.id), viewer, now));
+      if (market.settlement) results.push(resultFor(state, raw, market, viewer, now));
       else views.push(market);
     } catch (error) {
       dropped++;

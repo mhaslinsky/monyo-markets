@@ -92,6 +92,11 @@ function ranked(market: MarketView) {
   return outcomes(market).sort((left, right) => right.price - left.price);
 }
 
+export function favoriteOutcome(market: MarketView, [first, second]: readonly Pick<Outcome, "label" | "price">[]) {
+  if (first && second && first.price > second.price &&
+      market.outstanding[first.label] > market.outstanding[second.label]) return first.label;
+}
+
 export function statusPill(status: LobbyMarket["status"]) {
   if (status === "locked") return html`<span class="pill pill-locked">${icon("lock")}Awaiting result</span>`;
   if (status === "soon") return html`<span class="pill pill-soon">${flame}Closing soon</span>`;
@@ -167,16 +172,15 @@ export function marketOdds(entry: LobbyMarket, large = false) {
   const { market, status } = entry;
   const odds = market.choices ? ranked(market) : outcomes(market);
   const final = status === "locked";
-  const favorite = market.choices && odds[0].price > odds[1].price &&
-    market.outstanding[odds[0].label] > market.outstanding[odds[1].label];
+  const favorite = market.choices && favoriteOutcome(market, odds);
   const shown = large ? odds : odds.slice(0, 3);
-  const rows = market.choices ? html`<div class="ch-list">${append(shown.map(({ label, price, color }, index) =>
+  const rows = market.choices ? html`<div class="ch-list">${append(shown.map(({ label, price, color }) =>
     html`<div class="ch-row ${color}">
       <svg class="ch-fill" viewBox="0 0 10000 1" preserveAspectRatio="none" aria-hidden="true">
         <rect width="${price}" height="1"/>
       </svg>
       <span class="ch-dot"></span><span class="ch-label">${label}</span>
-      ${index === 0 && favorite ? html`<span class="ch-fav">Fav</span>` : empty}
+      ${label === favorite ? html`<span class="ch-fav">Fav</span>` : empty}
       <b class="ch-px">${oddsPercent(price)}<small>%</small></b><span class="ch-mult">${final ? "final" : payout(price)}</span>
     </div>`))}
     ${odds.length > shown.length ? html`<span class="ch-more">+${odds.length - shown.length} more choices</span>` : empty}

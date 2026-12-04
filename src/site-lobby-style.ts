@@ -570,6 +570,7 @@ ${MARKET_PAGE_STYLES}
   :where(.p-leaderboard) .lb-cols{display:grid;grid-template-columns:18px 40px minmax(0,1fr) auto;gap:12px;padding:8px 14px 0 10px;font-size:11px;font-weight:900;letter-spacing:.12em;text-transform:uppercase;color:var(--text-3)}
   :where(.p-leaderboard) .lb-cols span:nth-child(2){grid-column:2/4}
   :where(.p-leaderboard) .lb-rail{position:sticky;top:122px}
+}
 
 .res-head{display:flex;flex-direction:column;gap:14px}
 .recap{display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px;padding:12px 16px;border-radius:16px;background:linear-gradient(120deg,var(--gold-tint),transparent 70%),var(--surface);border:1px solid var(--gold-line)}
@@ -616,7 +617,6 @@ ${MARKET_PAGE_STYLES}
 .void-box{margin-top:14px;padding:16px;border-radius:12px;text-align:center;background:repeating-linear-gradient(135deg,var(--surface-2) 0 12px,var(--surface-3) 12px 24px)}
 .void-stamp{display:inline-block;padding:3px 14px;border:2.5px solid var(--locked);border-radius:8px;color:var(--locked);font-size:22px;font-weight:900;font-style:italic;text-transform:uppercase;letter-spacing:.08em;transform:rotate(-3deg);background:var(--surface)}
 .void-box p{margin-top:8px;font-size:13.5px;font-weight:700;color:var(--text-2)}
-.void-odds{display:flex;flex-wrap:wrap;justify-content:center;gap:14px;margin-top:4px;font-family:var(--mono);font-size:12px;color:var(--text-3)}
 .res-paid{display:flex;align-items:center;gap:7px;margin-top:12px;font-size:13px;color:var(--text-2)}
 .res-paid b{font-family:var(--mono);color:var(--gold)}
 .res-paid .i{width:18px;height:18px}
