@@ -193,8 +193,10 @@ test("Most action counts recent trades on open markets and breaks ties by latest
   assert.deepEqual(tagged(), ["challenger"]);
 });
 
-test("Longshot follows displayed odds at 10% and 11% on open cards only", () => {
-  const priced = (id: string, gap: number, closeAt = hours(72)) => market(id, { outstanding: { YES: gap, NO: 0 }, closeAt });
-  assert.deepEqual([...render([priced("ten", 215), priced("eleven", 210), priced("closed", 215, hours(0))])
+test("Longshot includes exact 10.00% and excludes 10.43% and closed markets", () => {
+  const priced = (id: string, gap: number, closeAt = hours(72)) => market(id, {
+    liquidity: 1000, outstanding: { YES: gap, NO: 0 }, closeAt,
+  });
+  assert.deepEqual([...render([priced("ten", 2197), priced("over-ten", 2150), priced("closed", 2197, hours(0))])
     .matchAll(/>Longshot<\/span>[\s\S]*?<h3 class="mkt-q">([^<]+)/g)].map((match) => match[1]), ["ten"]);
 });

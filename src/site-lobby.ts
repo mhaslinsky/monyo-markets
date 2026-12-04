@@ -232,10 +232,7 @@ function card(
 ) {
   const { market, status, created } = entry;
   const isNew = now >= created && now - created < 48 * HOUR;
-  const isLongshot = status !== "locked" && outcomes(market).some(({ price }) => {
-    const percent = oddsPercent(price);
-    return percent === "<1" || Number(percent) <= 10;
-  });
+  const isLongshot = status !== "locked" && outcomes(market).some(({ price }) => price <= 1_000);
   const tags = [
     isNew ? html`<span class="pill pill-new">New</span>` : empty,
     isMostActive ? html`<span class="pill tag-most-action">Most action</span>` : empty,
