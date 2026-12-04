@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { renderLeaderboard } from "../src/site-leaderboard.ts";
+import { STYLESHEET } from "../src/site-lobby-style.ts";
 import { parseProfiles } from "../src/site-profiles.ts";
 import { emptyState, parseState } from "../src/state.ts";
 import type { Market, State } from "../src/state.ts";
@@ -53,7 +54,7 @@ test("empty standings and Court have explicit empty states", () => {
 
 test("equal top equity shows a tie and keeps user ID order", () => {
   const body = render({ ...emptyState(), players: { U02: player(100), U01: player(100) } });
-  assert.match(body, /class="pod pod-1"(?:(?!<\/div>)[^])*class="pod-name"><(?:span|a[^>]*)>U01<(?:(?!<\/div>)[^])*class="pod-sub">Tied</);
+  assert.match(body, /class="pod pod-1(?: [^"]*)?"(?:(?!<\/div>)[^])*class="pod-name"><(?:span|a[^>]*)>U01<(?:(?!<\/div>)[^])*class="pod-sub">Tied</);
 });
 
 test("rows show the viewer's cash and keep other cash private", () => {
@@ -70,4 +71,24 @@ test("equal equity below the podium shows Tied for both row types", () => {
   } });
   assert.deepEqual([...body.matchAll(/class="lrow-eq">100<\/b>\s*<small>([^<]+)/g)].map((match) => match[1]),
     ["Tied", "Tied"]);
+});
+
+test("Court gavel is hidden from assistive technology and cannot receive focus", () => {
+  assert.match(render(emptyState()), /id="court-h"[^>]*><svg(?=[^>]* aria-hidden="true")(?=[^>]* focusable="false")[^>]*>/);
+});
+
+test("only the viewer's podium entry gets the glow class", () => {
+  const body = render({ ...emptyState(), players: { U02: player(300), U01: player(200), U03: player(100) } });
+  assert.deepEqual([...body.matchAll(/class="pod (pod-[1-3]) is-me"/g)].map((match) => match[1]), ["pod-2"]);
+});
+
+test("reduced motion turns off every leaderboard animation", () => {
+  const css = STYLESHEET.replace(/\/\*[\s\S]*?\*\//g, "");
+  const motion = css.slice(css.indexOf("@keyframes lb-step-rise"));
+  const selectors = [...motion.matchAll(/^([^{}]+)\{[^{}]*animation:\s*lb-/gm)].map((match) => match[1].trim());
+  assert.ok(selectors.length > 0, "leaderboard animations must be loaded");
+  const reduced = [...motion.matchAll(/@media \(prefers-reduced-motion: ?reduce\)\s*\{([^{}]+)\{\s*animation:\s*none\s*;?\s*\}\s*\}/g)];
+  assert.equal(reduced.length, 1, "expected one unconditional leaderboard reduced-motion block");
+  const disabled = reduced[0][1].split(",").map((selector) => selector.trim());
+  assert.deepEqual(new Set(disabled), new Set(selectors));
 });

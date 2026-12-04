@@ -19,8 +19,9 @@ const crown = html`<svg class="i" viewBox="0 0 24 24" fill="currentColor" aria-h
   <path d="M3 7.5 7.6 11 12 4.5l4.4 6.5L21 7.5l-1.8 11H4.8z"/><rect x="4.8" y="19.5" width="14.4" height="2" rx="1"/>
 </svg>`;
 const gavel = html`<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
-  stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-  <path d="m13.5 4.5 6 6M10.5 7.5l6 6M12 6l6 6M14.5 9.5 5 19M3.5 20.5h8"/>
+  stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+  <path class="lb-gavel-arm" d="m13.5 4.5 6 6M10.5 7.5l6 6M12 6l6 6M14.5 9.5 5 19"/>
+  <path d="M3.5 20.5h8"/>
 </svg>`;
 const skull = html`<svg class="i i-skull" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
   <path fill-rule="evenodd" d="M12 2.5c-4.7 0-8 3.2-8 7.7 0 2.5 1.1 4.3 2.8 5.3v2.6c0 .8.7 1.5 1.5 1.5h.9v1.4h1.6v-1.4h2.4v1.4h1.6v-1.4h.9c.8 0 1.5-.7 1.5-1.5v-2.6c1.7-1 2.8-2.8 2.8-5.3 0-4.5-3.3-7.7-8-7.7zM6.9 11.2a2.1 2.1 0 1 0 4.2 0 2.1 2.1 0 1 0-4.2 0zm6 0a2.1 2.1 0 1 0 4.2 0 2.1 2.1 0 1 0-4.2 0zM12 13.8l-1.2 2.1h2.4z"/>
@@ -62,12 +63,13 @@ function equityGap(higher: PlayerStanding, lower: PlayerStanding) {
 
 function podium(player: PlayerStanding, rows: PlayerStanding[], viewer: string, profiles: Profiles) {
   const neighbor = player.rank === 1 ? rows[1] : rows[player.rank - 2];
+  const self = player.userId === viewer;
   const gap = neighbor && (player.equity === neighbor.equity ? "Tied" : player.rank === 1
     ? `Leads by ${equityGap(player, neighbor)}` : `${equityGap(neighbor, player)} back`);
-  return html`<div class="pod pod-${player.rank}" role="listitem">
+  return html`<div class="pod pod-${player.rank}${self ? " is-me" : ""}" role="listitem">
     ${player.rank === 1 ? html`<span class="pod-crown">${crown}</span>` : empty}
     <span class="pod-av">${avatar(player.userId, profiles)}</span>
-    <span class="pod-name">${sitePlayerName(player.userId, player.name)}${player.userId === viewer ? html` <span class="pill lb-you">You</span>` : empty}</span>
+    <span class="pod-name">${sitePlayerName(player.userId, player.name)}${self ? html` <span class="pill lb-you">You</span>` : empty}</span>
     <span class="pod-eq">${number.format(player.equity)}</span>
     ${gap ? html`<span class="pod-sub">${gap}</span>` : empty}
     ${resetChip(player.bankruptcyCount)}${bustFlag(player)}
