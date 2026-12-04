@@ -1,4 +1,5 @@
 import { MARKET_PAGE_STYLES } from "./site-market-page-style.ts";
+import { RESULTS_MOTION_STYLES } from "./site-results-motion-style.ts";
 
 export const STYLESHEET = `
 body:not(.p-markets,.p-profile){font:1rem/1.5 system-ui,sans-serif;margin:0}
@@ -486,6 +487,7 @@ button{font:inherit}
   .hlist{gap:8px}
 }
 ${MARKET_PAGE_STYLES}
+${RESULTS_MOTION_STYLES}
 
 :where(.p-leaderboard) .lb-head{margin-bottom:12px}
 :where(.p-leaderboard) .lb-layout{display:grid;gap:18px}
