@@ -9,7 +9,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { createSiteHandler, siteConfig } from "../src/site.ts";
 import { siteCookies } from "../src/site-auth.ts";
-import { actionCsrf, redirectAfterActionWrite } from "../src/site-actions.ts";
+import { actionCsrf, balanceClient, redirectAfterActionWrite } from "../src/site-actions.ts";
 import { snapshotReader } from "../src/site-snapshots.ts";
 import { emptyState } from "../src/state.ts";
 
@@ -196,4 +196,16 @@ test("revision waiting stops at two seconds or on the first fresh revision", asy
       Location: "/", ...(arrivesAt === Infinity ? { "Set-Cookie": "Catching up" } : {}),
     });
   }
+});
+
+test("the action client logs one sanitized timeout with the response status", async () => {
+  const logs: string[] = [];
+  const config = { url: new URL("http://127.0.0.1/action"), secret: "fixture action secret".repeat(2) };
+  const probe = balanceClient(config, Date.now, (line) => logs.push(line), async () => {
+    const response = new Response(null, { status: 503 });
+    response.json = async () => { throw new DOMException("Fixture response body", "TimeoutError"); };
+    return response;
+  });
+  assert.deepEqual(await probe("U123"), { kind: "outcome-unknown" });
+  assert.deepEqual(logs, ["Bot action failed timeout status=503"]);
 });

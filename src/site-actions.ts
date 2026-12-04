@@ -25,15 +25,25 @@ export function siteActionConfig(env: NodeJS.ProcessEnv, sessionSecret: string) 
   return { url: new URL(`http://${host}:${port}/action`), secret };
 }
 
-export function balanceClient(config: NonNullable<ReturnType<typeof siteActionConfig>>, now: () => number) {
+type ActionFailure = "network" | "timeout" | "bad-response" | "refused" | "failed" | "outcome-unknown";
+
+export function balanceClient(
+  config: NonNullable<ReturnType<typeof siteActionConfig>>, now: () => number,
+  log: (line: string) => void, fetchAction = fetch,
+) {
+  function recordFailure(type: ActionFailure, status?: number) {
+    log(`Bot action failed ${type}${status === undefined ? "" : ` status=${status}`}`);
+  }
   const key = Buffer.from(hkdfSync("sha256", config.secret, "", "monyo action channel v1", 32));
   const url = config.url.href;
   return async (actorId: string) => {
     const body = JSON.stringify({ kind: "balance", actorId, requestId: randomUUID(), at: now() });
     const signature = createHmac("sha256", key).update("v1\nPOST\n/action\n").update(body).digest("hex");
+    const signal = AbortSignal.timeout(ACTION_TIMEOUT);
+    let response: Response | undefined;
     try {
-      const response = await fetch(url, {
-        method: "POST", redirect: "error", signal: AbortSignal.timeout(ACTION_TIMEOUT), body,
+      response = await fetchAction(url, {
+        method: "POST", redirect: "error", signal, body,
         headers: { "Content-Type": "application/json", "X-Action-Signature": signature },
       });
       const result = await response.json();
@@ -44,15 +54,21 @@ export function balanceClient(config: NonNullable<ReturnType<typeof siteActionCo
         }
       }
       if (!response.ok && result?.kind === "refused" && typeof result.text === "string" && result.text.length <= 256) {
+        recordFailure("refused", response.status);
         const retryAfter = response.headers.get("Retry-After");
         return {
           kind: "refused" as const, text: result.text, status: response.status,
           retryAfter: retryAfter && /^\d{1,5}$/.test(retryAfter) ? retryAfter : "1",
         };
       }
-      if (result?.kind === "failed") return { kind: "failed" as const };
-    } catch {
-      return { kind: "outcome-unknown" as const };
+      if (result?.kind === "failed") {
+        recordFailure("failed", response.status);
+        return { kind: "failed" as const };
+      }
+      recordFailure(result?.kind === "outcome-unknown" ? "outcome-unknown" : "bad-response", response.status);
+    } catch (error) {
+      const timedOut = signal.aborted || (error instanceof DOMException && error.name === "TimeoutError");
+      recordFailure(timedOut ? "timeout" : response ? "bad-response" : "network", response?.status);
     }
     return { kind: "outcome-unknown" as const };
   };

@@ -149,7 +149,7 @@ export function createSiteHandler(config: ReturnType<typeof siteConfig>, {
   const readDirectory = snapshotReader(join(config.dataDir, "directory.json"), parseDirectory);
   const auth = siteCookies(config.secret, now);
   const allowAuth = authThrottle(now);
-  const probe = config.action && balanceClient(config.action, now);
+  const probe = config.action && balanceClient(config.action, now, log);
   const allowAction = actionThrottle(now);
   const csrf = actionCsrf(config.secret);
   const flash = signedCookies(config.secret, now);
