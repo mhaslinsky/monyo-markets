@@ -674,3 +674,35 @@ test("package requires Node 22.18 or later for direct TypeScript", () => {
   assert.equal(manifest.engines.node, ">=22.18.0");
   assert.equal(lock.packages[""].engines.node, manifest.engines.node);
 });
+
+test("market art can be set by the creator or admin, persisted and cleared", (context) => {
+  const game = setup(context);
+  const { id: marketId } = game.create();
+  const setArt = (actor: string, art: "sun" | "rain" | null, interactionId?: string) =>
+    game.act(actor, { kind: "setArt", marketId, art }, interactionId);
+  assert.equal(setArt("OWNER", "sun").art, "sun");
+  assert.throws(() => setArt("OTHER", null), /creator or an admin/);
+  assert.throws(() => setArt("ADMIN", "invalid" as "sun"), /Invalid market art/);
+  assert.equal(game.market(marketId).art, "sun");
+  game.act("OWNER", { kind: "market", marketId }, "market-read");
+  const interactionsBefore = parseState(readFileSync(game.path)).interactions;
+  assert.equal(setArt("ADMIN", "rain", "art-request").art, "rain");
+  assert.deepEqual(parseState(readFileSync(game.path)).interactions, interactionsBefore);
+  game.restart();
+  assert.equal(game.market(marketId).art, "rain");
+  assert.equal(setArt("ADMIN", null, "market-read").art, undefined);
+  assert.deepEqual(parseState(readFileSync(game.path)).interactions, interactionsBefore);
+  assert.equal(game.market(marketId).art, undefined);
+});
+
+test("invalid stored market and interaction art is discarded on load", (context) => {
+  const game = setup(context);
+  const { id } = game.create();
+  game.act("OWNER", { kind: "market", marketId: id }, "read");
+  const state = JSON.parse(readFileSync(game.path, "utf8"));
+  state.markets[id].art = "__proto__";
+  state.interactions.read.result.art = { invalid: true };
+  const parsed = parseState(Buffer.from(JSON.stringify(state)));
+  assert.equal(Object.hasOwn(parsed.markets[id], "art"), false);
+  assert.equal(Object.hasOwn(parsed.interactions.read.result, "art"), false);
+});

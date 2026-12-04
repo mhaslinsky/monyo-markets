@@ -77,3 +77,26 @@ test("a viewer who sold out can still see their net credits", () => {
 test("the market clock carries its close time", () => {
   assert.match(render() ?? "", /class="clock [^"]*" data-close-at="2026-12-11T18:00:00.000Z"/);
 });
+
+test("market hero picks art from whole words in fixed order", () => {
+  for (const [question, expected] of [
+    ["Coffee while the DJ spins vinyl?", "record"], ["Will we get COFFEE?", "coffee"],
+    ["Will the train arrive?", "train"], ["Will training finish?", "neutral"], ["", "neutral"],
+    ["Record present party sun die hours minutes", "neutral"], ["Will it be sunny?", "sun"],
+  ]) {
+    assert.equal(render(fixture({ question }))?.match(/data-market-art="([^"]+)"/)?.[1], expected, question);
+  }
+});
+
+test("every built-in drawing renders as a distinct decorative SVG", () => {
+  const arts = ["record", "coffee", "snowflake", "trophy", "pizza", "calendar", "train", "party-popper",
+    "microphone", "gift", "football", "basketball", "laptop", "plane", "cake", "dog", "rain", "sun",
+    "clock", "dice", "neutral"] as const;
+  const drawings = arts.map((art) => {
+    const drawing = render(fixture({ art }))?.match(/<svg class="market-art" data-market-art="([^"]+)"[^>]*aria-hidden="true"[^>]*>([\s\S]+?)<\/svg>/);
+    assert.equal(drawing?.[1], art);
+    assert.match(drawing?.[2] ?? "", /<(path|rect|ellipse|circle) /);
+    return drawing?.[2];
+  });
+  assert.equal(new Set(drawings).size, arts.length);
+});

@@ -1,4 +1,5 @@
 import type { SiteTheme } from "./site-themes.ts";
+import { renderCardArt } from "./site-card-art-render.ts";
 import { document, html } from "./site-html.ts";
 import { coin, icon } from "./site-lobby-icons.ts";
 import {
@@ -143,7 +144,10 @@ export function renderMarketPage(
     <main class="wrap main mk-layout">
       <div class="crumbs"><a class="mk-back" href="/">‹ Markets</a>${result}</div>
       <section class="mk-hero">
-        <h1 class="mk-q">${market.question}</h1>
+        <div class="market-sleeve">
+          <h1 class="mk-q">${market.question}</h1>
+          ${renderCardArt(market)}
+        </div>
         <div class="mk-meta">
           <div class="mk-creator">${avatar(market.creatorId, profiles)}
             <span><small>Created by</small><b>${name}</b></span>

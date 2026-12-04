@@ -1,3 +1,6 @@
+import { isMarketArt } from "./market-art.ts";
+import type { MarketArt } from "./market-art.ts";
+
 export const schemaVersion = 1;
 
 export type JobDeclaration = "not-about-a-job" | "about-my-own-job" | "about-someone-elses-job";
@@ -13,6 +16,7 @@ export type Position = { shares: OutcomeCounts; netCredits: number };
 export type Market = {
   kind?: "binary" | "choice";
   choices?: string[];
+  art?: MarketArt;
   id: string;
   creatorId: string;
   excludedIds: string[];
@@ -65,6 +69,7 @@ export type Results = {
   close: MarketView;
   resolve: MarketView;
   exclude: MarketView;
+  setArt: MarketView;
   void: MarketView;
   quote: Quote;
   confirm: { kind: "requoted"; quote: Quote } | { kind: "filled"; quote: Quote; balance: number };
@@ -76,12 +81,14 @@ export type Results = {
   leaderboard: LeaderboardRow[];
 };
 
+type InteractionAction = Exclude<keyof Results, "setArt">;
+
 export type State = {
   schemaVersion: typeof schemaVersion;
   players: Record<string, Player>;
   markets: Record<string, Market>;
   quotes: Record<string, { quote: Quote; shareGap: number | number[] }>;
-  interactions: Record<string, { actorId: string; action: keyof Results; result: Results[keyof Results] }>;
+  interactions: Record<string, { actorId: string; action: InteractionAction; result: Results[InteractionAction] }>;
   trades: TradeRecord[];
 };
 
@@ -178,6 +185,7 @@ function isMarketFields(value: unknown): value is Record<string, unknown> & { ch
     return false;
   }
   const labels = isChoiceList(choices) ? choices : undefined;
+  if (Object.hasOwn(value, "art") && !isMarketArt(value.art)) delete value.art;
   if (!Object.hasOwn(value, "excludedIds")) value.excludedIds = [];
   return isText(value.id) && isText(value.creatorId) && isText(value.question) && isText(value.criteria)
     && isExcludedIds(value.excludedIds)
@@ -248,7 +256,7 @@ const resultValidators = {
   markets: (value) => Array.isArray(value) && value.every(isMarketView),
   positions: (value) => Array.isArray(value) && value.every(isPositionView),
   leaderboard: (value) => Array.isArray(value) && value.every(isLeaderboardRow),
-} satisfies Record<keyof Results, Validator>;
+} satisfies Record<InteractionAction, Validator>;
 
 function isInteraction(value: unknown): boolean {
   return isRecord(value) && isText(value.actorId) && isText(value.action)

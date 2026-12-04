@@ -239,3 +239,10 @@ test("remaining time splits into four units and clamps at zero", () => {
     ...Array.from({ length: 2 }, () => ({ days: 0, hours: 0, minutes: 0, seconds: 0 })),
   ]);
 });
+
+test("art override appears only on the featured lobby card", () => {
+  const featured = { ...market("featured", { question: "Will it rain?", closeAt: hours(2) }), art: "sun" as const };
+  const body = render([featured, market("other", { question: "Will it snow?" })]);
+  assert.deepEqual(body.match(/data-market-art="[^"]+"/g), ['data-market-art="sun"']);
+  assert.match(body, /<article class="feature"[^>]*>[\s\S]*?data-market-art="sun"[\s\S]*?<\/article>/);
+});

@@ -6,6 +6,8 @@ import type {
   JobDeclaration, Market, MarketView,
   Player, Position, Quote, Results, State,
 } from "./state.ts";
+import { isMarketArt } from "./market-art.ts";
+import type { MarketArt } from "./market-art.ts";
 import { openStateStore } from "./storage.ts";
 import type { StateWriter } from "./storage.ts";
 import { choiceHoldings, isUnsettled, leaderboard, markets, positions, status, view } from "./views.ts";
@@ -39,6 +41,7 @@ export type Action =
   | { kind: "post"; marketId: string; channel: string; ts: string }
   | { kind: "market" | "close" | "void"; marketId: string }
   | { kind: "resolve"; marketId: string; winner: string }
+  | { kind: "setArt"; marketId: string; art: MarketArt | null }
   | { kind: "exclude"; marketId: string; excludedIds: string[] }
   | ({ kind: "quote" } & Trade)
   | { kind: "confirm"; quoteId: string }
@@ -361,6 +364,18 @@ function applyAction(context: ActionContext, action: Action): Results[keyof Resu
       market.excludedIds = copyExcludedIds(action.excludedIds);
       return view(market, now);
     }
+    case "setArt": {
+      const market = findMarket(state, action.marketId);
+      if (actorId !== market.creatorId && !context.config.adminIds.has(actorId)) {
+        throw new Error("Only the creator or an admin can change market art");
+      }
+      if (action.art === null) delete market.art;
+      else {
+        if (!isMarketArt(action.art)) throw new Error("Invalid market art");
+        market.art = action.art;
+      }
+      return view(market, now);
+    }
     case "void": return voidMarket(context, findMarket(state, action.marketId));
     case "quote": return quoteTrade(context, action);
     case "confirm": return confirmTrade(context, action.quoteId);
@@ -395,11 +410,13 @@ export function openEngine(options: EngineOptions) {
     act<TAction extends Action>(actorId: string, action: TAction, interactionId?: string): Results[TAction["kind"]] {
       store.assertAvailable();
       text(actorId, "Acting user ID");
-      if (interactionId !== undefined) {
+      const actionKind = action.kind;
+      const recordInteraction = actionKind !== "setArt" && interactionId !== undefined;
+      if (recordInteraction) {
         text(interactionId, "Interaction ID");
         const prior = getEntry(current.interactions, interactionId);
         if (prior) {
-          if (prior.actorId !== actorId || prior.action !== action.kind) throw new Error("Interaction ID already used");
+          if (prior.actorId !== actorId || prior.action !== actionKind) throw new Error("Interaction ID already used");
           return structuredClone(prior.result) as Results[TAction["kind"]];
         }
       }
@@ -409,10 +426,10 @@ export function openEngine(options: EngineOptions) {
       const state = structuredClone(current);
       const { player, changed } = preparePlayer(state, actorId, now, config);
       const result = applyAction({ state, config, actorId, player, now }, action);
-      if (interactionId !== undefined) {
-        putEntry(state.interactions, interactionId, { actorId, action: action.kind, result: structuredClone(result) });
+      if (recordInteraction) {
+        putEntry(state.interactions, interactionId, { actorId, action: actionKind, result: structuredClone(result) });
       }
-      if (changed || interactionId !== undefined || !reads.has(action.kind)) {
+      if (changed || recordInteraction || !reads.has(actionKind)) {
         store.save(state);
         current = state;
       }
