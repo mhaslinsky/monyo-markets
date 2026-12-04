@@ -44,6 +44,8 @@ export type Action =
   | { kind: "confirm"; quoteId: string }
   | { kind: "bankrupt" | "balance" | "positions" | "markets" | "leaderboard" };
 
+export const DEFAULT_BANKRUPTCY_THRESHOLD = 50;
+
 const weekMs = 7 * 24 * 60 * 60 * 1000;
 const easternMonth = new Intl.DateTimeFormat("en-US", {
   timeZone: "America/New_York", year: "numeric", month: "2-digit",
@@ -91,7 +93,7 @@ function settings(options: EngineOptions) {
     weeklyCreationLimit: integer(options.weeklyCreationLimit ?? 10, "Weekly creation limit", 0),
     allowanceAmount: integer(options.allowanceAmount ?? 100, "Allowance", 0),
     allowancePeriod,
-    bankruptcyThreshold: integer(options.bankruptcyThreshold ?? 50, "Bankruptcy threshold", 0),
+    bankruptcyThreshold: integer(options.bankruptcyThreshold ?? DEFAULT_BANKRUPTCY_THRESHOLD, "Bankruptcy threshold", 0),
     bankruptcyReset: integer(options.bankruptcyReset ?? 500, "Bankruptcy reset", 0),
     quoteLifetimeMs: integer(options.quoteLifetimeMs ?? 60_000, "Quote lifetime", 1),
   };

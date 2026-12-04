@@ -15,7 +15,7 @@ const tabs = [
   ["markets", "Markets", "/"], ["results", "Results", "/results"],
   ["leaderboard", "Leaderboard", "/leaderboard"], ["me", "Me", "/me"],
 ] as const;
-const enabledTabs: ReadonlySet<(typeof tabs)[number][0]> = new Set(["markets"]);
+const enabledTabs: ReadonlySet<(typeof tabs)[number][0]> = new Set(["markets", "me"]);
 const filters = [
   ["all", "All"], ["live", "Live"], ["soon", "Closing soon"], ["locked", "Awaiting result"],
 ] as const;
@@ -35,7 +35,7 @@ type Holding = ReturnType<typeof positions>[number];
 
 const empty = html``;
 const append = (parts: Markup[]) => parts.reduce((before, next) => html`${before}${next}`, empty);
-function marketTitle({ id, question }: MarketView) {
+export function marketTitle({ id, question }: MarketView) {
   const valid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id);
   return valid ? html`<a href="/markets/${id}">${question}</a>` : html`${question}`;
 }
@@ -48,13 +48,13 @@ function renderMarket(id: string, logError: MarketErrorLogger, render: () => Mar
   }
 }
 
-function lobbyMarkets(state: State, now: number): LobbyMarket[] {
+export function lobbyMarkets(state: State, now: number, summaries = markets(state, now)): LobbyMarket[] {
   const latestTrade = new Map<string, number>();
   for (const trade of state.trades) {
     const time = Date.parse(trade.at);
     latestTrade.set(trade.marketId, Math.max(time, latestTrade.get(trade.marketId) ?? -Infinity));
   }
-  return markets(state, now).filter((market) => market.settlement === null).map((market): LobbyMarket => {
+  return summaries.filter((market) => market.settlement === null).map((market): LobbyMarket => {
     const remaining = Date.parse(market.closeAt) - now;
     return {
       market, created: Date.parse(market.createdAt), remaining,
@@ -87,7 +87,7 @@ function ranked(market: MarketView) {
   return outcomes(market).sort((left, right) => right.price - left.price);
 }
 
-function statusPill(status: LobbyMarket["status"]) {
+export function statusPill(status: LobbyMarket["status"]) {
   if (status === "locked") return html`<span class="pill pill-locked">${icon("lock")}Awaiting result</span>`;
   if (status === "soon") return html`<span class="pill pill-soon">${flame}Closing soon</span>`;
   return html`<span class="pill pill-live"><span class="dot"></span>Live</span>`;
@@ -98,14 +98,14 @@ function remainingParts(duration: number) {
   return { days: Math.floor(minutes / 1440), hours: Math.floor(minutes / 60) % 24, minutes: minutes % 60 };
 }
 
-function relativeTime(entry: LobbyMarket) {
+export function relativeTime(entry: LobbyMarket) {
   if (entry.earlyClosed) return "Closed early";
   const { days, hours, minutes } = remainingParts(entry.remaining);
   const time = days ? `${days}d ${hours}h` : hours ? `${hours}h` : `${minutes}m`;
   return entry.status === "locked" ? `Closed ${time} ago` : `Closes in ${time}`;
 }
 
-function avatar(id: string, profiles: Profiles, ring = false) {
+export function avatar(id: string, profiles: Profiles, ring = false) {
   const profile = profiles.get(id);
   const name = profile?.name ?? id;
   const words = name.trim().split(/\s+/);
@@ -224,13 +224,13 @@ function feature(entry: LobbyMarket, viewer: string, profiles: Profiles, holding
   </article>`;
 }
 
-function nav(mobile: boolean, openCount: number) {
+export function nav(mobile: boolean, openCount: number, active: (typeof tabs)[number][0] | null) {
   return html`<nav class="${mobile ? "tabbar" : "mainnav"}" aria-label="Main">
     ${append(tabs.map(([name, label, path]) => {
-      const current = name === "markets";
+      const current = name === active;
       const classes = `${mobile ? "tab" : "nav-a"} ${current ? "is-on" : ""}`;
       const content = html`${mobile ? icon(name) : empty}<span>${label}</span>
-        ${current && openCount ? html`<b class="${mobile ? "tab-badge" : "nav-badge"}">${openCount}</b>` : empty}`;
+        ${name === "markets" && openCount ? html`<b class="${mobile ? "tab-badge" : "nav-badge"}">${openCount}</b>` : empty}`;
       return enabledTabs.has(name)
         ? html`<a href="${path}" class="${classes}" ${current ? html`aria-current="page"` : empty}>${content}</a>`
         : html`<span class="${classes}" aria-disabled="true">${content}</span>`;
@@ -270,6 +270,24 @@ const promos = html`<div class="promos" aria-label="Credits">
   </div>
 </div>`;
 
+export function siteHeader(viewer: string, balance: number, profiles: Profiles, entries: LobbyMarket[],
+  active: Parameters<typeof nav>[2]) {
+  const wallet = html`${coin}<span class="wallet-n">${number.format(balance)}</span><span class="wallet-u">credits</span>${avatar(viewer, profiles, true)}`;
+  return html`
+    <header class="top">
+      <div class="wrap bar-top">
+        <a class="brand" href="/" aria-label="Monyo Markets home">
+          <span class="brand-mark" aria-hidden="true"><b>M</b></span>
+          <span class="brand-word"><span>MONYO</span><em>MARKETS</em></span>
+        </a>
+        ${nav(false, entries.filter((entry) => entry.status !== "locked").length, active)}
+        ${enabledTabs.has("me") ? html`<a class="wallet" href="/me">${wallet}</a>`
+          : html`<span class="wallet">${wallet}</span>`}
+      </div>
+      ${ticker(entries)}
+    </header>`;
+}
+
 export function renderLobby(
   state: State, viewer: string, profiles: Profiles, now: number, workspaceUrl: string,
   logError: MarketErrorLogger = (id, error) => console.error("Lobby market render failed", id, error),
@@ -295,21 +313,8 @@ export function renderLobby(
     : heroFailed ? "Featured market couldn't be shown." : "";
   const locked = entries.length - open.length;
   const counts = { all: entries.length, live: open.length, soon: open.filter((entry) => entry.status === "soon").length, locked };
-  const balance = number.format(getEntry(state.players, viewer)?.balance ?? 1000);
-  const wallet = html`${coin}<span class="wallet-n">${balance}</span><span class="wallet-u">credits</span>${avatar(viewer, profiles, true)}`;
   return document("Markets · Monyo Markets", html`
-    <header class="top">
-      <div class="wrap bar-top">
-        <a class="brand" href="/" aria-label="Monyo Markets home">
-          <span class="brand-mark" aria-hidden="true"><b>M</b></span>
-          <span class="brand-word"><span>MONYO</span><em>MARKETS</em></span>
-        </a>
-        ${nav(false, open.length)}
-        ${enabledTabs.has("me") ? html`<a class="wallet" href="/me">${wallet}</a>`
-          : html`<span class="wallet">${wallet}</span>`}
-      </div>
-      ${ticker(entries)}
-    </header>
+    ${siteHeader(viewer, getEntry(state.players, viewer)?.balance ?? 1000, profiles, entries, "markets")}
     <main class="wrap main">
       <section class="lobby-hero ${featured ? "has-feature" : ""}">
         ${featured ?? empty}${promos}
@@ -334,5 +339,5 @@ export function renderLobby(
       </section>
       <form class="sign-out" method="post" action="/auth/logout"><button>Sign out</button></form>
     </main>
-    ${nav(true, open.length)}`, "p-markets");
+    ${nav(true, open.length, "markets")}`, "p-markets");
 }
