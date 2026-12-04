@@ -96,4 +96,4 @@ The idea came from [katherineworden/prediction-bot](https://github.com/katherine
 
 ## Tests
 
-Run `npm test` and `npx tsc --noEmit`. Run `node --test test/admin-rollback.ts` separately in a checkout containing commit `67d35c4`. That test uses the previous engine to load and save the current state file.
+Run `npm test` and `npx tsc --noEmit`. The test suite needs Git commit `67d35c4` to verify that the previous engine can load and save the current state file. Fetch that commit if your checkout is shallow.
