@@ -271,9 +271,21 @@ const resultValidators = {
   setTheme: (value) => value === null,
 } satisfies Record<InteractionAction, Validator>;
 
-function isInteraction(value: unknown): boolean {
-  return isRecord(value) && isText(value.actorId) && isText(value.action)
-    && getEntry<Validator>(resultValidators, value.action)?.(value.result) === true;
+function validateInteractions(entries: unknown): void {
+  const invalid = "Invalid state field: interactions";
+  if (!isRecord(entries)) throw new Error(invalid);
+  let dropped = 0;
+  for (const [id, entry] of Object.entries(entries)) {
+    if (!isRecord(entry) || !isText(entry.actorId) || !isText(entry.action)) throw new Error(invalid);
+    const validate = getEntry<Validator>(resultValidators, entry.action);
+    if (validate === undefined) {
+      delete entries[id];
+      dropped++;
+    } else if (!validate(entry.result)) {
+      throw new Error(invalid);
+    }
+  }
+  if (dropped > 0) console.warn(`Dropped ${dropped} interaction entries with unknown actions`);
 }
 
 function isTrade(value: unknown): boolean {
@@ -293,8 +305,7 @@ const stateValidators = {
   players: isPlayer,
   markets: isMarket,
   quotes: isPendingQuote,
-  interactions: isInteraction,
-} satisfies Record<Exclude<keyof State, "schemaVersion" | "trades" | "admins" | "themeOverride">, (value: unknown, players: unknown) => boolean>;
+} satisfies Record<Exclude<keyof State, "schemaVersion" | "trades" | "admins" | "themeOverride" | "interactions">, (value: unknown, players: unknown) => boolean>;
 
 export function parseState(bytes: Buffer): State {
   const state: unknown = JSON.parse(bytes.toString("utf8"));
@@ -307,6 +318,7 @@ export function parseState(bytes: Buffer): State {
       throw new Error(`Invalid state field: ${field}`);
     }
   }
+  validateInteractions(state.interactions);
   if (Object.hasOwn(state, "admins") && !isAdminIds(state.admins)) {
     throw new Error("Invalid state field: admins");
   }

@@ -80,7 +80,9 @@ test("the next lobby request follows the admin's theme setting", async (context)
   context.after(() => engine[Symbol.dispose]());
   const headers = { cookie: await site.signIn() };
   engine.act("U123", { kind: "setTheme", selection: "off" });
-  assert.doesNotMatch((await site.request("/", headers)).body, /data-theme=/);
+  const off = await site.request("/", headers);
+  assert.equal(off.status, 200);
+  assert.doesNotMatch(off.body, /data-theme=/);
   engine.act("U123", { kind: "setTheme", selection: "auto" });
   assert.match((await site.request("/", headers)).body, /data-theme="christmas"/);
   site.time.now = Date.parse("2026-07-04T16:00:00Z");

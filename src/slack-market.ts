@@ -2,7 +2,7 @@ import type { AckFn, types, ViewErrorsResponseAction, ViewOutput, webApi } from 
 import type { Action, JobDeclaration, MarketView, openEngine } from "./engine.ts";
 import { assertCanEditExclusions } from "./engine.ts";
 import { channelMembership } from "./membership.ts";
-import { themeNames } from "./site-themes.ts";
+import { themeOptions } from "./site-themes.ts";
 import { createModal, creditsLine, escapeSlack, excludeModal, marketList, marketPost, quoteMessage, resolveModal, tradeModal } from "./slack-views.ts";
 import type { BalanceView } from "./state.ts";
 
@@ -158,10 +158,10 @@ export function marketHandlers({ engine, client, marketChannel, membershipClient
             await reply({ text: "Only an admin can change the theme." });
             return;
           }
-          engine.act(actorId, { kind: "setTheme", selection }, interactionId);
+          engine.act(actorId, { kind: "setTheme", selection });
         }
         const { name, source } = engine.themeStatus();
-        await reply({ text: `Theme: ${name ?? "off"} (${source})\nThemes: ${themeNames}` });
+        await reply({ text: `Theme: ${name ?? "off"} (${source})\n${themeOptions}` });
         return;
       }
       if (!await admitted(actorId, reply, subcommand === "create")) return;

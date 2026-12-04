@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { activeTheme, isThemeOverride, themeNames } from "./site-themes.ts";
+import { activeTheme, isThemeOverride, themeOptions } from "./site-themes.ts";
 import { assertChoiceLimit, buyFill, choiceBuyFill, choiceSellProceeds, opposite, sellProceeds } from "./pricing.ts";
 import type { Shares, Side } from "./pricing.ts";
 import { appendTrade, getEntry, isAdminIds, isChoiceList, isExcludedIds, putEntry } from "./state.ts";
@@ -459,7 +459,7 @@ export function openEngine(options: EngineOptions) {
       if (action.kind === "setTheme") {
         if (action.selection === "auto") delete state.themeOverride;
         else if (isThemeOverride(action.selection)) state.themeOverride = action.selection;
-        else throw new Error(`Unknown theme.\nThemes: ${themeNames}`);
+        else throw new Error(`Unknown theme.\n${themeOptions}`);
       } else {
         const prepared = preparePlayer(state, actorId, now, config);
         changed = prepared.changed;

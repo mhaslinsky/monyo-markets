@@ -199,7 +199,7 @@ const holidays = [{
 
 export const themes = defineThemes([christmas, ...holidays, ...seasons]);
 
-export const themeNames = themes.map(({ name }) => name).join(", ");
+export const themeOptions = `Themes: ${themes.map(({ name }) => name).join(", ")}. Also: off, auto`;
 
 export function isThemeOverride(value: unknown): value is string {
   return value === "off" || themes.some(({ name }) => name === value);

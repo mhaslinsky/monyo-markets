@@ -10,7 +10,7 @@ import type { TestContext } from "node:test";
 import { openEngine } from "../src/engine.ts";
 import { buyFill, choiceBuyFill, choicePriceBasisPoints, choiceSellProceeds } from "../src/pricing.ts";
 import type { EngineOptions, JobDeclaration } from "../src/engine.ts";
-import { parseState } from "../src/state.ts";
+import { emptyState, parseState } from "../src/state.ts";
 import type { State } from "../src/state.ts";
 
 const day = 86_400_000;
@@ -546,6 +546,14 @@ test("nested state corruption refuses startup before overwriting the backup", (c
     assert.equal(readFileSync(game.path, "utf8"), contents);
     assert.deepEqual(readFileSync(`${game.path}.bak`), original);
   }
+});
+
+test("future interaction kinds are dropped with one warning", (context) => {
+  const warn = context.mock.method(console, "warn", () => {});
+  const known = { actorId: "ALICE", action: "markets", result: [] };
+  const interactions = { known, first: { ...known, action: "future" }, second: { ...known, action: "constructor" } };
+  assert.deepEqual(parseState(Buffer.from(JSON.stringify({ ...emptyState(), interactions }))).interactions, { known });
+  assert.equal(warn.mock.callCount(), 1);
 });
 
 test("position without a player refuses startup and preserves the backup", (context) => {
