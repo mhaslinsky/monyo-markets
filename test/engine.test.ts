@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import type { TestContext } from "node:test";
 import { openEngine } from "../src/engine.ts";
+import { choiceBuyFill, choicePriceBasisPoints, choiceSellProceeds } from "../src/pricing.ts";
 import type { EngineOptions, JobDeclaration } from "../src/engine.ts";
 import type { State } from "../src/state.ts";
 
@@ -106,28 +107,47 @@ test("choice settlement pays only the winner and void reverses the ledger", (con
   assert.deepEqual(game.act("ALICE", { kind: "positions" })[0].shares, { Rain: 0, Snow: 0, Clear: 0 });
 });
 
-test("seeded choice trades keep 10000 basis points and round trips never profit", (context) => {
+for (const [name, outstanding, choice, budget, shares, partialSell] of [
+  ["midpoint underflow", { YES: 800, NO: 0 }, "NO", 750, 1549, 1496],
+  ["midpoint cancellation", { A: 100, B: 60, C: 0 }, "C", 40, 139, 117],
+] as const) test(`choice pricing guards ${name}`, () => {
+  const fill = choiceBuyFill(outstanding, choice, budget, 1);
+  const proceeds = choiceSellProceeds({ ...outstanding, [choice]: shares + 1 }, choice, partialSell, 1);
+  assert.deepEqual([fill.shares, proceeds], [shares, budget - 1]);
+});
+
+test("seeded choice trades keep 10000 basis points and closed trade cycles never profit", () => {
   let seed = 789;
   const next = (limit: number) => {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     return (seed >>> 16) % limit;
   };
-  for (const [count, liquidity] of [[2, 1], [3, 100], [7, 17], [10, 500]]) {
-    const game = setup(context, { liquidity });
+  for (const [count, liquidity] of [[2, 1], [3, 100], [7, 17], [10, 500], [3, Number.MAX_SAFE_INTEGER]]) {
     const labels = Array.from({ length: count }, (_, index) => String(index));
-    const { id } = game.createChoice(labels);
-    const checkPrices = () => assert.equal(Object.values(game.market(id).priceBasisPoints)
+    const starting = Object.fromEntries(labels.map((label) => [label, next(1600)]));
+    const outstanding = { ...starting };
+    const checkPrices = () => assert.equal(Object.values(choicePriceBasisPoints(outstanding, labels, liquidity))
       .reduce((sum, price) => sum + price, 0), 10_000);
     checkPrices();
-    for (let tradeIndex = 0; tradeIndex < 25; tradeIndex++) {
-      const label = labels[next(count)];
-      const buy = game.trade("ALICE", id, 1 + next(25), label);
-      checkPrices();
-      const sell = game.trade("ALICE", id, buy.shares, label, "sell");
-      assert.ok(sell.credits <= buy.credits && buy.credits - sell.credits <= 1);
-      checkPrices();
-      game.trade("ALICE", id, 1 + next(25), labels[next(count)]);
-      checkPrices();
+    for (let cycle = 0; cycle < 25; cycle++) {
+      let net = 0;
+      for (const label of [labels[0], labels[1], labels[next(count)], labels[next(count)]]) {
+        const buy = choiceBuyFill(outstanding, label, 1 + next(800), liquidity);
+        const sell = next(buy.shares);
+        outstanding[label] += buy.shares;
+        checkPrices();
+        net += choiceSellProceeds(outstanding, label, sell, liquidity) - buy.credits;
+        outstanding[label] -= sell;
+        checkPrices();
+      }
+      const remaining = [...labels];
+      while (remaining.length) {
+        const [label] = remaining.splice(next(remaining.length), 1);
+        net += choiceSellProceeds(outstanding, label, outstanding[label] - starting[label], liquidity);
+        outstanding[label] = starting[label];
+        checkPrices();
+      }
+      assert.ok(net <= 0, `cycle ${cycle}, liquidity ${liquidity}, net ${net}`);
     }
   }
 });

@@ -78,18 +78,27 @@ function choiceCost(others: number[], liquidity: number) {
   const peak = Math.max(...others);
   const offset = logSumOffset(others, peak, liquidity);
   const softplus = (value: number) => Math.log1p(Math.exp(value));
+  const guardedRound = (adjustment: number, scale: number, rounding: typeof Math.ceil) => {
+    const uncertainty = Math.max(Number.MIN_VALUE, 32 * Number.EPSILON * scale);
+    return rounding(adjustment + (rounding === Math.ceil ? uncertainty : -uncertainty));
+  };
   return (start: number, end: number, rounding: typeof Math.ceil) => {
     const quantity = end - start;
     const startGap = (start - peak) / liquidity - offset;
     const endGap = (end - peak) / liquidity - offset;
     const fraction = -Math.expm1(-quantity / liquidity);
     if (endGap <= 0) {
-      return rounding(liquidity * Math.log1p(Math.exp(endGap) * fraction / (1 + Math.exp(startGap))));
+      const cost = liquidity * Math.log1p(Math.exp(endGap) * fraction / (1 + Math.exp(startGap)));
+      return guardedRound(cost, cost * (1 + Math.abs(endGap) + offset), rounding);
     }
     if (startGap >= 0) {
-      return quantity + rounding(-liquidity * Math.log1p(Math.exp(-startGap) * fraction / (1 + Math.exp(-endGap))));
+      const discount = liquidity * Math.log1p(Math.exp(-startGap) * fraction / (1 + Math.exp(-endGap)));
+      return quantity + guardedRound(-discount, discount * (1 + startGap + offset), rounding);
     }
-    return end - peak + rounding(liquidity * (softplus(-endGap) - softplus(startGap) - offset));
+    const endTail = softplus(-endGap);
+    const startTail = softplus(startGap);
+    const scale = liquidity * (endTail * (1 + endGap) + startTail * (1 - startGap) + offset);
+    return end - peak + guardedRound(liquidity * (endTail - startTail - offset), scale, rounding);
   };
 }
 
@@ -100,7 +109,7 @@ function otherQuantities(outstanding: Record<string, number>, choice: string): n
 export function choiceBuyFill(outstanding: Record<string, number>, choice: string, budget: number, liquidity: number) {
   const start = outstanding[choice];
   const cost = choiceCost(otherQuantities(outstanding, choice), liquidity);
-  const charge = (quantity: number) => Math.max(1, cost(start, start + quantity, Math.ceil));
+  const charge = (quantity: number) => Math.max(1, Math.min(quantity, cost(start, start + quantity, Math.ceil)));
   let least = 0;
   let most = Number.MAX_SAFE_INTEGER - start;
   while (least < most) {

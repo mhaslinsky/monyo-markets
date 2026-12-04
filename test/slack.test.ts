@@ -83,24 +83,25 @@ test("choice markets show prices and allow members to trade and the creator to p
   const { handlers, submission, posts, press, views, errors, confirmValue, engine, command, replies } = fixture(context);
   await handlers.submitCreate(submission("UCREATOR", location.channel, {
     ...creationFields("Weather?", "not-about-a-job"),
-    marketKind: selection("choice"), choices: field({ value: " Rain \r\nSnow\r\nClear" }),
+    marketKind: selection("choice"), choices: field({ value: " Rain \r\n<!channel>\r\nClear" }),
   }));
   const [market] = engine.act("UCREATOR", { kind: "markets" });
-  assert.match(posts[0].text ?? "", /Rain 33\.34% · Snow 33\.33% · Clear 33\.33% · Betting closes .* ET/);
+  assert.match(posts[0].text ?? "", /Rain 33\.34% · &lt;!channel&gt; 33\.33% · Clear 33\.33% · Betting closes .* ET/);
   for (const trade of ["buy", "sell"]) {
     await press("UPLAYER", `market_${trade}`, market.id);
     const view = views.at(-1) as types.ModalView;
     assert.deepEqual(((view.blocks[0] as types.InputBlock).element as types.StaticSelect).options?.map((option) => option.value),
-      ["Rain", "Snow", "Clear"]);
+      ["Rain", "<!channel>", "Clear"]);
     await handlers.submitTrade(submission("UPLAYER", view.private_metadata ?? "", {
-      side: selection("Snow"), amount: field({ value: trade === "buy" ? "100" : "1" }),
+      side: selection("<!channel>"), amount: field({ value: trade === "buy" ? "100" : "1" }),
     }));
+    assert.match(replies.at(-1)?.text ?? "", /&lt;!channel&gt; shares/);
     await press("UPLAYER", "market_confirm", confirmValue());
-    assert.match(replies.at(-1)?.text ?? "", /^Filled \d+ Snow shares/);
+    assert.match(replies.at(-1)?.text ?? "", /^Filled \d+ &lt;!channel&gt; shares/);
   }
   for (const subcommand of ["balance", "positions", "leaderboard"]) {
     await command(subcommand);
-    assert.match(replies.at(-1)?.text ?? "", /0 Rain · [1-9]\d* Snow · 0 Clear/);
+    assert.match(replies.at(-1)?.text ?? "", /0 Rain · [1-9]\d* &lt;!channel&gt; · 0 Clear/);
   }
   await press("UCREATOR", "market_close", market.id);
   await command("list", "UCREATOR");
@@ -109,10 +110,10 @@ test("choice markets show prices and allow members to trade and the creator to p
   assert.ok(resolve.action_id && resolve.value);
   await press("UCREATOR", resolve.action_id, resolve.value);
   assert.equal((views.at(-1) as types.ModalView).callback_id, "market_resolve");
-  await handlers.submitResolve(submission("UOUTSIDE", market.id, { winner: selection("Snow") }));
+  await handlers.submitResolve(submission("UOUTSIDE", market.id, { winner: selection("<!channel>") }));
   assert.match(errors.at(-1)?.errors?.winner ?? "", /Join/);
-  await handlers.submitResolve(submission("UCREATOR", market.id, { winner: selection("Snow") }));
-  assert.match(posts.at(-1)?.text ?? "", /Resolved: Snow/);
+  await handlers.submitResolve(submission("UCREATOR", market.id, { winner: selection("<!channel>") }));
+  assert.match(posts.at(-1)?.text ?? "", /Resolved: &lt;!channel&gt;/);
 });
 
 test("private personal views include the credits line and permanent bankruptcy count", async (context) => {

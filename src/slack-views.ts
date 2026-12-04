@@ -144,7 +144,7 @@ export function quoteMessage(market: MarketView, quote: Quote, moved = false) {
     { type: "section", text: plain(text) },
     { type: "actions", elements: [button("Confirm", "market_confirm", quote.id)] },
   ];
-  return { text, blocks };
+  return { text: escapeSlack(text), blocks };
 }
 
 export function marketList(

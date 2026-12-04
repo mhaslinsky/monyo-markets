@@ -48,7 +48,7 @@ function holdingsText(holdings: BalanceView["choiceHoldings"]): string {
 }
 
 function createField(error: string): string {
-  if (error.startsWith("Close time") || error.startsWith("Time must")) return "close";
+  if (error === "Betting must close in the future." || error.startsWith("Time must")) return "close";
   if (error.startsWith("Resolution criteria")) return "criteria";
   if (error.startsWith("Job declaration") || error.includes("someone else's job")) return "job";
   if (error === "Invalid excluded player IDs.") return "excluded";

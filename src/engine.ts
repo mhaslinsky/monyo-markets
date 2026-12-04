@@ -173,7 +173,7 @@ function createMarket(context: ActionContext, input: Creation): MarketView {
   text(input.question, "Question");
   text(input.criteria, "Resolution criteria");
   const closeAt = instant(input.closeAt);
-  if (input.closeAt <= now) throw new Error("Close time must be in the future");
+  if (input.closeAt <= now) throw new Error("Betting must close in the future.");
   if (input.jobDeclaration === "about-someone-elses-job") throw new Error("Market about someone else's job refused");
   if (input.jobDeclaration !== "not-about-a-job" && input.jobDeclaration !== "about-my-own-job") {
     throw new Error("Job declaration is required");
