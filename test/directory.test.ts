@@ -24,7 +24,7 @@ test("directory publishes only a complete read, stamps its start and preserves t
           firstPages++;
           return { ok: true, members: ["U123"], response_metadata: { next_cursor: "more" } };
         }
-        if (fail) throw new Error("Slack unavailable");
+        if (fail) return { ok: true, members: ["U456"], response_metadata: { next_cursor: 0 as unknown as string } };
         paginating.resolve();
         return secondPage.promise;
       },
