@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { document, html } from "../src/site-html.ts";
+import { THEME_STYLES } from "../src/site-theme-style.ts";
 
 const activeAt = async (date: string, override?: string) =>
   (await import("../src/site-themes.ts")).activeTheme(Date.parse(date), override)?.name;
@@ -40,4 +41,11 @@ test("the active theme adds one decorative first child", () => {
     { name: "christmas" });
   assert.match(body, /<body class="p-markets" data-theme="christmas"><div class="theme-fx theme-fx-christmas" aria-hidden="true"><\/div><main>/);
   assert.equal(body.match(/class="theme-fx /g)?.length, 1);
+});
+
+test("Christmas snow uses different gradients in light and dark schemes", () => {
+  const dark = THEME_STYLES.match(/\.theme-fx-christmas\{\s*background-image:([^;]+);/)?.[1];
+  const light = THEME_STYLES.match(/@media \(prefers-color-scheme:light\)\{\s*\.theme-fx-christmas\{\s*background-image:([^;]+);/)?.[1];
+  assert.ok(dark && light, "both color schemes define snow gradients");
+  assert.notEqual(light.trim(), dark.trim());
 });

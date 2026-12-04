@@ -26,6 +26,13 @@ ${snowLayers}{
   background-position:9px 10px,44px 53px,15px 32px;
   animation:theme-snowfall 12s linear infinite;
 }
+@media (prefers-color-scheme:light){
+  ${snowLayers}{
+    background-image:radial-gradient(circle,#768ca6 1.8px,#a6b8ce 2.3px,transparent 3.4px),
+      radial-gradient(circle,#8298b3 1.1px,#adbed2 1.7px,transparent 2.5px),
+      radial-gradient(circle,#8a9fb9 1px,transparent 2px);
+  }
+}
 @keyframes theme-snowfall{to{background-position:127px 526px,125px 319px,78px 134px}}
 @media (prefers-reduced-motion:reduce){
   .theme-fx{display:none}
