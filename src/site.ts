@@ -35,9 +35,8 @@ export function siteConfig(env: NodeJS.ProcessEnv) {
   const url = new URL(origin);
   if (url.protocol !== "https:" || url.origin !== origin) throw new Error("SITE_ORIGIN must be an HTTPS origin");
   const slackWorkspaceUrl = required("SLACK_WORKSPACE_URL");
-  const workspace = URL.parse(slackWorkspaceUrl);
-  if (workspace?.protocol !== "https:" || slackWorkspaceUrl !== workspace.origin + "/") {
-    throw new Error("SLACK_WORKSPACE_URL must be an HTTPS origin ending in /");
+  if (!/^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.slack\.com\/$/.test(slackWorkspaceUrl)) {
+    throw new Error("SLACK_WORKSPACE_URL must match https://<workspace>.slack.com/");
   }
   const secret = required("SESSION_SECRET");
   if (Buffer.byteLength(secret) < 32) throw new Error("SESSION_SECRET must be at least 32 bytes");

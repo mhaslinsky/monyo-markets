@@ -26,7 +26,7 @@ function render(entries: Market[], profiles: ReadonlyMap<string, { name: string;
 test("lobby status follows close time and settlement", () => {
   const body = render([
     market("live"), market("soon", { closeAt: hours(71), createdAt: hours(-47) }),
-    market("closed", { closeAt: hours(0) }), market("early", { earlyClosed: true, closeAt: hours(-2) }),
+    market("closed", { closeAt: hours(0) }), market("early", { earlyClosed: true, closeAt: hours(2), question: "Early market" }),
     market("settled", { settlement: { status: "resolved", winner: "YES" } }),
     market("void", { settlement: { status: "voided" } }),
   ]);
@@ -35,9 +35,9 @@ test("lobby status follows close time and settlement", () => {
   assert.match(body, />Live<\/span>/);
   assert.match(body, />Closing soon<\/span>/);
   assert.match(body, />Awaiting result<\/span>/);
-  assert.match(body, />Closed early<\/span>/);
+  assert.match(body, />Closed early<\/span>[\s\S]*?<h3 class="mkt-q">Early market<\/h3>/);
   assert.match(body, />New<\/span>/);
-  assert.doesNotMatch(body, /href="\/markets\/(settled|void)"/);
+  assert.doesNotMatch(body, /<h3 class="mkt-q">(?:settled|void)<\/h3>/);
 });
 
 test("choice rows rank by current price", () => {
@@ -76,7 +76,7 @@ test("open cards sort by most recent trade, then creation time", () => {
       shares: 1, credits: 1, prices: { YES: 5000, NO: 5000 } });
   }
   const body = renderLobby(state, "U02", new Map(), now, workspaceUrl);
-  assert.deepEqual([...body.matchAll(/<h3 class="mkt-q"><a href="\/markets\/([^"]+)/g)].map((match) => match[1]),
+  assert.deepEqual([...body.matchAll(/<h3 class="mkt-q">([^<]+)/g)].map((match) => match[1]),
     ["latest-trade", "earlier-trade", "newer", "older"]);
 });
 
@@ -119,4 +119,29 @@ test("names survive missing or rejected images", () => {
     profiles: { U01: { name: "Sam", image: "http://example.com/photo" }, U02: { name: "Jamie" } },
   })));
   assert.deepEqual([...directory.profiles.values()], [{ name: "Sam", image: null }, { name: "Jamie", image: null }]);
+});
+
+test("malformed stored links leave the lobby usable", () => {
+  const valid = market("6e258f57-8cb0-46ef-a16d-fdd45a55ed2d", {
+    question: "Valid market", post: { channel: "C123", ts: "10.01" },
+  });
+  const body = render([valid,
+    market("bad-ts", { post: { channel: "C123", ts: "invalid" } }),
+    market("bad-channel", { post: { channel: "\ud800", ts: "10.01" } }),
+    market("\ud800", { question: "Bad market ID" }),
+  ]);
+  assert.deepEqual([...body.matchAll(/<h3 class="mkt-q">.*?(Valid market|bad-ts|bad-channel|Bad market ID)/g)]
+    .map((match) => match[1]), ["Valid market", "bad-ts", "bad-channel", "Bad market ID"]);
+  assert.deepEqual([...new Set([...body.matchAll(/href="([^"]*(?:archives\/|markets\/)[^"]+)"/g)]
+    .map((match) => match[1]))], ["/markets/" + valid.id, workspaceUrl + "archives/C123/p1001"]);
+});
+
+test("zero-price outcomes show a dash and excluded viewers can only open Slack", () => {
+  const body = render([market("excluded", {
+    liquidity: 1, outstanding: { YES: 20, NO: 0 }, excludedIds: ["U02"],
+    post: { channel: "C123", ts: "10.01" },
+  })]);
+  assert.match(body, /pays –<\/span>[\s\S]*?class="tile-px">0<small>%/);
+  assert.doesNotMatch(body, /Infinity|Bet in Slack/);
+  assert.match(body, /Open in Slack<\/a>/);
 });
