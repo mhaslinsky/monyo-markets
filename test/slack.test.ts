@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -9,7 +9,8 @@ import type { types, ViewErrorsResponseAction, ViewStateValue } from "@slack/bol
 import { openEngine } from "../src/engine.ts";
 import { marketHandlers } from "../src/slack-market.ts";
 import { marketList, marketPost } from "../src/slack-views.ts";
-import { startSlack } from "../src/slack.ts";
+import { slackConfig, startSlack } from "../src/slack.ts";
+import { emptyState, parseState } from "../src/state.ts";
 
 const now = Date.parse("2026-12-03T15:00:00Z");
 const location = { channel: "CMARKETS", ts: "1234.5678" };
@@ -19,7 +20,8 @@ const channelMembers = ["UCREATOR", "UPLAYER", "UOTHER"];
 function fixture(context: TestContext, members: webApi.WebClient["conversations"]["members"] = async () => ({ ok: true, members: channelMembers }), schedule?: Parameters<typeof marketHandlers>[0]["schedule"]) {
   const dataDir = mkdtempSync(join(tmpdir(), "monyo-slack-"));
   let clock = 0;
-  const options = { dataDir, now: () => now, adminIds: ["UADMIN"], bankruptcyThreshold: 1001 };
+  const options = { dataDir, now: () => now, adminIds: ["UENV"], bankruptcyThreshold: 1001 };
+  writeFileSync(join(dataDir, "state.json"), JSON.stringify({ ...emptyState(), admins: ["UADMIN"] }));
   const engine = openEngine(options);
   context.after(() => { engine[Symbol.dispose](); rmSync(dataDir, { recursive: true, force: true }); });
   const posts: { text?: string; blocks?: (types.Block | types.KnownBlock)[]; channel: string }[] = [];
@@ -186,6 +188,15 @@ test("bankruptcy is announced in the market channel with the count", async (cont
 
 test("missing admin IDs refuse startup by name", async () => {
   await assert.rejects(startSlack({ SLACK_BOT_TOKEN: "token", SLACK_APP_TOKEN: "app", MARKET_CHANNEL_ID: "channel" }), /ADMIN_USER_IDS/);
+});
+
+test("a token-shaped admin entry is rejected without echoing it", (context) => {
+  const { options } = fixture(context);
+  const pastedToken = "xoxb-fake-test-token";
+  assert.throws(() => slackConfig({ ...startupEnv(options.dataDir), ADMIN_USER_IDS: `UADMIN,${pastedToken}` }),
+    { message: "Invalid ADMIN_USER_IDS entry at position 2" });
+  assert.throws(() => parseState(Buffer.from(JSON.stringify({ ...emptyState(), admins: [pastedToken] }))),
+    { message: "Invalid state field: admins" });
 });
 
 test("market post reference survives reopening the engine", async (context) => {

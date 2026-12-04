@@ -3,7 +3,7 @@ import type { webApi } from "@slack/bolt";
 type MembershipOptions = {
   conversations: Pick<webApi.WebClient["conversations"], "members">;
   marketChannel: string;
-  adminIds: readonly string[];
+  isAdmin: (actorId: string) => boolean;
   monotonicNow: () => number;
   schedule: (expire: () => void, delay: number) => ReturnType<typeof setTimeout> | undefined;
   log: (message: string, error: unknown) => void;
@@ -14,7 +14,7 @@ const INTERACTION_DEADLINE_MS = 2_000;
 const STARTUP_DEADLINE_MS = 10_000;
 const unavailable = "Couldn't check channel membership. Try again.";
 
-export function channelMembership({ conversations, marketChannel, adminIds, monotonicNow, schedule, log }: MembershipOptions) {
+export function channelMembership({ conversations, marketChannel, isAdmin, monotonicNow, schedule, log }: MembershipOptions) {
   let cache: { members: Set<string>; expiresAt: number } | undefined;
 
   async function readMembers() {
@@ -53,7 +53,7 @@ export function channelMembership({ conversations, marketChannel, adminIds, mono
   }
 
   async function refusal(actorId: string, opening = false) {
-    if (adminIds.includes(actorId)) return;
+    if (isAdmin(actorId)) return;
     const join = `Join <#${marketChannel}> to play.`;
     const cached = freshCache();
     if (cached) return cached.has(actorId) ? undefined : join;

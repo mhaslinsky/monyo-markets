@@ -5,6 +5,7 @@ import type { BlockButtonAction, ViewSubmitAction } from "@slack/bolt";
 import { publishDirectory } from "./directory.ts";
 import { openEngine } from "./engine.ts";
 import { marketHandlers } from "./slack-market.ts";
+import { isAdminId } from "./state.ts";
 
 export function slackConfig(env: NodeJS.ProcessEnv) {
   function required(name: string) {
@@ -15,8 +16,11 @@ export function slackConfig(env: NodeJS.ProcessEnv) {
   const token = required("SLACK_BOT_TOKEN");
   const appToken = required("SLACK_APP_TOKEN");
   const marketChannel = required("MARKET_CHANNEL_ID");
-  const adminIds = [...new Set(required("ADMIN_USER_IDS").split(/[\s,]+/).filter(Boolean))];
-  if (!adminIds.length) throw new Error("ADMIN_USER_IDS is required");
+  const entries = required("ADMIN_USER_IDS").split(/[\s,]+/).filter(Boolean);
+  if (!entries.length) throw new Error("ADMIN_USER_IDS is required");
+  const invalidIndex = entries.findIndex((id) => !isAdminId(id));
+  if (invalidIndex !== -1) throw new Error(`Invalid ADMIN_USER_IDS entry at position ${invalidIndex + 1}`);
+  const adminIds = [...new Set(entries)];
   const dataDir = required("DATA_DIR");
   try {
     mkdirSync(dataDir, { recursive: true });
@@ -34,7 +38,7 @@ export async function startSlack(env = process.env, now = Date.now, monotonicNow
   const membershipOptions = { rejectRateLimitedCalls: true, retryConfig: { retries: 0 } };
   const membershipClient = new webApi.WebClient(config.token, membershipOptions);
   const handlers = marketHandlers({
-    ...config, engine, monotonicNow, client: app.client,
+    marketChannel: config.marketChannel, engine, monotonicNow, client: app.client,
     membershipClient: membershipClient.conversations,
     log: (message, error) => console.error(message, error),
   });
@@ -89,6 +93,10 @@ export async function startSlack(env = process.env, now = Date.now, monotonicNow
     }
   }
   try {
+    const stateAdmins = engine.adminIds();
+    if (stateAdmins.length !== config.adminIds.length || config.adminIds.some((id) => !stateAdmins.includes(id))) {
+      console.warn("Admin IDs differ between ADMIN_USER_IDS and state", { env: config.adminIds, state: stateAdmins });
+    }
     await app.init().catch((cause: unknown) => {
       const detail = cause instanceof Error ? cause.message : String(cause);
       throw new Error(`Slack initialization failed: ${detail}`, { cause });

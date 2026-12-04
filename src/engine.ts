@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { assertChoiceLimit, buyFill, choiceBuyFill, choiceSellProceeds, opposite, sellProceeds } from "./pricing.ts";
 import type { Shares, Side } from "./pricing.ts";
-import { appendTrade, getEntry, isChoiceList, isExcludedIds, putEntry } from "./state.ts";
+import { appendTrade, getEntry, isAdminIds, isChoiceList, isExcludedIds, putEntry } from "./state.ts";
 import type {
   JobDeclaration, Market, MarketView,
   Player, Position, Quote, Results, State,
@@ -90,7 +90,6 @@ function settings(options: EngineOptions) {
   const liquidity = integer(options.liquidity ?? 100, "Liquidity", 10);
   if (liquidity > 100_000) throw new Error("Liquidity must be at most 100000");
   return {
-    adminIds: new Set(options.adminIds),
     liquidity,
     unsettledLimit: integer(options.unsettledLimit ?? 5, "Unsettled limit", 0),
     weeklyCreationLimit: integer(options.weeklyCreationLimit ?? 10, "Weekly creation limit", 0),
@@ -107,6 +106,7 @@ type ActionContext = {
   state: State;
   config: Settings;
   actorId: string;
+  isAdmin: boolean;
   player: Player;
   now: number;
 };
@@ -211,8 +211,8 @@ function recordCredits(player: Player, position: Position, credits: number): voi
 }
 
 function resolveMarket(context: ActionContext, market: Market, winner: string): MarketView {
-  const { actorId, config, now, state } = context;
-  if (actorId !== market.creatorId && !config.adminIds.has(actorId)) {
+  const { actorId, isAdmin, now, state } = context;
+  if (actorId !== market.creatorId && !isAdmin) {
     throw new Error("Only the creator or an admin can resolve this market");
   }
   outcome(market, winner);
@@ -225,8 +225,8 @@ function resolveMarket(context: ActionContext, market: Market, winner: string): 
 }
 
 function voidMarket(context: ActionContext, market: Market): MarketView {
-  const { actorId, config, now, state } = context;
-  if (!config.adminIds.has(actorId)) throw new Error("Only an admin can void a market");
+  const { isAdmin, now, state } = context;
+  if (!isAdmin) throw new Error("Only an admin can void a market");
   if (market.settlement?.status === "voided") throw new Error("Market is already voided");
 
   for (const [userId, position] of Object.entries(market.positions)) {
@@ -360,13 +360,13 @@ function applyAction(context: ActionContext, action: Action): Results[keyof Resu
     case "resolve": return resolveMarket(context, findMarket(state, action.marketId), action.winner);
     case "exclude": {
       const market = findMarket(state, action.marketId);
-      assertCanEditExclusions(actorId, context.config.adminIds.has(actorId), market);
+      assertCanEditExclusions(actorId, context.isAdmin, market);
       market.excludedIds = copyExcludedIds(action.excludedIds);
       return view(market, now);
     }
     case "setArt": {
       const market = findMarket(state, action.marketId);
-      if (actorId !== market.creatorId && !context.config.adminIds.has(actorId)) {
+      if (actorId !== market.creatorId && !context.isAdmin) {
         throw new Error("Only the creator or an admin can change market art");
       }
       if (action.art === null) delete market.art;
@@ -395,8 +395,26 @@ export function openEngine(options: EngineOptions) {
   const config = settings(options);
   const store = openStateStore(options.dataDir, options.writeState);
   let current = store.state;
+  try {
+    if (!current.admins?.length && options.adminIds?.length) {
+      const admins = [...new Set(options.adminIds)];
+      if (!isAdminIds(admins)) throw new Error("Invalid admin IDs");
+      const seeded = { ...current, admins };
+      store.save(seeded);
+      current = seeded;
+    }
+  } catch (error) {
+    store.close();
+    throw error;
+  }
+
+  function adminIds(): readonly string[] {
+    store.assertAvailable();
+    return [...(current.admins ?? [])];
+  }
 
   return {
+    adminIds,
     playerIds(): string[] {
       store.assertAvailable();
       return Object.keys(current.players);
@@ -425,7 +443,7 @@ export function openEngine(options: EngineOptions) {
       instant(now);
       const state = structuredClone(current);
       const { player, changed } = preparePlayer(state, actorId, now, config);
-      const result = applyAction({ state, config, actorId, player, now }, action);
+      const result = applyAction({ state, config, actorId, isAdmin: adminIds().includes(actorId), player, now }, action);
       if (recordInteraction) {
         putEntry(state.interactions, interactionId, { actorId, action: actionKind, result: structuredClone(result) });
       }

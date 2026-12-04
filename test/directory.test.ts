@@ -66,7 +66,7 @@ test("directory publishes only a complete read, stamps its start and preserves t
 test("directory adds profiles and preserves membership through profile failures", async (context) => {
   const dataDir = mkdtempSync(join(tmpdir(), "monyo-profiles-"));
   let writes = 0;
-  const engine = openEngine({ dataDir, adminIds: ["admin"], now: () => 0,
+  const engine = openEngine({ dataDir, now: () => 0,
     writeState(descriptor, contents) { writes++; writeFileSync(descriptor, contents); } });
   context.after(() => { engine[Symbol.dispose](); rmSync(dataDir, { recursive: true, force: true }); });
   assert.deepEqual(engine.playerIds(), []);
