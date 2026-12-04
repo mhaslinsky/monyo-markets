@@ -10,6 +10,7 @@ import type { TestContext } from "node:test";
 import { openEngine } from "../src/engine.ts";
 import { buyFill, choiceBuyFill, choicePriceBasisPoints, choiceSellProceeds } from "../src/pricing.ts";
 import type { EngineOptions, JobDeclaration } from "../src/engine.ts";
+import { parseState } from "../src/state.ts";
 import type { State } from "../src/state.ts";
 
 const day = 86_400_000;
@@ -56,15 +57,25 @@ function setup(context: TestContext, config: Partial<EngineOptions> = {}, initia
   };
 }
 
-test("prices start even and move together", (context) => {
+test("prices move together and fills retain the newest 5,000 trade prices", (context) => {
   const game = setup(context);
   const market = game.create();
   assert.equal(market.liquidity, 100);
   assert.deepEqual(market.priceBasisPoints, { YES: 5000, NO: 5000 });
-  game.trade("ALICE", market.id, 40);
+  const { shares, credits } = game.trade("ALICE", market.id, 40);
   const prices = game.market(market.id).priceBasisPoints;
+  const state = parseState(readFileSync(game.path));
+  assert.deepEqual(state.trades, [{
+    marketId: market.id, userId: "ALICE", trade: "buy", side: "YES", shares, credits, prices, at: new Date(start).toISOString(),
+  }]);
   assert.ok(prices.YES > 5000);
   assert.equal(prices.YES + prices.NO, 10_000);
+  state.trades = [state.trades[0], ...Array(4_999).fill({ ...state.trades[0], side: "NO" })];
+  writeFileSync(game.path, JSON.stringify(state));
+  game.restart();
+  game.trade("ALICE", market.id, 1, "YES", "sell");
+  const { trades } = parseState(readFileSync(game.path));
+  assert.deepEqual([trades.length, trades[0].side, trades.at(-1)?.trade], [5_000, "NO", "sell"]);
 });
 
 test("choice labels are validated, trimmed and priced in opposite directions", (context) => {
@@ -84,6 +95,9 @@ test("choice labels are validated, trimmed and priced in opposite directions", (
   const before = game.market(id).priceBasisPoints;
   game.trade("ALICE", id, 50, "Rain");
   const after = game.market(id).priceBasisPoints;
+  game.restart();
+  const saved = parseState(readFileSync(game.path)).trades.at(-1);
+  assert.deepEqual([saved?.side, saved?.prices], ["Rain", after]);
   assert.ok(after.Rain > before.Rain && after.Snow < before.Snow && after.__proto__ < before.__proto__);
 });
 
@@ -242,6 +256,7 @@ test("moved and expired quotes are replaced without a fill", (context) => {
   assert.equal(expired.kind, "requoted");
   assert.equal(game.balance("ALICE"), 1000);
   assert.deepEqual(game.act("ALICE", { kind: "positions" }), []);
+  assert.equal(parseState(readFileSync(game.path)).trades.length, 1);
 });
 
 test("only the quoted actor can confirm", (context) => {
@@ -302,7 +317,8 @@ test("early close enables exactly one resolution and pays one credit per win", (
   const { id } = game.create();
   const { shares, credits } = game.trade("ALICE", id, 60);
   assert.equal(game.close(id).status, "closed");
-  assert.equal(game.act("ADMIN", { kind: "resolve", marketId: id, winner: "YES" }).status, "resolved");
+  assert.deepEqual(game.act("ADMIN", { kind: "resolve", marketId: id, winner: "YES" }).settlement,
+    { status: "resolved", winner: "YES", settledAt: new Date(start).toISOString() });
   assert.throws(() => game.resolve(id), /closed market/);
   assert.equal(game.balance("ALICE"), 1000 - credits + shares);
 });
@@ -319,7 +335,9 @@ test("exact void reverses buys, profitable sells and payouts", (context) => {
       game.close(id);
       game.resolve(id);
     }
-    assert.equal(game.voidMarket(id).status, "voided");
+    game.setTime(start + (settle ? 2 : 1));
+    assert.deepEqual(game.voidMarket(id).settlement,
+      { status: "voided", settledAt: new Date(start + (settle ? 2 : 1)).toISOString() });
     assert.throws(() => game.voidMarket(id), /already voided/);
     for (const actor of ["ALICE", "BOB"]) {
       assert.equal(game.balance(actor), 1000);
@@ -485,14 +503,19 @@ test("malformed JSON and unknown schema refuse startup and preserve the file", (
 test("a binary market saved without kind or exclusions reloads and trades", (context) => {
   const game = setup(context);
   const { id } = game.create();
-  const state = JSON.parse(readFileSync(game.path, "utf8")) as { markets: Record<string, Partial<State["markets"][string]>> };
+  const settled = game.create();
+  game.voidMarket(settled.id);
+  const state = JSON.parse(readFileSync(game.path, "utf8"));
   delete state.markets[id].excludedIds;
   delete state.markets[id].kind;
+  delete state.trades;
+  delete state.markets[settled.id].settlement.settledAt;
   writeFileSync(game.path, JSON.stringify(state));
   game.restart();
   assert.deepEqual(game.market(id).priceBasisPoints, { YES: 5000, NO: 5000 });
   const fill = game.trade("ALICE", id, 40);
   assert.equal(game.market(id).outstanding.YES, fill.shares);
+  assert.deepEqual(game.market(settled.id).settlement, { status: "voided" });
 });
 
 test("nested state corruption refuses startup before overwriting the backup", (context) => {
@@ -504,6 +527,7 @@ test("nested state corruption refuses startup before overwriting the backup", (c
   game.restart();
   game.stop();
   const corruptions: [keyof State, (state: State) => void][] = [
+    ["trades", (state) => { state.trades[0].at = "yesterday"; }],
     ["players", (state) => { state.players.ALICE.balance = 1.5; }],
     ["markets", (state) => { Reflect.deleteProperty(state.markets[id].positions.ALICE, "netCredits"); }],
     ["markets", (state) => { state.markets[id].positions.ALICE.shares.YES = 1.5; }],
