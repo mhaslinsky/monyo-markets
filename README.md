@@ -46,6 +46,7 @@ Create a separate private `.env.site` file:
 | Variable | Value |
 | --- | --- |
 | `SITE_ORIGIN` | `https://monyo-markets.haslinsky.net` |
+| `SLACK_WORKSPACE_URL` | Slack workspace HTTPS origin with a trailing slash, such as `https://creditlyspace.slack.com/` |
 | `SLACK_CLIENT_ID` | Client ID from the Slack app's Basic Information |
 | `SLACK_CLIENT_SECRET` | Client secret from the same Slack app |
 | `SLACK_TEAM_ID` | Slack workspace ID |

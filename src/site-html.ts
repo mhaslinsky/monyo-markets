@@ -15,9 +15,13 @@ export function html(parts: TemplateStringsArray, ...values: (SafeHtml | string 
   };
 }
 
-export function page(title: string, content: SafeHtml): string {
+export function document(title: string, content: SafeHtml, bodyClass = ""): string {
   return html`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${title}</title><link rel="stylesheet" href="/site.css"></head>
-<body><main>${content}</main></body></html>`[safe];
+<body${bodyClass ? html` class="${bodyClass}"` : html``}>${content}</body></html>`[safe];
+}
+
+export function page(title: string, content: SafeHtml): string {
+  return document(title, html`<main>${content}</main>`);
 }

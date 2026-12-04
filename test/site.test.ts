@@ -21,7 +21,7 @@ function fixture(context: TestContext, fetchToken?: typeof fetch) {
   context.after(() => rmSync(dataDir, { recursive: true, force: true }));
   const config = siteConfig({
     SITE_ORIGIN: "https://monyo-markets.haslinsky.net", SLACK_CLIENT_ID: "client", SLACK_CLIENT_SECRET: "secret",
-    SLACK_TEAM_ID: "T123", MARKET_CHANNEL_ID: "C123", SESSION_SECRET: "fake session secret".repeat(2),
+    SLACK_WORKSPACE_URL: "https://fixture.slack.com/", SLACK_TEAM_ID: "T123", MARKET_CHANNEL_ID: "C123", SESSION_SECRET: "fake session secret".repeat(2),
     DATA_DIR: dataDir, PORT: "8080",
   });
   const time = { now: Date.parse("2026-12-01T12:00:00Z") };
