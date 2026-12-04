@@ -1,6 +1,6 @@
 import type { types } from "@slack/bolt";
 import type { JobDeclaration, MarketView, Quote } from "./engine.ts";
-import { priceBasisPoints } from "./pricing.ts";
+import { choicePriceBasisPoints, priceBasisPoints } from "./pricing.ts";
 
 export const creditsLine = "Play credits. Can never be redeemed (maybe).";
 const eastern = new Intl.DateTimeFormat("en-US", {
@@ -55,11 +55,14 @@ const jobs: Record<JobDeclaration, string> = {
 };
 
 export function createModal(channel: string): types.ModalView {
+  const marketTypes = select({ binary: "YES/NO", choice: "Multiple choice" });
   return {
     ...modal("market_create", "Create market", "Create", [
       input("question", "Question", textInput(250)),
       input("criteria", "Resolution criteria", textInput(500, true)),
-      input("close", "Close time", { type: "datetimepicker", action_id: "value" }),
+      input("close", "Betting closes", { type: "datetimepicker", action_id: "value" }),
+      input("marketKind", "Market type", { ...marketTypes, initial_option: marketTypes.options?.[0] }),
+      { ...input("choices", "Choices", textInput(1000, true)), optional: true, hint: plain("One choice per line") },
       input("job", "Is this about a job?", select(jobs)),
       excludedPlayersInput(),
     ]),
@@ -74,14 +77,26 @@ export function excludeModal(market: MarketView): types.ModalView {
   };
 }
 
-export function tradeModal(trade: "buy" | "sell", marketId: string, channel: string): types.ModalView {
+function choiceSelect(choices: string[]): types.StaticSelect {
+  return { type: "static_select", action_id: "value",
+    options: choices.map((label) => ({ value: label, text: plain(label) })) };
+}
+
+export function tradeModal(trade: "buy" | "sell", market: MarketView, channel: string): types.ModalView {
   return {
     ...modal("market_trade", trade === "buy" ? "Buy shares" : "Sell shares", "Get quote", [
-      input("side", "Side", select({ YES: "YES", NO: "NO" })),
+      input("side", market.choices ? "Choice" : "Side",
+        market.choices ? choiceSelect(market.choices) : select({ YES: "YES", NO: "NO" })),
       input("amount", trade === "buy" ? "Credits to spend" : "Shares to sell", textInput(16)),
     ]),
-    private_metadata: JSON.stringify({ trade, marketId, channel }),
+    private_metadata: JSON.stringify({ trade, marketId: market.id, channel }),
   };
+}
+
+export function resolveModal(marketId: string, choices: string[]): types.ModalView {
+  return { ...modal("market_resolve", "Resolve market", "Resolve", [
+    input("winner", "Winning choice", choiceSelect(choices)),
+  ]), private_metadata: marketId };
 }
 
 export function marketPost(market: MarketView) {
@@ -90,11 +105,14 @@ export function marketPost(market: MarketView) {
     escapeSlack(text).slice(0, limit).replace(/&[^;]*$|[\uD800-\uDBFF]$/g, "");
   const voided = market.status === "voided";
   const status = market.settlement?.status === "resolved"
-    ? `Resolved: ${market.settlement.winner}`
+    ? `Resolved: ${escapeSlack(market.settlement.winner)}`
     : market.status;
+  const prices = market.choices
+    ? market.choices.map((label) => `${escapeSlack(label)} ${percent(market.priceBasisPoints[label])}`).join(" · ")
+    : `YES ${percent(market.priceBasisPoints.YES)}`;
   const details = voided
     ? "\nVoided"
-    : `\nCreated by <@${market.creatorId}> · ${status}\nYES ${percent(market.priceBasisPoints.YES)} · Closes ${eastern.format(Date.parse(market.closeAt))} ET`;
+    : `\nCreated by <@${market.creatorId}> · ${status}\n${prices} · Betting closes ${eastern.format(Date.parse(market.closeAt))} ET`;
   const sections = [boundedText(market.question, sectionLimit - details.length) + details];
   if (!voided) sections.push(boundedText(market.criteria, sectionLimit));
   const blocks: types.KnownBlock[] = sections.map((section) =>
@@ -115,15 +133,18 @@ export function marketPost(market: MarketView) {
 }
 
 export function quoteMessage(market: MarketView, quote: Quote, moved = false) {
+  const change = quote.trade === "buy" ? quote.shares : -quote.shares;
   const other = quote.side === "YES" ? "NO" : "YES";
-  const gap = market.outstanding[quote.side] - market.outstanding[other];
-  const after = priceBasisPoints(gap + (quote.trade === "buy" ? quote.shares : -quote.shares), market.liquidity);
+  const after = market.choices
+    ? choicePriceBasisPoints({ ...market.outstanding, [quote.side]: market.outstanding[quote.side] + change },
+      market.choices, market.liquidity)[quote.side]
+    : priceBasisPoints(market.outstanding[quote.side] - market.outstanding[other] + change, market.liquidity);
   const text = `${moved ? "Quote refreshed. " : ""}${quote.shares} ${quote.side} shares · ${quote.credits} credits · ${percent(market.priceBasisPoints[quote.side])} → ${percent(after)}`;
   const blocks: types.KnownBlock[] = [
     { type: "section", text: plain(text) },
     { type: "actions", elements: [button("Confirm", "market_confirm", quote.id)] },
   ];
-  return { text, blocks };
+  return { text: escapeSlack(text), blocks };
 }
 
 export function marketList(
@@ -141,8 +162,11 @@ export function marketList(
       controls.push(button("Close", "market_close", market.id));
     }
     if (market.status === "closed" && canManageMarket) {
-      controls.push(button("Resolve YES", "market_resolve_yes", market.id));
-      controls.push(button("Resolve NO", "market_resolve_no", market.id));
+      if (market.choices) controls.push(button("Resolve", "market_resolve_choice", market.id));
+      else {
+        controls.push(button("Resolve YES", "market_resolve_yes", market.id));
+        controls.push(button("Resolve NO", "market_resolve_no", market.id));
+      }
     }
     if (!market.settlement && canManageMarket) {
       controls.push(button("Who can't bet", "market_exclude", market.id));

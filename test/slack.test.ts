@@ -75,7 +75,48 @@ function fixture(context: TestContext, members: webApi.WebClient["conversations"
 test("create opens a modal with the market fields", async (context) => {
   const { command, views } = fixture(context);
   await command("create");
-  assert.deepEqual(views[0].blocks.map((block) => block.block_id), ["question", "criteria", "close", "job", "excluded"]);
+  assert.deepEqual(views[0].blocks.map((block) => block.block_id), ["question", "criteria", "close", "marketKind", "choices", "job", "excluded"]);
+  assert.equal((views[0].blocks.find((block) => block.block_id === "close") as types.InputBlock).label.text, "Betting closes");
+});
+
+test("choice markets show prices and allow members to trade and the creator to pick a winner", async (context) => {
+  const { handlers, submission, posts, press, views, errors, confirmValue, engine, command, replies } = fixture(context);
+  await handlers.submitCreate(submission("UCREATOR", location.channel, {
+    ...creationFields("Weather?", "not-about-a-job"),
+    marketKind: selection("choice"), choices: field({ value: " Rain \r\n<!channel>\r\nClear" }),
+  }));
+  const [market] = engine.act("UCREATOR", { kind: "markets" });
+  assert.match(posts[0].text ?? "", /Rain 33\.34% · &lt;!channel&gt; 33\.33% · Clear 33\.33% · Betting closes .* ET/);
+  for (const trade of ["buy", "sell"]) {
+    await press("UPLAYER", `market_${trade}`, market.id);
+    const view = views.at(-1) as types.ModalView;
+    assert.deepEqual(((view.blocks[0] as types.InputBlock).element as types.StaticSelect).options?.map((option) => option.value),
+      ["Rain", "<!channel>", "Clear"]);
+    assert.equal(JSON.parse(view.private_metadata ?? "").trade, trade);
+    await handlers.submitTrade(submission("UPLAYER", view.private_metadata ?? "", {
+      side: selection("<!channel>"), amount: field({ value: trade === "buy" ? "100" : "1" }),
+    }));
+    assert.match(replies.at(-1)?.text ?? "", /&lt;!channel&gt; shares/);
+    await press("UPLAYER", "market_confirm", confirmValue());
+    assert.match(replies.at(-1)?.text ?? "", /^Filled \d+ &lt;!channel&gt; shares/);
+  }
+  for (const subcommand of ["balance", "positions", "leaderboard"]) {
+    await command(subcommand);
+    assert.match(replies.at(-1)?.text ?? "", /0 Rain · [1-9]\d* &lt;!channel&gt; · 0 Clear/);
+  }
+  await press("UCREATOR", "market_close", market.id);
+  await command("list", "UCREATOR");
+  const actions = replies.at(-1)?.blocks?.find((block) => block.type === "actions") as types.ActionsBlock;
+  const resolve = actions.elements.find((element) => element.action_id === "market_resolve_choice") as types.Button;
+  assert.ok(resolve.action_id && resolve.value);
+  await press("UCREATOR", resolve.action_id, resolve.value);
+  const { callback_id, private_metadata } = views.at(-1) as types.ModalView;
+  assert.equal(callback_id, "market_resolve");
+  assert.equal(private_metadata, market.id);
+  await handlers.submitResolve(submission("UOUTSIDE", private_metadata, { winner: selection("<!channel>") }));
+  assert.match(errors.at(-1)?.errors?.winner ?? "", /Join/);
+  await handlers.submitResolve(submission("UCREATOR", private_metadata, { winner: selection("<!channel>") }));
+  assert.match(posts.at(-1)?.text ?? "", /Resolved: &lt;!channel&gt;/);
 });
 
 test("private personal views include the credits line and permanent bankruptcy count", async (context) => {
@@ -99,6 +140,7 @@ test("confirming a fresh quote fills and the post shows the new price", async (c
   assert.equal(engine.act("UPLAYER", { kind: "balance" }).balance, 900);
   const yes = engine.act("UPLAYER", { kind: "market", marketId: market.id }).priceBasisPoints.YES / 100;
   assert.ok(posts.at(-1)?.text?.includes(`YES ${yes}%`));
+  assert.match(posts.at(-1)?.text ?? "", /Betting closes .* ET/);
 });
 
 test("moved price offers a fresh quote that can be confirmed", async (context) => {

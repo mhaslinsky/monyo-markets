@@ -1,5 +1,3 @@
-import type { Shares, Side } from "./pricing.ts";
-
 export const schemaVersion = 1;
 
 export type JobDeclaration = "not-about-a-job" | "about-my-own-job" | "about-someone-elses-job";
@@ -10,8 +8,11 @@ export type Player = {
   bankruptcyCount: number;
   bankruptcyMonth: string | null;
 };
-export type Position = { shares: Shares; netCredits: number };
+type OutcomeCounts = Record<string, number>;
+export type Position = { shares: OutcomeCounts; netCredits: number };
 export type Market = {
+  kind?: "binary" | "choice";
+  choices?: string[];
   id: string;
   creatorId: string;
   excludedIds: string[];
@@ -21,29 +22,32 @@ export type Market = {
   createdAt: string;
   closeAt: string;
   earlyClosed: boolean;
-  settlement: { status: "resolved"; winner: Side } | { status: "voided" } | null;
+  settlement: { status: "resolved"; winner: string } | { status: "voided" } | null;
   liquidity: number;
-  outstanding: Shares;
+  outstanding: OutcomeCounts;
   post?: { channel: string; ts: string };
   positions: Record<string, Position>;
 };
 export type MarketView = Omit<Market, "positions" | "earlyClosed"> & {
   status: MarketStatus;
-  priceBasisPoints: Shares;
+  priceBasisPoints: OutcomeCounts;
 };
 export type Quote = {
   id: string;
   actorId: string;
   marketId: string;
   trade: "buy" | "sell";
-  side: Side;
+  side: string;
+  marketKind?: "choice";
   amount: number;
   shares: number;
   credits: number;
   expiresAt: number;
 };
-export type PositionView = Position & { marketId: string; status: MarketStatus };
-export type LeaderboardRow = { userId: string; equity: number; bankruptcyCount: number };
+export type PositionView = Position & { marketId: string; status: MarketStatus; choices?: string[] };
+type ChoiceHolding = { question: string; choices: string[]; shares: OutcomeCounts };
+export type BalanceView = Player & { choiceHoldings?: ChoiceHolding[] };
+export type LeaderboardRow = { userId: string; equity: number; bankruptcyCount: number; choiceHoldings?: ChoiceHolding[] };
 
 export type Results = {
   create: MarketView;
@@ -55,7 +59,7 @@ export type Results = {
   quote: Quote;
   confirm: { kind: "requoted"; quote: Quote } | { kind: "filled"; quote: Quote; balance: number };
   bankrupt: Player;
-  balance: Player;
+  balance: BalanceView;
   positions: PositionView[];
   market: MarketView;
   markets: MarketView[];
@@ -66,7 +70,7 @@ export type State = {
   schemaVersion: typeof schemaVersion;
   players: Record<string, Player>;
   markets: Record<string, Market>;
-  quotes: Record<string, { quote: Quote; shareGap: number }>;
+  quotes: Record<string, { quote: Quote; shareGap: number | number[] }>;
   interactions: Record<string, { actorId: string; action: keyof Results; result: Results[keyof Results] }>;
 };
 
@@ -110,8 +114,20 @@ function isStatus(value: unknown): boolean {
   return value === "open" || value === "closed" || value === "resolved" || value === "voided";
 }
 
-function isShares(value: unknown): boolean {
-  return isRecord(value) && isInteger(value.YES, 0) && isInteger(value.NO, 0);
+function isChoiceLabel(value: unknown): value is string {
+  return isText(value) && value === value.trim() && value.length <= 40;
+}
+
+export function isChoiceList(value: unknown): value is string[] {
+  return Array.isArray(value) && value.length >= 2 && value.length <= 10
+    && Array.from(value).every(isChoiceLabel) && new Set(value).size === value.length;
+}
+
+function isShares(value: unknown, choices: string[] | undefined): boolean {
+  if (!isRecord(value)) return false;
+  if (!choices) return isInteger(value.YES, 0) && isInteger(value.NO, 0);
+  return Object.keys(value).length === choices.length
+    && choices.every((label) => isInteger(getEntry(value, label), 0));
 }
 
 function isPlayer(value: unknown): boolean {
@@ -119,24 +135,32 @@ function isPlayer(value: unknown): boolean {
     && isInteger(value.bankruptcyCount, 0) && (value.bankruptcyMonth === null || isText(value.bankruptcyMonth));
 }
 
-function isPosition(value: unknown): value is Record<string, unknown> {
-  return isRecord(value) && isShares(value.shares) && isInteger(value.netCredits);
+function isPosition(value: unknown, choices: string[] | undefined): value is Record<string, unknown> {
+  return isRecord(value) && isShares(value.shares, choices) && isInteger(value.netCredits);
 }
 
 function isPositionView(value: unknown): boolean {
-  return isPosition(value) && isText(value.marketId) && isStatus(value.status);
+  return isRecord(value) && (value.choices === undefined || isChoiceList(value.choices))
+    && isPosition(value, value.choices) && isText(value.marketId) && isStatus(value.status);
 }
 
-function isMarketFields(value: unknown): value is Record<string, unknown> {
+function isMarketFields(value: unknown): value is Record<string, unknown> & { choices?: string[] } {
   if (!isRecord(value)) return false;
+  const { kind, choices } = value;
+  if (kind === "choice" ? !isChoiceList(choices) : (kind !== undefined && kind !== "binary") || choices !== undefined) {
+    return false;
+  }
+  const labels = isChoiceList(choices) ? choices : undefined;
   if (!Object.hasOwn(value, "excludedIds")) value.excludedIds = [];
   return isText(value.id) && isText(value.creatorId) && isText(value.question) && isText(value.criteria)
     && isExcludedIds(value.excludedIds)
     && (value.jobDeclaration === "not-about-a-job" || value.jobDeclaration === "about-my-own-job")
-    && isUtcDate(value.createdAt) && isUtcDate(value.closeAt) && isInteger(value.liquidity, 1) && isShares(value.outstanding)
+    && isUtcDate(value.createdAt) && isUtcDate(value.closeAt) && isInteger(value.liquidity, 1) && isShares(value.outstanding, labels)
     && (value.post === undefined || (isRecord(value.post) && isText(value.post.channel) && isText(value.post.ts)))
     && (value.settlement === null || (isRecord(value.settlement) && (value.settlement.status === "voided"
-      || (value.settlement.status === "resolved" && isSide(value.settlement.winner)))));
+      || (value.settlement.status === "resolved" && (labels
+        ? typeof value.settlement.winner === "string" && labels.includes(value.settlement.winner)
+        : isSide(value.settlement.winner))))));
 }
 
 export function isExcludedIds(value: unknown): value is string[] {
@@ -147,22 +171,27 @@ function isMarket(value: unknown, players: unknown): boolean {
   if (!isRecord(players)) return false;
   return isMarketFields(value) && typeof value.earlyClosed === "boolean"
     && isRecord(value.positions) && Object.entries(value.positions).every(([ownerId, position]) =>
-      Object.hasOwn(players, ownerId) && isPosition(position));
+      Object.hasOwn(players, ownerId) && isPosition(position, value.choices));
 }
 
 function isMarketView(value: unknown): boolean {
-  return isMarketFields(value) && isStatus(value.status) && isShares(value.priceBasisPoints);
+  return isMarketFields(value) && isStatus(value.status) && isShares(value.priceBasisPoints, value.choices);
 }
 
-function isQuote(value: unknown): boolean {
+function isQuote(value: unknown): value is Quote {
   return isRecord(value) && isText(value.id) && isText(value.actorId) && isText(value.marketId)
-    && (value.trade === "buy" || value.trade === "sell") && isSide(value.side)
+    && (value.trade === "buy" || value.trade === "sell")
+    && (value.marketKind === "choice" ? isChoiceLabel(value.side) : value.marketKind === undefined && isSide(value.side))
     && isInteger(value.amount, 1) && isInteger(value.shares, 1) && isInteger(value.credits, 0)
     && isInteger(value.expiresAt);
 }
 
 function isPendingQuote(value: unknown): boolean {
-  return isRecord(value) && isQuote(value.quote) && isInteger(value.shareGap);
+  if (!isRecord(value) || !isQuote(value.quote)) return false;
+  return value.quote.marketKind === "choice"
+    ? Array.isArray(value.shareGap) && value.shareGap.length >= 2 && value.shareGap.length <= 10
+      && value.shareGap.every((count) => isInteger(count))
+    : isInteger(value.shareGap);
 }
 
 function isConfirmation(value: unknown): boolean {
@@ -170,8 +199,14 @@ function isConfirmation(value: unknown): boolean {
     && (value.kind === "requoted" || (value.kind === "filled" && isInteger(value.balance)));
 }
 
+function isChoiceHoldings(value: unknown): boolean {
+  return value === undefined || (Array.isArray(value) && value.every((holding) =>
+    isRecord(holding) && isText(holding.question) && isChoiceList(holding.choices) && isShares(holding.shares, holding.choices)));
+}
+
 function isLeaderboardRow(value: unknown): boolean {
-  return isRecord(value) && isText(value.userId) && isInteger(value.equity) && isInteger(value.bankruptcyCount, 0);
+  return isRecord(value) && isText(value.userId) && isInteger(value.equity)
+    && isInteger(value.bankruptcyCount, 0) && isChoiceHoldings(value.choiceHoldings);
 }
 
 const resultValidators = {
@@ -184,7 +219,7 @@ const resultValidators = {
   quote: isQuote,
   confirm: isConfirmation,
   bankrupt: isPlayer,
-  balance: isPlayer,
+  balance: (value) => isRecord(value) && isPlayer(value) && isChoiceHoldings(value.choiceHoldings),
   market: isMarketView,
   markets: (value) => Array.isArray(value) && value.every(isMarketView),
   positions: (value) => Array.isArray(value) && value.every(isPositionView),
