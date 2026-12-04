@@ -26,7 +26,7 @@ function countdown(entry: LobbyMarket) {
   if (!date) return empty;
   const { days, hours, minutes } = remainingParts(remaining);
   const cells = [[days, "days"], [hours, "hrs"], [minutes, "min"]] as const;
-  return html`<div class="clock ${status === "live" ? "clock-calm" : ""}" data-close-at="${market.closeAt}">
+  return html`<div class="clock ${status === "live" ? "clock-calm" : ""}" data-close-at="${new Date(close).toISOString()}">
     <span class="clock-lead">Closes in</span>
     ${append(cells.map(([value, label], index) => html`${index ? html`<i aria-hidden="true">:</i>` : empty}
       <span class="clock-cell"><b>${String(value).padStart(2, "0")}</b><small>${label}</small></span>`))}

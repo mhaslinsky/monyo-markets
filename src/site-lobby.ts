@@ -274,7 +274,7 @@ function feature(entry: LobbyMarket, viewer: string, profiles: Profiles, holding
         <h2 class="feature-q">${marketTitle(market)}</h2>
         <div class="feature-by">${creator(market, viewer, profiles, holding)}</div>
       </div>
-      <div class="clock" data-close-at="${market.closeAt}" aria-label="${relativeTime(entry)}">
+      <div class="clock" data-close-at="${new Date(Date.parse(market.closeAt)).toISOString()}" aria-label="${relativeTime(entry)}">
         ${append(cells.map(([value, label], index) => html`${index ? html`<i aria-hidden="true">:</i>` : empty}
           <span class="clock-cell"><b>${String(value).padStart(2, "0")}</b><small>${label}</small></span>`))}
         <span class="clock-when">${eastern.format(Date.parse(market.closeAt))} ET</span>

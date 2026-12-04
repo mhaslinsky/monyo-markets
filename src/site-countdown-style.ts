@@ -1,9 +1,9 @@
 export const COUNTDOWN_STYLES = `
 .feature .clock:has(.clock-seconds) {
-  gap: 4px;
+  gap: 3px;
 }
 .feature .clock:has(.clock-seconds) .clock-cell {
-  min-width: 34px;
+  min-width: 31px;
   padding-inline: 3px;
 }
 .feature .clock:has(.clock-seconds) .clock-cell b {
