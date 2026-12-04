@@ -42,6 +42,9 @@ export async function startSlack(env = process.env, now = Date.now, monotonicNow
   const handlers = marketHandlers({
     marketChannel: config.marketChannel, engine, monotonicNow, client: app.client,
     membershipClient: membershipClient.conversations,
+    websiteMembershipClient: (signal) => new webApi.WebClient(config.token, {
+      ...membershipOptions, fetch: (url, options) => fetch(url, { ...options, signal }),
+    }).conversations,
     log: (message, error) => console.error(message, error),
   });
   app.command("/market", ({ command, ack, respond }) => handlers.command({

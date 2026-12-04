@@ -1,7 +1,9 @@
 import type { webApi } from "@slack/bolt";
 
+type Conversations = Pick<webApi.WebClient["conversations"], "members">;
 type MembershipOptions = {
-  conversations: Pick<webApi.WebClient["conversations"], "members">;
+  conversations: Conversations;
+  websiteConversations?: (signal: AbortSignal) => Conversations;
   marketChannel: string;
   isAdmin: (actorId: string) => boolean;
   monotonicNow: () => number;
@@ -12,16 +14,20 @@ type MembershipOptions = {
 const CACHE_MS = 60_000;
 const INTERACTION_DEADLINE_MS = 2_000;
 const STARTUP_DEADLINE_MS = 10_000;
+const WEBSITE_REFRESH_DEADLINE_MS = 10_000;
 const unavailable = "Couldn't check channel membership. Try again.";
 
-export function channelMembership({ conversations, marketChannel, isAdmin, monotonicNow, schedule, log }: MembershipOptions) {
+export function channelMembership({
+  conversations, websiteConversations = () => conversations, marketChannel, isAdmin, monotonicNow, schedule, log,
+}: MembershipOptions) {
   let cache: { members: Set<string>; expiresAt: number } | undefined;
 
-  async function readMembers() {
+  async function readMembers(client = conversations, signal?: AbortSignal) {
     const members = new Set<string>();
     let cursor: string | undefined;
     do {
-      const page = await conversations.members({ channel: marketChannel, cursor, limit: 1000 });
+      signal?.throwIfAborted();
+      const page = await client.members({ channel: marketChannel, cursor, limit: 1000 });
       if (!page.ok || !Array.isArray(page.members)) {
         throw new Error(page.error ?? "Slack did not return channel members");
       }
@@ -35,21 +41,30 @@ export function channelMembership({ conversations, marketChannel, isAdmin, monot
     return cache && monotonicNow() < cache.expiresAt ? cache.members : undefined;
   }
 
-  async function members(deadlineMs: number, lookup = readMembers) {
+  async function within<TValue>(lookup: () => Promise<TValue>, deadlineMs: number, onTimeout?: () => void) {
     const startedAt = monotonicNow();
-    const expiresAt = startedAt + CACHE_MS;
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
+      function timeout(): Error {
+        onTimeout?.();
+        return new Error("Slack channel membership deadline exceeded");
+      }
       const deadline = new Promise<never>((_resolve, reject) => {
-        timer = schedule(() => reject(new Error("Slack channel membership deadline exceeded")), deadlineMs);
+        timer = schedule(() => reject(timeout()), deadlineMs);
       });
-      const members = await Promise.race([lookup(), deadline]);
-      if (monotonicNow() >= startedAt + deadlineMs) throw new Error("Slack channel membership deadline exceeded");
-      if (!cache || expiresAt >= cache.expiresAt) cache = { members, expiresAt };
-      return members;
+      const result = await Promise.race([lookup(), deadline]);
+      if (monotonicNow() >= startedAt + deadlineMs) throw timeout();
+      return result;
     } finally {
       if (timer !== undefined) clearTimeout(timer);
     }
+  }
+
+  async function members(deadlineMs: number, lookup = readMembers, onTimeout?: () => void) {
+    const expiresAt = monotonicNow() + CACHE_MS;
+    const members = await within(lookup, deadlineMs, onTimeout);
+    if (!cache || expiresAt >= cache.expiresAt) cache = { members, expiresAt };
+    return members;
   }
 
   async function refusal(actorId: string, opening = false) {
@@ -70,21 +85,22 @@ export function channelMembership({ conversations, marketChannel, isAdmin, monot
   let pendingCheck: Promise<Set<string>> | undefined;
   async function checkMember(actorId: string): Promise<"member" | "absent" | "unavailable"> {
     try {
-      const members = freshCache() ?? await (pendingCheck ??= refresh());
+      const members = freshCache() ?? await (pendingCheck ??= startProbe());
       return members.has(actorId) ? "member" : "absent";
     } catch {
       return "unavailable";
     }
   }
 
-  async function refresh() {
-    try {
-      return await members(INTERACTION_DEADLINE_MS, () =>
-        readMembers().finally(() => { pendingCheck = undefined; }));
-    } catch (error) {
+  function startProbe() {
+    const controller = new AbortController();
+    const { signal } = controller;
+    const refresh = members(WEBSITE_REFRESH_DEADLINE_MS, () =>
+      readMembers(websiteConversations(signal), signal), () => controller.abort()).catch((error: unknown) => {
       log("Slack channel membership read failed", error);
       throw error;
-    }
+    }).finally(() => { pendingCheck = undefined; });
+    return within(() => refresh, INTERACTION_DEADLINE_MS);
   }
 
   async function verify() {

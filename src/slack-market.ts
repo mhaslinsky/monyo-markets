@@ -17,6 +17,7 @@ type Options = {
   client: Client;
   marketChannel: string;
   membershipClient: Parameters<typeof channelMembership>[0]["conversations"];
+  websiteMembershipClient?: Parameters<typeof channelMembership>[0]["websiteConversations"];
   monotonicNow: () => number;
   schedule?: Parameters<typeof channelMembership>[0]["schedule"];
   log: (message: string, error: unknown) => void;
@@ -57,9 +58,13 @@ function createField(error: string): string {
   return "question";
 }
 
-export function marketHandlers({ engine, client, marketChannel, membershipClient, monotonicNow, schedule = setTimeout, log }: Options) {
+export function marketHandlers({
+  engine, client, marketChannel, membershipClient, websiteMembershipClient, monotonicNow, schedule = setTimeout, log,
+}: Options) {
   const isAdmin = (actorId: string) => engine.adminIds().includes(actorId);
-  const membership = channelMembership({ conversations: membershipClient, marketChannel, isAdmin, monotonicNow, schedule, log });
+  const membership = channelMembership({
+    conversations: membershipClient, websiteConversations: websiteMembershipClient, marketChannel, isAdmin, monotonicNow, schedule, log,
+  });
   const postUpdates = new Map<string, Promise<void>>();
 
   async function syncPost(actorId: string, marketId: string, channel?: string): Promise<void> {

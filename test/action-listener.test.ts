@@ -29,30 +29,72 @@ test("balance leaves new and allowance-due players untouched", (context) => {
   assert.deepEqual(readFileSync(path), before);
 });
 
-test("website membership includes admins and shares a stalled refresh after expiry", async () => {
+test("website membership caches late success and retries after an abort", async (context) => {
+  const { startActionListener } = await import("../src/action-listener.ts");
   let time = 0;
   let lookups = 0;
-  let expire: (() => void) | undefined;
+  let refreshSignal: AbortSignal | undefined;
+  const timers = new Map<number, () => void>();
+  const started = Promise.withResolvers<void>();
+  const late = Promise.withResolvers<{ ok: true; members: string[] }>();
   const membership = channelMembership({
-    conversations: { members: async () => {
-      if (++lookups > 1) return new Promise<never>(() => {});
+    conversations: { members: async () => ({ ok: true, members: ["UMEMBER"] }) },
+    websiteConversations: (signal) => ({ members: async () => {
+      refreshSignal = signal;
+      if (++lookups === 1) { started.resolve(); return late.promise; }
+      if (lookups === 2) return new Promise<never>((_resolve, reject) =>
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
       return { ok: true, members: ["UMEMBER"] };
-    } },
+    } }),
     marketChannel: "CHANNEL", isAdmin: (actorId) => actorId === "UADMIN", monotonicNow: () => time,
-    schedule: (deadline) => { expire = deadline; return undefined; }, log: () => {},
+    schedule: (expire, delay) => { timers.set(delay, expire); return undefined; }, log: () => {},
   });
   await membership.verify();
   time = 59_999;
   assert.equal(await membership.checkMember("UADMIN"), "absent");
   assert.equal(await membership.checkMember("UMEMBER"), "member");
   time = 60_000;
-  const refresh = membership.checkMember("UMEMBER");
-  assert(expire);
-  expire();
-  assert.equal(await refresh, "unavailable");
+  const secret = "test".repeat(8);
+  const key = Buffer.from(hkdfSync("sha256", secret, "", "monyo action channel v1", 32));
+  const listener = await startActionListener({ secret, port: 0 }, {
+    startedAt: 0, now: () => time, checkMember: membership.checkMember,
+    readBalance: () => ({ player: null, revision: 0 }),
+  });
+  context.after(() => listener[Symbol.asyncDispose]());
+  const address = listener.address();
+  assert(address && typeof address === "object");
+  const { port } = address;
+  function probe() {
+    const body = JSON.stringify({ kind: "balance", actorId: "UMEMBER", at: time, requestId: randomUUID() });
+    return fetch(`http://127.0.0.1:${port}/action`, {
+      method: "POST", body, headers: { "content-type": "application/json",
+        "x-action-signature": createHmac("sha256", key).update("v1\nPOST\n/action\n").update(body).digest("hex") },
+    });
+  }
+  const first = probe();
+  await started.promise;
+  time += 2000;
+  timers.get(2000)?.();
+  assert.equal((await first).status, 503);
   const probes = ["UMEMBER", "UMEMBER", "UADMIN"].map(membership.checkMember);
-  assert.equal(lookups, 2);
+  assert.equal(lookups, 1);
   assert.deepEqual(await Promise.all(probes), ["unavailable", "unavailable", "unavailable"]);
+  time++;
+  late.resolve({ ok: true, members: ["UMEMBER"] });
+  assert.equal((await probe()).status, 200);
+  assert.equal(lookups, 1);
+  time = 120_000;
+  const stalled = membership.checkMember("UMEMBER");
+  time += 2000;
+  timers.get(2000)?.();
+  assert.equal(await stalled, "unavailable");
+  time += 8000;
+  const aborted = new Promise<void>((resolve) => refreshSignal?.addEventListener("abort", () => resolve(), { once: true }));
+  timers.get(10_000)?.();
+  await aborted;
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(await membership.checkMember("UMEMBER"), "member");
+  assert.equal(lookups, 3);
 });
 
 test("HTTP authenticates before decoding and claims each id once", async (context) => {
