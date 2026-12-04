@@ -83,7 +83,7 @@ export type Results = {
   setTheme: null;
 };
 
-type InteractionAction = Exclude<keyof Results, "setArt">;
+type InteractionAction = Exclude<keyof Results, "setArt" | "setTheme">;
 
 export type State = {
   schemaVersion: typeof schemaVersion;
@@ -268,11 +268,10 @@ const resultValidators = {
   markets: (value) => Array.isArray(value) && value.every(isMarketView),
   positions: (value) => Array.isArray(value) && value.every(isPositionView),
   leaderboard: (value) => Array.isArray(value) && value.every(isLeaderboardRow),
-  setTheme: (value) => value === null,
 } satisfies Record<InteractionAction, Validator>;
 
 const reservedInteractionActions = new Set(
-  [...Object.keys(resultValidators), "setArt"].map((action) => action.toLowerCase()),
+  [...Object.keys(resultValidators), "setArt", "setTheme"].map((action) => action.toLowerCase()),
 );
 
 export function isKnownInteractionAction(action: string): action is InteractionAction {

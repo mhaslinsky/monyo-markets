@@ -84,6 +84,8 @@ test("theme status is ephemeral and only admins can change it", async (context) 
   engine.act("UADMIN", { kind: "markets" }, "existing");
   await command("theme off", "UADMIN");
   const saved = readFileSync(path, "utf8");
+  assert.deepEqual(replies.at(-1), { response_type: "ephemeral", text: `Theme: off (override)\n${optionsText}` });
+  assert.equal(JSON.parse(saved).themeOverride, "off");
   await command("theme auto", "USTRANGER");
   assert.equal(replies.at(-1)?.text, "Only an admin can change the theme.");
   await command("theme missing", "UADMIN");
@@ -92,13 +94,14 @@ test("theme status is ephemeral and only admins can change it", async (context) 
   await command("theme auto", "UADMIN");
   assert.deepEqual(replies.at(-1), initial);
   await command("theme christmas", "UADMIN");
+  engine.act("UADMIN", { kind: "setTheme", selection: "valentines" }, "console-theme");
   assert.deepEqual(JSON.parse(readFileSync(path, "utf8")).interactions, { existing: { actorId: "UADMIN", action: "markets", result: [] } });
   assert.deepEqual(initial, { response_type: "ephemeral", text: `Theme: christmas (calendar)\n${optionsText}` });
   assert.equal(unknown, `Unknown theme.\n${optionsText}`);
   engine[Symbol.dispose]();
   const reopened = openEngine(options);
   context.after(() => reopened[Symbol.dispose]());
-  assert.deepEqual(reopened.themeStatus(), { name: "christmas", source: "override" });
+  assert.deepEqual(reopened.themeStatus(), { name: "valentines", source: "override" });
 });
 
 test("create opens a modal with the market fields", async (context) => {

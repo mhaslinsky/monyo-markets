@@ -572,7 +572,7 @@ test("unknown interactions survive a later save byte for byte", (context) => {
 });
 
 test("interaction kinds reject case and whitespace variants", () => {
-  for (const action of ["CREATE", "create ", " Confirm ", "settheme", "setArt"]) {
+  for (const action of ["CREATE", "create ", " Confirm ", "settheme", "setArt", "setTheme"]) {
     const interactions = { saved: { actorId: "OWNER", action, result: null } };
     assert.throws(() => parseState(Buffer.from(JSON.stringify({ ...emptyState(), interactions }))),
       { message: "Invalid state field: interactions" }, action);

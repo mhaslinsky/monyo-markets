@@ -438,7 +438,7 @@ export function openEngine(options: EngineOptions) {
       store.assertAvailable();
       text(actorId, "Acting user ID");
       const actionKind = action.kind;
-      const recordInteraction = actionKind !== "setArt" && interactionId !== undefined;
+      const recordInteraction = actionKind !== "setArt" && actionKind !== "setTheme" && interactionId !== undefined;
       if (actionKind === "setTheme" && !adminIds().includes(actorId)) {
         throw new Error("Only an admin can change the theme.");
       }
