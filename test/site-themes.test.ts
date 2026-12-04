@@ -52,17 +52,18 @@ test("the active theme adds one decoration with a third layer only for snow", ()
     const snow = theme.decoration === "snow" || theme.decoration === "light-snow";
     const layer = snow ? '<span class="snow-layer"></span>' : "";
     const decoration = `<div class="theme-fx theme-fx-${theme.name}" aria-hidden="true">${layer}</div>`;
-    assert.ok(body.includes(`<body class="p-markets" data-theme="${theme.name}">${decoration}<main>`), theme.name);
-    assert.equal(body.match(/class="theme-fx /g)?.length, 1);
+    assert.ok(body.endsWith(`<body class="p-markets" data-theme="${theme.name}">${decoration}<main>Odds</main></body></html>`), theme.name);
   }
 });
 
 const snowThemes = themes.filter(({ decoration }) => decoration === "snow" || decoration === "light-snow");
 
 test("both snow themes emit three shadow layers with light and dark colors", () => {
+  assert.deepEqual(snowThemes.map(({ name }) => name).sort(), ["christmas", "winter"]);
   for (const { name } of snowThemes) {
     for (const layer of ["::before", "::after", ">.snow-layer"]) {
-      assert.ok(THEME_STYLES.includes(`.theme-fx-${name}${layer}{\n  box-shadow:`), `${name}${layer}`);
+      const shadows = THEME_STYLES.split(`.theme-fx-${name}${layer}{\n  box-shadow:`, 2)[1]?.split(";", 1)[0];
+      assert.match(shadows ?? "", /^-?\d+(?:\.\d+)?vw -?\d+(?:\.\d+)?vh /, `${name}${layer}`);
     }
   }
   assert.match(THEME_STYLES, /color:#6f86a3/);
@@ -84,7 +85,6 @@ test("reduced motion hides the theme effect and non-snow decoration CSS matches 
   assert.ok(THEME_STYLES.includes("@media (prefers-reduced-motion:reduce){\n  .theme-fx{display:none}\n}"));
   const css = themeStyles(themes.filter((theme) => !snowThemes.includes(theme)));
   const decorationStart = css.indexOf("body[data-theme]");
-  assert.ok(decorationStart >= 0);
   assert.equal(createHash("sha256").update(css.slice(decorationStart)).digest("hex"),
     "f038b093324af7db00c7e4ddf53d9c7879693e6ad50b858d3d48b761317e6c04");
 });
