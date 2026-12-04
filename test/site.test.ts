@@ -1,0 +1,236 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { IncomingHttpHeaders } from "node:http";
+import test from "node:test";
+import type { TestContext } from "node:test";
+import { createSiteHandler, siteConfig } from "../src/site.ts";
+import { SESSION_COOKIE, STATE_COOKIE } from "../src/site-auth.ts";
+import { signedCookies } from "../src/site-cookies.ts";
+import { html, page } from "../src/site-html.ts";
+import { emptyState } from "../src/state.ts";
+import { replaceFile } from "../src/storage.ts";
+
+function tamper(cookie: string) {
+  return cookie.replace(/\.([\w-])/, (_match, first) => first === "A" ? ".B" : ".A");
+}
+
+function fixture(context: TestContext, fetchToken?: typeof fetch) {
+  const dataDir = mkdtempSync(join(tmpdir(), "monyo-site-"));
+  context.after(() => rmSync(dataDir, { recursive: true, force: true }));
+  const config = siteConfig({
+    SITE_ORIGIN: "https://monyo-markets.haslinsky.net", SLACK_CLIENT_ID: "client", SLACK_CLIENT_SECRET: "secret",
+    SLACK_TEAM_ID: "T123", MARKET_CHANNEL_ID: "C123", SESSION_SECRET: "fake session secret".repeat(2),
+    DATA_DIR: dataDir, PORT: "8080",
+  });
+  const time = { now: Date.parse("2026-12-01T12:00:00Z") };
+  const statePath = join(dataDir, "state.json");
+  const directoryPath = join(dataDir, "directory.json");
+  writeFileSync(statePath, JSON.stringify(emptyState()));
+  function directory(memberIds = ["U123"], channel = "C123", offset = 0) {
+    replaceFile(directoryPath, JSON.stringify({
+      version: 1, updatedAt: new Date(time.now + offset).toISOString(), channel, memberIds,
+    }), writeFileSync, () => {});
+  }
+  directory();
+  let nonce: string | null;
+  const claims: Record<string, unknown> = {};
+  const exchanges: string[] = [];
+  const logs: string[] = [];
+  const warnings: string[] = [];
+  const handle = createSiteHandler(config, {
+    now: () => time.now, log: (line) => logs.push(line), logSnapshotError: (line) => warnings.push(line),
+    async fetchToken(url, options) {
+      exchanges.push(String(url));
+      if (fetchToken) return fetchToken(url, options);
+      const payload = Buffer.from(JSON.stringify({
+        iss: "https://slack.com", aud: ["client"], exp: time.now / 1000 + 60,
+        nonce, "https://slack.com/team_id": "T123", "https://slack.com/user_id": "U123", ...claims,
+      })).toString("base64url");
+      return Response.json({ ok: true, id_token: `header.${payload}.signature`, access_token: "ignored" });
+    },
+  });
+  const request = (url: string, headers: IncomingHttpHeaders = {}, method = "GET") =>
+    handle({ url, method, headers: { host: config.host.toUpperCase(), ...headers } });
+  async function start() {
+    const result = await request("/auth/start");
+    const authorize = new URL(String(result.headers.Location));
+    nonce = authorize.searchParams.get("nonce");
+    const state = authorize.searchParams.get("state");
+    return {
+      cookie: String(result.headers["Set-Cookie"]).split(";")[0], state, nonce,
+      path: `/auth/callback?code=test-code&state=${state}`,
+    };
+  }
+  async function signIn() {
+    const attempt = await start();
+    const result = await request(attempt.path, { cookie: attempt.cookie });
+    assert.equal(result.headers.Location, "/");
+    return (result.headers["Set-Cookie"] as string[])[1].split(";")[0];
+  }
+  return { request, start, signIn, time, claims, exchanges, logs, warnings, directory, directoryPath, statePath, config };
+}
+
+for (const failure of ["tampered state", "expired state", "wrong state", "nonce", "expiry", "team"]) {
+  test(`callback rejects ${failure}`, async (context) => {
+    const site = fixture(context);
+    let { cookie, path } = await site.start();
+    if (failure === "tampered state") cookie = tamper(cookie);
+    if (failure === "expired state") site.time.now += 600_000;
+    if (failure === "wrong state") path = path.replace(/state=.*/, "state=wrong");
+    if (failure === "nonce") site.claims.nonce = "wrong";
+    if (failure === "expiry") site.claims.exp = site.time.now / 1000 - 1;
+    if (failure === "team") site.claims["https://slack.com/team_id"] = "T456";
+    site.directory();
+    assert.equal((await site.request(path, { cookie })).status, 400);
+    assert.deepEqual(site.exchanges, failure.endsWith("state") ? [] : ["https://slack.com/api/openid.connect.token"]);
+  });
+}
+
+test("directory gates callback and browsing, while sign-out remains available", async (context) => {
+  const site = fixture(context);
+  const cookie = await site.signIn();
+  site.directory(["U456"]);
+  const attempt = await site.start();
+  const denied = await site.request(attempt.path, { cookie: attempt.cookie });
+  assert.equal(denied.status, 403);
+  assert.doesNotMatch(String(denied.headers["Set-Cookie"]), /__Host-monyo-session=[\w-]/);
+  assert.equal((await site.request("/", { cookie })).status, 403);
+  site.directory();
+  site.time.now += 180_001;
+  assert.equal((await site.request("/", { cookie })).status, 503);
+  site.directory(["U123"], "C456");
+  assert.equal((await site.request("/", { cookie })).status, 503);
+  site.directory(undefined, undefined, 1);
+  assert.equal((await site.request("/", { cookie })).status, 503);
+  site.directory();
+  assert.equal((await site.request("/", { cookie })).status, 200);
+  rmSync(site.directoryPath);
+  assert.equal((await site.request("/", { cookie })).status, 503);
+  assert.equal((await site.request("/auth/logout", { cookie }, "POST")).status, 403);
+  const logout = await site.request("/auth/logout", { cookie, origin: site.config.origin }, "POST");
+  assert.equal(logout.status, 303);
+  assert.match(String(logout.headers["Set-Cookie"]), /^__Host-monyo-session=; Max-Age=0/);
+});
+
+for (const failure of ["tampered", "expired", "future-dated"]) {
+  test(`browsing rejects a ${failure} session`, async (context) => {
+    const site = fixture(context);
+    let cookie = await site.signIn();
+    if (failure === "tampered") cookie = tamper(cookie);
+    if (failure === "expired") site.time.now += 43_200_000;
+    if (failure === "future-dated") site.time.now -= 1000;
+    site.directory();
+    assert.equal((await site.request("/", { cookie })).status, 401);
+  });
+}
+
+test("state and session cookie signatures cannot be replayed across purposes", async (context) => {
+  const site = fixture(context);
+  const { state, nonce, path } = await site.start();
+  const signer = signedCookies(site.config.secret, () => site.time.now);
+  const payload = { state, nonce, userId: "U123" };
+  const replay = (from: string, to: string) => signer.sign(from, payload, 600).split(";")[0].replace(from, to);
+  const stateAsSession = await site.request("/", { cookie: replay(STATE_COOKIE, SESSION_COOKIE) });
+  const sessionAsState = await site.request(path, { cookie: replay(SESSION_COOKIE, STATE_COOKIE) });
+  assert.deepEqual([stateAsSession.status, sessionAsState.status], [401, 400]);
+});
+
+test("Host and cookies gate browsing while health checks and the sign-in link stay available", async (context) => {
+  const { request, signIn } = fixture(context);
+  const navigation = await request("/", { "sec-fetch-mode": "navigate", "sec-fetch-dest": "document" });
+  assert.match(navigation.body, /<a href="\/auth\/start">Sign in with Slack<\/a>/);
+  assert.equal((await request("/", { "sec-fetch-mode": "cors", accept: "text/html" })).status, 401);
+  const cookie = await signIn();
+  assert.equal((await request("/", { cookie, host: "other.example" })).status, 400);
+  assert.equal((await request("/healthz", { host: "other.example" })).status, 200);
+  assert.equal((await request("/", { cookie: `junk; ${cookie}; other=one; other=bad value` })).status, 200);
+  assert.equal((await request("/", { cookie: `${cookie}; ${cookie}` })).status, 401);
+});
+
+test("invalid callback inputs stay local, log only the path and return protected retry pages", async (context) => {
+  const { request, start, exchanges, logs } = fixture(context);
+  const { path, cookie, state } = await start();
+  for (const [field, valid] of [["code", `state=${state}`], ["state", "code=test-code"]]) {
+    const queries = [valid, ...["", "%20", "x".repeat(2049)].map((value) => `${valid}&${field}=${value}`)];
+    for (const query of queries) assert.equal((await request(`/auth/callback?${query}`, { cookie })).status, 400);
+  }
+  for (const extra of ["&code=", "&state=wrong", "&error=denied&error=denied"]) {
+    assert.equal((await request(path + extra, { cookie })).status, 400);
+  }
+  const error = await request(path + "&error=access_denied", { cookie });
+  assert.match(error.body, /<a href="\/auth\/start">Try again<\/a>/);
+  assert.equal(exchanges.length, 0);
+  assert.deepEqual(new Set(logs.slice(1)), new Set(["GET /auth/callback 400"]));
+  assert.match(String(error.headers["Content-Security-Policy"]), /^default-src 'none';/);
+  for (const [name, value] of Object.entries({
+    "X-Content-Type-Options": "nosniff", "Strict-Transport-Security": "max-age=31536000",
+    "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex", "Cache-Control": "private, no-store",
+  })) assert.equal(error.headers[name], value);
+});
+
+test("with a fake Slack fetch, auth caps concurrent exchanges, frees an aborted slot and limits each IP", async (context) => {
+  const deadlines: AbortController[] = [];
+  context.after(() => deadlines.forEach((deadline) => deadline.abort()));
+  context.mock.method(AbortSignal, "timeout", (duration: number) => {
+    assert.equal(duration, 10_000);
+    const deadline = new AbortController();
+    deadlines.push(deadline);
+    return deadline.signal;
+  });
+  const { request, start } = fixture(context, (_url, options) => new Promise((_resolve, reject) => {
+    const signal = options?.signal;
+    assert.ok(signal);
+    signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+  }));
+  const { path, cookie } = await start();
+  const active = Array.from({ length: 4 }, () => request(path, { cookie }));
+  const fifth = request(path, { cookie });
+  assert.equal(deadlines.length, 4);
+  assert.equal((await fifth).status, 429);
+  deadlines[0].abort();
+  const aborted = await active[0];
+  assert.equal(aborted.status, 502);
+  assert.match(aborted.body, /<a href="\/auth\/start">Try again<\/a>/);
+  const resumed = request(path, { cookie });
+  deadlines[4]?.abort();
+  assert.equal((await resumed).status, 502);
+  for (const deadline of deadlines) deadline.abort();
+  await Promise.all(active);
+  const fromOffice = () => request("/auth/start", { "cf-connecting-ip": "192.0.2.1" });
+  for (let count = 0; count < 30; count++) assert.equal((await fromOffice()).status, 302);
+  assert.equal((await fromOffice()).status, 429);
+  assert.equal((await request("/auth/start", { "cf-connecting-ip": "192.0.2.2" })).status, 302);
+});
+
+test("auth shares IPv6 /64 buckets and evicts the oldest bucket when full", async (context) => {
+  const { request } = fixture(context);
+  const auth = (address: string, path = "/auth/start") => request(path, { "cf-connecting-ip": address });
+  const oldest = "2001:db8:abcd::1";
+  for (let count = 0; count < 30; count++) assert.equal((await auth(oldest)).status, 302);
+  assert.equal((await auth("2001:0DB8:ABCD:0000:ffff::2")).status, 429);
+  assert.equal((await auth(oldest, "/auth/unknown")).status, 401);
+  for (let index = 0; index < 4095; index++) {
+    assert.equal((await auth(`10.20.${Math.floor(index / 256)}.${index % 256}`)).status, 302);
+  }
+  assert.equal((await auth("192.0.2.1")).status, 302);
+  assert.equal((await auth(oldest)).status, 302);
+});
+
+test("user text is escaped when nested in a page", () => {
+  const text = `<script>& "quoted" 'text'</script>`;
+  const output = page("Monyo", html`<p>${text}</p>`);
+  assert.match(output, /<p>&lt;script&gt;&amp; &quot;quoted&quot; &#39;text&#39;&lt;\/script&gt;<\/p>/);
+});
+
+test("state requires a snapshot at startup and falls back after a bad replacement", async (context) => {
+  const site = fixture(context);
+  const cookie = await site.signIn();
+  replaceFile(site.statePath, "broken", writeFileSync, () => {});
+  assert.equal((await site.request("/", { cookie })).status, 200);
+  assert.equal((await site.request("/", { cookie })).status, 200);
+  assert.deepEqual(site.warnings, ["state.json reload failed"]);
+  rmSync(site.statePath);
+  assert.throws(() => createSiteHandler(site.config), { code: "ENOENT" });
+});

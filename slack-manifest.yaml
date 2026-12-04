@@ -12,6 +12,8 @@ features:
       usage_hint: create | list | balance | positions | leaderboard | bankrupt
       should_escape: false
 oauth_config:
+  redirect_urls:
+    - https://monyo-markets.haslinsky.net/auth/callback
   scopes:
     bot:
       - commands

@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmdirSync } from "node:fs";
 import { join } from "node:path";
 import { App, webApi } from "@slack/bolt";
 import type { BlockButtonAction, ViewSubmitAction } from "@slack/bolt";
+import { publishDirectory } from "./directory.ts";
 import { openEngine } from "./engine.ts";
 import { marketHandlers } from "./slack-market.ts";
 
@@ -30,7 +31,8 @@ export async function startSlack(env = process.env, now = Date.now, monotonicNow
   const config = slackConfig(env);
   const app = new App({ token: config.token, appToken: config.appToken, socketMode: true, deferInitialization: true });
   const engine = openEngine({ dataDir: config.dataDir, adminIds: config.adminIds, now });
-  const membershipClient = new webApi.WebClient(config.token, { rejectRateLimitedCalls: true, retryConfig: { retries: 0 } });
+  const membershipOptions = { rejectRateLimitedCalls: true, retryConfig: { retries: 0 } };
+  const membershipClient = new webApi.WebClient(config.token, membershipOptions);
   const handlers = marketHandlers({
     ...config, engine, monotonicNow, client: app.client,
     membershipClient: membershipClient.conversations,
@@ -57,14 +59,55 @@ export async function startSlack(env = process.env, now = Date.now, monotonicNow
   app.view<ViewSubmitAction>("market_resolve", ({ body, view, ack }) => handlers.submitResolve({
     actorId: body.user.id, interactionId: view.id, view, ack,
   }));
+  let directory: ReturnType<typeof publishDirectory> | undefined;
+  let stopping = false;
+  async function stop() {
+    if (stopping) return;
+    stopping = true;
+    function disposeAndExit(code?: number) {
+      try {
+        engine[Symbol.dispose]();
+      } catch (error) {
+        console.error("Engine shutdown failed", error);
+        code = 1;
+      }
+      process.exit(code);
+    }
+    const fallback = setTimeout(() => {
+      console.error("Slack shutdown timed out");
+      disposeAndExit(1);
+    }, 5000);
+    try {
+      directory?.stop();
+      await app.stop();
+    } catch (error) {
+      console.error("Slack shutdown failed", error);
+      process.exitCode = 1;
+    } finally {
+      clearTimeout(fallback);
+      disposeAndExit();
+    }
+  }
   try {
     await app.init().catch((cause: unknown) => {
       const detail = cause instanceof Error ? cause.message : String(cause);
       throw new Error(`Slack initialization failed: ${detail}`, { cause });
     });
     await handlers.verifyMembership();
+    directory = publishDirectory({
+      ...config, now, monotonicNow,
+      client: (signal) => new webApi.WebClient(config.token, {
+        ...membershipOptions,
+        fetch: (url, options) => fetch(url, { ...options, signal }),
+      }).conversations,
+      log: (message, error) => console.error(message, error),
+    });
+    await directory.initial;
     await app.start();
+    process.on("SIGINT", stop);
+    process.on("SIGTERM", stop);
   } catch (error) {
+    directory?.stop();
     engine[Symbol.dispose]();
     throw error;
   }
