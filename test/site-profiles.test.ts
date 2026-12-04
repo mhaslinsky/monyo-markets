@@ -45,6 +45,7 @@ test("settled net adds stored settlement results and excludes open spend", () =>
   assert.match(page, /Open positions/);
   assert.match(page, /75 YES/);
   assert.match(page, /Bust line 50/);
+  assert.match(page, /<dt>Stored balance<\/dt><dd><svg[^]*?<\/svg>962<\/dd>/);
 });
 
 test("someone else's page shows the equity gap and hides their open positions", () => {
@@ -53,6 +54,7 @@ test("someone else's page shows the equity gap and hides their open positions", 
   assert.match(page, /First settlement/);
   assert.match(page, /Open question/);
   assert.doesNotMatch(page, /Open positions|Bust line|If YES wins|Net if won/);
+  assert.doesNotMatch(page, /Stored balance|962/);
 });
 
 test("stored values that overflow equity leaves the profile and history available", () => {

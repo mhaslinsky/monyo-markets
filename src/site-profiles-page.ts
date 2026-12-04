@@ -120,9 +120,11 @@ function playerCard(state: State, viewer: string, subject: string, profiles: Pro
       <div>${own ? html`<span class="pill pf-you">You</span>` : empty}
         <h1 class="pcard-name">${name}</h1><p class="pcard-rank">${rank}${gap ? ` · ${gap}` : ""}</p></div>
     </div>
-    <dl class="pf-stats">
-      <div class="pf-stat pf-stat-gold"><dt>Stored balance</dt><dd>${coin}${credits.format(balance)}</dd></div>
-      <div class="pf-stat"><dt>Equity</dt><dd>${board ? credits.format(row?.equity ?? balance) : "Unavailable"}</dd></div>
+    <dl class="pf-stats${own ? "" : " pf-stats-public"}">
+      ${own ? html`
+        <div class="pf-stat pf-stat-gold"><dt>Stored balance</dt><dd>${coin}${credits.format(balance)}</dd></div>
+      ` : empty}
+      <div class="pf-stat"><dt>Equity</dt><dd>${board ? credits.format(row?.equity ?? startingBalance) : "Unavailable"}</dd></div>
       <div class="pf-stat"><dt>Settled net</dt><dd class="${netClass(settled)}">${signedCredits.format(settled)}</dd></div>
       <div class="pf-stat"><dt>Bankruptcies</dt><dd>${credits.format(bankruptcies)}
         ${bankruptcies === 0 ? html`<span class="pf-clean">Clean record</span>` : empty}</dd></div>
@@ -166,7 +168,7 @@ function openPositions(entries: OpenMarket[], byMarket: ReadonlyMap<MarketView, 
 
 function historyRow({ market, position, result, date }: Settled) {
   const shares = holdings(position);
-  const outcome = market.settlement?.status === "resolved" ? `${market.settlement.winner} won` : "Refunded";
+  const outcome = market.settlement?.status === "resolved" ? `${market.settlement.winner} won` : "Trades reversed";
   return html`<article class="hrow is-${result}">
     <span class="hrow-badge">${results[result].label}</span>
     <div class="hrow-mid"><h3 class="hrow-q">${marketTitle(market)}</h3>
