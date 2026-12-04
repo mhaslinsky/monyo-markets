@@ -10,11 +10,11 @@ const activeAt = async (date: string, override?: string) =>
   (await import("../src/site-themes.ts")).activeTheme(Date.parse(date), override)?.name;
 
 test("Christmas covers December 1 through 26 in Eastern time", async () => {
-  assert.equal(await activeAt("2026-12-01T04:59:59Z"), undefined);
+  assert.equal(await activeAt("2026-12-01T04:59:59Z"), "fall");
   assert.equal(await activeAt("2026-12-01T05:00:00Z"), "christmas");
   assert.equal(await activeAt("2026-12-04T17:00:00Z"), "christmas");
   assert.equal(await activeAt("2026-12-27T04:59:59Z"), "christmas");
-  assert.equal(await activeAt("2026-12-27T05:00:00Z"), undefined);
+  assert.equal(await activeAt("2026-12-27T05:00:00Z"), "winter");
 });
 
 test("a known override wins and an unknown override leaves the calendar in charge", async () => {
@@ -83,4 +83,35 @@ test("lobby odds backdrops use base closing-soon colors", () => {
   assert.match(STYLESHEET, /\.mkt\.is-soon\{[^}]*background:linear-gradient\(160deg,var\(--base-soon-tint\)/);
   assert.match(STYLESHEET, /\.feature\{display:block;[^}]*background:[^;]*color-mix\(in srgb,var\(--base-soon-fill\) 20%/);
   assert.match(STYLESHEET, /@keyframes lobby-closing-throb\{[\s\S]*?50%\{\s*box-shadow:inset 0 0 0 2px var\(--soon-line\),\s*inset 0 0 26px color-mix\(in srgb,var\(--base-soon-fill\) 18%,transparent\)/);
+});
+
+test("seasons cover their Eastern calendar windows and Christmas takes priority", async () => {
+  const { themes, pickTheme } = await import("../src/site-themes.ts");
+  const seasons = themes.filter(({ kind }) => kind === "season");
+  assert.equal(pickTheme(seasons, Date.parse("2026-12-20T17:00:00Z"))?.name, "fall");
+  assert.equal(pickTheme(seasons, Date.parse("2026-12-21T17:00:00Z"))?.name, "winter");
+  const dates = {
+    winter: ["2026-12-27", "2027-01-05", "2027-03-19"],
+    spring: ["2027-03-20", "2027-05-01", "2027-06-20"],
+    summer: ["2027-06-21", "2027-08-01", "2027-09-21"],
+    fall: ["2027-09-22", "2027-10-01", "2027-11-30"],
+    christmas: Array.from({ length: 26 }, (_, index) => `2027-12-${String(index + 1).padStart(2, "0")}`),
+  };
+  for (const [name, days] of Object.entries(dates)) {
+    for (const day of days) assert.equal(await activeAt(`${day}T17:00:00Z`), name, day);
+  }
+});
+
+test("all four season definitions use only valid accent tokens", async () => {
+  const { themes, defineThemes, allowedThemeTokens } = await import("../src/site-themes.ts");
+  const seasons = themes.filter(({ kind }) => kind === "season");
+  assert.deepEqual(seasons.map(({ name }) => name).sort(), ["fall", "spring", "summer", "winter"]);
+  assert.deepEqual(defineThemes(seasons), seasons);
+  const allowed = new Set<string>(allowedThemeTokens);
+  for (const { light, dark } of seasons) {
+    for (const scheme of [light, dark]) {
+      assert.ok(Object.keys(scheme).length > 0);
+      assert.ok(Object.keys(scheme).every((token) => allowed.has(token)));
+    }
+  }
 });
