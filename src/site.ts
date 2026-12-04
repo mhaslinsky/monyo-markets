@@ -4,6 +4,8 @@ import { isIP } from "node:net";
 import { join } from "node:path";
 import { exchangeSlackCode, parseCookies, SESSION_COOKIE, siteCookies, slackUser, STATE_COOKIE } from "./site-auth.ts";
 import { html, page } from "./site-html.ts";
+import { renderLobby } from "./site-lobby.ts";
+import { STYLESHEET } from "./site-lobby-style.ts";
 import { parseDirectory, snapshotReader } from "./site-snapshots.ts";
 import { parseState } from "./state.ts";
 
@@ -21,7 +23,6 @@ const HEADERS = {
   "Strict-Transport-Security": "max-age=31536000",
   "X-Robots-Tag": "noindex",
 };
-const STYLESHEET = "body{font:1rem/1.5 system-ui,sans-serif;margin:0}main{max-width:42rem;margin:3rem auto;padding:0 1rem}button{font:inherit}";
 const SIGN_OUT = html`<form method="post" action="/auth/logout"><button>Sign out</button></form>`;
 
 export function siteConfig(env: NodeJS.ProcessEnv) {
@@ -184,7 +185,9 @@ export function createSiteHandler(config: ReturnType<typeof siteConfig>, {
   }
 
   const routes = new Map<string, { method: string; handle: (input: RouteInput) => Reply | Promise<Reply> }>([
-    ["/", { method: "GET", handle: () => view(200, html`<p>You're in.</p>${SIGN_OUT}`) }],
+    ["/", { method: "GET", handle: ({ userId }) => reply(200,
+      renderLobby(readState(), userId!, readDirectory().profiles, now()),
+      { "Content-Type": "text/html; charset=utf-8" }) }],
     ["/healthz", { method: "GET", handle: () => reply(200, "ok", { "Content-Type": "text/plain; charset=utf-8" }) }],
     ["/favicon.ico", { method: "GET", handle: () => reply(204) }],
     ["/robots.txt", { method: "GET", handle: () => reply(200, "User-agent: *\nDisallow: /\n", { "Content-Type": "text/plain; charset=utf-8" }) }],

@@ -1,4 +1,5 @@
 import { closeSync, fstatSync, openSync, readFileSync } from "node:fs";
+import { parseProfiles } from "./site-profiles.ts";
 
 export function snapshotReader<Snapshot>(
   path: string, parse: (bytes: Buffer) => Snapshot, onFallback?: () => void,
@@ -37,5 +38,6 @@ export function parseDirectory(bytes: Buffer) {
   if (!Number.isFinite(updatedAt) || new Date(updatedAt).toISOString() !== directory.updatedAt) {
     throw new Error("Invalid directory timestamp");
   }
-  return { channel: directory.channel as string, updatedAt, members: new Set<string>(directory.memberIds) };
+  return { channel: directory.channel as string, updatedAt, members: new Set<string>(directory.memberIds),
+    profiles: parseProfiles(directory.profiles) };
 }

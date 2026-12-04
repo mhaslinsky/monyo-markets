@@ -1,0 +1,79 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { renderLobby } from "../src/site-lobby.ts";
+import { parseDirectory } from "../src/site-snapshots.ts";
+import { emptyState } from "../src/state.ts";
+import type { Market } from "../src/state.ts";
+
+const now = Date.parse("2026-12-03T18:00:00Z");
+const hours = (value: number) => new Date(now + value * 3_600_000).toISOString();
+
+function market(id: string, overrides: Partial<Market> = {}): Market {
+  return {
+    id, question: id, creatorId: "U01", excludedIds: [], criteria: "Criteria",
+    jobDeclaration: "not-about-a-job", createdAt: hours(-96), closeAt: hours(72),
+    earlyClosed: false, settlement: null, liquidity: 100, outstanding: { YES: 0, NO: 0 },
+    positions: {}, ...overrides,
+  };
+}
+
+function render(entries: Market[], profiles: ReadonlyMap<string, { name: string; image: string | null }> = new Map()) {
+  return renderLobby({ ...emptyState(), markets: Object.fromEntries(entries.map((entry) => [entry.id, entry])) },
+    "U02", profiles, now);
+}
+
+test("lobby status follows close time and settlement", () => {
+  const body = render([
+    market("live"), market("soon", { closeAt: hours(71), createdAt: hours(-47) }),
+    market("closed", { closeAt: hours(0) }), market("early", { earlyClosed: true }),
+    market("settled", { settlement: { status: "resolved", winner: "YES" } }),
+    market("void", { settlement: { status: "voided" } }),
+  ]);
+  assert.deepEqual([...body.matchAll(/<article class="mkt is-(\w+)"/g)].map((match) => match[1]),
+    ["soon", "live", "locked", "locked"]);
+  assert.match(body, />Live<\/span>/);
+  assert.match(body, />Closing soon<\/span>/);
+  assert.match(body, />Awaiting result<\/span>/);
+  assert.match(body, />New<\/span>/);
+  assert.doesNotMatch(body, /href="\/markets\/(settled|void)"/);
+});
+
+test("choice rows rank by current price", () => {
+  const body = render([market("choice", {
+    kind: "choice", closeAt: hours(-1), choices: ["Lower", "Higher"], outstanding: { Lower: 0, Higher: 100 },
+  })]);
+  assert.deepEqual([...body.matchAll(/class="ch-label">([^<]+)/g)].map((match) => match[1]), ["Higher", "Lower"]);
+});
+
+test("market text and profile names are escaped", () => {
+  const body = render([market("escape", { question: '<script>"&', excludedIds: ["U01"] })],
+    new Map([["U01", { name: "<Sam & Co>", image: null }]]));
+  assert.match(body, /&lt;script&gt;&quot;&amp;/);
+  assert.match(body, /Can&#39;t bet: &lt;Sam &amp; Co&gt;/);
+  assert.doesNotMatch(body, /<script>|<Sam/);
+});
+
+test("missing and malformed profiles fall back to the user ID", () => {
+  for (const profiles of [undefined, [], { U01: { name: "Ignore me", image: 42 } }]) {
+    const directory = parseDirectory(Buffer.from(JSON.stringify({
+      version: 1, channel: "C01", updatedAt: hours(0), memberIds: ["U01"], profiles,
+    })));
+    assert.ok(directory.members.has("U01"));
+    const body = render([market("fallback")], directory.profiles);
+    assert.match(body, /by U01/);
+    assert.match(body, /aria-hidden="true">U0<\/span>/);
+  }
+});
+
+test("open cards sort by most recent trade, then creation time", () => {
+  const entries = [market("older", { createdAt: hours(-4) }), market("newer", { createdAt: hours(-3) }),
+    market("latest-trade"), market("earlier-trade")];
+  const state = { ...emptyState(), markets: Object.fromEntries(entries.map((entry) => [entry.id, entry])) };
+  for (const [marketId, offset] of [["latest-trade", -1], ["earlier-trade", -2], ["latest-trade", -3]] as const) {
+    state.trades.push({ marketId, at: hours(offset), userId: "U02", trade: "buy", side: "YES",
+      shares: 1, credits: 1, prices: { YES: 5000, NO: 5000 } });
+  }
+  const body = renderLobby(state, "U02", new Map(), now);
+  assert.deepEqual([...body.matchAll(/<h3 class="mkt-q"><a href="\/markets\/([^"]+)/g)].map((match) => match[1]),
+    ["latest-trade", "earlier-trade", "newer", "older"]);
+});
