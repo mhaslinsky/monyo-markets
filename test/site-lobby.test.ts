@@ -30,21 +30,23 @@ test("lobby status follows close time and settlement", () => {
     market("settled", { settlement: { status: "resolved", winner: "YES" } }),
     market("void", { settlement: { status: "voided" } }),
   ]);
-  assert.deepEqual([...body.matchAll(/<article class="mkt is-(\w+)"/g)].map((match) => match[1]),
-    ["soon", "live", "locked", "locked"]);
-  assert.match(body, />Live<\/span>/);
-  assert.match(body, />Closing soon<\/span>/);
-  assert.match(body, />Awaiting result<\/span>/);
-  assert.match(body, />Closed early<\/span>[\s\S]*?<h3 class="mkt-q">Early market<\/h3>/);
-  assert.match(body, />New<\/span>/);
-  assert.doesNotMatch(body, /<h3 class="mkt-q">(?:settled|void)<\/h3>/);
+  const cards = [...body.matchAll(/<article class="mkt is-(\w+)"[\s\S]*?<\/article>/g)];
+  assert.deepEqual(cards.map(([card, status]) => {
+    return [status, card.match(/<h3 class="mkt-q">([^<]+)/)?.[1],
+      [...card.matchAll(/>(Live|Closing soon|Awaiting result|Closed early|New)<\/span>/g)].map((match) => match[1])];
+  }), [
+    ["soon", "soon", ["Closing soon", "New"]],
+    ["live", "live", ["Live"]],
+    ["locked", "closed", ["Awaiting result"]],
+    ["locked", "Early market", ["Awaiting result", "Closed early"]],
+  ]);
 });
 
 test("choice rows rank by current price", () => {
   const body = render([market("choice", {
-    kind: "choice", closeAt: hours(-1), choices: ["Lower", "Higher"], outstanding: { Lower: 0, Higher: 100 },
+    kind: "choice", closeAt: hours(-1), choices: ["Alpha", "Zulu"], outstanding: { Alpha: 0, Zulu: 100 },
   })]);
-  assert.deepEqual([...body.matchAll(/class="ch-label">([^<]+)/g)].map((match) => match[1]), ["Higher", "Lower"]);
+  assert.deepEqual([...body.matchAll(/class="ch-label">([^<]+)/g)].map((match) => match[1]), ["Zulu", "Alpha"]);
 });
 
 test("market text and profile names are escaped", () => {
@@ -69,7 +71,7 @@ test("missing and malformed profiles fall back to the user ID", () => {
 
 test("open cards sort by most recent trade, then creation time", () => {
   const entries = [market("older", { createdAt: hours(-4) }), market("newer", { createdAt: hours(-3) }),
-    market("latest-trade"), market("earlier-trade")];
+    market("latest-trade", { createdAt: hours(-96) }), market("earlier-trade", { createdAt: hours(-5) })];
   const state = { ...emptyState(), markets: Object.fromEntries(entries.map((entry) => [entry.id, entry])) };
   for (const [marketId, offset] of [["latest-trade", -1], ["earlier-trade", -2], ["latest-trade", -3]] as const) {
     state.trades.push({ marketId, at: hours(offset), userId: "U02", trade: "buy", side: "YES",
