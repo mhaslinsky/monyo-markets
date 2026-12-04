@@ -11,7 +11,7 @@ import { emptyState, parseState } from "../src/state.ts";
 
 const rollbackCommit = "67d35c4c504373f3b38b7ef43458b60518edf189";
 
-test("67d35c4 preserves admin state and audit through a rollback save", async (context) => {
+test("67d35c4 preserves admin state, audit and the announcement through a rollback save", async (context) => {
   const root = join(import.meta.dirname, "..");
   const check = spawnSync("git", ["cat-file", "-e", `${rollbackCommit}^{commit}`], { cwd: root });
   if (check.error) throw check.error;
@@ -44,14 +44,16 @@ test("67d35c4 preserves admin state and audit through a rollback save", async (c
     engine.act("UADMIN", { ...audit, kind: "resetPlayer", playerId: "UTARGET" }, "reset-request");
     engine.act("UADMIN", { ...audit, kind: "adjustBalance", playerId: "UTARGET", delta: -1000 }, "final-drain-request");
     engine.act("UTARGET", { kind: "bankrupt" });
+    engine.act("UADMIN", { kind: "setAnnouncement", text: "Rollback fixture" }, "announcement-request");
   } finally { engine[Symbol.dispose](); }
   const before = snapshotReader(path, parseState)();
   const beforeRaw = JSON.parse(readFileSync(path, "utf8"));
-  assert.equal(beforeRaw.revision, extraFields.revision + 15);
+  assert.equal(beforeRaw.revision, extraFields.revision + 16);
+  assert.equal(before.announcement?.text, "Rollback fixture");
   assert.deepEqual(before.admins, ["UADMIN", "UTARGET"]);
   assert.deepEqual(before.interactions, {});
   assert.deepEqual(before.auditLog?.map(({ action, reason, requestId }) => [action, reason, requestId]),
-    [["adjustBalance", "Correction", "final-drain-request"], ["resetPlayer", "Correction", "reset-request"],
+    [["setAnnouncement", undefined, "announcement-request"], ["adjustBalance", "Correction", "final-drain-request"], ["resetPlayer", "Correction", "reset-request"],
       ["undoBankruptcy", "Correction", "undo-request"], ["adjustBalance", "Correction", "drain-request"],
       ["reopenMarket", "Correction", "reopen-request"], ["close", "Correction", "close-request"],
       ["editMarket", "Correction", "edit-request"], ["setAdmin", "Backup admin", "grant-request"],
@@ -62,6 +64,7 @@ test("67d35c4 preserves admin state and audit through a rollback save", async (c
   assert.ok(saved.players.UROLLBACK);
   assert.deepEqual(saved.admins, before.admins);
   assert.deepEqual(saved.auditLog, before.auditLog);
+  assert.deepEqual(saved.announcement, before.announcement);
   assert.deepEqual(saved.markets, before.markets);
   assert.deepEqual(saved.players.UTARGET, before.players.UTARGET);
   assert.deepEqual(saved.players.UTARGET.lastBankruptcy,

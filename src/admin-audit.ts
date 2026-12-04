@@ -15,7 +15,7 @@ type AdminActionKind = typeof ADMIN_ACTIONS[number];
 export type AuditSource = "slack" | "site";
 export type AuditEntry = {
   adminId: string;
-  action: AdminActionKind | "resolve" | "void" | "exclude";
+  action: AdminActionKind | "resolve" | "void" | "exclude" | "setAnnouncement";
   bankruptPlayers?: string[];
   settlementTimeNotRecorded?: true;
   subject: string;
