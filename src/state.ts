@@ -9,7 +9,9 @@ export const schemaVersion = 1;
 
 export type JobDeclaration = "not-about-a-job" | "about-my-own-job" | "about-someone-elses-job";
 export type MarketStatus = "open" | "closed" | "resolved" | "voided";
-type Bankruptcy = { delta: number; priorCount: number; priorMonth: string | null; at: string };
+type Bankruptcy = {
+  delta: number; priorCount: number; priorMonth: string | null; at: string; priorAt?: string; undone?: true;
+};
 export type Player = {
   balance: number;
   allowancePeriodStart: number;
@@ -169,7 +171,7 @@ export function isKnownAuditEntry(entry: AuditLogEntry): entry is AuditEntry {
 
 function isAuditEntry(value: unknown): boolean {
   if (!isRecord(value)) return false;
-  const { action, adminId, subject, source, reason, requestId, at, changes, payout, bankruptPlayers } = value;
+  const { action, adminId, subject, source, reason, requestId, at, changes, payout, bankruptPlayers, settlementTimeNotRecorded } = value;
   if (typeof action !== "string" || !/^[a-z][A-Za-z]*$/.test(action)) return false;
   const requiresReason = adminAuditKinds.has(action);
   const slackOnly = slackAuditKinds.has(action);
@@ -186,6 +188,8 @@ function isAuditEntry(value: unknown): boolean {
       && /^(0|[1-9][0-9]*)$/.test(payout.totalCreditsPaid)))
     && (!known || bankruptPlayers === undefined || (action === "reopenMarket"
       && Array.isArray(bankruptPlayers) && bankruptPlayers.every(isText)))
+    && (!known || settlementTimeNotRecorded === undefined
+      || (action === "reopenMarket" && settlementTimeNotRecorded === true))
     && Array.isArray(changes) && changes.length > 0 && changes.every((change: unknown) =>
       isRecord(change) && Array.isArray(change.field) && change.field.length > 0
       && change.field.every((part: unknown) => typeof part === "string")
@@ -225,7 +229,8 @@ function isPlayer(value: unknown): boolean {
 
 function isBankruptcy(value: unknown): boolean {
   return isRecord(value) && isInteger(value.delta) && isInteger(value.priorCount, 0)
-    && (value.priorMonth === null || isText(value.priorMonth)) && isUtcDate(value.at);
+    && (value.priorMonth === null || isText(value.priorMonth)) && isUtcDate(value.at)
+    && (value.priorAt === undefined || isUtcDate(value.priorAt)) && (value.undone === undefined || value.undone === true);
 }
 
 function isPosition(value: unknown, choices: string[] | undefined): value is Record<string, unknown> {

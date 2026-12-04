@@ -17,6 +17,7 @@ export type AuditEntry = {
   adminId: string;
   action: AdminActionKind | "resolve" | "void" | "exclude";
   bankruptPlayers?: string[];
+  settlementTimeNotRecorded?: true;
   subject: string;
   changes: AuditChange[];
   payout?: { playersPaid: number; totalCreditsPaid: string };

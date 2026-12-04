@@ -349,6 +349,11 @@ function confirmTrade(context: ActionContext, quoteId: string): Results["confirm
   return { kind: "filled", quote: original, balance: player.balance };
 }
 
+function effectiveBankruptcyAt(player: Player): string | undefined {
+  const bankruptcy = player.lastBankruptcy;
+  return bankruptcy?.undone ? bankruptcy.priorAt : bankruptcy?.at;
+}
+
 function bankrupt(context: ActionContext): Player {
   const { state, actorId, player, config, now } = context;
   if (player.balance >= config.bankruptcyThreshold) throw new Error("Balance is above the bankruptcy limit");
@@ -367,9 +372,11 @@ function bankrupt(context: ActionContext): Player {
   if (player.bankruptcyMonth && player.bankruptcyMonth >= period) {
     throw new Error("Bankruptcy already used this month");
   }
+  const priorAt = effectiveBankruptcyAt(player);
   player.lastBankruptcy = {
     delta: integer(config.bankruptcyReset - player.balance, "Bankruptcy adjustment"),
     priorCount: player.bankruptcyCount, priorMonth: player.bankruptcyMonth, at: instant(now),
+    ...(priorAt === undefined ? {} : { priorAt }),
   };
   player.balance = config.bankruptcyReset;
   player.bankruptcyMonth = period;
@@ -415,17 +422,21 @@ function applyAdminMarket(state: State, action: AdminMarketAction, entry: AuditD
     if (!isDeepStrictEqual(settlement, action.expectedSettlement)) throw new Error("Settlement changed");
     const before = { ...auditMarketFields(market, true), earlyClosed: market.earlyClosed };
     const bankruptPlayers: string[] = [];
+    const settledAt = settlement.settledAt;
     for (const [userId, position] of Object.entries(market.positions)) {
       const player = state.players[userId];
       recordCredits(player, position, -position.shares[settlement.winner]);
-      if (settlement.settledAt && player.lastBankruptcy && Date.parse(player.lastBankruptcy.at) >= Date.parse(settlement.settledAt)) {
+      const bankruptcyAt = effectiveBankruptcyAt(player);
+      if (settledAt === undefined ? player.bankruptcyCount > 0
+        : bankruptcyAt !== undefined && Date.parse(bankruptcyAt) >= Date.parse(settledAt)) {
         bankruptPlayers.push(userId);
       }
     }
     if (settlement.settledAt !== undefined) market.lastReopenedSettlementAt = settlement.settledAt;
     market.settlement = null;
     market.earlyClosed = true;
-    appendAudit(state, { ...details, bankruptPlayers }, before, { ...auditMarketFields(market, true), earlyClosed: true });
+    appendAudit(state, { ...details, bankruptPlayers, ...(settledAt === undefined ? { settlementTimeNotRecorded: true } : {}) },
+      before, { ...auditMarketFields(market, true), earlyClosed: true });
   } else {
     const fields = () => ({ question: market.question, criteria: market.criteria, closeAt: market.closeAt, earlyClosed: market.earlyClosed });
     const before = fields();
@@ -442,6 +453,11 @@ function applyAdminMarket(state: State, action: AdminMarketAction, entry: AuditD
     }
     const after = fields();
     if (isDeepStrictEqual(before, after)) throw new Error("Market is unchanged");
+    if (action.kind === "editMarket") {
+      for (const [quoteId, pending] of Object.entries(state.quotes)) {
+        if (pending.quote.marketId === market.id) delete state.quotes[quoteId];
+      }
+    }
     appendAudit(state, details, before, after);
   }
   return view(market, now);
@@ -452,6 +468,7 @@ function auditPlayerFields(player: Player) {
   return { balance, allowancePeriodStart, bankruptcyCount, bankruptcyMonth, lastBankruptcy: {
     delta: lastBankruptcy?.delta ?? null, priorCount: lastBankruptcy?.priorCount ?? null,
     priorMonth: lastBankruptcy?.priorMonth ?? null, at: lastBankruptcy?.at ?? null,
+    priorAt: lastBankruptcy?.priorAt ?? null, undone: lastBankruptcy?.undone ?? false,
   } };
 }
 
@@ -474,11 +491,13 @@ function applyAdminAction(
     const before = auditPlayerFields(player);
     if (kind === "undoBankruptcy") {
       const bankruptcy = player.lastBankruptcy;
-      if (!bankruptcy || player.bankruptcyCount !== bankruptcy.priorCount + 1) throw new Error("No recorded bankruptcy to undo");
+      if (!bankruptcy || bankruptcy.undone || player.bankruptcyCount !== bankruptcy.priorCount + 1) {
+        throw new Error("No recorded bankruptcy to undo");
+      }
       player.balance = integer(player.balance - bankruptcy.delta, "Balance");
       player.bankruptcyCount = bankruptcy.priorCount;
       player.bankruptcyMonth = bankruptcy.priorMonth;
-      delete player.lastBankruptcy;
+      bankruptcy.undone = true;
       appendAudit(state, details, before, auditPlayerFields(player));
     } else {
       const quotes = Object.entries(state.quotes).filter(([, pending]) => pending.quote.actorId === action.playerId);
