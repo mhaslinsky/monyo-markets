@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmdirSync } from "node:fs";
 import { join } from "node:path";
 import { App, webApi } from "@slack/bolt";
 import type { BlockButtonAction, ViewSubmitAction } from "@slack/bolt";
+import { actionConfig, startActionListener } from "./action-listener.ts";
 import { publishDirectory } from "./directory.ts";
 import { openEngine } from "./engine.ts";
 import { marketHandlers } from "./slack-market.ts";
@@ -32,6 +33,7 @@ export function slackConfig(env: NodeJS.ProcessEnv) {
 }
 
 export async function startSlack(env = process.env, now = Date.now, monotonicNow = () => performance.now()) {
+  const actions = actionConfig(env);
   const config = slackConfig(env);
   const app = new App({ token: config.token, appToken: config.appToken, socketMode: true, deferInitialization: true });
   const engine = openEngine({ dataDir: config.dataDir, adminIds: config.adminIds, now });
@@ -64,6 +66,7 @@ export async function startSlack(env = process.env, now = Date.now, monotonicNow
     actorId: body.user.id, interactionId: view.id, view, ack,
   }));
   let directory: ReturnType<typeof publishDirectory> | undefined;
+  let listener: Awaited<ReturnType<typeof startActionListener>> | undefined;
   let stopping = false;
   async function stop() {
     if (stopping) return;
@@ -83,7 +86,7 @@ export async function startSlack(env = process.env, now = Date.now, monotonicNow
     }, 5000);
     try {
       directory?.stop();
-      await app.stop();
+      await Promise.all([listener?.[Symbol.asyncDispose](), app.stop()]);
     } catch (error) {
       console.error("Slack shutdown failed", error);
       process.exitCode = 1;
@@ -102,6 +105,14 @@ export async function startSlack(env = process.env, now = Date.now, monotonicNow
       throw new Error(`Slack initialization failed: ${detail}`, { cause });
     });
     await handlers.verifyMembership();
+    if (actions) {
+      listener = await startActionListener(actions, {
+        now, startedAt: Math.ceil(performance.timeOrigin),
+        checkMember: handlers.checkMember, readBalance: engine.readBalance,
+      });
+    } else {
+      console.info("Action listener disabled");
+    }
     directory = publishDirectory({
       ...config, now, monotonicNow,
       playerIds: () => engine.playerIds(),
@@ -120,7 +131,7 @@ export async function startSlack(env = process.env, now = Date.now, monotonicNow
     process.on("SIGTERM", stop);
   } catch (error) {
     directory?.stop();
-    engine[Symbol.dispose]();
+    try { await listener?.[Symbol.asyncDispose](); } finally { engine[Symbol.dispose](); }
     throw error;
   }
 }

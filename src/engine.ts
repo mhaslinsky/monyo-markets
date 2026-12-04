@@ -421,6 +421,10 @@ export function openEngine(options: EngineOptions) {
       store.assertAvailable();
       return Object.keys(current.players);
     },
+    readBalance(actorId: string) {
+      store.assertAvailable();
+      return { player: structuredClone(getEntry(current.players, actorId) ?? null), revision: current.revision ?? 0 };
+    },
     readMarket(marketId: string): MarketView {
       store.assertAvailable();
       const now = options.now();
@@ -470,6 +474,7 @@ export function openEngine(options: EngineOptions) {
         putEntry(state.interactions, interactionId, { actorId, action: actionKind, result: structuredClone(result) });
       }
       if (changed || recordInteraction || !reads.has(actionKind)) {
+        state.revision = integer((state.revision ?? 0) + 1, "State revision", 1);
         store.save(state);
         current = state;
       }

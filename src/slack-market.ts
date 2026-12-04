@@ -356,5 +356,5 @@ export function marketHandlers({ engine, client, marketChannel, membershipClient
     }
   }
 
-  return { command, submitCreate, submitExclude, submitTrade, submitResolve, press, verifyMembership: membership.verify };
+  return { command, submitCreate, submitExclude, submitTrade, submitResolve, press, checkMember: membership.checkMember, verifyMembership: membership.verify };
 }

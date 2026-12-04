@@ -28,7 +28,8 @@ Create a private `.env` file in Docker env-file format (`NAME=value`, one per li
 
 ```sh
 docker build -t monyo-markets .
-docker run -d --name monyo-markets --env-file .env -v monyo-data:/data monyo-markets
+docker network create monyo-bot-egress
+docker run -d --name monyo-markets --network monyo-bot-egress --env-file .env -v monyo-data:/data monyo-markets
 docker logs monyo-markets
 docker restart monyo-markets
 ```
@@ -76,6 +77,49 @@ docker run -d --name monyo-site --network monyo-site-net --env-file .env.site \
 ```
 
 The site needs an existing `state.json` to start. It refuses everyone once the last successful channel member read is more than three minutes old.
+
+## Website action listener
+
+Deploy the bot first. Omit both variables to keep the listener off.
+
+| Variable | Value |
+| --- | --- |
+| `ACTION_PORT` | Private listener port, for example `8081` |
+| `ACTION_SECRET` | Shared bot and site secret of at least 32 bytes. Generate it separately from `SESSION_SECRET`. |
+
+Create an internal network for the bot and site only. Recreate the bot with the same data volume and its own egress network. Attach the site after the bot starts, then deploy the site client. Keep the tunnel on `monyo-site-net` with the site. The bot uses only `monyo-bot-egress` and `monyo-action-net`.
+
+```sh
+docker network inspect monyo-bot-egress >/dev/null 2>&1 || docker network create monyo-bot-egress
+docker network create --internal monyo-action-net
+docker stop monyo-markets
+docker rm monyo-markets
+docker create --name monyo-markets --network monyo-bot-egress --env-file .env -v monyo-data:/data monyo-markets
+docker network connect monyo-action-net monyo-markets
+docker start monyo-markets
+# Wait for "Bolt connected in Socket Mode" in the bot logs.
+docker network connect monyo-action-net monyo-site
+```
+
+Reconnect any replacement site container to `monyo-action-net`. The site sends `POST http://monyo-markets:8081/action` with `Content-Type: application/json`. The body has exactly `kind: "balance"`, `actorId` (Slack user ID), `requestId` (lowercase UUID), and `at` (epoch milliseconds). Send the hex HMAC-SHA256 in `X-Action-Signature`, signing `v1\nPOST\n/action\n` followed by the exact body bytes. A successful response has `kind: "ok"`, `player` (null means no player yet), and `revision`. Other result kinds are `refused`, `failed`, and `outcome-unknown`. Only refusals carry display text.
+
+Check the listener before enabling the site client. Use the configured port in place of 8081.
+
+```sh
+docker port monyo-markets   # Expect empty output.
+docker network inspect monyo-action-net --format '{{range .Containers}}{{println .Name}}{{end}}'
+docker exec monyo-site node -e 'fetch("http://monyo-markets:8081/action", {method:"POST",headers:{"Content-Type":"application/json"},body:"{}"}).then(reply => { if (reply.status !== 401) process.exitCode = 1; })'
+bot_action_ip=$(docker inspect -f '{{(index .NetworkSettings.Networks "monyo-action-net").IPAddress}}' monyo-markets)
+test -n "$bot_action_ip" && for network in bridge monyo-site-net; do
+  docker run --rm --network "$network" --entrypoint node monyo-markets -e 'fetch(process.argv[1], {signal:AbortSignal.timeout(3000)}).then(() => { process.exitCode = 1; }, error => console.log(error.name))' "http://$bot_action_ip:8081/action" || { echo "Isolation check failed on $network"; break; }
+done
+curl -sS -i --max-time 3 -H 'Content-Type: application/json' -d '{}' "http://$bot_action_ip:8081/action"
+curl -sS -i -H 'Content-Type: application/json' -d '{}' https://monyo-markets.haslinsky.net/action
+```
+
+Expect exactly the bot and site on the action network. Both throwaway containers must fail to connect. The Docker host should get a connection failure or HTTP 401. Through the tunnel, an unsigned POST to the bot path or the site probe must return neither a 2xx status nor listener JSON. Repeat for the site probe path after deployment. Verify the tunnel origin still points to `http://monyo-site:8080` and its container has no action-network attachment.
+
+For rollback, disable the site probe before replacing the bot. Keep `ADMIN_USER_IDS` set and retain the state volume. The previous bot preserves the revision on save. Deploy the site rollback alongside the bot rollback if it expects the revision to advance.
 
 ## Restore from backup
 

@@ -88,6 +88,7 @@ type InteractionAction = Exclude<keyof Results, "setArt" | "setTheme">;
 export type State = {
   schemaVersion: typeof schemaVersion;
   admins?: string[];
+  revision?: number;
   players: Record<string, Player>;
   markets: Record<string, Market>;
   quotes: Record<string, { quote: Quote; shareGap: number | number[] }>;
@@ -97,7 +98,7 @@ export type State = {
 };
 
 export function emptyState(): State {
-  return { schemaVersion, players: {}, markets: {}, quotes: {}, interactions: {}, trades: [] };
+  return { schemaVersion, revision: 0, players: {}, markets: {}, quotes: {}, interactions: {}, trades: [] };
 }
 
 export function appendTrade(state: State, trade: TradeRecord): void {
@@ -313,7 +314,7 @@ const stateValidators = {
   players: isPlayer,
   markets: isMarket,
   quotes: isPendingQuote,
-} satisfies Record<Exclude<keyof State, "schemaVersion" | "trades" | "admins" | "themeOverride" | "interactions">, (value: unknown, players: unknown) => boolean>;
+} satisfies Record<Exclude<keyof State, "schemaVersion" | "trades" | "revision" | "admins" | "themeOverride" | "interactions">, (value: unknown, players: unknown) => boolean>;
 
 export function parseState(bytes: Buffer): State {
   const state: unknown = JSON.parse(bytes.toString("utf8"));
@@ -330,6 +331,8 @@ export function parseState(bytes: Buffer): State {
   if (Object.hasOwn(state, "admins") && !isAdminIds(state.admins)) {
     throw new Error("Invalid state field: admins");
   }
+  if (!Object.hasOwn(state, "revision")) state.revision = 0;
+  if (!isInteger(state.revision, 0)) throw new Error("Invalid state field: revision");
   if (!Object.hasOwn(state, "trades")) state.trades = [];
   if (!Array.isArray(state.trades) || !state.trades.every(isTrade)) {
     throw new Error("Invalid state field: trades");

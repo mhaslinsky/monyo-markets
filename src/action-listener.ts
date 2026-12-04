@@ -1,0 +1,141 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
+import { once } from "node:events";
+import { createServer } from "node:http";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import type { Player } from "./state.ts";
+import { UnconfirmedSaveError } from "./storage.ts";
+
+const maxBody = 1024;
+const maxAge = 30_000;
+const futureSkew = 3_000;
+const replayLimit = 2048;
+const path = "/action";
+
+type Config = { secret: string; port: number };
+type Balance = { player: Player | null; revision: number };
+type Result = ({ kind: "ok" } & Balance)
+  | { kind: "refused"; text: string }
+  | { kind: "failed" }
+  | { kind: "outcome-unknown" };
+
+type Services = {
+  now: () => number;
+  startedAt: number;
+  checkMember: (actorId: string) => Promise<"member" | "absent" | "unavailable">;
+  readBalance: (actorId: string) => Balance;
+};
+
+export function actionConfig(env: NodeJS.ProcessEnv): Config | undefined {
+  const { ACTION_SECRET: secret, ACTION_PORT: port, SESSION_SECRET: sessionSecret } = env;
+  if (secret === undefined && port === undefined) return;
+  if (!secret || Buffer.byteLength(secret) < 32 || secret === sessionSecret?.trim()) {
+    throw new Error("ACTION_SECRET must be at least 32 bytes and distinct from SESSION_SECRET");
+  }
+  if (!port || !/^\d{1,5}$/.test(port) || Number(port) < 1 || Number(port) > 65_535) {
+    throw new Error("ACTION_PORT must be a valid port");
+  }
+  return { secret, port: Number(port) };
+}
+
+function signed(request: IncomingMessage, body: Buffer, secret: string) {
+  const signature = request.headers["x-action-signature"];
+  if (typeof signature !== "string" || !/^[0-9a-f]{64}$/i.test(signature)) return false;
+  const expected = createHmac("sha256", secret).update(`v1\n${request.method}\n${request.url}\n`).update(body).digest();
+  return timingSafeEqual(expected, Buffer.from(signature, "hex"));
+}
+
+function balanceRequest(body: Buffer) {
+  try {
+    const value = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body));
+    if (value?.kind === "balance" && Object.keys(value).length === 4
+      && typeof value.actorId === "string" && /^[UW][A-Z0-9]{1,31}$/.test(value.actorId)
+      && typeof value.requestId === "string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(value.requestId)
+      && Number.isSafeInteger(value.at)) {
+      const { actorId, requestId, at }: { actorId: string; requestId: string; at: number } = value;
+      return { actorId, requestId, at };
+    }
+  } catch {
+    return;
+  }
+}
+
+export async function startActionListener(config: Config, services: Services) {
+  const claims = new Map<string, number>();
+  const actors = new Map<string, number>();
+  let windowEnds = 0;
+  let count = 0;
+  let now = services.startedAt;
+
+  async function handle(request: IncomingMessage, response: ServerResponse) {
+    function send(status: number, result: Result) {
+      response.writeHead(status, { "Content-Type": "application/json", Connection: "close" });
+      response.end(JSON.stringify(result));
+    }
+
+    const refuse = (status: number, text: string) => send(status, { kind: "refused", text });
+    const throttle = (retryMs: number) => {
+      response.setHeader("Retry-After", Math.max(1, Math.ceil(retryMs / 1000)));
+      refuse(429, "Try again shortly.");
+    };
+
+    if (request.method !== "POST" || request.url !== path) return refuse(404, "Action not found.");
+    if (!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(request.headers["content-type"] ?? "")) {
+      return refuse(415, "Send JSON.");
+    }
+
+    const chunks: Buffer[] = [];
+    let bytes = 0;
+    for await (const chunk of request.iterator({ destroyOnReturn: false }) as AsyncIterable<Buffer>) {
+      bytes += chunk.length;
+      if (bytes > maxBody) return refuse(413, "Request too large.");
+      chunks.push(chunk);
+    }
+    const body = Buffer.concat(chunks);
+    if (!signed(request, body, config.secret)) return refuse(401, "Invalid signature.");
+    const action = balanceRequest(body);
+    if (!action) return refuse(400, "Invalid action.");
+
+    now = Math.max(now, services.now());
+    const { actorId, requestId, at } = action;
+    if (at < services.startedAt || at < now - maxAge || at > now + futureSkew) {
+      return refuse(401, "Request outside time window.");
+    }
+
+    if (now >= windowEnds) {
+      windowEnds = now + 1000;
+      count = 0;
+      actors.clear();
+    }
+    const actorCount = actors.get(actorId) ?? 0;
+    if (count >= 60 || actorCount >= 8) return throttle(windowEnds - now);
+    count++;
+    actors.set(actorId, actorCount + 1);
+
+    for (const [id, expiresAt] of claims) {
+      if (expiresAt < now) claims.delete(id);
+    }
+    if (claims.has(requestId)) return refuse(409, "Request already used.");
+    if (claims.size >= replayLimit) return throttle(maxAge + futureSkew);
+    claims.set(requestId, at + maxAge);
+
+    const member = await services.checkMember(actorId).catch(() => "unavailable");
+    if (member === "unavailable") return refuse(503, "Membership unavailable.");
+    if (member === "absent") return refuse(403, "Join the market channel.");
+    send(200, { kind: "ok", ...services.readBalance(actorId) });
+  }
+
+  const server = createServer({
+    requestTimeout: 5000, headersTimeout: 3000, connectionsCheckingInterval: 1000,
+  }, (request, response) => {
+    void handle(request, response).catch((error: unknown) => {
+      if (response.destroyed || response.headersSent) return;
+      response.writeHead(500, { "Content-Type": "application/json", Connection: "close" });
+      response.end(JSON.stringify({ kind: error instanceof UnconfirmedSaveError ? "outcome-unknown" : "failed" }));
+    });
+  });
+  server.setTimeout(5000, (socket) => socket.destroy());
+  const listening = once(server, "listening");
+  server.listen(config.port);
+  await listening;
+  return server;
+}

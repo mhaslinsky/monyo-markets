@@ -67,6 +67,27 @@ export function channelMembership({ conversations, marketChannel, isAdmin, monot
     }
   }
 
+  let pendingCheck: Promise<Set<string>> | undefined;
+  async function checkMember(actorId: string): Promise<"member" | "absent" | "unavailable"> {
+    try {
+      const members = freshCache() ?? await (pendingCheck ??= refresh());
+      return members.has(actorId) ? "member" : "absent";
+    } catch {
+      return "unavailable";
+    }
+  }
+
+  async function refresh() {
+    try {
+      return await members(INTERACTION_DEADLINE_MS);
+    } catch (error) {
+      log("Slack channel membership read failed", error);
+      throw error;
+    } finally {
+      pendingCheck = undefined;
+    }
+  }
+
   async function verify() {
     try {
       await members(STARTUP_DEADLINE_MS);
@@ -76,5 +97,5 @@ export function channelMembership({ conversations, marketChannel, isAdmin, monot
     }
   }
 
-  return { refusal, verify };
+  return { refusal, verify, checkMember };
 }
