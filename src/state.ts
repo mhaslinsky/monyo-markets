@@ -22,7 +22,7 @@ export type Market = {
   createdAt: string;
   closeAt: string;
   earlyClosed: boolean;
-  settlement: { status: "resolved"; winner: string } | { status: "voided" } | null;
+  settlement: ({ status: "resolved"; winner: string } | { status: "voided" }) & { settledAt?: string } | null;
   liquidity: number;
   outstanding: OutcomeCounts;
   post?: { channel: string; ts: string };
@@ -43,6 +43,16 @@ export type Quote = {
   shares: number;
   credits: number;
   expiresAt: number;
+};
+export type TradeRecord = {
+  marketId: string;
+  userId: string;
+  trade: Quote["trade"];
+  side: string;
+  shares: number;
+  credits: number;
+  prices: OutcomeCounts;
+  at: string;
 };
 export type PositionView = Position & { marketId: string; status: MarketStatus; choices?: string[] };
 type ChoiceHolding = { question: string; choices: string[]; shares: OutcomeCounts };
@@ -72,10 +82,18 @@ export type State = {
   markets: Record<string, Market>;
   quotes: Record<string, { quote: Quote; shareGap: number | number[] }>;
   interactions: Record<string, { actorId: string; action: keyof Results; result: Results[keyof Results] }>;
+  trades: TradeRecord[];
 };
 
 export function emptyState(): State {
-  return { schemaVersion, players: {}, markets: {}, quotes: {}, interactions: {} };
+  return { schemaVersion, players: {}, markets: {}, quotes: {}, interactions: {}, trades: [] };
+}
+
+export function appendTrade(state: State, trade: TradeRecord): void {
+  const tradeLimit = 5_000;
+  state.trades.push(trade);
+  const overflow = state.trades.length - tradeLimit;
+  if (overflow > 0) state.trades.splice(0, overflow);
 }
 
 export function getEntry<TValue>(entries: Record<string, TValue>, key: string): TValue | undefined {
@@ -92,7 +110,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 type Validator = (value: unknown) => boolean;
 
-function isInteger(value: unknown, minimum = Number.MIN_SAFE_INTEGER): boolean {
+function isInteger(value: unknown, minimum = Number.MIN_SAFE_INTEGER): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= minimum;
 }
 
@@ -144,6 +162,15 @@ function isPositionView(value: unknown): boolean {
     && isPosition(value, value.choices) && isText(value.marketId) && isStatus(value.status);
 }
 
+function isSettlement(value: unknown, labels: string[] | undefined): boolean {
+  if (value === null) return true;
+  if (!isRecord(value)) return false;
+  if (value.settledAt !== undefined && !isUtcDate(value.settledAt)) return false;
+  if (value.status === "voided") return true;
+  return value.status === "resolved"
+    && (labels ? typeof value.winner === "string" && labels.includes(value.winner) : isSide(value.winner));
+}
+
 function isMarketFields(value: unknown): value is Record<string, unknown> & { choices?: string[] } {
   if (!isRecord(value)) return false;
   const { kind, choices } = value;
@@ -157,10 +184,7 @@ function isMarketFields(value: unknown): value is Record<string, unknown> & { ch
     && (value.jobDeclaration === "not-about-a-job" || value.jobDeclaration === "about-my-own-job")
     && isUtcDate(value.createdAt) && isUtcDate(value.closeAt) && isInteger(value.liquidity, 1) && isShares(value.outstanding, labels)
     && (value.post === undefined || (isRecord(value.post) && isText(value.post.channel) && isText(value.post.ts)))
-    && (value.settlement === null || (isRecord(value.settlement) && (value.settlement.status === "voided"
-      || (value.settlement.status === "resolved" && (labels
-        ? typeof value.settlement.winner === "string" && labels.includes(value.settlement.winner)
-        : isSide(value.settlement.winner))))));
+    && isSettlement(value.settlement, labels);
 }
 
 export function isExcludedIds(value: unknown): value is string[] {
@@ -231,12 +255,25 @@ function isInteraction(value: unknown): boolean {
     && getEntry<Validator>(resultValidators, value.action)?.(value.result) === true;
 }
 
+function isTrade(value: unknown): boolean {
+  if (!isRecord(value) || !isRecord(value.prices) || !isChoiceLabel(value.side)) return false;
+  const labels = Object.keys(value.prices);
+  const prices = Object.values(value.prices);
+  if (!isChoiceList(labels) || !labels.includes(value.side) || !prices.every((price) => isInteger(price, 0))) {
+    return false;
+  }
+  return isText(value.marketId) && isText(value.userId)
+    && (value.trade === "buy" || value.trade === "sell")
+    && isInteger(value.shares, 1) && isInteger(value.credits, 0) && isUtcDate(value.at)
+    && prices.reduce((total, price) => total + price, 0) === 10_000;
+}
+
 const stateValidators = {
   players: isPlayer,
   markets: isMarket,
   quotes: isPendingQuote,
   interactions: isInteraction,
-} satisfies Record<Exclude<keyof State, "schemaVersion">, (value: unknown, players: unknown) => boolean>;
+} satisfies Record<Exclude<keyof State, "schemaVersion" | "trades">, (value: unknown, players: unknown) => boolean>;
 
 export function parseState(bytes: Buffer): State {
   const state: unknown = JSON.parse(bytes.toString("utf8"));
@@ -248,6 +285,10 @@ export function parseState(bytes: Buffer): State {
     if (!isRecord(entries) || !Object.values(entries).every((entry) => validate(entry, state.players))) {
       throw new Error(`Invalid state field: ${field}`);
     }
+  }
+  if (!Object.hasOwn(state, "trades")) state.trades = [];
+  if (!Array.isArray(state.trades) || !state.trades.every(isTrade)) {
+    throw new Error("Invalid state field: trades");
   }
   return state as State;
 }

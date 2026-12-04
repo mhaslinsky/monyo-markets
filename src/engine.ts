@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { assertChoiceLimit, buyFill, choiceBuyFill, choiceSellProceeds, opposite, sellProceeds } from "./pricing.ts";
 import type { Shares, Side } from "./pricing.ts";
-import { getEntry, isChoiceList, isExcludedIds, putEntry } from "./state.ts";
+import { appendTrade, getEntry, isChoiceList, isExcludedIds, putEntry } from "./state.ts";
 import type {
   JobDeclaration, Market, MarketView,
   Player, Position, Quote, Results, State,
@@ -215,7 +215,7 @@ function resolveMarket(context: ActionContext, market: Market, winner: string): 
   for (const [userId, position] of Object.entries(market.positions)) {
     recordCredits(state.players[userId], position, position.shares[winner]);
   }
-  market.settlement = { status: "resolved", winner };
+  market.settlement = { status: "resolved", winner, settledAt: instant(now) };
   return view(market, now);
 }
 
@@ -230,7 +230,7 @@ function voidMarket(context: ActionContext, market: Market): MarketView {
     position.shares = emptyShares(market.choices);
   }
   market.outstanding = emptyShares(market.choices);
-  market.settlement = { status: "voided" };
+  market.settlement = { status: "voided", settledAt: instant(now) };
   return view(market, now);
 }
 
@@ -309,6 +309,12 @@ function confirmTrade(context: ActionContext, quoteId: string): Results["confirm
   market.outstanding[original.side] += direction * original.shares;
   recordCredits(player, position, -direction * original.credits);
   putEntry(market.positions, actorId, position);
+  const { marketId, trade, side, shares, credits } = original;
+  appendTrade(state, {
+    marketId, userId: actorId, trade, side, shares, credits,
+    prices: view(market, now).priceBasisPoints,
+    at: instant(now),
+  });
   return { kind: "filled", quote: original, balance: player.balance };
 }
 
