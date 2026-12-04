@@ -81,12 +81,14 @@ export type Results = {
   leaderboard: LeaderboardRow[];
 };
 
+type InteractionAction = Exclude<keyof Results, "setArt">;
+
 export type State = {
   schemaVersion: typeof schemaVersion;
   players: Record<string, Player>;
   markets: Record<string, Market>;
   quotes: Record<string, { quote: Quote; shareGap: number | number[] }>;
-  interactions: Record<string, { actorId: string; action: keyof Results; result: Results[keyof Results] }>;
+  interactions: Record<string, { actorId: string; action: InteractionAction; result: Results[InteractionAction] }>;
   trades: TradeRecord[];
 };
 
@@ -245,7 +247,6 @@ const resultValidators = {
   close: isMarketView,
   resolve: isMarketView,
   exclude: isMarketView,
-  setArt: isMarketView,
   void: isMarketView,
   quote: isQuote,
   confirm: isConfirmation,
@@ -255,7 +256,7 @@ const resultValidators = {
   markets: (value) => Array.isArray(value) && value.every(isMarketView),
   positions: (value) => Array.isArray(value) && value.every(isPositionView),
   leaderboard: (value) => Array.isArray(value) && value.every(isLeaderboardRow),
-} satisfies Record<keyof Results, Validator>;
+} satisfies Record<InteractionAction, Validator>;
 
 function isInteraction(value: unknown): boolean {
   return isRecord(value) && isText(value.actorId) && isText(value.action)

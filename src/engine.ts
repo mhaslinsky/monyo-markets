@@ -410,11 +410,13 @@ export function openEngine(options: EngineOptions) {
     act<TAction extends Action>(actorId: string, action: TAction, interactionId?: string): Results[TAction["kind"]] {
       store.assertAvailable();
       text(actorId, "Acting user ID");
-      if (interactionId !== undefined) {
+      const actionKind = action.kind;
+      const recordInteraction = actionKind !== "setArt" && interactionId !== undefined;
+      if (recordInteraction) {
         text(interactionId, "Interaction ID");
         const prior = getEntry(current.interactions, interactionId);
         if (prior) {
-          if (prior.actorId !== actorId || prior.action !== action.kind) throw new Error("Interaction ID already used");
+          if (prior.actorId !== actorId || prior.action !== actionKind) throw new Error("Interaction ID already used");
           return structuredClone(prior.result) as Results[TAction["kind"]];
         }
       }
@@ -424,10 +426,10 @@ export function openEngine(options: EngineOptions) {
       const state = structuredClone(current);
       const { player, changed } = preparePlayer(state, actorId, now, config);
       const result = applyAction({ state, config, actorId, player, now }, action);
-      if (interactionId !== undefined) {
-        putEntry(state.interactions, interactionId, { actorId, action: action.kind, result: structuredClone(result) });
+      if (recordInteraction) {
+        putEntry(state.interactions, interactionId, { actorId, action: actionKind, result: structuredClone(result) });
       }
-      if (changed || interactionId !== undefined || !reads.has(action.kind)) {
+      if (changed || recordInteraction || !reads.has(actionKind)) {
         store.save(state);
         current = state;
       }

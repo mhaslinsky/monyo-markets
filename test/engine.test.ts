@@ -684,11 +684,14 @@ test("market art can be set by the creator or admin, persisted and cleared", (co
   assert.throws(() => setArt("OTHER", null), /creator or an admin/);
   assert.throws(() => setArt("ADMIN", "invalid" as "sun"), /Invalid market art/);
   assert.equal(game.market(marketId).art, "sun");
+  game.act("OWNER", { kind: "market", marketId }, "market-read");
+  const interactionsBefore = parseState(readFileSync(game.path)).interactions;
   assert.equal(setArt("ADMIN", "rain", "art-request").art, "rain");
+  assert.deepEqual(parseState(readFileSync(game.path)).interactions, interactionsBefore);
   game.restart();
   assert.equal(game.market(marketId).art, "rain");
-  assert.equal(setArt("ADMIN", null).art, undefined);
-  assert.equal(setArt("ADMIN", "rain", "art-request").art, "rain");
+  assert.equal(setArt("ADMIN", null, "market-read").art, undefined);
+  assert.deepEqual(parseState(readFileSync(game.path)).interactions, interactionsBefore);
   assert.equal(game.market(marketId).art, undefined);
 });
 
