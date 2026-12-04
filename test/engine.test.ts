@@ -20,7 +20,7 @@ const processCeiling = 20_000;
 function setup(context: TestContext, config: Partial<EngineOptions> = {}, initialTime = start) {
   let now = initialTime;
   const dataDir = mkdtempSync(join(tmpdir(), "monyo-engine-"));
-  const options = { dataDir, now: () => now, adminIds: ["ADMIN"], ...config };
+  const options = { dataDir, now: () => now, adminIds: ["UADMIN"], ...config };
   let engine = openEngine(options);
   const act: typeof engine.act = (actor, action, interactionId) => engine.act(actor, action, interactionId);
   const create = (creator = "OWNER", jobDeclaration: JobDeclaration = "not-about-a-job", closeAt = now + day) =>
@@ -50,7 +50,7 @@ function setup(context: TestContext, config: Partial<EngineOptions> = {}, initia
     market: (marketId: string) => act("OWNER", { kind: "market", marketId }),
     close: (marketId: string) => act("OWNER", { kind: "close", marketId }),
     resolve: (marketId: string, winner = "YES") => act("OWNER", { kind: "resolve", marketId, winner }),
-    voidMarket: (marketId: string) => act("ADMIN", { kind: "void", marketId }),
+    voidMarket: (marketId: string) => act("UADMIN", { kind: "void", marketId }),
     setTime: (timestamp: number) => { now = timestamp; },
     stop: () => engine[Symbol.dispose](),
     restart: () => { engine[Symbol.dispose](); engine = openEngine(options); },
@@ -277,7 +277,7 @@ test("creator and admin permissions apply within the engine", (context) => {
     game.act(actor, { kind: "exclude", marketId: market.id, excludedIds });
   replace("OWNER", ["OWNER"]);
   assert.throws(() => game.quote("OWNER", market.id, 40), /You can't bet on this market/);
-  replace("ADMIN", ["BOB"]);
+  replace("UADMIN", ["BOB"]);
   assert.throws(() => replace("ALICE", []), /Only the creator or an admin/);
   assert.throws(() => game.act("OWNER", { kind: "void", marketId: market.id }), /Only an admin/);
   game.setTime(Date.parse(market.closeAt));
@@ -317,7 +317,7 @@ test("early close enables exactly one resolution and pays one credit per win", (
   const { id } = game.create();
   const { shares, credits } = game.trade("ALICE", id, 60);
   assert.equal(game.close(id).status, "closed");
-  assert.deepEqual(game.act("ADMIN", { kind: "resolve", marketId: id, winner: "YES" }).settlement,
+  assert.deepEqual(game.act("UADMIN", { kind: "resolve", marketId: id, winner: "YES" }).settlement,
     { status: "resolved", winner: "YES", settledAt: new Date(start).toISOString() });
   assert.throws(() => game.resolve(id), /closed market/);
   assert.equal(game.balance("ALICE"), 1000 - credits + shares);
@@ -463,8 +463,8 @@ test("leaderboard keeps closed unsettled holdings in equity", (context) => {
   assert.equal(row?.equity, game.balance("ALICE") + exit.credits);
 });
 
-test("empty first boot, full restart recovery and byte-for-byte backup", (context) => {
-  const game = setup(context, { bankruptcyThreshold: 1001 });
+test("empty first boot without an admin seed, full restart recovery and byte-for-byte backup", (context) => {
+  const game = setup(context, { adminIds: [], bankruptcyThreshold: 1001 });
   assert.ok(!existsSync(game.path));
   assert.deepEqual(game.act("OWNER", { kind: "markets" }), []);
   const { id } = game.create("OWNER", "not-about-a-job", start + 9 * day);
@@ -490,7 +490,7 @@ test("empty first boot, full restart recovery and byte-for-byte backup", (contex
 });
 
 test("malformed JSON and unknown schema refuse startup and preserve the file", (context) => {
-  const game = setup(context);
+  const game = setup(context, { adminIds: [] });
   game.stop();
   for (const contents of ["{", '{"schemaVersion":999}', '{"schemaVersion":1}']) {
     writeFileSync(game.path, contents);
@@ -676,21 +676,24 @@ test("package requires Node 22.18 or later for direct TypeScript", () => {
 });
 
 test("market art can be set by the creator or admin, persisted and cleared", (context) => {
-  const game = setup(context);
+  const game = setup(context, { adminIds: ["UENV"] });
+  game.stop();
+  writeFileSync(game.path, JSON.stringify({ ...parseState(readFileSync(game.path)), admins: ["UADMIN"] }));
+  game.restart();
   const { id: marketId } = game.create();
   const setArt = (actor: string, art: "sun" | "rain" | null, interactionId?: string) =>
     game.act(actor, { kind: "setArt", marketId, art }, interactionId);
   assert.equal(setArt("OWNER", "sun").art, "sun");
-  assert.throws(() => setArt("OTHER", null), /creator or an admin/);
-  assert.throws(() => setArt("ADMIN", "invalid" as "sun"), /Invalid market art/);
+  assert.throws(() => setArt("UENV", null), /creator or an admin/);
+  assert.throws(() => setArt("UADMIN", "invalid" as "sun"), /Invalid market art/);
   assert.equal(game.market(marketId).art, "sun");
   game.act("OWNER", { kind: "market", marketId }, "market-read");
   const interactionsBefore = parseState(readFileSync(game.path)).interactions;
-  assert.equal(setArt("ADMIN", "rain", "art-request").art, "rain");
+  assert.equal(setArt("UADMIN", "rain", "art-request").art, "rain");
   assert.deepEqual(parseState(readFileSync(game.path)).interactions, interactionsBefore);
   game.restart();
   assert.equal(game.market(marketId).art, "rain");
-  assert.equal(setArt("ADMIN", null, "market-read").art, undefined);
+  assert.equal(setArt("UADMIN", null, "market-read").art, undefined);
   assert.deepEqual(parseState(readFileSync(game.path)).interactions, interactionsBefore);
   assert.equal(game.market(marketId).art, undefined);
 });

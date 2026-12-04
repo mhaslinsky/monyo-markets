@@ -85,6 +85,7 @@ type InteractionAction = Exclude<keyof Results, "setArt">;
 
 export type State = {
   schemaVersion: typeof schemaVersion;
+  admins?: string[];
   players: Record<string, Player>;
   markets: Record<string, Market>;
   quotes: Record<string, { quote: Quote; shareGap: number | number[] }>;
@@ -195,6 +196,14 @@ function isMarketFields(value: unknown): value is Record<string, unknown> & { ch
     && isSettlement(value.settlement, labels);
 }
 
+export function isAdminId(value: unknown): value is string {
+  return typeof value === "string" && /^[UW][A-Z0-9]{2,}$/.test(value);
+}
+
+export function isAdminIds(value: unknown): value is string[] {
+  return Array.isArray(value) && Array.from(value).every(isAdminId) && new Set(value).size === value.length;
+}
+
 export function isExcludedIds(value: unknown): value is string[] {
   return Array.isArray(value) && Array.from(value).every(isText);
 }
@@ -281,7 +290,7 @@ const stateValidators = {
   markets: isMarket,
   quotes: isPendingQuote,
   interactions: isInteraction,
-} satisfies Record<Exclude<keyof State, "schemaVersion" | "trades">, (value: unknown, players: unknown) => boolean>;
+} satisfies Record<Exclude<keyof State, "schemaVersion" | "trades" | "admins">, (value: unknown, players: unknown) => boolean>;
 
 export function parseState(bytes: Buffer): State {
   const state: unknown = JSON.parse(bytes.toString("utf8"));
@@ -293,6 +302,9 @@ export function parseState(bytes: Buffer): State {
     if (!isRecord(entries) || !Object.values(entries).every((entry) => validate(entry, state.players))) {
       throw new Error(`Invalid state field: ${field}`);
     }
+  }
+  if (Object.hasOwn(state, "admins") && !isAdminIds(state.admins)) {
+    throw new Error("Invalid state field: admins");
   }
   if (!Object.hasOwn(state, "trades")) state.trades = [];
   if (!Array.isArray(state.trades) || !state.trades.every(isTrade)) {

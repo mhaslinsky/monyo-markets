@@ -12,10 +12,9 @@ type Client = {
 };
 
 type Options = {
-  engine: Pick<ReturnType<typeof openEngine>, "act" | "readMarket">;
+  engine: Pick<ReturnType<typeof openEngine>, "act" | "readMarket" | "adminIds">;
   client: Client;
   marketChannel: string;
-  adminIds: readonly string[];
   membershipClient: Parameters<typeof channelMembership>[0]["conversations"];
   monotonicNow: () => number;
   schedule?: Parameters<typeof channelMembership>[0]["schedule"];
@@ -57,8 +56,9 @@ function createField(error: string): string {
   return "question";
 }
 
-export function marketHandlers({ engine, client, marketChannel, adminIds, membershipClient, monotonicNow, schedule = setTimeout, log }: Options) {
-  const membership = channelMembership({ conversations: membershipClient, marketChannel, adminIds, monotonicNow, schedule, log });
+export function marketHandlers({ engine, client, marketChannel, membershipClient, monotonicNow, schedule = setTimeout, log }: Options) {
+  const isAdmin = (actorId: string) => engine.adminIds().includes(actorId);
+  const membership = channelMembership({ conversations: membershipClient, marketChannel, isAdmin, monotonicNow, schedule, log });
   const postUpdates = new Map<string, Promise<void>>();
 
   async function syncPost(actorId: string, marketId: string, channel?: string): Promise<void> {
@@ -139,7 +139,7 @@ export function marketHandlers({ engine, client, marketChannel, adminIds, member
   }
 
   function list(actorId: string, page = 0) {
-    return marketList(engine.act(actorId, { kind: "markets" }), actorId, adminIds.includes(actorId), page);
+    return marketList(engine.act(actorId, { kind: "markets" }), actorId, isAdmin(actorId), page);
   }
 
   async function command(input: Interaction & { text: string; ack: () => Promise<void>; respond: Respond }) {
@@ -259,7 +259,7 @@ export function marketHandlers({ engine, client, marketChannel, adminIds, member
 
   async function report(actorId: string, marketId: string) {
     const market = engine.act(actorId, { kind: "market", marketId });
-    const results = await Promise.allSettled(adminIds.map(async (adminId) => {
+    const results = await Promise.allSettled(engine.adminIds().map(async (adminId) => {
       const { channel } = await client.conversations.open({ users: adminId });
       if (!channel?.id) throw new Error("Slack did not return a DM channel");
       await client.chat.postMessage({
@@ -285,7 +285,7 @@ export function marketHandlers({ engine, client, marketChannel, adminIds, member
       switch (actionId) {
         case "market_exclude": {
           const market = engine.readMarket(value);
-          assertCanEditExclusions(actorId, adminIds.includes(actorId), market);
+          assertCanEditExclusions(actorId, isAdmin(actorId), market);
           await client.views.open({ trigger_id: triggerId, view: excludeModal(market) });
           return;
         }
@@ -297,7 +297,7 @@ export function marketHandlers({ engine, client, marketChannel, adminIds, member
           return;
         case "market_resolve_choice": {
           const market = engine.readMarket(value);
-          if (actorId !== market.creatorId && !adminIds.includes(actorId)) {
+          if (actorId !== market.creatorId && !isAdmin(actorId)) {
             throw new Error("Only the creator or an admin can resolve this market");
           }
           if (!market.choices || market.status !== "closed") throw new Error("Market is unavailable for resolution");

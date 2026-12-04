@@ -21,7 +21,7 @@ Create a private `.env` file in Docker env-file format (`NAME=value`, one per li
 | `SLACK_BOT_TOKEN` | Bot User OAuth Token from the workspace installation |
 | `SLACK_APP_TOKEN` | App-level token with `connections:write` |
 | `MARKET_CHANNEL_ID` | Slack channel ID where markets are posted |
-| `ADMIN_USER_IDS` | Slack user IDs for market admins, separated by commas or spaces |
+| `ADMIN_USER_IDS` | Required Slack user IDs used to seed market admins and for rollback, separated by commas or spaces |
 | `DATA_DIR` | State directory. Docker defaults to `/data`, so omit it from `.env` when using the commands below. |
 
 ## Run with Docker
@@ -36,6 +36,16 @@ docker restart monyo-markets
 Use the same named volume when replacing the container to keep markets and balances.
 
 A named volume needs no permission setup. Before bind-mounting a host directory at `/data`, run `sudo chown 1000:1000 <host dir>` so the container's `node` user can write to it.
+
+## Market admins
+
+On startup, the bot saves the IDs from `ADMIN_USER_IDS` into `state.json` if `admins` is missing or empty. Once populated, `admins` controls access. When the lists differ, the bot logs both by Slack user ID.
+
+Before the first deploy, stop the bot and make a timestamped copy of `state.json`. Each load overwrites `state.json.bak`.
+
+If you lose admin access, stop the bot, set `"admins": []` in `$DATA_DIR/state.json`, and restart. The bot seeds the list again from `ADMIN_USER_IDS`.
+
+Keep `ADMIN_USER_IDS` set for rollback. The previous build uses that list for all admin checks. An admin added only in state loses access, and an ID removed only from state regains access. Before rolling back, match `ADMIN_USER_IDS` to the admins who should have access.
 
 ## Website
 
@@ -83,3 +93,7 @@ docker start monyo-markets
 Create a separate Slack app and use its own bot and app tokens for development. Socket Mode splits events across connections to the same app, so a development instance using the same app can take events meant for the running bot.
 
 The idea came from [katherineworden/prediction-bot](https://github.com/katherineworden/prediction-bot) (MIT).
+
+## Tests
+
+Run `npm test` and `npx tsc --noEmit`. The test suite needs Git commit `67d35c4` to verify that the previous engine can load and save the current state file. Fetch that commit if your checkout is shallow.
