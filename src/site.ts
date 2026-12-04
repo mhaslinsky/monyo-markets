@@ -9,6 +9,7 @@ import { renderLobby } from "./site-lobby.ts";
 import { renderMarketPage } from "./site-market-page.ts";
 import { STYLESHEET } from "./site-lobby-style.ts";
 import { renderProfile } from "./site-profiles-page.ts";
+import { renderResults } from "./site-results.ts";
 import { parseDirectory, snapshotReader } from "./site-snapshots.ts";
 import { getEntry, parseState } from "./state.ts";
 
@@ -245,6 +246,11 @@ export function createSiteHandler(config: ReturnType<typeof siteConfig>, {
         if (path === "/leaderboard") {
           if (request.method !== "GET") return reply(405, "", { Allow: "GET" });
           return reply(200, renderLeaderboard(state, userId, access.directory.profiles, now()),
+            { "Content-Type": "text/html; charset=utf-8" });
+        }
+        if (path === "/results") {
+          if (request.method !== "GET") return reply(405, "", { Allow: "GET" });
+          return reply(200, renderResults(state, userId, access.directory.profiles, now()),
             { "Content-Type": "text/html; charset=utf-8" });
         }
         if (path === "/") {

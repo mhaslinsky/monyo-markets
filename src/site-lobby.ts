@@ -15,7 +15,7 @@ const tabs = [
   ["markets", "Markets", "/"], ["results", "Results", "/results"],
   ["leaderboard", "Leaderboard", "/leaderboard"], ["me", "Me", "/me"],
 ] as const;
-const enabledTabs: ReadonlySet<(typeof tabs)[number][0]> = new Set(["markets", "leaderboard", "me"]);
+const enabledTabs: ReadonlySet<(typeof tabs)[number][0]> = new Set(["markets", "results", "leaderboard", "me"]);
 const filters = [
   ["all", "All"], ["live", "Live"], ["soon", "Closing soon"], ["locked", "Awaiting result"],
 ] as const;
@@ -43,7 +43,7 @@ export function marketTitle({ id, question }: MarketView) {
   return isMarketId(id) ? html`<a href="/markets/${id}">${question}</a>` : html`${question}`;
 }
 
-function renderMarket(id: string, logError: MarketErrorLogger, render: () => Markup): Markup | undefined {
+export function renderMarket(id: string, logError: MarketErrorLogger, render: () => Markup): Markup | undefined {
   try {
     return render();
   } catch (error) {
@@ -54,7 +54,9 @@ function renderMarket(id: string, logError: MarketErrorLogger, render: () => Mar
 export function lobbyMarkets(state: State, now: number, summaries = markets(state, now)): LobbyMarket[] {
   const latestTrade = new Map<string, number>();
   for (const trade of state.trades) {
+    if (!trade || typeof trade.marketId !== "string" || typeof trade.at !== "string") continue;
     const time = Date.parse(trade.at);
+    if (!Number.isFinite(time)) continue;
     latestTrade.set(trade.marketId, Math.max(time, latestTrade.get(trade.marketId) ?? -Infinity));
   }
   return summaries.filter((market) => market.settlement === null).map((market): LobbyMarket => {
@@ -88,6 +90,12 @@ export function outcomes(market: MarketView): Outcome[] {
 
 function ranked(market: MarketView) {
   return outcomes(market).sort((left, right) => right.price - left.price);
+}
+
+export function leadingOutcomes(market: MarketView) {
+  const labels = market.choices ?? ["YES", "NO"];
+  const highestShares = Math.max(...labels.map((label) => market.outstanding[label]));
+  return labels.filter((label) => market.outstanding[label] === highestShares);
 }
 
 export function statusPill(status: LobbyMarket["status"]) {
@@ -165,16 +173,16 @@ export function marketOdds(entry: LobbyMarket, large = false) {
   const { market, status } = entry;
   const odds = market.choices ? ranked(market) : outcomes(market);
   const final = status === "locked";
-  const favorite = market.choices && odds[0].price > odds[1].price &&
-    market.outstanding[odds[0].label] > market.outstanding[odds[1].label];
+  const leaders = market.choices ? leadingOutcomes(market) : [];
+  const favorite = leaders.length === 1 ? leaders[0] : undefined;
   const shown = large ? odds : odds.slice(0, 3);
-  const rows = market.choices ? html`<div class="ch-list">${append(shown.map(({ label, price, color }, index) =>
+  const rows = market.choices ? html`<div class="ch-list">${append(shown.map(({ label, price, color }) =>
     html`<div class="ch-row ${color}">
       <svg class="ch-fill" viewBox="0 0 10000 1" preserveAspectRatio="none" aria-hidden="true">
         <rect width="${price}" height="1"/>
       </svg>
       <span class="ch-dot"></span><span class="ch-label">${label}</span>
-      ${index === 0 && favorite ? html`<span class="ch-fav">Fav</span>` : empty}
+      ${label === favorite ? html`<span class="ch-fav">Fav</span>` : empty}
       <b class="ch-px">${oddsPercent(price)}<small>%</small></b><span class="ch-mult">${final ? "final" : payout(price)}</span>
     </div>`))}
     ${odds.length > shown.length ? html`<span class="ch-more">+${odds.length - shown.length} more choices</span>` : empty}
