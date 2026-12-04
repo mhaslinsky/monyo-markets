@@ -23,6 +23,34 @@ function render(entries: Market[], profiles: ReadonlyMap<string, { name: string;
     "U02", profiles, now, workspaceUrl);
 }
 
+test("ticker fills both halves and exposes each question once", () => {
+  const shortQuestions = Array.from({ length: 10 }, (_, index) => `Win ${index}?`);
+  for (const questions of [shortQuestions.slice(0, 1), shortQuestions]) {
+    const ancestors: { hidden: boolean; copy: boolean }[] = [];
+    const readable: string[] = [], firstHalf: string[] = [], copy: string[] = [];
+    for (const [tag, closing, question] of render(questions.map((title) => market(title)))
+      .matchAll(/<([/]?)(?:div|span)\b[^>]*>([^<]*)/g)) {
+      if (closing) { ancestors.pop(); continue; }
+      const hidden = tag.includes(' aria-hidden="true"');
+      ancestors.push({ hidden, copy: hidden && tag.includes(' class="ticker-dup"') });
+      if (!tag.startsWith('<span class="tk-q">')) continue;
+      (ancestors.some((parent) => parent.copy) ? copy : firstHalf).push(question);
+      if (!ancestors.some((parent) => parent.hidden)) readable.push(question);
+    }
+    assert.deepEqual(readable.sort(), questions);
+    const halfWidth = firstHalf.reduce((width, question) => width + 58 + 6 * (question.length + "YES 50%NO 50%".length), 0);
+    assert.ok(halfWidth >= 2800, `Estimated half width was ${halfWidth} px for ${questions.length} markets`);
+    assert.deepEqual(firstHalf.toSorted(), questions.flatMap((title) => Array(firstHalf.length / questions.length).fill(title)));
+    assert.deepEqual(copy, firstHalf);
+  }
+});
+
+test("empty ticker shows one placeholder and no copy", () => {
+  const body = render([]);
+  assert.equal(body.match(/<span class="tk">No markets<\/span>/g)?.length, 1);
+  assert.doesNotMatch(body, /aria-hidden="true" class="ticker-dup"/);
+});
+
 test("lobby status follows close time and settlement", () => {
   const body = render([
     market("live"), market("soon", { closeAt: hours(71), createdAt: hours(-47) }),

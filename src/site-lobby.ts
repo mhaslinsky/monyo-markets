@@ -294,22 +294,37 @@ export function nav(mobile: boolean, openCount: number, active: (typeof tabs)[nu
 }
 
 function ticker(entries: LobbyMarket[]) {
-  const items = append(entries.map(({ market, status }) => {
+  // Use a conservative text width and the smallest fixed item width to fill a 2560 px screen.
+  const minimumHalfWidth = 2800;
+  const characterWidth = 6;
+  const fixedItemWidth = 58;
+  const rendered = entries.map(({ market, status }) => {
     const odds = market.choices ? ranked(market).slice(0, 3) : outcomes(market);
-    return html`<span class="tk">
+    const prices = odds.map(({ label, price, color }) => ({ text: `${label} ${oddsPercent(price)}%`, color }));
+    const textLength = prices.reduce((length, price) => length + price.text.length, market.question.length);
+    const estimatedWidth = fixedItemWidth + characterWidth * textLength;
+    const markup = html`<span class="tk">
       ${status === "locked" ? html`<span class="tk-lock">${icon("lock")}</span>` :
         status === "soon" ? html`<span class="tk-soon">${flame}</span>` : html`<i class="tk-dot"></i>`}
       <span class="tk-q">${market.question}</span>
-      ${append(odds.map(({ label, price, color }) =>
-        html`<b class="tk-price ${color}">${label} ${oddsPercent(price)}%</b>`))}
+      ${append(prices.map(({ text, color }) => html`<b class="tk-price ${color}">${text}</b>`))}
     </span>`;
-  }));
+    return { markup, estimatedWidth };
+  });
+  const items = append(rendered.map(({ markup }) => markup));
+  const setWidth = rendered.reduce((width, item) => width + item.estimatedWidth, 0);
+  const repeatCount = setWidth ? Math.ceil(minimumHalfWidth / setWidth) - 1 : 0;
+  const repeatedItems = append(Array.from({ length: repeatCount }, () => items));
+  const half = html`${items}
+    ${repeatCount ? html`<span aria-hidden="true" class="ticker-repeat">${repeatedItems}</span>` : empty}`;
   return html`<div class="ticker" aria-label="Current odds">
     <span class="ticker-label"><span class="dot"></span>Odds</span>
-    <div class="ticker-viewport" tabindex="0"><div class="ticker-track">
-      ${entries.length ? items
-        : html`<span class="tk">No markets</span>`}
-    </div></div>
+    <div class="ticker-viewport" tabindex="0">
+      ${entries.length ? html`<div class="ticker-track">
+        <span class="ticker-items">${half}</span>
+        <span aria-hidden="true" class="ticker-dup">${half}</span>
+      </div>` : html`<span class="tk">No markets</span>`}
+    </div>
   </div>`;
 }
 
