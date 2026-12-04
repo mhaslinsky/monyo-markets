@@ -10,7 +10,7 @@ export type SiteTheme = {
   end: { month: number; day: number };
   light: Readonly<Record<string, string>>;
   dark: Readonly<Record<string, string>>;
-  decoration: "snow" | null;
+  decoration: "snow" | "light-snow" | "petals" | "sun-glare" | "leaves" | null;
   banner: string;
 };
 
@@ -37,7 +37,7 @@ export function defineThemes(definitions: readonly SiteTheme[]): readonly SiteTh
   return definitions.toSorted((left, right) => Number(right.kind === "holiday") - Number(left.kind === "holiday"));
 }
 
-export const themes = defineThemes([{
+const christmas = {
   name: "christmas",
   kind: "holiday",
   start: { month: 12, day: 1 },
@@ -70,7 +70,84 @@ export const themes = defineThemes([{
   },
   decoration: "snow",
   banner: "Have a merry Christmas!",
-}]);
+} satisfies SiteTheme;
+
+const seasons = [
+  {
+    name: "winter",
+    kind: "season",
+    start: { month: 12, day: 21 },
+    end: { month: 3, day: 19 },
+    light: {
+      "--gold": "#204f77", "--gold-tint": "#e3f1fb", "--gold-line": "#90b7d2",
+      "--soon": "#36568a",
+      "--glow-1": "rgba(63,132,194,.19)", "--glow-2": "rgba(75,168,201,.17)",
+    },
+    dark: {
+      "--gold": "#a9ddff", "--gold-tint": "rgba(110,186,235,.14)", "--gold-line": "#4b7898",
+      "--soon": "#b5ceff",
+      "--glow-1": "rgba(65,135,206,.26)", "--glow-2": "rgba(65,173,215,.18)",
+    },
+    decoration: "light-snow",
+    banner: "Winter has arrived.",
+  },
+  {
+    name: "spring",
+    kind: "season",
+    start: { month: 3, day: 20 },
+    end: { month: 6, day: 20 },
+    light: {
+      "--gold": "#2b631c", "--gold-tint": "#e9f5de", "--gold-line": "#8db87c",
+      "--soon": "#8d2b58",
+      "--glow-1": "rgba(100,161,61,.22)", "--glow-2": "rgba(212,92,153,.19)",
+    },
+    dark: {
+      "--gold": "#b1e98d", "--gold-tint": "rgba(124,207,97,.14)", "--gold-line": "#5f8851",
+      "--soon": "#ffadd1",
+      "--glow-1": "rgba(103,186,66,.24)", "--glow-2": "rgba(218,86,151,.22)",
+    },
+    decoration: "petals",
+    banner: "Spring is in bloom.",
+  },
+  {
+    name: "summer",
+    kind: "season",
+    start: { month: 6, day: 21 },
+    end: { month: 9, day: 21 },
+    light: {
+      "--gold": "#765000", "--gold-tint": "#fff4ce", "--gold-line": "#c4a64b",
+      "--soon": "#08645f",
+      "--glow-1": "rgba(222,166,36,.24)", "--glow-2": "rgba(30,158,155,.19)",
+    },
+    dark: {
+      "--gold": "#ffe083", "--gold-tint": "rgba(248,196,63,.14)", "--gold-line": "#94762c",
+      "--soon": "#8ce7db",
+      "--glow-1": "rgba(231,163,36,.24)", "--glow-2": "rgba(25,173,164,.21)",
+    },
+    decoration: "sun-glare",
+    banner: "Summer is here.",
+  },
+  {
+    name: "fall",
+    kind: "season",
+    start: { month: 9, day: 22 },
+    end: { month: 12, day: 20 },
+    light: {
+      "--gold": "#883f0d", "--gold-tint": "#ffeddc", "--gold-line": "#cd9a6d",
+      "--soon": "#962d31",
+      "--glow-1": "rgba(220,119,35,.23)", "--glow-2": "rgba(187,56,49,.17)",
+    },
+    dark: {
+      "--gold": "#ffc089", "--gold-tint": "rgba(239,148,76,.14)", "--gold-line": "#a47045",
+      "--soon": "#ffad9f",
+      "--glow-1": "rgba(232,116,37,.25)", "--glow-2": "rgba(200,64,54,.22)",
+    },
+    decoration: "leaves",
+    banner: "The leaves are turning.",
+  },
+] satisfies SiteTheme[];
+
+export const themes = defineThemes([christmas, ...seasons]);
 
 const easternDate = new Intl.DateTimeFormat("en-US", {
   timeZone: "America/New_York", month: "2-digit", day: "2-digit",

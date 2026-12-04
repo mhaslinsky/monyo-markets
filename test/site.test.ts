@@ -108,7 +108,8 @@ test("a channel member can open a market and receives 404 for an unknown ID", as
   assert.equal((await site.request("/markets/" + missingIds[0], afterHeaders)).body, missing[0].body);
   const after = await site.request("/", afterHeaders);
   assert.equal(after.status, 200);
-  assert.doesNotMatch(after.body, /data-theme|theme-fx|theme-banner/);
+  assert.match(after.body, /data-theme="winter"/);
+  assert.doesNotMatch(after.body, /christmas/i);
 });
 
 for (const failure of ["tampered state", "expired state", "wrong state", "nonce", "expiry", "team"]) {

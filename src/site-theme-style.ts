@@ -19,16 +19,13 @@ function accentRules(definitions: readonly SiteTheme[], scheme: "light" | "dark"
 function snowStyles(layers: string): string {
   if (!layers) return "";
   return `
-body[data-theme]{isolation:isolate}
-.theme-fx{position:fixed;inset:0;pointer-events:none;z-index:-1;overflow:hidden}
 ${layers}{
-  content:"";position:absolute;inset:-516px 0 0;
+  inset:-516px 0 0;
   background-image:radial-gradient(circle,#768ca6 1.8px,#a6b8ce 2.3px,transparent 3.4px),
     radial-gradient(circle,#8298b3 1.1px,#adbed2 1.7px,transparent 2.5px),
     radial-gradient(circle,#8a9fb9 1px,transparent 2px);
   background-size:118px 172px,81px 129px,63px 86px;
   background-position:9px 10px,44px 53px,15px 32px;
-  animation:theme-snowfall 12s linear infinite;
 }
 @media (prefers-color-scheme:dark){
   ${layers}{
@@ -37,7 +34,111 @@ ${layers}{
       radial-gradient(circle,rgba(255,255,255,.6) 1px,transparent 2px);
   }
 }
-@keyframes theme-snowfall{to{transform:translateY(516px)}}
+`;
+}
+
+function lightSnowStyles(layers: string): string {
+  if (!layers) return "";
+  return `
+${layers}{
+  --snow-distance:244px;--snow-duration:19s;
+  inset:-244px 0 0;
+  background-image:radial-gradient(circle,#728eaf 1px,transparent 1.8px),
+    radial-gradient(circle,#91acc8 .7px,transparent 1.5px);
+  background-size:181px 244px,229px 244px;
+  background-position:18px 12px,104px 126px;
+}
+@media (prefers-color-scheme:dark){
+  ${layers}{
+    background-image:radial-gradient(circle,rgba(209,233,255,.86) 1px,transparent 1.8px),
+      radial-gradient(circle,rgba(179,216,250,.68) .7px,transparent 1.5px);
+  }
+}
+`;
+}
+
+function petalStyles(layers: string): string {
+  if (!layers) return "";
+  return `
+${layers}{
+  inset:-280px -120px 0;
+  --petal-edge:#bc618a;--petal-center:#e5a1bd;
+  background-image:radial-gradient(ellipse 4px 2.5px at 28px 42px,var(--petal-center),var(--petal-edge) 72%,transparent),
+    radial-gradient(ellipse 2.2px 3.8px at 116px 177px,var(--petal-center),var(--petal-edge) 72%,transparent);
+  background-size:210px 280px;
+  animation:theme-petals 24s linear infinite;
+}
+@media (prefers-color-scheme:dark){
+  ${layers}{--petal-edge:#b76994;--petal-center:#ffd2e5}
+}
+@keyframes theme-petals{
+  30%{transform:translate(46px,84px)}
+  70%{transform:translate(-36px,196px)}
+  to{transform:translateY(280px)}
+}
+`;
+}
+
+function glareStyles(layers: string): string {
+  if (!layers) return "";
+  return `
+${layers}{
+  inset:-34vh -24vw auto;height:95vh;
+  background:radial-gradient(ellipse at 48% 25%,rgba(255,188,52,.38),transparent 62%);
+  animation:theme-glare 21s ease-in-out infinite alternate;
+}
+@media (prefers-color-scheme:dark){
+  ${layers}{background:radial-gradient(ellipse at 48% 25%,rgba(255,208,103,.25),transparent 62%)}
+}
+@keyframes theme-glare{
+  from{transform:translateX(-18vw)}
+  to{transform:translate(18vw,12vh)}
+}
+`;
+}
+
+function leafStyles(layers: string): string {
+  if (!layers) return "";
+  return `
+${layers}{
+  inset:-320px -100px 0;
+  --leaf-orange:#b96a2f;--leaf-red:#ad4948;
+  background-image:radial-gradient(ellipse 6px 2.8px at 34px 68px,var(--leaf-orange) 78%,transparent),
+    radial-gradient(ellipse 2.8px 5px at 168px 231px,var(--leaf-red) 76%,transparent);
+  background-size:238px 320px;
+  animation:theme-leaves 18s linear infinite;
+}
+@media (prefers-color-scheme:dark){
+  ${layers}{--leaf-orange:#e99c53;--leaf-red:#e17867}
+}
+@keyframes theme-leaves{
+  38%{transform:translate(-58px,122px)}
+  72%{transform:translate(36px,230px)}
+  to{transform:translateY(320px)}
+}
+`;
+}
+
+function decorationStyles(definitions: readonly SiteTheme[]): string {
+  const selectors = (kind: NonNullable<SiteTheme["decoration"]>) => definitions.filter(({ decoration }) => decoration === kind)
+    .map(({ name }) => `.theme-fx-${name}::before`).join(",");
+  const christmasSnow = selectors("snow");
+  const winterSnow = selectors("light-snow");
+  const snowLayers = [christmasSnow, winterSnow].filter(Boolean).join(",");
+  if (!definitions.some(({ decoration }) => decoration !== null)) return "";
+  return `
+body[data-theme]{isolation:isolate}
+.theme-fx{position:fixed;inset:0;pointer-events:none;z-index:-1;overflow:hidden}
+.theme-fx::before{content:"";position:absolute}
+${snowLayers ? `
+${snowLayers}{animation:theme-snowfall var(--snow-duration,12s) linear infinite}
+@keyframes theme-snowfall{to{transform:translateY(var(--snow-distance,516px))}}
+` : ""}
+${snowStyles(christmasSnow)}
+${lightSnowStyles(winterSnow)}
+${petalStyles(selectors("petals"))}
+${glareStyles(selectors("sun-glare"))}
+${leafStyles(selectors("leaves"))}
 @media (prefers-reduced-motion:reduce){
   .theme-fx{display:none}
 }
@@ -45,8 +146,6 @@ ${layers}{
 }
 
 export function themeStyles(definitions: readonly SiteTheme[]): string {
-  const layers = definitions.filter(({ decoration }) => decoration === "snow")
-    .map(({ name }) => `.theme-fx-${name}::before`).join(",");
   return `
 ${accentRules(definitions, "light")}
 @media (prefers-color-scheme:dark){
@@ -54,9 +153,9 @@ ${accentRules(definitions, "dark")}
 }
 .theme-banner{padding:8px 12px;margin-bottom:12px;border-radius:10px;background:var(--gold-tint);color:var(--gold);border:1px solid var(--gold-line);font-weight:800}
 @media (width < 960px){
-  [data-theme].p-market .bigodds{background:${pageBackground("--base-glow-1", "--base-glow-2")};background-attachment:fixed}
+  .p-market .bigodds{background:${pageBackground("--base-glow-1", "--base-glow-2")};background-attachment:fixed}
 }
-${snowStyles(layers)}
+${decorationStyles(definitions)}
 `;
 }
 
