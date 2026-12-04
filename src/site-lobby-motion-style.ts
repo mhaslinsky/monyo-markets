@@ -60,9 +60,14 @@ export const LOBBY_MOTION_STYLES = `
   }
 }
 
-.mkt.is-locked{animation:lobby-locked-stripes 8s linear infinite}
+.mkt.is-locked{
+  --lobby-stripe-repeat:calc(28px / cos(45deg));
+  animation:lobby-locked-stripes 8s linear infinite;
+}
 @keyframes lobby-locked-stripes{
-  to{background-position:39.598px 0}
+  0%,100%{background-size:var(--lobby-stripe-repeat) 100%}
+  from{background-position:0 0}
+  to{background-position:var(--lobby-stripe-repeat) 0}
 }
 
 @media (prefers-reduced-motion:reduce){
