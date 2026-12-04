@@ -15,6 +15,7 @@ const tabs = [
   ["markets", "Markets", "/"], ["results", "Results", "/results"],
   ["leaderboard", "Leaderboard", "/leaderboard"], ["me", "Me", "/me"],
 ] as const;
+const enabledTabs: ReadonlySet<(typeof tabs)[number][0]> = new Set(["markets"]);
 const filters = [
   ["all", "All"], ["live", "Live"], ["soon", "Closing soon"], ["locked", "Awaiting result"],
 ] as const;
@@ -25,6 +26,7 @@ type LobbyMarket = {
   market: MarketView;
   created: number;
   remaining: number;
+  earlyClosed: boolean;
   status: "live" | "soon" | "locked";
 };
 type Outcome = { label: string; price: number; color: string };
@@ -44,6 +46,7 @@ function lobbyMarkets(state: State, now: number): LobbyMarket[] {
     const remaining = Date.parse(market.closeAt) - now;
     return {
       market, created: Date.parse(market.createdAt), remaining,
+      earlyClosed: getEntry(state.markets, market.id)?.earlyClosed === true,
       status: market.status === "closed" ? "locked" : remaining < 72 * HOUR ? "soon" : "live",
     };
   }).sort((left, right) => {
@@ -60,9 +63,10 @@ function lobbyMarkets(state: State, now: number): LobbyMarket[] {
 }
 
 function outcomes(market: MarketView): Outcome[] {
+  const yes = market.priceBasisPoints.YES;
   const labels = market.choices ?? ["YES", "NO"];
   return labels.map((label, index) => ({
-    label, price: market.priceBasisPoints[label],
+    label, price: market.choices || label === "YES" ? market.priceBasisPoints[label] : 10_000 - yes,
     color: market.choices ? `choice-${index + 1}` : label === "YES" ? "yes" : "no",
   }));
 }
@@ -83,7 +87,7 @@ function remainingParts(duration: number) {
 }
 
 function relativeTime(entry: LobbyMarket) {
-  if (entry.market.status === "closed" && entry.remaining > 0) return "Closed early";
+  if (entry.earlyClosed) return "Closed early";
   const { days, hours, minutes } = remainingParts(entry.remaining);
   const time = days ? `${days}d ${hours}h` : hours ? `${hours}h` : `${minutes}m`;
   return entry.status === "locked" ? `Closed ${time} ago` : `Closes in ${time}`;
@@ -112,13 +116,14 @@ function creator(market: MarketView, viewer: string, profiles: Profiles, holding
     ${shares ? html`<span class="chip-you">${coin}You hold ${shares}</span>` : empty}`;
 }
 
-function slackLink(entry: LobbyMarket, viewer: string, large = false) {
+function slackLink(entry: LobbyMarket, viewer: string, workspaceUrl: string, large = false) {
   const { market, status } = entry;
   if (!market.post) return empty;
-  const query = new URLSearchParams({ channel: market.post.channel, message_ts: market.post.ts });
+  const channel = encodeURIComponent(market.post.channel);
+  const timestamp = encodeURIComponent(market.post.ts.replace(".", ""));
   const canBet = status !== "locked" && !market.excludedIds.includes(viewer);
   return html`<a class="btn ${canBet ? "btn-slack" : "btn-ghost"} ${large ? "btn-xl" : ""}"
-    href="https://slack.com/app_redirect?${query.toString()}">${icon("slack")}${canBet ? "Bet in Slack" : "Open in Slack"}</a>`;
+    href="${workspaceUrl}archives/${channel}/p${timestamp}">${icon("slack")}${canBet ? "Bet in Slack" : "Open in Slack"}</a>`;
 }
 
 function payout(price: number) {
@@ -140,6 +145,8 @@ function marketOdds(entry: LobbyMarket, large = false) {
   const { market, status } = entry;
   const odds = market.choices ? ranked(market) : outcomes(market);
   const final = status === "locked";
+  const favorite = market.choices && odds[0].price > odds[1].price &&
+    market.outstanding[odds[0].label] > market.outstanding[odds[1].label];
   const shown = large ? odds : odds.slice(0, 3);
   const rows = market.choices ? html`<div class="ch-list">${append(shown.map(({ label, price, color }, index) =>
     html`<div class="ch-row ${color}">
@@ -147,20 +154,20 @@ function marketOdds(entry: LobbyMarket, large = false) {
         <rect width="${price}" height="1"/>
       </svg>
       <span class="ch-dot"></span><span class="ch-label">${label}</span>
-      ${index === 0 ? html`<span class="ch-fav">Fav</span>` : empty}
-      <b class="ch-px">${Math.round(price / 100)}<small>%</small></b><span class="ch-mult">${final ? "final" : payout(price)}</span>
+      ${index === 0 && favorite ? html`<span class="ch-fav">Fav</span>` : empty}
+      <b class="ch-px">${price / 100}<small>%</small></b><span class="ch-mult">${final ? "final" : payout(price)}</span>
     </div>`))}
     ${odds.length > shown.length ? html`<span class="ch-more">+${odds.length - shown.length} more choices</span>` : empty}
   </div>` : append(odds.map(({ label, price, color }) =>
     html`<div class="tile tile-${color} ${large ? "tile-lg" : ""}">
       <span class="tile-l"><span class="tile-side">${label}</span>
         <span class="tile-mult">${final ? "final" : `pays ${payout(price)}`}</span></span>
-      <span class="tile-px">${Math.round(price / 100)}<small>%</small></span>
+      <span class="tile-px">${price / 100}<small>%</small></span>
     </div>`));
   return html`${rows}${oddsBar(odds)}`;
 }
 
-function card(entry: LobbyMarket, viewer: string, profiles: Profiles, holding: Holding | undefined, now: number) {
+function card(entry: LobbyMarket, viewer: string, profiles: Profiles, holding: Holding | undefined, now: number, workspaceUrl: string) {
   const { market, status, created } = entry;
   const isNew = now >= created && now - created < 48 * HOUR;
   const shares = Object.values(market.outstanding).reduce((total, count) => total + count, 0);
@@ -178,12 +185,12 @@ function card(entry: LobbyMarket, viewer: string, profiles: Profiles, holding: H
     <div class="mkt-odds ${status === "locked" ? "is-final" : ""}">${marketOdds(entry)}</div>
     <div class="mkt-foot">
       <span class="mkt-vol"><b>${number.format(shares)}</b> shares in play${split ? html`<span class="mkt-split"><i> · </i>${split}</span>` : empty}</span>
-      ${slackLink(entry, viewer)}
+      ${slackLink(entry, viewer, workspaceUrl)}
     </div>
   </article>`;
 }
 
-function feature(entry: LobbyMarket, viewer: string, profiles: Profiles, holding: Holding | undefined) {
+function feature(entry: LobbyMarket, viewer: string, profiles: Profiles, holding: Holding | undefined, workspaceUrl: string) {
   const { market, status, remaining } = entry;
   const { days, hours, minutes } = remainingParts(remaining);
   const cells = [[days, "days"], [hours, "hrs"], [minutes, "min"]] as const;
@@ -200,7 +207,7 @@ function feature(entry: LobbyMarket, viewer: string, profiles: Profiles, holding
         <span class="clock-when">${eastern.format(Date.parse(market.closeAt))} ET</span>
       </div>
     </div>
-    <div class="feature-grid"><div class="feature-odds">${marketOdds(entry, true)}</div>${slackLink(entry, viewer, true)}</div>
+    <div class="feature-grid"><div class="feature-odds">${marketOdds(entry, true)}</div>${slackLink(entry, viewer, workspaceUrl, true)}</div>
   </article>`;
 }
 
@@ -208,9 +215,12 @@ function nav(mobile: boolean, openCount: number) {
   return html`<nav class="${mobile ? "tabbar" : "mainnav"}" aria-label="Main">
     ${append(tabs.map(([name, label, path]) => {
       const current = name === "markets";
-      return html`<a href="${path}" class="${mobile ? "tab" : "nav-a"} ${current ? "is-on" : ""}"
-        ${current ? html`aria-current="page"` : empty}>${mobile ? icon(name) : empty}<span>${label}</span>
-        ${current && openCount ? html`<b class="${mobile ? "tab-badge" : "nav-badge"}">${openCount}</b>` : empty}</a>`;
+      const classes = `${mobile ? "tab" : "nav-a"} ${current ? "is-on" : ""}`;
+      const content = html`${mobile ? icon(name) : empty}<span>${label}</span>
+        ${current && openCount ? html`<b class="${mobile ? "tab-badge" : "nav-badge"}">${openCount}</b>` : empty}`;
+      return enabledTabs.has(name)
+        ? html`<a href="${path}" class="${classes}" ${current ? html`aria-current="page"` : empty}>${content}</a>`
+        : html`<span class="${classes}" aria-disabled="true">${content}</span>`;
     }))}
   </nav>`;
 }
@@ -223,7 +233,7 @@ function ticker(entries: LobbyMarket[]) {
         status === "soon" ? html`<span class="tk-soon">${flame}</span>` : html`<i class="tk-dot"></i>`}
       <span class="tk-q">${market.question}</span>
       ${append(odds.map(({ label, price, color }) =>
-        html`<b class="tk-price ${color}">${label} ${Math.round(price / 100)}%</b>`))}
+        html`<b class="tk-price ${color}">${label} ${price / 100}%</b>`))}
     </span>`;
   }));
   return html`<div class="ticker" aria-label="Current odds">
@@ -236,18 +246,18 @@ function ticker(entries: LobbyMarket[]) {
 }
 
 const promos = html`<div class="promos" aria-label="Credits">
-  <a class="promo promo-drop" href="/me">
+  <div class="promo promo-drop">
     <span class="promo-kicker">${coin}Weekly drop</span>
     <span class="promo-big">+100 credits</span><span class="promo-sub">Every week. On the house.</span>
     <span class="promo-art" aria-hidden="true"><i></i><i></i><i></i></span>
-  </a>
-  <a class="promo promo-bust" href="/leaderboard">
+  </div>
+  <div class="promo promo-bust">
     <span class="promo-kicker">Bust protection</span><span class="promo-big">Broke? Reset to 500</span>
     <span class="promo-sub">Under 50 credits, once a month</span>
-  </a>
+  </div>
 </div>`;
 
-export function renderLobby(state: State, viewer: string, profiles: Profiles, now: number): string {
+export function renderLobby(state: State, viewer: string, profiles: Profiles, now: number, workspaceUrl: string): string {
   const entries = lobbyMarkets(state, now);
   const open = entries.filter((entry) => entry.status !== "locked");
   const next = open.reduce<LobbyMarket | undefined>((earliest, entry) =>
@@ -256,6 +266,7 @@ export function renderLobby(state: State, viewer: string, profiles: Profiles, no
   const locked = entries.length - open.length;
   const counts = { all: entries.length, live: open.length, soon: open.filter((entry) => entry.status === "soon").length, locked };
   const balance = number.format(getEntry(state.players, viewer)?.balance ?? 1000);
+  const wallet = html`${coin}<span class="wallet-n">${balance}</span><span class="wallet-u">credits</span>${avatar(viewer, profiles, true)}`;
   return document("Markets · Monyo Markets", html`
     <header class="top">
       <div class="wrap bar-top">
@@ -264,15 +275,14 @@ export function renderLobby(state: State, viewer: string, profiles: Profiles, no
           <span class="brand-word"><span>MONYO</span><em>MARKETS</em></span>
         </a>
         ${nav(false, open.length)}
-        <a class="wallet" href="/me" aria-label="Your balance: ${balance} credits">
-          ${coin}<span class="wallet-n">${balance}</span><span class="wallet-u">credits</span>${avatar(viewer, profiles, true)}
-        </a>
+        ${enabledTabs.has("me") ? html`<a class="wallet" href="/me">${wallet}</a>`
+          : html`<span class="wallet">${wallet}</span>`}
       </div>
       ${ticker(entries)}
     </header>
     <main class="wrap main">
       <section class="lobby-hero ${next ? "has-feature" : ""}">
-        ${next ? feature(next, viewer, profiles, holdings.get(next.market.id)) : empty}${promos}
+        ${next ? feature(next, viewer, profiles, holdings.get(next.market.id), workspaceUrl) : empty}${promos}
       </section>
       <section class="lobby" aria-labelledby="lobby-heading">
         <div class="sec-head">
@@ -287,7 +297,7 @@ export function renderLobby(state: State, viewer: string, profiles: Profiles, no
         </div>
         <div class="board">
           <div class="board-head" aria-hidden="true"><span>Status</span><span>Market</span><span>Odds</span><span>Action</span></div>
-          ${append(entries.map((entry) => card(entry, viewer, profiles, holdings.get(entry.market.id), now)))}
+          ${append(entries.map((entry) => card(entry, viewer, profiles, holdings.get(entry.market.id), now, workspaceUrl)))}
           <p class="board-empty">No markets</p>
         </div>
       </section>

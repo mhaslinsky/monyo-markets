@@ -34,13 +34,18 @@ export function siteConfig(env: NodeJS.ProcessEnv) {
   const origin = required("SITE_ORIGIN");
   const url = new URL(origin);
   if (url.protocol !== "https:" || url.origin !== origin) throw new Error("SITE_ORIGIN must be an HTTPS origin");
+  const slackWorkspaceUrl = required("SLACK_WORKSPACE_URL");
+  const workspace = URL.parse(slackWorkspaceUrl);
+  if (workspace?.protocol !== "https:" || slackWorkspaceUrl !== workspace.origin + "/") {
+    throw new Error("SLACK_WORKSPACE_URL must be an HTTPS origin ending in /");
+  }
   const secret = required("SESSION_SECRET");
   if (Buffer.byteLength(secret) < 32) throw new Error("SESSION_SECRET must be at least 32 bytes");
   const portValue = required("PORT");
   const port = Number(portValue);
   if (!/^\d+$/.test(portValue) || port < 1 || port > 65535) throw new Error("Invalid PORT");
   return {
-    origin, host: url.host, secret, port, dataDir: required("DATA_DIR"),
+    origin, host: url.host, secret, port, slackWorkspaceUrl, dataDir: required("DATA_DIR"),
     marketChannel: required("MARKET_CHANNEL_ID"),
     slack: {
       clientId: required("SLACK_CLIENT_ID"), clientSecret: required("SLACK_CLIENT_SECRET"),
@@ -134,17 +139,18 @@ export function createSiteHandler(config: ReturnType<typeof siteConfig>, {
   const allowAuth = authThrottle(now);
   let exchanges = 0;
 
-  function membership(userId: string | undefined) {
+  function membership(userId: string | undefined):
+    { status: 200; directory: ReturnType<typeof parseDirectory> } | { status: 403 | 503 } {
     try {
       const directory = readDirectory();
       const age = now() - directory.updatedAt;
       if (directory.channel === config.marketChannel && age <= 180_000 && age >= 0) {
-        return userId && directory.members.has(userId) ? 200 : 403;
+        return userId && directory.members.has(userId) ? { status: 200, directory } : { status: 403 };
       }
     } catch {
-      return 503;
+      return { status: 503 };
     }
-    return 503;
+    return { status: 503 };
   }
 
   function membershipRefusal(status: number, signedIn: boolean, retry = false) {
@@ -175,7 +181,7 @@ export function createSiteHandler(config: ReturnType<typeof siteConfig>, {
     const userId = slackUser(token, config.slack, nonce, now());
     const clearState = auth.clearState();
     if (!userId) return reply(400, "", { "Set-Cookie": clearState });
-    const status = membership(userId);
+    const { status } = membership(userId);
     if (status !== 200) {
       const denied = membershipRefusal(status, status === 503 && sessionUser !== undefined, true);
       denied.headers["Set-Cookie"] = status === 403 ? [clearState, auth.clearSession()] : clearState;
@@ -185,9 +191,6 @@ export function createSiteHandler(config: ReturnType<typeof siteConfig>, {
   }
 
   const routes = new Map<string, { method: string; handle: (input: RouteInput) => Reply | Promise<Reply> }>([
-    ["/", { method: "GET", handle: ({ userId }) => reply(200,
-      renderLobby(readState(), userId!, readDirectory().profiles, now()),
-      { "Content-Type": "text/html; charset=utf-8" }) }],
     ["/healthz", { method: "GET", handle: () => reply(200, "ok", { "Content-Type": "text/plain; charset=utf-8" }) }],
     ["/favicon.ico", { method: "GET", handle: () => reply(204) }],
     ["/robots.txt", { method: "GET", handle: () => reply(200, "User-agent: *\nDisallow: /\n", { "Content-Type": "text/plain; charset=utf-8" }) }],
@@ -206,7 +209,7 @@ export function createSiteHandler(config: ReturnType<typeof siteConfig>, {
       return reply(303, "", { Location: "/", "Set-Cookie": auth.clearSession() });
     } }],
     ["/refused", { method: "GET", handle: ({ userId }) => {
-      const status = membership(userId);
+      const { status } = membership(userId);
       return status === 200 ? reply(302, "", { Location: "/" }) : membershipRefusal(status, true);
     } }],
   ]);
@@ -225,9 +228,14 @@ export function createSiteHandler(config: ReturnType<typeof siteConfig>, {
           ? view(200, html`<a href="/auth/start">Sign in with Slack</a>`) : reply(401);
       }
       if (!SESSION_ONLY.has(path)) {
-        const status = membership(userId);
-        if (status !== 200) return membershipRefusal(status, true);
-        readState();
+        const access = membership(userId);
+        if (access.status !== 200) return membershipRefusal(access.status, true);
+        const state = readState();
+        if (path === "/") {
+          if (request.method !== "GET") return reply(405, "", { Allow: "GET" });
+          return reply(200, renderLobby(state, userId, access.directory.profiles, now(), config.slackWorkspaceUrl),
+            { "Content-Type": "text/html; charset=utf-8" });
+        }
       }
     }
     const route = routes.get(path);

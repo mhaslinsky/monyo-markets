@@ -18,10 +18,9 @@ export function parseProfiles(profiles: unknown): ReadonlyMap<string, SiteProfil
   const parsed = new Map<string, SiteProfile>();
   if (!record(profiles)) return parsed;
   for (const [id, profile] of Object.entries(profiles)) {
-    if (!record(profile) || typeof profile.name !== "string" || !profile.name.trim() ||
-        (typeof profile.image !== "string" && profile.image !== null)) continue;
-    const image = profile.image === null ? null : photoUrl(profile.image);
-    if (profile.image === null || image) parsed.set(id, { name: profile.name, image });
+    if (!record(profile) || typeof profile.name !== "string" || !profile.name.trim()) continue;
+    const image = typeof profile.image === "string" ? photoUrl(profile.image) : null;
+    parsed.set(id, { name: profile.name, image });
   }
   return parsed;
 }

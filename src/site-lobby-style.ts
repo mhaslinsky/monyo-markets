@@ -119,6 +119,7 @@ button{font:inherit}
   text-decoration:none; color:var(--text-3); font-size:12px; font-weight:800; letter-spacing:.02em
 }
 .tab .i{width:23px;height:23px}
+.tab[aria-disabled="true"],.nav-a[aria-disabled="true"]{opacity:.55;cursor:default}
 .tab.is-on{color:var(--text)}
 .tab.is-on .i{color:var(--hype)}
 .tab.is-on::before{
@@ -184,14 +185,15 @@ button{font:inherit}
   position:relative; display:flex; align-items:center; justify-content:space-between; gap:8px; min-height:58px; padding:9px 12px;
   border-radius:12px; background:var(--t-tint); box-shadow:inset 0 0 0 1px var(--t-line)
 }
+.tile{flex-wrap:wrap}
 .tile-yes{--t:var(--yes);--t-tint:var(--yes-tint);--t-line:var(--yes-line)}
 .tile-no{--t:var(--no);--t-tint:var(--no-tint);--t-line:var(--no-line)}
 .tile-l{display:flex;flex-direction:column;gap:2px}
 .tile-side{font-size:12px;font-weight:900;letter-spacing:.12em;color:var(--t)}
 .tile-mult{font-family:var(--mono);font-size:11.5px;color:var(--text-2);font-weight:600;white-space:nowrap}
-.tile-px{font-family:var(--mono);font-size:27px;font-weight:800;letter-spacing:-.04em;color:var(--t);line-height:1}
+.tile-px{margin-left:auto;font-family:var(--mono);font-size:clamp(17px, 5.2vw, 21px);font-weight:800;letter-spacing:-.04em;color:var(--t);line-height:1}
 .tile-px small{font-size:.55em;margin-left:1px;opacity:.8}
-.tile-lg .tile-px{font-size:42px}
+.tile-lg .tile-px{font-size:34px}
 .tile-lg{min-height:86px;padding:14px 16px}
 .is-final .tile{--t:var(--locked);--t-tint:var(--locked-tint);--t-line:transparent}
 .bar{grid-column:1/-1;display:block;width:100%;height:7px;border-radius:99px;overflow:hidden}
@@ -227,7 +229,7 @@ button{font:inherit}
 .promo-kicker{display:inline-flex;align-items:center;gap:6px;font-size:10.5px;font-weight:900;letter-spacing:.18em;text-transform:uppercase;opacity:.95}
 .promo-kicker .i{width:15px;height:15px}
 .promo-big{
-  position:relative; z-index:1; margin-top:6px; font-size:27px; line-height:1; font-weight:900; font-style:italic;
+  position:relative; z-index:1; margin-top:6px; font-size:clamp(17px, 5.2vw, 21px); line-height:1; font-weight:900; font-style:italic;
   text-transform:uppercase; letter-spacing:-.02em; text-shadow:0 2px 14px rgba(0,0,0,.25)
 }
 .promo-bust .promo-big{font-size:23px}
@@ -273,7 +275,7 @@ button{font:inherit}
 .mkt-by{grid-area:by;display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;font-size:15px;color:var(--text-2)}
 .mkt-x{grid-area:x;display:flex;align-items:center;gap:6px;margin-top:8px;font-size:12.5px;color:var(--text-2)}
 .mkt-x .i{width:14px;height:14px;color:var(--no)}
-.mkt-odds{grid-area:odds;display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.mkt-odds{grid-area:odds;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:12px}
 .mkt-foot{grid-area:foot;display:flex;align-items:center;flex-wrap:wrap;gap:8px 10px;margin-top:12px}
 .mkt-vol{font-size:12.5px;color:var(--text-3)}
 .mkt-split i{font-style:normal}
@@ -316,7 +318,7 @@ button{font:inherit}
   .bar-top{height:64px}
   .mainnav{display:flex;align-self:stretch;gap:2px;margin-left:30px}
   .nav-a{position:relative;display:inline-flex;align-items:center;gap:8px;padding:0 14px;text-decoration:none;font-weight:800;font-size:14.5px;color:var(--text-2)}
-  .nav-a:hover,.nav-a.is-on{color:var(--text)}
+  a.nav-a:hover,.nav-a.is-on{color:var(--text)}
   .nav-a.is-on::after{
     content:""; position:absolute; left:10px; right:10px; bottom:-1px; height:3px; border-radius:3px 3px 0 0;
     background:linear-gradient(90deg,var(--hype),var(--hype-2)); box-shadow:0 0 12px var(--hype)
@@ -345,7 +347,7 @@ button{font:inherit}
   .feature .clock{justify-content:flex-end;max-width:220px}
   .feature .clock-when{text-align:right}
   .feature-grid{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px;align-items:stretch;margin-top:18px}
-  .feature-odds{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .feature-odds{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
   .feature-grid .btn{align-self:start;min-height:86px;padding:0 26px}
   .promos{flex-direction:column;gap:14px;margin:0;padding:0;overflow:visible}
   .promo{flex:1 1 0;min-height:0}
@@ -384,12 +386,13 @@ button{font:inherit}
 }
 
 @media (960px <= width < 1100px){
-  .board{--board-cols:136px minmax(0,1fr) 230px 136px}
+  .board{--board-cols:136px minmax(0,1fr) 260px 136px}
   .lobby-hero.has-feature{grid-template-columns:minmax(0,1fr) 290px}
   .feature-head{gap:10px}
   .feature .clock{max-width:175px}
   .feature-grid .btn{padding:0 14px}
-  .tile-lg .tile-px{font-size:30px}
+  .tile-lg .tile-px{font-size:25px}
+  .tile-px{font-size:20px}
 }
 
 @media (prefers-reduced-motion:reduce){
