@@ -14,7 +14,7 @@ test("Christmas covers December 1 through 26 in Eastern time", async () => {
   assert.equal(await activeAt("2026-12-01T05:00:00Z"), "christmas");
   assert.equal(await activeAt("2026-12-04T17:00:00Z"), "christmas");
   assert.equal(await activeAt("2026-12-27T04:59:59Z"), "christmas");
-  assert.equal(await activeAt("2026-12-27T05:00:00Z"), "winter");
+  assert.equal(await activeAt("2026-12-27T05:00:00Z"), "new-year");
 });
 
 test("a known override wins and an unknown override leaves the calendar in charge", async () => {
@@ -49,7 +49,7 @@ test("Christmas uses blue-grey snow by default and white snow in dark mode", () 
   assert.match(THEME_STYLES, /@media \(prefers-color-scheme:dark\)\{\s*\.theme-fx-christmas::before\{[^}]*background-image:[^;]*rgba\(255,255,255/);
 });
 
-test("theme CSS rejects unsafe values and names and omits absent snow", async () => {
+test("theme CSS rejects unsafe values and names and omits unused decorations", async () => {
   const { themes, defineThemes } = await import("../src/site-themes.ts");
   const { themeStyles } = await import("../src/site-theme-style.ts");
   const [christmas] = themes;
@@ -57,7 +57,8 @@ test("theme CSS rejects unsafe values and names and omits absent snow", async ()
     assert.throws(() => defineThemes([{ ...christmas, light: { "--live": value } }]), /invalid color/i);
   }
   assert.throws(() => defineThemes([{ ...christmas, name: 'winter"]' }]), /invalid theme name/i);
-  assert.doesNotMatch(themeStyles([{ ...christmas, decoration: null }]), /theme-fx|theme-snowfall/);
+  assert.doesNotMatch(themeStyles([{ ...christmas, decoration: null }]), /theme-fx|theme-snowfall|theme-fireworks-burst|theme-hearts-rise/);
+  assert.doesNotMatch(themeStyles([christmas]), /theme-fireworks-burst|theme-hearts-rise/);
 });
 
 test("Eastern daylight time, year wrap, and holiday priority use the same picker", async () => {
@@ -91,7 +92,7 @@ test("seasons cover their Eastern calendar windows and Christmas takes priority"
   assert.equal(pickTheme(seasons, Date.parse("2026-12-20T17:00:00Z"))?.name, "fall");
   assert.equal(pickTheme(seasons, Date.parse("2026-12-21T17:00:00Z"))?.name, "winter");
   const dates = {
-    winter: ["2026-12-27", "2027-01-05", "2027-03-19"],
+    winter: ["2027-01-05", "2027-03-19"],
     spring: ["2027-03-20", "2027-05-01", "2027-06-20"],
     summer: ["2027-06-21", "2027-08-01", "2027-09-21"],
     fall: ["2027-09-22", "2027-10-01", "2027-11-30"],
@@ -115,3 +116,30 @@ test("all four season definitions use only valid accent tokens", async () => {
     }
   }
 });
+
+for (const { name, dates, expected } of [
+  {
+    name: "new-year",
+    dates: ["2026-12-27T04:59:59Z", "2026-12-27T05:00:00Z", "2026-12-31T17:00:00Z",
+      "2027-01-03T04:59:59Z", "2027-01-03T05:00:00Z"],
+    expected: ["christmas", "new-year", "new-year", "new-year", "winter"],
+  },
+  {
+    name: "valentines",
+    dates: ["2027-02-07T04:59:59Z", "2027-02-07T05:00:00Z", "2027-02-15T04:59:59Z", "2027-02-15T05:00:00Z"],
+    expected: ["winter", "valentines", "valentines", "winter"],
+  },
+]) {
+  test(`${name} uses valid accent colors and takes priority over winter on its Eastern dates`, async () => {
+    const { allowedThemeTokens, defineThemes, pickTheme, themes } = await import("../src/site-themes.ts");
+    const holiday = themes.find((theme) => theme.name === name);
+    assert.ok(holiday, `Missing ${name} theme`);
+    assert.deepEqual(defineThemes([holiday]), [holiday]);
+    for (const palette of [holiday.light, holiday.dark]) {
+      const tokens = Object.keys(palette);
+      assert.ok(tokens.length > 0);
+      assert.ok(tokens.every((token) => allowedThemeTokens.some((allowed) => token === allowed)));
+    }
+    assert.deepEqual(dates.map((date) => pickTheme(themes, Date.parse(date))?.name), expected);
+  });
+}

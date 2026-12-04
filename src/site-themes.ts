@@ -10,7 +10,7 @@ export type SiteTheme = {
   end: { month: number; day: number };
   light: Readonly<Record<string, string>>;
   dark: Readonly<Record<string, string>>;
-  decoration: "snow" | "light-snow" | "petals" | "sun-glare" | "leaves" | null;
+  decoration: "snow" | "light-snow" | "petals" | "sun-glare" | "leaves" | "fireworks" | "hearts" | null;
   banner: string;
 };
 
@@ -147,7 +147,55 @@ const seasons = [
   },
 ] satisfies SiteTheme[];
 
-export const themes = defineThemes([christmas, ...seasons]);
+const holidays = [{
+  name: "new-year",
+  kind: "holiday",
+  start: { month: 12, day: 27 },
+  end: { month: 1, day: 2 },
+  light: {
+    "--live": "#795500",
+    "--gold": "#6d4a00",
+    "--gold-fill": "#d9a52d",
+    "--gold-tint": "#fff2cf",
+    "--gold-line": "#c3a053",
+    "--soon": "#455168",
+  },
+  dark: {
+    "--live": "#996d16",
+    "--gold": "#ffdc82",
+    "--gold-fill": "#e8b94c",
+    "--gold-tint": "rgba(232,185,76,.15)",
+    "--gold-line": "rgba(232,185,76,.47)",
+    "--soon": "#d1dceb",
+  },
+  decoration: "fireworks",
+  banner: "Happy New Year!",
+}, {
+  name: "valentines",
+  kind: "holiday",
+  start: { month: 2, day: 7 },
+  end: { month: 2, day: 14 },
+  light: {
+    "--live": "#b12341",
+    "--gold": "#922554",
+    "--gold-fill": "#eb83af",
+    "--gold-tint": "#fce6ef",
+    "--gold-line": "#d391ad",
+    "--soon": "#9e2439",
+  },
+  dark: {
+    "--live": "#b82d49",
+    "--gold": "#ffadd1",
+    "--gold-fill": "#ed85b3",
+    "--gold-tint": "rgba(237,133,179,.16)",
+    "--gold-line": "rgba(237,133,179,.43)",
+    "--soon": "#ffacb7",
+  },
+  decoration: "hearts",
+  banner: "Happy Valentine's Day!",
+}] satisfies SiteTheme[];
+
+export const themes = defineThemes([christmas, ...holidays, ...seasons]);
 
 const easternDate = new Intl.DateTimeFormat("en-US", {
   timeZone: "America/New_York", month: "2-digit", day: "2-digit",

@@ -101,7 +101,7 @@ test("a channel member can open a market and receives 404 for an unknown ID", as
   const signedOut = await guest();
   assert.equal(signedOut.status, 200);
   assert.match(signedOut.body, /Sign in with Slack/);
-  site.time.now = Date.parse("2026-12-27T05:00:00Z");
+  site.time.now = Date.parse("2027-01-03T05:00:00Z");
   site.directory();
   const afterHeaders = { cookie: await site.signIn() };
   assert.equal((await guest()).body, signedOut.body);

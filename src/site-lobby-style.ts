@@ -23,6 +23,7 @@ button{font:inherit}
   --yes:#007f44;--yes-fill:#00c46a;--yes-tint:#e2f6eb;--yes-line:#9fdcbc;
   --no:#cc1239;--no-fill:#ff3d64;--no-tint:#fde8ed;--no-line:#f3b0c0;
   --gold:#8c5c00;--gold-fill:#ffc83d;--gold-tint:#fff4d6;--gold-line:#e8c468;
+  --win:#8c5c00;--win-fill:#ffc83d;--win-line:#e8c468;
   --hype:#6a3df5;--hype-2:#e0218f;
   --live:#e5173a;
   --base-soon-fill:#ff9f1a;--base-soon-tint:#fff0dc;
@@ -41,6 +42,7 @@ button{font:inherit}
     --yes:#1ef28f;--yes-fill:#1ef28f;--yes-tint:rgba(30,242,143,.09);--yes-line:rgba(30,242,143,.36);
     --no:#ff5a78;--no-fill:#ff4d6d;--no-tint:rgba(255,77,109,.10);--no-line:rgba(255,77,109,.38);
     --gold:#ffc83d;--gold-fill:#ffc83d;--gold-tint:rgba(255,200,61,.09);--gold-line:rgba(255,200,61,.42);
+    --win:#ffc83d;--win-fill:#ffc83d;--win-line:rgba(255,200,61,.42);
     --hype:#8a5cff;--hype-2:#ff3dbb;
     --live:#ff2b4a;
     --base-soon-tint:rgba(255,159,26,.11);
@@ -616,19 +618,19 @@ button{font:inherit}
 .chips-res{margin-top:14px;margin-bottom:14px}
 .res-grid{display:grid;gap:12px}
 .res{position:relative;overflow:hidden;padding:16px;border-radius:18px;background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow)}
-.res.is-won{border-color:var(--gold-line)}
+.res.is-won{border-color:var(--win-line)}
 .res-top{position:relative;display:flex;align-items:center;flex-wrap:wrap;gap:6px}
 .res-when{margin-left:auto;font-family:var(--mono);font-size:12.5px;color:var(--text-3)}
 .res-q{overflow-wrap:anywhere;margin:8px 0 4px;font-size:19px;line-height:1.22;font-weight:800}
 .res-q a{display:flex;align-items:center;min-height:44px;text-decoration:none;color:var(--text)}
 .res-q a:hover{text-decoration:underline}
 .res-by{display:flex;align-items:center;flex-wrap:wrap;gap:8px;font-size:13px;color:var(--text-2)}
-.stamp{max-width:100%;overflow-wrap:anywhere;display:inline-flex;align-items:center;gap:8px;margin:14px 0 12px;padding:6px 14px 6px 10px;border-radius:10px;background:linear-gradient(90deg,var(--gold-fill),#ffe490);color:#2a1d00;font-size:21px;font-weight:900;font-style:italic;text-transform:uppercase;letter-spacing:-.01em;transform:rotate(-2deg);box-shadow:0 8px 24px color-mix(in srgb,var(--gold-fill) 35%,transparent)}
+.stamp{max-width:100%;overflow-wrap:anywhere;display:inline-flex;align-items:center;gap:8px;margin:14px 0 12px;padding:6px 14px 6px 10px;border-radius:10px;background:linear-gradient(90deg,var(--win-fill),#ffe490);color:#2a1d00;font-size:21px;font-weight:900;font-style:italic;text-transform:uppercase;letter-spacing:-.01em;transform:rotate(-2deg);box-shadow:0 8px 24px color-mix(in srgb,var(--win-fill) 35%,transparent)}
 .stamp .i{width:22px;height:22px}
 .res-odds{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:8px}
 .res-tile{position:relative;display:flex;flex-direction:column;padding:12px 14px;border-radius:12px;background:var(--surface-2);box-shadow:inset 0 0 0 1px var(--line)}
-.res-win{background:linear-gradient(150deg,color-mix(in srgb,var(--gold-fill) 24%,transparent),color-mix(in srgb,var(--gold-fill) 5%,transparent));box-shadow:inset 0 0 0 1.5px var(--gold-fill),0 0 26px color-mix(in srgb,var(--gold-fill) 22%,transparent)}
-.res-ribbon{display:inline-flex;align-items:center;gap:4px;margin-bottom:4px;font-size:10px;font-weight:900;letter-spacing:.12em;text-transform:uppercase;color:var(--gold)}
+.res-win{background:linear-gradient(150deg,color-mix(in srgb,var(--win-fill) 24%,transparent),color-mix(in srgb,var(--win-fill) 5%,transparent));box-shadow:inset 0 0 0 1.5px var(--win-fill),0 0 26px color-mix(in srgb,var(--win-fill) 22%,transparent)}
+.res-ribbon{display:inline-flex;align-items:center;gap:4px;margin-bottom:4px;font-size:10px;font-weight:900;letter-spacing:.12em;text-transform:uppercase;color:var(--win)}
 .res-ribbon .i{width:13px;height:13px}
 .res-side{font-size:13px;font-weight:900;letter-spacing:.12em;color:var(--text-2)}
 .res-win.res-yes .res-side{color:var(--yes)} .res-win.res-no .res-side{color:var(--no)}
@@ -642,17 +644,17 @@ button{font:inherit}
 .rc-label{min-width:0;overflow-wrap:anywhere;font-weight:800;font-size:14px}
 .rc-px{margin-left:auto;font-family:var(--mono);font-weight:800;font-size:15px}
 .rc-row:not(.rc-win) .rc-px{text-decoration:line-through}
-.rc-win{opacity:1;min-height:50px;background:linear-gradient(150deg,color-mix(in srgb,var(--gold-fill) 24%,transparent),color-mix(in srgb,var(--gold-fill) 5%,transparent));box-shadow:inset 0 0 0 1.5px var(--gold-fill),0 0 24px color-mix(in srgb,var(--gold-fill) 22%,transparent)}
+.rc-win{opacity:1;min-height:50px;background:linear-gradient(150deg,color-mix(in srgb,var(--win-fill) 24%,transparent),color-mix(in srgb,var(--win-fill) 5%,transparent));box-shadow:inset 0 0 0 1.5px var(--win-fill),0 0 24px color-mix(in srgb,var(--win-fill) 22%,transparent)}
 .rc-win .rc-label{font-size:16px}
 .rc-win .rc-px{font-size:22px}
-.rc-crown{display:inline-flex;color:var(--gold)} .rc-crown .i{width:20px;height:20px}
-.rc-tag{padding:3px 7px;border-radius:6px;font-size:10px;font-weight:900;letter-spacing:.12em;text-transform:uppercase;background:var(--gold-fill);color:#2a1d00}
+.rc-crown{display:inline-flex;color:var(--win)} .rc-crown .i{width:20px;height:20px}
+.rc-tag{padding:3px 7px;border-radius:6px;font-size:10px;font-weight:900;letter-spacing:.12em;text-transform:uppercase;background:var(--win-fill);color:#2a1d00}
 .rc-note{font-size:11.5px;color:var(--text-3)}
 .void-box{margin-top:14px;padding:16px;border-radius:12px;text-align:center;background:repeating-linear-gradient(135deg,var(--surface-2) 0 12px,var(--surface-3) 12px 24px)}
 .void-stamp{display:inline-block;padding:3px 14px;border:2.5px solid var(--locked);border-radius:8px;color:var(--locked);font-size:22px;font-weight:900;font-style:italic;text-transform:uppercase;letter-spacing:.08em;transform:rotate(-3deg);background:var(--surface)}
 .void-box p{margin-top:8px;font-size:13.5px;font-weight:700;color:var(--text-2)}
 .res-paid{display:flex;align-items:center;gap:7px;margin-top:12px;font-size:13px;color:var(--text-2)}
-.res-paid b{font-family:var(--mono);color:var(--gold)}
+.res-paid b{font-family:var(--mono);color:var(--win)}
 .res-paid .i{width:18px;height:18px}
 .you-res{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;padding:10px 14px;border-radius:12px;font-weight:800;font-size:13.5px}
 .you-res span{display:flex;align-items:center;gap:7px}
@@ -662,14 +664,14 @@ button{font:inherit}
 .you-loss{background:var(--no-tint);color:var(--no)}
 .you-void{background:var(--locked-tint);color:var(--text-2)}
 .confetti{position:absolute;inset:0;pointer-events:none;opacity:.85;
-  background-image:radial-gradient(circle,var(--gold-fill) 2.2px,transparent 2.8px),radial-gradient(circle,var(--yes-fill) 1.8px,transparent 2.3px),radial-gradient(circle,var(--hype-2) 1.8px,transparent 2.3px),radial-gradient(circle,#5b8cff 1.6px,transparent 2.1px);
+  background-image:radial-gradient(circle,var(--win-fill) 2.2px,transparent 2.8px),radial-gradient(circle,var(--yes-fill) 1.8px,transparent 2.3px),radial-gradient(circle,var(--hype-2) 1.8px,transparent 2.3px),radial-gradient(circle,#5b8cff 1.6px,transparent 2.1px);
   background-size:92px 74px,70px 96px,112px 82px,64px 112px;background-position:10px 8px,40px 30px,70px 12px,25px 60px;
   -webkit-mask-image:linear-gradient(180deg,#000,transparent 60%);mask-image:linear-gradient(180deg,#000,transparent 60%);animation:fall 7s linear infinite}
 @keyframes fall{to{background-position:10px 82px,40px 126px,70px 94px,25px 172px}}
 
 .p-results .kicker{display:inline-flex;align-items:center;gap:6px;margin-bottom:8px;font-size:11.5px;font-weight:900;letter-spacing:.16em;text-transform:uppercase;color:var(--hype)}
 .p-results .kicker .i{width:15px;height:15px}
-.p-results .pill-final{background:var(--gold-fill);color:#2a1d00}
+.p-results .pill-final{background:var(--win-fill);color:#2a1d00}
 .p-results .pill-upset{background:linear-gradient(90deg,var(--hype),var(--hype-2));color:#fff;box-shadow:0 0 16px color-mix(in srgb,var(--hype-2) 40%,transparent)}
 .p-results .pill-fav{background:var(--surface-3);color:var(--text-2)}
 .p-results .pill-void{background:var(--locked-tint);color:var(--locked);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--locked) 40%,transparent)}
