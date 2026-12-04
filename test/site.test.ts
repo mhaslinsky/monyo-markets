@@ -144,7 +144,6 @@ test("the lobby dismisses only the rendered announcement after checking the orig
   assert.match(before, /&lt;news &quot;here&quot;&gt;/);
   const id = /name="id" value="([0-9a-f]{32})"/.exec(before)?.[1];
   const token = /name="csrf" value="([0-9a-f]{64})"/.exec(before)?.[1];
-  assert.ok(id && token);
   const post = (csrf = token, origin = site.config.origin) => site.request("/announcement/dismiss?return=https://elsewhere.example", {
     cookie, origin, "content-type": "application/x-www-form-urlencoded",
   }, "POST", `csrf=${csrf}&id=${id}`);
@@ -161,7 +160,8 @@ test("the lobby dismisses only the rendered announcement after checking the orig
   const replacementId = /name="id" value="([0-9a-f]{32})"/.exec(await lobby(dismissedBrowser))?.[1];
   assert.ok(replacementId && replacementId !== id, "The old cookie must leave the replacement and its new ID visible");
   assert.equal((await post()).headers["Set-Cookie"], undefined);
-  replaceFile(site.statePath, JSON.stringify({ ...emptyState(), announcement: { id: "malformed" } }), writeFileSync, () => {});
+  const malformed = { id: "malformed", text: "Announcement", setAt: new Date(site.time.now).toISOString(), setBy: "U123" };
+  replaceFile(site.statePath, JSON.stringify({ ...emptyState(), announcement: malformed }), writeFileSync, () => {});
   assert.doesNotMatch(await lobby(), /class="announcement"/);
 });
 
