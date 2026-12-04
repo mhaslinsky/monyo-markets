@@ -11,7 +11,7 @@ test("directory publishes only a complete read, stamps its start and preserves t
   context.after(() => rmSync(dataDir, { recursive: true, force: true }));
   const start = Date.parse("2026-12-01T12:00:00Z");
   let now = start;
-  let fail = false;
+  let repeatCursor = false;
   let firstPages = 0;
   const secondPage = Promise.withResolvers<{ ok: boolean; members: string[] }>();
   const paginating = Promise.withResolvers<void>();
@@ -24,7 +24,10 @@ test("directory publishes only a complete read, stamps its start and preserves t
           firstPages++;
           return { ok: true, members: ["U123"], response_metadata: { next_cursor: "more" } };
         }
-        if (fail) return { ok: true, members: ["U456"], response_metadata: { next_cursor: 0 as unknown as string } };
+        if (repeatCursor) {
+          repeatCursor = false;
+          return { ok: true, members: ["U456"], response_metadata: { next_cursor: cursor } };
+        }
         paginating.resolve();
         return secondPage.promise;
       },
@@ -47,7 +50,7 @@ test("directory publishes only a complete read, stamps its start and preserves t
   assert.deepEqual(JSON.parse(published), {
     version: 1, updatedAt: new Date(start).toISOString(), channel: "C123", memberIds: ["U123", "U456"],
   });
-  fail = true;
+  repeatCursor = true;
   await tick();
   assert.equal(readFileSync(path, "utf8"), published);
 });

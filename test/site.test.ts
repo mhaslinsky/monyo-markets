@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { createHmac } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,6 +7,7 @@ import test from "node:test";
 import type { TestContext } from "node:test";
 import { createSiteHandler, siteConfig } from "../src/site.ts";
 import { SESSION_COOKIE, STATE_COOKIE } from "../src/site-auth.ts";
+import { signedCookies } from "../src/site-cookies.ts";
 import { html, page } from "../src/site-html.ts";
 import { emptyState } from "../src/state.ts";
 import { replaceFile } from "../src/storage.ts";
@@ -129,11 +129,11 @@ for (const failure of ["tampered", "expired", "future-dated"]) {
 test("state and session cookie signatures cannot be replayed across purposes", async (context) => {
   const site = fixture(context);
   const { state, nonce, path } = await site.start();
-  const overlappingPayload = Buffer.from(JSON.stringify({ issuedAt: site.time.now, state, nonce, userId: "U123" })).toString("base64url");
-  const valueFor = (purpose: string) => `${overlappingPayload}.${createHmac("sha256", site.config.secret)
-    .update(`${purpose}:${overlappingPayload}`).digest("base64url")}`;
-  const stateAsSession = await site.request("/", { cookie: `${SESSION_COOKIE}=${valueFor(STATE_COOKIE)}` });
-  const sessionAsState = await site.request(path, { cookie: `${STATE_COOKIE}=${valueFor(SESSION_COOKIE)}` });
+  const signer = signedCookies(site.config.secret, () => site.time.now);
+  const payload = { state, nonce, userId: "U123" };
+  const replay = (from: string, to: string) => signer.sign(from, payload, 600).split(";")[0].replace(from, to);
+  const stateAsSession = await site.request("/", { cookie: replay(STATE_COOKIE, SESSION_COOKIE) });
+  const sessionAsState = await site.request(path, { cookie: replay(SESSION_COOKIE, STATE_COOKIE) });
   assert.deepEqual([stateAsSession.status, sessionAsState.status], [401, 400]);
 });
 
@@ -156,6 +156,9 @@ test("invalid callback inputs stay local, log only the path and return protected
     const queries = [valid, ...["", "%20", "x".repeat(2049)].map((value) => `${valid}&${field}=${value}`)];
     for (const query of queries) assert.equal((await request(`/auth/callback?${query}`, { cookie })).status, 400);
   }
+  for (const extra of ["&code=", "&state=wrong", "&error=denied&error=denied"]) {
+    assert.equal((await request(path + extra, { cookie })).status, 400);
+  }
   const error = await request(path + "&error=access_denied", { cookie });
   assert.match(error.body, /<a href="\/auth\/start">Try again<\/a>/);
   assert.equal(exchanges.length, 0);
@@ -167,7 +170,7 @@ test("invalid callback inputs stay local, log only the path and return protected
   })) assert.equal(error.headers[name], value);
 });
 
-test("auth caps concurrent exchanges, reuses an aborted slot and limits each IP", async (context) => {
+test("with a fake Slack fetch, auth caps concurrent exchanges, frees an aborted slot and limits each IP", async (context) => {
   const deadlines: AbortController[] = [];
   context.after(() => deadlines.forEach((deadline) => deadline.abort()));
   context.mock.method(AbortSignal, "timeout", (duration: number) => {
@@ -199,6 +202,20 @@ test("auth caps concurrent exchanges, reuses an aborted slot and limits each IP"
   for (let count = 0; count < 30; count++) assert.equal((await fromOffice()).status, 302);
   assert.equal((await fromOffice()).status, 429);
   assert.equal((await request("/auth/start", { "cf-connecting-ip": "192.0.2.2" })).status, 302);
+});
+
+test("auth shares IPv6 /64 buckets and evicts the oldest bucket when full", async (context) => {
+  const { request } = fixture(context);
+  const auth = (address: string, path = "/auth/start") => request(path, { "cf-connecting-ip": address });
+  const oldest = "2001:db8:abcd::1";
+  for (let count = 0; count < 30; count++) assert.equal((await auth(oldest)).status, 302);
+  assert.equal((await auth("2001:0DB8:ABCD:0000:ffff::2")).status, 429);
+  assert.equal((await auth(oldest, "/auth/unknown")).status, 401);
+  for (let index = 0; index < 4095; index++) {
+    assert.equal((await auth(`10.20.${Math.floor(index / 256)}.${index % 256}`)).status, 302);
+  }
+  assert.equal((await auth("192.0.2.1")).status, 302);
+  assert.equal((await auth(oldest)).status, 302);
 });
 
 test("user text is escaped when nested in a page", () => {
