@@ -125,6 +125,33 @@ test("create opens a modal with the market fields", async (context) => {
   assert.equal((views[0].blocks.find((block) => block.block_id === "close") as types.InputBlock).label.text, "Betting closes");
 });
 
+test("Slack admins can set and clear an announcement with one audit entry per change", async (context) => {
+  const { command, engine, options, replies } = fixture(context);
+  const read = () => parseState(readFileSync(join(options.dataDir, "state.json")));
+  const initial = read();
+  await command("announcement set Hello", "UENV");
+  assert.match(replies.at(-1)?.text ?? "", /Only an admin/);
+  assert.throws(() => engine.act("UENV", { kind: "setAnnouncement", text: "Hello" }), /Only an admin/);
+  assert.deepEqual(read(), initial);
+  const text = "🧊".repeat(200);
+  await command(`announcement set   ${text}   `, "UADMIN");
+  const saved = read();
+  assert.match(saved.announcement?.id ?? "", /^[0-9a-f]{32}$/);
+  assert.deepEqual(saved.announcement, { id: saved.announcement?.id, text, setAt: new Date(now).toISOString(), setBy: "UADMIN" });
+  for (const invalid of ["", text, `${text}!`]) {
+    await command(`announcement set ${invalid}`, "UADMIN");
+    assert.match(replies.at(-1)?.text ?? "", /Usage|200 characters|unchanged/);
+    assert.deepEqual(read(), saved);
+  }
+  await command("announcement clear", "UENV");
+  assert.deepEqual(read(), saved);
+  await command("announcement clear", "UADMIN");
+  const cleared = read();
+  assert.equal(cleared.announcement, undefined);
+  assert.deepEqual(cleared.auditLog?.map(({ action }) => action), ["setAnnouncement", "setAnnouncement"]);
+  assert.deepEqual(cleared.interactions, initial.interactions);
+});
+
 test("choice markets show prices and allow members to trade and the creator to pick a winner", async (context) => {
   const { handlers, submission, posts, press, views, errors, confirmValue, engine, command, replies } = fixture(context);
   await handlers.submitCreate(submission("UCREATOR", location.channel, {

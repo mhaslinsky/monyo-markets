@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { IncomingHttpHeaders } from "node:http";
+import type { IncomingHttpHeaders, IncomingMessage } from "node:http";
+import { Readable } from "node:stream";
 import test from "node:test";
 import type { TestContext } from "node:test";
 import { createContext, runInContext } from "node:vm";
@@ -53,8 +54,9 @@ function fixture(context: TestContext, fetchToken?: typeof fetch) {
       return Response.json({ ok: true, id_token: `header.${payload}.signature`, access_token: "ignored" });
     },
   });
-  const request = (url: string, headers: IncomingHttpHeaders = {}, method = "GET") =>
-    handle({ url, method, headers: { host: config.host.toUpperCase(), ...headers } });
+  const request = (url: string, headers: IncomingHttpHeaders = {}, method = "GET", form?: string) =>
+    handle({ url, method, headers: { host: config.host.toUpperCase(), ...headers }, body: form === undefined
+      ? undefined : Object.assign(Readable.from([Buffer.from(form)]), { headers }) as IncomingMessage });
   async function start() {
     const result = await request("/auth/start");
     const authorize = new URL(String(result.headers.Location));
@@ -110,7 +112,7 @@ test("a channel member can open a market and receives 404 for an unknown ID", as
     const response = await site.request(path, headers);
     assert.equal(response.status, 200);
     assert.match(response.body, /data-theme="christmas"/);
-    assert.equal(response.body.includes("Have a merry Christmas!"), path === "/");
+    assert.doesNotMatch(response.body, /Have a merry Christmas!|class="announcement"/);
   }
   const missingIds = ["aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee", "toString", "__proto__", malformed];
   const missing = await Promise.all(missingIds.map((key) => site.request("/markets/" + key, headers)));
@@ -129,6 +131,38 @@ test("a channel member can open a market and receives 404 for an unknown ID", as
   assert.equal(after.status, 200);
   assert.match(after.body, /data-theme="winter"/);
   assert.doesNotMatch(after.body, /christmas/i);
+});
+
+test("the lobby dismisses only the rendered announcement after checking the origin and CSRF token", async (context) => {
+  const site = fixture(context);
+  const engine = openEngine({ dataDir: site.config.dataDir, now: () => site.time.now, adminIds: ["U123"] });
+  context.after(() => engine[Symbol.dispose]());
+  const cookie = await site.signIn();
+  const lobby = (cookies = cookie) => site.request("/", { cookie: cookies }).then(({ body }) => body);
+  engine.act("U123", { kind: "setAnnouncement", text: '<news "here">' });
+  const before = await lobby();
+  assert.match(before, /&lt;news &quot;here&quot;&gt;/);
+  const id = /name="id" value="([0-9a-f]{32})"/.exec(before)?.[1];
+  const token = /name="csrf" value="([0-9a-f]{64})"/.exec(before)?.[1];
+  const post = (csrf = token, origin = site.config.origin) => site.request("/announcement/dismiss?return=https://elsewhere.example", {
+    cookie, origin, "content-type": "application/x-www-form-urlencoded",
+  }, "POST", `csrf=${csrf}&id=${id}`);
+  const refused = [await post("bad"), await post(token, "https://elsewhere.example")];
+  assert.deepEqual(refused.map(({ status, headers }) => [status, headers["Set-Cookie"]]), [[403, undefined], [403, undefined]]);
+  const dismissed = await post();
+  assert.deepEqual([dismissed.status, dismissed.headers.Location], [303, `${site.config.origin}/`]);
+  assert.equal(dismissed.headers["Set-Cookie"], `__Host-monyo-announcement=${id}; Max-Age=2592000; Path=/; Secure; HttpOnly; SameSite=Lax`);
+  const dismissedBrowser = `${cookie}; ${String(dismissed.headers["Set-Cookie"]).split(";")[0]}`;
+  assert.doesNotMatch(await lobby(dismissedBrowser), /class="announcement"/);
+  engine.act("U123", { kind: "setAnnouncement", text: "Replacement announcement" });
+  const replacement = await lobby(dismissedBrowser);
+  const replacementId = /name="id" value="([0-9a-f]{32})"/.exec(replacement)?.[1];
+  assert.ok(replacementId && replacementId !== id, "The old cookie must leave the replacement and its new ID visible");
+  assert.match(replacement, /<span>Replacement announcement<\/span>/, "The replacement text must be rendered");
+  assert.equal((await post()).headers["Set-Cookie"], undefined);
+  const malformed = { id: "malformed", text: "Announcement", setAt: new Date(site.time.now).toISOString(), setBy: "U123" };
+  replaceFile(site.statePath, JSON.stringify({ ...emptyState(), announcement: malformed }), writeFileSync, () => {});
+  assert.doesNotMatch(await lobby(), /class="announcement"/);
 });
 
 for (const failure of ["tampered state", "expired state", "wrong state", "nonce", "expiry", "team"]) {

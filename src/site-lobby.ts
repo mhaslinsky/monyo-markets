@@ -385,10 +385,13 @@ export function siteHeader(viewer: string, balance: number, profiles: Profiles, 
     </header>`;
 }
 
+export const DISMISS_ANNOUNCEMENT_PATH = "/announcement/dismiss";
+
 export function renderLobby(
   state: State, viewer: string, profiles: Profiles, now: number, workspaceUrl: string,
   logError: MarketErrorLogger = (id, error) => console.error("Lobby market render failed", id, error),
   theme?: SiteTheme,
+  announcementForm?: { csrf: string; dismissedId?: string },
 ): string {
   const holdings = new Map(positions(state, viewer, now).map((holding) => [holding.marketId, holding]));
   const candidates = lobbyMarkets(state, now);
@@ -413,11 +416,18 @@ export function renderLobby(
     : heroFailed ? "Featured market couldn't be shown." : "";
   const locked = entries.length - open.length;
   const counts = { all: entries.length, live: open.length, soon: open.filter((entry) => entry.status === "soon").length, locked };
+  const { announcement } = state;
   return document("Markets · Monyo Markets", html`
     ${siteHeader(viewer, getEntry(state.players, viewer)?.balance ?? 1000, profiles, entries, "markets")}
     <main class="wrap main">
-      ${theme ? html`<div class="theme-banner">${theme.banner}</div>
-      ` : empty}<section class="lobby-hero ${featured ? "has-feature" : ""}">
+      ${announcement && announcementForm && announcement.id !== announcementForm.dismissedId ? html`
+        <form class="announcement" method="post" action="${DISMISS_ANNOUNCEMENT_PATH}">
+          <span>${announcement.text}</span>
+          <input type="hidden" name="csrf" value="${announcementForm.csrf}">
+          <input type="hidden" name="id" value="${announcement.id}">
+          <button type="submit">Dismiss</button>
+        </form>` : empty}
+      <section class="lobby-hero ${featured ? "has-feature" : ""}">
         ${featured ?? empty}${promos}
       </section>
       <section class="lobby" aria-labelledby="lobby-heading">

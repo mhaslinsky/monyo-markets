@@ -95,14 +95,16 @@ export type Results = {
   markets: MarketView[];
   leaderboard: LeaderboardRow[];
   setTheme: null;
+  setAnnouncement: null;
 };
 
 type InteractionAction = Exclude<keyof Results, "setArt" | "setTheme" | "adjustBalance" | "setAdmin"
-  | "editMarket" | "reopenMarket" | "undoBankruptcy" | "resetPlayer">;
+  | "editMarket" | "reopenMarket" | "undoBankruptcy" | "resetPlayer" | "setAnnouncement">;
 
 type UnrecognizedAuditEntry = Pick<AuditEntry, "adminId" | "subject" | "at" | "source" | "requestId" | "reason">
   & { action: string };
 type AuditLogEntry = AuditEntry | UnrecognizedAuditEntry;
+type Announcement = { id: string; text: string; setAt: string; setBy: string };
 
 export type State = {
   schemaVersion: typeof schemaVersion;
@@ -115,6 +117,7 @@ export type State = {
   interactions: Record<string, { action: string; actorId?: unknown; result?: unknown }>;
   trades: TradeRecord[];
   themeOverride?: string;
+  announcement?: Announcement;
 };
 
 export function emptyState(): State {
@@ -150,6 +153,21 @@ function isText(value: unknown): value is string {
   return typeof value === "string" && value.trim() !== "";
 }
 
+export const ANNOUNCEMENT_TEXT_LIMIT = 200;
+
+export function isAnnouncementText(value: unknown): value is string {
+  return isText(value) && value === value.trim() && Array.from(value).length <= ANNOUNCEMENT_TEXT_LIMIT;
+}
+
+export function isAnnouncementId(value: unknown): value is string {
+  return typeof value === "string" && /^[0-9a-f]{32}$/.test(value);
+}
+
+function isAnnouncement(value: unknown): value is Announcement {
+  return isRecord(value) && isAnnouncementId(value.id) && isAnnouncementText(value.text)
+    && isUtcDate(value.setAt) && isAdminId(value.setBy);
+}
+
 function isUtcDate(value: unknown): boolean {
   if (typeof value !== "string") return false;
   const timestamp = Date.parse(value);
@@ -162,7 +180,7 @@ function isAuditValue(value: unknown): boolean {
 }
 
 const adminAuditKinds = new Set<string>(ADMIN_ACTIONS);
-const slackAuditKinds = new Set(["resolve", "void", "exclude"]);
+const slackAuditKinds = new Set(["resolve", "void", "exclude", "setAnnouncement"]);
 const reservedAuditKinds = new Set([...adminAuditKinds, ...slackAuditKinds].map((kind) => kind.toLowerCase()));
 
 export function isKnownAuditEntry(entry: AuditLogEntry): entry is AuditEntry {
@@ -341,7 +359,7 @@ const resultValidators = {
 } satisfies Record<InteractionAction, Validator>;
 
 const reservedInteractionActions = new Set(
-  [...Object.keys(resultValidators), ...ADMIN_ACTIONS, "setArt", "setTheme"].map((action) => action.toLowerCase()),
+  [...Object.keys(resultValidators), ...ADMIN_ACTIONS, "setArt", "setTheme", "setAnnouncement"].map((action) => action.toLowerCase()),
 );
 
 export function isKnownInteractionAction(action: string): action is InteractionAction {
@@ -383,7 +401,7 @@ const stateValidators = {
   players: isPlayer,
   markets: isMarket,
   quotes: isPendingQuote,
-} satisfies Record<Exclude<keyof State, "schemaVersion" | "trades" | "revision" | "auditLog" | "admins" | "themeOverride" | "interactions">, (value: unknown, players: unknown) => boolean>;
+} satisfies Record<Exclude<keyof State, "schemaVersion" | "trades" | "revision" | "auditLog" | "admins" | "themeOverride" | "announcement" | "interactions">, (value: unknown, players: unknown) => boolean>;
 
 export function parseState(bytes: Buffer): State {
   const state: unknown = JSON.parse(bytes.toString("utf8"));
@@ -413,6 +431,10 @@ export function parseState(bytes: Buffer): State {
   if (Object.hasOwn(state, "themeOverride") && !isThemeOverride(state.themeOverride)) {
     console.warn("Ignoring invalid state field: themeOverride");
     delete state.themeOverride;
+  }
+  if (Object.hasOwn(state, "announcement") && !isAnnouncement(state.announcement)) {
+    console.warn("Ignoring invalid state field: announcement");
+    delete state.announcement;
   }
   return state as State;
 }
