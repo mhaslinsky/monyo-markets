@@ -8,9 +8,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { createSiteHandler, siteConfig } from "../src/site.ts";
-import { siteCookies } from "../src/site-auth.ts";
-import { actionCsrf, balanceClient, redirectAfterActionWrite } from "../src/site-actions.ts";
-import { snapshotReader } from "../src/site-snapshots.ts";
+import { siteCookies } from "@monyo-markets/site-server";
+import { actionCsrf, balanceClient, redirectAfterActionWrite } from "@monyo-markets/site-server";
+import { snapshotReader } from "@monyo-markets/site-server";
 import { emptyState } from "@monyo-markets/contract";
 
 test("the unlinked probe signs the verified member and rejects invalid forms", async (context) => {

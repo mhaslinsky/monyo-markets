@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { siteCookies } from "../src/site-auth.ts";
+import { siteCookies } from "@monyo-markets/site-server";
 import { createSiteHandler, siteConfig } from "../src/site.ts";
 import { renderProfile } from "../src/site-profiles-page.ts";
 import { emptyState, parseState } from "@monyo-markets/contract";

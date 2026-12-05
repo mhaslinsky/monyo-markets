@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { remainingParts, renderLobby } from "../src/site-lobby.ts";
-import { parseDirectory } from "../src/site-snapshots.ts";
+import { parseDirectory } from "@monyo-markets/site-server";
 import { emptyState } from "@monyo-markets/contract";
 import type { Market } from "@monyo-markets/contract";
 

@@ -6,6 +6,10 @@
 !packages/contract/package.json
 !packages/contract/src/
 !packages/contract/src/*.ts
+!packages/site-server/
+!packages/site-server/package.json
+!packages/site-server/src/
+!packages/site-server/src/*.ts
 !apps/
 !apps/bot/
 !apps/bot/package.json
