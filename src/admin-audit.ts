@@ -1,31 +1,8 @@
 import { isDeepStrictEqual } from "node:util";
-import type { Market, State } from "./state.ts";
+import { AUDIT_LOG_LIMIT } from "@monyo-markets/contract";
+import type { AuditChange, AuditEntry, AuditValue, Market, State } from "@monyo-markets/contract";
 
-export const AUDIT_LOG_LIMIT = 1_000;
-export const AUDIT_REASON_LIMIT = 500;
-type AuditValue = string | number | boolean | null | string[];
 type AuditFields = { [field: string]: AuditValue | AuditFields };
-type AuditChange = { field: string[]; before: AuditValue; after: AuditValue };
-
-export const ADMIN_ACTIONS = [
-  "adjustBalance", "setAdmin", "close", "editMarket", "reopenMarket", "undoBankruptcy", "resetPlayer",
-] as const;
-type AdminActionKind = typeof ADMIN_ACTIONS[number];
-
-export type AuditSource = "slack" | "site";
-export type AuditEntry = {
-  adminId: string;
-  action: AdminActionKind | "resolve" | "void" | "exclude" | "setAnnouncement";
-  bankruptPlayers?: string[];
-  settlementTimeNotRecorded?: true;
-  subject: string;
-  changes: AuditChange[];
-  payout?: { playersPaid: number; totalCreditsPaid: string };
-  reason?: string;
-  source: AuditSource;
-  requestId?: string;
-  at: string;
-};
 
 function nested(value: AuditValue | AuditFields): value is AuditFields {
   return value !== null && typeof value === "object" && !Array.isArray(value);

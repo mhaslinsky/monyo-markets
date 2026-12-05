@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { renderMarketPage } from "../src/site-market-page.ts";
-import { emptyState } from "../src/state.ts";
-import type { Market } from "../src/state.ts";
+import { emptyState } from "@monyo-markets/contract";
+import type { Market } from "@monyo-markets/contract";
 
 const id = "6e258f57-8cb0-46ef-a16d-fdd45a55ed2d";
 const now = Date.parse("2026-12-03T18:00:00Z");

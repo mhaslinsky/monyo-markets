@@ -1,6 +1,6 @@
 import { html } from "./site-html.ts";
 import { append, oddsPercent, outcomes } from "./site-lobby.ts";
-import type { MarketView, TradeRecord } from "./state.ts";
+import type { MarketView, TradeRecord } from "@monyo-markets/contract";
 
 const plotWidth = 600;
 const plotHeight = 160;

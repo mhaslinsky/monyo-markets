@@ -1,0 +1,26 @@
+export const AUDIT_LOG_LIMIT = 1_000;
+export const AUDIT_REASON_LIMIT = 500;
+type AuditValue = string | number | boolean | null | string[];
+type AuditChange = { field: string[]; before: AuditValue; after: AuditValue };
+
+export const ADMIN_ACTIONS = [
+  "adjustBalance", "setAdmin", "close", "editMarket", "reopenMarket", "undoBankruptcy", "resetPlayer",
+] as const;
+type AdminActionKind = typeof ADMIN_ACTIONS[number];
+
+export type AuditSource = "slack" | "site";
+export type AuditEntry = {
+  adminId: string;
+  action: AdminActionKind | "resolve" | "void" | "exclude" | "setAnnouncement";
+  bankruptPlayers?: string[];
+  settlementTimeNotRecorded?: true;
+  subject: string;
+  changes: AuditChange[];
+  payout?: { playersPaid: number; totalCreditsPaid: string };
+  reason?: string;
+  source: AuditSource;
+  requestId?: string;
+  at: string;
+};
+
+export type { AuditChange, AuditValue };

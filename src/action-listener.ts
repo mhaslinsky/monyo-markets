@@ -2,7 +2,7 @@ import { createHmac, hkdfSync, timingSafeEqual } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import type { Player } from "./state.ts";
+import type { Player } from "@monyo-markets/contract";
 import { UnconfirmedSaveError } from "./storage.ts";
 
 const maxBody = 1024;

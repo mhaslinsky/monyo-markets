@@ -4,8 +4,10 @@ WORKDIR /app
 ENV NODE_ENV=production DATA_DIR=/data
 
 COPY package.json package-lock.json ./
+COPY packages/contract/package.json ./packages/contract/
 RUN npm ci --omit=dev && mkdir /data && chown node:node /data
 
+COPY packages/contract/src/ ./packages/contract/src/
 COPY src/ ./src/
 
 USER node

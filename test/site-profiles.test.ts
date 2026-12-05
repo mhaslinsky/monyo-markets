@@ -6,8 +6,8 @@ import test from "node:test";
 import { siteCookies } from "../src/site-auth.ts";
 import { createSiteHandler, siteConfig } from "../src/site.ts";
 import { renderProfile } from "../src/site-profiles-page.ts";
-import { emptyState, parseState } from "../src/state.ts";
-import type { Market } from "../src/state.ts";
+import { emptyState, parseState } from "@monyo-markets/contract";
+import type { Market } from "@monyo-markets/contract";
 
 const now = Date.parse("2026-12-03T18:00:00Z");
 const date = (days: number) => new Date(now + days * 86_400_000).toISOString();

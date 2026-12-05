@@ -4,8 +4,8 @@ import { LEADERBOARD_MOTION_STYLES } from "../src/site-leaderboard-motion-style.
 import { renderLeaderboard } from "../src/site-leaderboard.ts";
 import { STYLESHEET } from "../src/site-lobby-style.ts";
 import { parseProfiles } from "../src/site-profiles.ts";
-import { emptyState, parseState } from "../src/state.ts";
-import type { Market, State } from "../src/state.ts";
+import { emptyState, parseState } from "@monyo-markets/contract";
+import type { Market, State } from "@monyo-markets/contract";
 
 const now = Date.parse("2026-12-03T18:00:00Z");
 const player = (balance: number, bankruptcyCount = 0) =>

@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
-import { ADMIN_ACTIONS, AUDIT_LOG_LIMIT, AUDIT_REASON_LIMIT } from "./admin-audit.ts";
-import type { AuditEntry } from "./admin-audit.ts";
+import { ADMIN_ACTIONS, AUDIT_LOG_LIMIT, AUDIT_REASON_LIMIT } from "./audit.ts";
+import type { AuditEntry } from "./audit.ts";
 import { isMarketArt } from "./market-art.ts";
 import type { MarketArt } from "./market-art.ts";
 import { isThemeOverride } from "./themes.ts";

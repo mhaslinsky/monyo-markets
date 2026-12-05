@@ -1,7 +1,7 @@
 import { createHmac, hkdfSync, randomUUID, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import { setTimeout as delay } from "node:timers/promises";
-import type { State } from "./state.ts";
+import type { State } from "@monyo-markets/contract";
 
 const FORM_LIMIT = 2048;
 const FORM_TIMEOUT = 2000;

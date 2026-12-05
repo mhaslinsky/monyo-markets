@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { openEngine } from "../src/engine.ts";
-import { parseState } from "../src/state.ts";
+import { parseState } from "@monyo-markets/contract";
 import { UnconfirmedSaveError } from "../src/storage.ts";
 import { channelMembership } from "../src/membership.ts";
 

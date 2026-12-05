@@ -1,4 +1,4 @@
-import type { SiteTheme } from "./themes.ts";
+import type { SiteTheme } from "@monyo-markets/contract";
 import { renderCardArt } from "./site-card-art-render.ts";
 import { document, html } from "./site-html.ts";
 import { coin, icon } from "./site-lobby-icons.ts";
@@ -9,8 +9,8 @@ import {
 import type { LobbyMarket } from "./site-lobby.ts";
 import { oddsChart } from "./site-market-page-chart.ts";
 import type { SiteProfile } from "./site-profiles.ts";
-import { getEntry } from "./state.ts";
-import type { MarketView, PositionView, State } from "./state.ts";
+import { getEntry } from "@monyo-markets/contract";
+import type { MarketView, PositionView, State } from "@monyo-markets/contract";
 import { positions, view } from "./views.ts";
 
 type Profiles = ReadonlyMap<string, SiteProfile>;

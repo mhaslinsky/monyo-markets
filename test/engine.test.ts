@@ -10,9 +10,9 @@ import type { TestContext } from "node:test";
 import { openEngine } from "../src/engine.ts";
 import { buyFill, choiceBuyFill, choicePriceBasisPoints, choiceSellProceeds } from "../src/pricing.ts";
 import type { EngineOptions, JobDeclaration } from "../src/engine.ts";
-import { emptyState, isKnownAuditEntry, parseState } from "../src/state.ts";
+import { emptyState, isKnownAuditEntry, parseState } from "@monyo-markets/contract";
 import { UnconfirmedSaveError } from "../src/storage.ts";
-import type { State } from "../src/state.ts";
+import type { State } from "@monyo-markets/contract";
 
 const day = 86_400_000;
 const start = Date.parse("2026-04-06T00:00:00Z");

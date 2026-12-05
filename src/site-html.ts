@@ -1,4 +1,4 @@
-import type { SiteTheme } from "./themes.ts";
+import type { SiteTheme } from "@monyo-markets/contract";
 const safe = Symbol("html");
 type SafeHtml = { readonly [safe]: string };
 const escapes: Record<string, string> = {

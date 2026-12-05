@@ -1,4 +1,4 @@
-import { activeTheme } from "./themes.ts";
+import { activeTheme } from "@monyo-markets/contract";
 import { createServer } from "node:http";
 import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from "node:http";
 import { isIP } from "node:net";
@@ -17,7 +17,7 @@ import { SITE_SCRIPT } from "./site-script.ts";
 import { renderProfile } from "./site-profiles-page.ts";
 import { renderResults } from "./site-results.ts";
 import { parseDirectory, snapshotReader } from "./site-snapshots.ts";
-import { getEntry, isAnnouncementId, parseState } from "./state.ts";
+import { getEntry, isAnnouncementId, parseState } from "@monyo-markets/contract";
 
 const START_PATH = "/auth/start";
 const PROBE_PATH = "/probe/balance";

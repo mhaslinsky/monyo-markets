@@ -1,9 +1,9 @@
-import type { SiteTheme } from "./themes.ts";
+import type { SiteTheme } from "@monyo-markets/contract";
 import { document, html } from "./site-html.ts";
 import { avatar, siteHeader, siteMarketSummary, nav, sitePlayerName } from "./site-lobby.ts";
 import { coin, flame } from "./site-lobby-icons.ts";
 import type { SiteProfile } from "./site-profiles.ts";
-import type { LeaderboardRow, State } from "./state.ts";
+import type { LeaderboardRow, State } from "@monyo-markets/contract";
 import { leaderboard } from "./views.ts";
 
 type Profiles = ReadonlyMap<string, SiteProfile>;

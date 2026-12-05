@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { STYLESHEET } from "../src/site-lobby-style.ts";
-import { allowedThemeTokens } from "../src/themes.ts";
+import { allowedThemeTokens } from "@monyo-markets/contract";
 import { renderResults } from "../src/site-results.ts";
-import { emptyState } from "../src/state.ts";
-import type { Market } from "../src/state.ts";
+import { emptyState } from "@monyo-markets/contract";
+import type { Market } from "@monyo-markets/contract";
 
 const day = (date: number) => new Date(Date.UTC(2026, 10, date)).toISOString();
 const now = Date.parse(day(30));
