@@ -1,0 +1,33 @@
+import { siteActionConfig } from "./site-actions.ts";
+
+export const START_PATH = "/auth/start";
+export const CALLBACK_PATH = "/auth/callback";
+
+export function siteConfig(env: NodeJS.ProcessEnv) {
+  function required(name: string) {
+    const value = env[name]?.trim();
+    if (!value) throw new Error(`${name} is required`);
+    return value;
+  }
+  const origin = required("SITE_ORIGIN");
+  const url = new URL(origin);
+  if (url.protocol !== "https:" || url.origin !== origin) throw new Error("SITE_ORIGIN must be an HTTPS origin");
+  const slackWorkspaceUrl = required("SLACK_WORKSPACE_URL");
+  if (!/^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.slack\.com\/$/.test(slackWorkspaceUrl)) {
+    throw new Error("SLACK_WORKSPACE_URL must match https://<workspace>.slack.com/");
+  }
+  const secret = required("SESSION_SECRET");
+  if (Buffer.byteLength(secret) < 32) throw new Error("SESSION_SECRET must be at least 32 bytes");
+  const portValue = required("PORT");
+  const port = Number(portValue);
+  if (!/^\d+$/.test(portValue) || port < 1 || port > 65535) throw new Error("Invalid PORT");
+  return {
+    origin, host: url.host, secret, port, slackWorkspaceUrl, dataDir: required("DATA_DIR"),
+    action: siteActionConfig(env, secret),
+    marketChannel: required("MARKET_CHANNEL_ID"),
+    slack: {
+      clientId: required("SLACK_CLIENT_ID"), clientSecret: required("SLACK_CLIENT_SECRET"),
+      teamId: required("SLACK_TEAM_ID"), redirectUri: origin + CALLBACK_PATH,
+    },
+  };
+}
