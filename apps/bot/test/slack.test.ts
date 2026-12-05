@@ -52,8 +52,8 @@ function fixture(context: TestContext, members: webApi.WebClient["conversations"
     ...interaction(actorId), view: { private_metadata, state: { values } },
     ack: async (response?: ViewErrorsResponseAction) => { errors.push(response); },
   });
-  async function create(question = "Will it ship?") {
-    await handlers.submitCreate(submission("UCREATOR", location.channel, creationFields(question)));
+  async function create(question = "Will it ship?", closeAtSeconds?: number) {
+    await handlers.submitCreate(submission("UCREATOR", location.channel, creationFields(question, closeAtSeconds)));
     return engine.act("UCREATOR", { kind: "markets" })[0];
   }
   async function quote(actorId: string, marketId: string) {
@@ -243,6 +243,14 @@ test("a user-written channel mention is escaped in the market post", async (cont
   assert.match(posts[0].text ?? "", /Ship &amp; announce &lt;!channel&gt;\?/);
 });
 
+test("a past close time is refused on the close field", async (context) => {
+  const { create, errors } = fixture(context);
+  assert.equal(await create("Will it ship?", now / 1000 - 60), undefined);
+  assert.deepEqual(errors, [{
+    response_action: "errors", errors: { close: "Betting must close in the future." },
+  }]);
+});
+
 test("bankruptcy is announced in the market channel with the count", async (context) => {
   const { command, posts } = fixture(context);
   await command("bankrupt");
@@ -430,7 +438,7 @@ function startupEnv(dataDir: string) {
 
 const field = (value: Partial<ViewStateValue>) => ({ value: { type: "test", ...value } });
 const selection = (value: string) => field({ selected_option: { text: { type: "plain_text", text: value }, value } });
-const creationFields = (question: string) => ({
+const creationFields = (question: string, closeAtSeconds = now / 1000 + 3600) => ({
   question: field({ value: question }), criteria: field({ value: "Release published" }),
-  close: field({ selected_date_time: now / 1000 + 3600 }),
+  close: field({ selected_date_time: closeAtSeconds }),
 });
