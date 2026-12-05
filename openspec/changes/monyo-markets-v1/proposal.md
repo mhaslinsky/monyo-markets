@@ -8,7 +8,7 @@ Monyo wants a lighthearted way for coworkers to bet play credits on office event
 - A house market maker (Hanson's logarithmic market scoring rule) on binary YES/NO markets, so every bet fills at a quoted price even with few players.
 - Whole play credits: 1,000 to start, a configurable allowance per period, and a recorded bankruptcy reset. No transfers. Bot text: "Play credits. Can never be redeemed (maybe)."
 - Anyone creates a market; the creator closes and resolves it; admins void it. Creators may not bet on their own markets.
-- A light rule for markets about people's jobs: allowed only about the creator, plus public attribution, a Report button and admin void.
+- The job question was removed on 2026-12-05. Market posts name the creator, and the Report button and admin void are the moderation guards until the planned taste judge (PER-858).
 - One JSON state file on a Docker volume, single process.
 
 ## Capabilities

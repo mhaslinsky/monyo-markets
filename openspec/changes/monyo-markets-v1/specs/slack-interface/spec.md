@@ -39,6 +39,10 @@ All user-written text SHALL have `&`, `<` and `>` escaped before it is posted, a
 ### Requirement: Engine refusals are shown, not swallowed
 Every engine refusal SHALL reach the player as a short ephemeral message or a modal field error.
 
+#### Scenario: Past close time refused
+- **WHEN** a player submits the create modal with a close time in the past
+- **THEN** the modal shows "Betting must close in the future." on the close field and no market is created
+
 ### Requirement: Bankruptcy is announced
 A successful bankruptcy reset SHALL be announced in the market channel naming the player and their bankruptcy count.
 

@@ -52,7 +52,7 @@ Expected load: a few dozen players, a handful of open markets at a time, bursts 
 
 ## Risks / Trade-offs
 
-- [The people-market rule is self-reported; someone can mislabel a market] → public attribution, Report button, admin void; an AI taste judge is a possible later ticket.
+- The job question was removed on 2026-12-05. The Report button and admin void are the moderation guards until the planned taste judge (PER-858).
 - [A dev process using production tokens silently takes a share of Socket Mode events] → the README requires a separate Slack app for development.
 - [Total credits grow with the allowance and resets, so the leaderboard favours long-time players] → acceptable; prizes, if any, can be per season.
 - [Slack post updates can fail and leave stale buttons] → the engine rejects stale actions; the next commit re-renders.
