@@ -1,4 +1,4 @@
-import type { SiteTheme } from "./site-themes.ts";
+import type { SiteTheme } from "./themes.ts";
 import { renderCardArt } from "./site-card-art-render.ts";
 import { document, html } from "./site-html.ts";
 import { coin, flame, icon } from "./site-lobby-icons.ts";

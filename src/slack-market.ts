@@ -2,7 +2,7 @@ import type { AckFn, types, ViewErrorsResponseAction, ViewOutput, webApi } from 
 import type { Action, JobDeclaration, MarketView, openEngine } from "./engine.ts";
 import { assertCanEditExclusions } from "./engine.ts";
 import { channelMembership } from "./membership.ts";
-import { themeOptions } from "./site-themes.ts";
+import { themeOptions } from "./themes.ts";
 import { createModal, creditsLine, escapeSlack, excludeModal, marketList, marketPost, quoteMessage, resolveModal, tradeModal } from "./slack-views.ts";
 import type { BalanceView } from "./state.ts";
 

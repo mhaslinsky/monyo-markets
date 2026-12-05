@@ -1,4 +1,4 @@
-import type { SiteTheme } from "./site-themes.ts";
+import type { SiteTheme } from "./themes.ts";
 import { document, html } from "./site-html.ts";
 import { avatar, siteHeader, siteMarketSummary, nav, sitePlayerName } from "./site-lobby.ts";
 import { coin, flame } from "./site-lobby-icons.ts";

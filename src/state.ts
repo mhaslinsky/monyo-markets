@@ -3,9 +3,10 @@ import { ADMIN_ACTIONS, AUDIT_LOG_LIMIT, AUDIT_REASON_LIMIT } from "./admin-audi
 import type { AuditEntry } from "./admin-audit.ts";
 import { isMarketArt } from "./market-art.ts";
 import type { MarketArt } from "./market-art.ts";
-import { isThemeOverride } from "./site-themes.ts";
+import { isThemeOverride } from "./themes.ts";
 
 export const schemaVersion = 1;
+export const DEFAULT_BANKRUPTCY_THRESHOLD = 50;
 
 export type JobDeclaration = "not-about-a-job" | "about-my-own-job" | "about-someone-elses-job";
 export type MarketStatus = "open" | "closed" | "resolved" | "voided";
