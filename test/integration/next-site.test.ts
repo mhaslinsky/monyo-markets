@@ -2,10 +2,13 @@ import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { get } from "node:http";
+import type { IncomingMessage } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
+import { text } from "node:stream/consumers";
 import { test } from "node:test";
 import { parse } from "parse5";
 import type { DefaultTreeAdapterTypes } from "parse5";
@@ -66,7 +69,10 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   server.stdout.resume();
   assert.ok(ready, stderr);
 
-  const routes = [
+  const routes: {
+    path: string; status: number; type?: RegExp; expected?: string | RegExp;
+    location?: string | null; cache?: string; raw?: boolean; frameworkRedirect?: boolean; headers?: Record<string, string>;
+  }[] = [
     { path: "/", status: 200, type: /^text\/html/, expected: /<p>Loading markets…<\/p>[\s\S]*<p>Markets are coming soon\.<\/p><\/div><template data-rci/ },
     { path: "/missing-page", status: 404, type: /^text\/html/, expected: /<h1>Page not found<\/h1>/ },
     { path: "/healthz", status: 200, type: /^text\/plain/, expected: "ok" },
@@ -75,17 +81,40 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     { path: "/stream-error", status: 200, type: /^text\/html/, expected: /<p>Stream error fixture<\/p>[\s\S]*<template data-rxi/ },
     { path: "/server-error", status: 500 },
     { path: "/healthz/?probe=1", status: 308, location: "/healthz?probe=1" },
+    { path: "/healthz/?probe=1", status: 308, location: "/healthz?probe=1", raw: true, headers: { Host: "untrusted.example", "X-Forwarded-Proto": "https" } },
+    { path: "/healthz/?probe=one%20two&mark=~", status: 308, location: "/healthz?probe=one%20two&mark=~" },
+    { path: "//evil.com/", status: 308, location: "/evil.com/", frameworkRedirect: true },
+    { path: "/\\evil.com/", status: 308, location: "/evil.com/", frameworkRedirect: true },
+    { path: "/healthz///?probe=1", status: 308, location: "/healthz/?probe=1", frameworkRedirect: true },
+    { path: "/%2Fevil.com/", status: 400, location: null, raw: true },
+    { path: "/%5Cevil.com/", status: 400, location: null, raw: true },
+    { path: "/trailing-slash", status: 404, location: null, cache: "private, no-store", headers: { "x-monyo-trailing-slash-location": "/healthz" } },
+    { path: "/500", status: 500, type: /^text\/html/, expected: /<h1>Something went wrong<\/h1>/ },
+    { path: "/_global-error", status: 500, type: /^text\/html/, expected: /<h1>Something went wrong<\/h1>/ },
   ];
-  for (const { path, status, type, expected, location, headers: requestHeaders } of routes) {
-    const response: Response = await fetch(`http://${host}:${address.port}${path}`, {
-      headers: requestHeaders, redirect: requestHeaders ? "follow" : "manual", signal: context.signal,
-    });
+  for (const { path, status, type, expected, location, raw, frameworkRedirect, cache, headers: requestHeaders } of routes) {
+    let response: Response;
+    if (raw || frameworkRedirect) {
+      const request = get({ host, port: address.port, path, headers: requestHeaders, signal: context.signal });
+      const [incoming] = await once(request, "response") as [IncomingMessage];
+      response = new Response(await text(incoming), {
+        status: incoming.statusCode,
+        headers: Object.entries(incoming.headers).map(([key, value]): [string, string] => [key, String(value)]),
+      });
+      context.diagnostic(`${JSON.stringify(path)} ${response.status} Location=${JSON.stringify(response.headers.get("location"))}`);
+    } else {
+      response = await fetch(`http://${host}:${address.port}${path}`, {
+        headers: requestHeaders, redirect: requestHeaders?.RSC === "1" ? "follow" : "manual", signal: context.signal,
+      });
+    }
     const body = await response.text();
     assert.equal(response.status, status, path);
-    for (const [header, value] of Object.entries(headers)) assert.equal(response.headers.get(header), value, `${path}: ${header}`);
-    const cache = response.headers.get("cache-control");
-    assert.equal(cache, status === 404 ? "private, no-cache, no-store, max-age=0, must-revalidate" : "private, no-store", `${path}: Cache-Control`);
-    if (location) assert.equal(response.headers.get("location"), location, path);
+    if (!frameworkRedirect) {
+      for (const [header, value] of Object.entries(headers)) assert.equal(response.headers.get(header), value, `${path}: ${header}`);
+      const expectedCache = cache ?? (status === 404 ? "private, no-cache, no-store, max-age=0, must-revalidate" : "private, no-store");
+      assert.equal(response.headers.get("cache-control"), expectedCache, `${path}: Cache-Control`);
+    }
+    if (location !== undefined) assert.equal(response.headers.get("location"), location, path);
     const contentType = response.headers.get("content-type") ?? "";
     if (type) assert.match(contentType, type, path);
     if (contentType.startsWith("text/html")) checkHtml(path, parse(body));

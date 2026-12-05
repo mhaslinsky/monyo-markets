@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import type { NextConfig } from "next";
 import { privateCacheHeaders, securityHeaders } from "./response-headers.ts";
+import { trailingSlashRoute } from "./trailing-slash.ts";
 
 export default function config(): NextConfig {
   return {
@@ -14,9 +15,19 @@ export default function config(): NextConfig {
     compress: false,
     // Next drops configured headers on its own trailing-slash redirects.
     skipTrailingSlashRedirect: true,
+    // Preserve the incoming query's encoding in the relative Location.
+    skipProxyUrlNormalize: true,
     output: "standalone",
     outputFileTracingRoot: resolve(import.meta.dirname, "../.."),
     pageExtensions: process.env.MONYO_SITE_TEST_BUILD === "1" ? ["tsx", "ts", "fixture.tsx"] : ["tsx", "ts"],
+    async rewrites() {
+      // The proxy adapter requires absolute redirect URLs. Route handlers can send relative ones.
+      return {
+        beforeFiles: [{ source: "/:path+/", destination: trailingSlashRoute }],
+        afterFiles: [],
+        fallback: [],
+      };
+    },
     async headers() {
       return [
         { source: "/:path*", headers: Object.entries(securityHeaders).map(([key, value]) => ({ key, value })) },
