@@ -4,9 +4,9 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { openEngine } from "../src/engine.ts";
+import { openEngine } from "../src/engine/index.ts";
 import { parseState } from "@monyo-markets/contract";
-import { UnconfirmedSaveError } from "../src/storage.ts";
+import { UnconfirmedSaveError } from "../src/storage/index.ts";
 import { channelMembership } from "../src/membership.ts";
 
 test("balance leaves new and allowance-due players untouched", (context) => {

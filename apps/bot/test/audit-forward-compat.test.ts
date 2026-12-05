@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { openEngine } from "../src/engine.ts";
+import { openEngine } from "../src/engine/index.ts";
 import { emptyState, isKnownAuditEntry, parseState } from "@monyo-markets/contract";
 
 const entry = {

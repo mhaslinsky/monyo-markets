@@ -8,11 +8,11 @@ import {
 import type {
   AuditEntry, AuditSource, JobDeclaration, Market, MarketArt, MarketView, Player, Position, Quote, Results, State,
 } from "@monyo-markets/contract";
-import { appendAudit, auditMarketFields, summarizePayout } from "./admin-audit.ts";
+import { appendAudit, auditMarketFields, summarizePayout } from "../admin/index.ts";
 import { assertChoiceLimit, buyFill, choiceBuyFill, choiceSellProceeds, opposite, sellProceeds } from "@monyo-markets/contract";
 import type { Shares, Side } from "@monyo-markets/contract";
-import { openStateStore } from "./storage.ts";
-import type { StateWriter } from "./storage.ts";
+import { openStateStore } from "../storage/index.ts";
+import type { StateWriter } from "../storage/index.ts";
 import { choiceHoldings, isUnsettled, leaderboard, markets, positions, status, view } from "@monyo-markets/contract";
 
 export type { Side } from "@monyo-markets/contract";

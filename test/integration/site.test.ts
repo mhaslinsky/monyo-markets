@@ -7,13 +7,13 @@ import { Readable } from "node:stream";
 import test from "node:test";
 import type { TestContext } from "node:test";
 import { createContext, runInContext } from "node:vm";
-import { openEngine } from "../../apps/bot/src/engine.ts";
+import { openEngine } from "../../apps/bot/src/engine/index.ts";
 import { createSiteHandler, siteConfig } from "../../src/site.ts";
 import { SESSION_COOKIE, STATE_COOKIE } from "../../src/site-auth.ts";
 import { signedCookies } from "../../src/site-cookies.ts";
 import { html, page } from "../../src/site-html.ts";
 import { emptyState } from "@monyo-markets/contract";
-import { replaceFile } from "../../apps/bot/src/storage.ts";
+import { replaceFile } from "../../apps/bot/src/storage/index.ts";
 
 function tamper(cookie: string) {
   return cookie.replace(/\.([\w-])/, (_match, first) => first === "A" ? ".B" : ".A");
