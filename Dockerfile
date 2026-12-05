@@ -5,10 +5,12 @@ ENV NODE_ENV=production DATA_DIR=/data
 
 COPY package.json package-lock.json ./
 COPY packages/contract/package.json ./packages/contract/
+COPY packages/site-server/package.json ./packages/site-server/
 COPY apps/bot/package.json ./apps/bot/
 RUN npm ci --omit=dev && mkdir /data && chown node:node /data
 
 COPY packages/contract/src/ ./packages/contract/src/
+COPY packages/site-server/src/ ./packages/site-server/src/
 COPY apps/bot/src/ ./apps/bot/src/
 COPY src/ ./src/
 

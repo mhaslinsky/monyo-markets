@@ -1,0 +1,11 @@
+{
+  "name": "@monyo-markets/site-server",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@monyo-markets/contract": "*"
+  }
+}
