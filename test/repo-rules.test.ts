@@ -17,7 +17,7 @@ test("source imports respect repository boundaries", () => {
   assert.equal(result.status, 0, result.error?.message ?? result.stdout + result.stderr);
   const { modules, summary } = JSON.parse(result.stdout) as ICruiseResult;
   assert.ok(summary.totalCruised > 0, "dependency-cruiser scanned " + summary.totalCruised + " modules");
-  const missingRoots = ["apps/bot/src/", "packages/", "src/"].filter(path => !modules.some(module => module.source.startsWith(path)));
+  const missingRoots = ["apps/bot/src/", "packages/", "src/"].filter(path => !modules.some(({ source, followable }) => followable !== false && source.startsWith(path)));
   assert.deepEqual(missingRoots, [], "dependency-cruiser scanned no modules under " + missingRoots.join(", "));
   assert.equal(summary.error, 0, JSON.stringify(summary.violations, null, 2));
 });
