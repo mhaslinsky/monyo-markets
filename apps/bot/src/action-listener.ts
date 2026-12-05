@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Player } from "@monyo-markets/contract";
-import { UnconfirmedSaveError } from "./storage.ts";
+import { UnconfirmedSaveError } from "./storage/index.ts";
 
 const maxBody = 1024;
 const maxAge = 30_000;

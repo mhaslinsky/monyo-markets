@@ -4,8 +4,8 @@ import { App, webApi } from "@slack/bolt";
 import type { BlockButtonAction, ViewSubmitAction } from "@slack/bolt";
 import { actionConfig, startActionListener } from "./action-listener.ts";
 import { publishDirectory } from "./directory.ts";
-import { openEngine } from "./engine.ts";
-import type { EngineOptions } from "./engine.ts";
+import { openEngine } from "./engine/index.ts";
+import type { EngineOptions } from "./engine/index.ts";
 import { marketHandlers } from "./slack-market.ts";
 import { isAdminId } from "@monyo-markets/contract";
 

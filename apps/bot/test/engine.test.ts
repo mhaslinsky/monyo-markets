@@ -7,11 +7,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { TestContext } from "node:test";
-import { openEngine } from "../src/engine.ts";
+import { openEngine } from "../src/engine/index.ts";
 import { buyFill, choiceBuyFill, choicePriceBasisPoints, choiceSellProceeds } from "@monyo-markets/contract";
-import type { EngineOptions, JobDeclaration } from "../src/engine.ts";
+import type { EngineOptions, JobDeclaration } from "../src/engine/index.ts";
 import { emptyState, isKnownAuditEntry, parseState } from "@monyo-markets/contract";
-import { UnconfirmedSaveError } from "../src/storage.ts";
+import { UnconfirmedSaveError } from "../src/storage/index.ts";
 import type { State } from "@monyo-markets/contract";
 
 const day = 86_400_000;
@@ -780,7 +780,7 @@ test("post-rename sync failure blocks actions until restart reloads the fill", (
 
 test("second process is refused and a crashed owner releases the lock", { timeout: processCeiling }, async (context) => {
   const game = setup(context);
-  const source = `import { openEngine } from ${JSON.stringify(new URL("../src/engine.ts", import.meta.url).href)};
+  const source = `import { openEngine } from ${JSON.stringify(new URL("../src/engine/index.ts", import.meta.url).href)};
     openEngine({ dataDir: process.argv[1], now: () => ${start} });`;
   const nodeArgs = ["--input-type=module", "-e"];
   const second = spawnSync(process.execPath, [...nodeArgs, source, game.dataDir], { encoding: "utf8", timeout: processCeiling });

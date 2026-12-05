@@ -1,5 +1,5 @@
 import type { types } from "@slack/bolt";
-import type { JobDeclaration, MarketView, Quote } from "./engine.ts";
+import type { JobDeclaration, MarketView, Quote } from "./engine/index.ts";
 import { choicePriceBasisPoints, priceBasisPoints } from "@monyo-markets/contract";
 
 export const creditsLine = "Play credits. Can never be redeemed (maybe).";

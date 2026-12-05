@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { openEngine } from "../src/engine.ts";
+import { openEngine } from "../src/engine/index.ts";
 
 test("67d35c4 loads the new state and preserves revision on save", async (context) => {
   const root = execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd: import.meta.dirname, encoding: "utf8" }).trim();
