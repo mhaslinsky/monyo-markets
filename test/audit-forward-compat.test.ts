@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { openEngine } from "../src/engine.ts";
-import { emptyState, isKnownAuditEntry, parseState } from "../src/state.ts";
+import { emptyState, isKnownAuditEntry, parseState } from "@monyo-markets/contract";
 
 const entry = {
   adminId: "UADMIN", action: "futureAction", subject: "UTARGET", at: new Date(0).toISOString(),

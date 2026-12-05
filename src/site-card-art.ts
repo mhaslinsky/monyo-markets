@@ -1,5 +1,5 @@
-import { MARKET_ART_IDS } from "./market-art.ts";
-import type { MarketArt } from "./market-art.ts";
+import { MARKET_ART_IDS } from "@monyo-markets/contract";
+import type { MarketArt } from "@monyo-markets/contract";
 
 const keywords = {
   record: ["dj", "vinyl", "records", "turntable", "song", "songs"],

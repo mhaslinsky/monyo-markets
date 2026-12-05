@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { openEngine } from "../src/engine.ts";
 import { snapshotReader } from "../src/site-snapshots.ts";
-import { emptyState, parseState } from "../src/state.ts";
+import { emptyState, parseState } from "@monyo-markets/contract";
 
 const rollbackCommit = "67d35c4c504373f3b38b7ef43458b60518edf189";
 

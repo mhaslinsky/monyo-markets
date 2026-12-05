@@ -1,6 +1,11 @@
 **
 !package.json
 !package-lock.json
+!packages/
+!packages/contract/
+!packages/contract/package.json
+!packages/contract/src/
+!packages/contract/src/*.ts
 !src/
 !src/*.ts
 **/.env*

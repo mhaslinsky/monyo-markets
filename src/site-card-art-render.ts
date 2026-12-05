@@ -1,8 +1,8 @@
 import { pickMarketArt } from "./site-card-art.ts";
-import { isMarketArt } from "./market-art.ts";
-import type { MarketArt } from "./market-art.ts";
+import { isMarketArt } from "@monyo-markets/contract";
+import type { MarketArt } from "@monyo-markets/contract";
 import { html } from "./site-html.ts";
-import type { Market } from "./state.ts";
+import type { Market } from "@monyo-markets/contract";
 
 const drawings = {
   record: html`

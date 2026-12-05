@@ -11,7 +11,7 @@ import { createSiteHandler, siteConfig } from "../src/site.ts";
 import { siteCookies } from "../src/site-auth.ts";
 import { actionCsrf, balanceClient, redirectAfterActionWrite } from "../src/site-actions.ts";
 import { snapshotReader } from "../src/site-snapshots.ts";
-import { emptyState } from "../src/state.ts";
+import { emptyState } from "@monyo-markets/contract";
 
 test("the unlinked probe signs the verified member and rejects invalid forms", async (context) => {
   const dataDir = mkdtempSync(join(tmpdir(), "monyo-action-"));

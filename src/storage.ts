@@ -5,8 +5,8 @@ import {
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { tryLock } from "fs-native-extensions";
-import { emptyState, parseState } from "./state.ts";
-import type { State } from "./state.ts";
+import { emptyState, parseState } from "@monyo-markets/contract";
+import type { State } from "@monyo-markets/contract";
 
 export class UnconfirmedSaveError extends Error {}
 

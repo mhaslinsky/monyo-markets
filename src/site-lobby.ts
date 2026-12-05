@@ -1,10 +1,10 @@
-import type { SiteTheme } from "./themes.ts";
+import type { SiteTheme } from "@monyo-markets/contract";
 import { renderCardArt } from "./site-card-art-render.ts";
 import { document, html } from "./site-html.ts";
 import { coin, flame, icon } from "./site-lobby-icons.ts";
 import type { SiteProfile } from "./site-profiles.ts";
-import { getEntry } from "./state.ts";
-import type { MarketView, State, TradeRecord } from "./state.ts";
+import { getEntry } from "@monyo-markets/contract";
+import type { MarketView, State, TradeRecord } from "@monyo-markets/contract";
 import { markets, positions } from "./views.ts";
 
 export const HOUR = 3_600_000;

@@ -1,10 +1,10 @@
-import type { SiteTheme } from "./themes.ts";
+import type { SiteTheme } from "@monyo-markets/contract";
 import { document, html } from "./site-html.ts";
 import { coin } from "./site-lobby-icons.ts";
 import { avatar, lobbyMarkets, marketTitle, nav, relativeTime, siteHeader, statusPill } from "./site-lobby.ts";
 import type { SiteProfile } from "./site-profiles.ts";
-import { DEFAULT_BANKRUPTCY_THRESHOLD, getEntry } from "./state.ts";
-import type { LeaderboardRow, MarketView, Position, State } from "./state.ts";
+import { DEFAULT_BANKRUPTCY_THRESHOLD, getEntry } from "@monyo-markets/contract";
+import type { LeaderboardRow, MarketView, Position, State } from "@monyo-markets/contract";
 import { leaderboard, view } from "./views.ts";
 
 const credits = new Intl.NumberFormat("en-US");

@@ -12,7 +12,7 @@ import { createSiteHandler, siteConfig } from "../src/site.ts";
 import { SESSION_COOKIE, STATE_COOKIE } from "../src/site-auth.ts";
 import { signedCookies } from "../src/site-cookies.ts";
 import { html, page } from "../src/site-html.ts";
-import { emptyState } from "../src/state.ts";
+import { emptyState } from "@monyo-markets/contract";
 import { replaceFile } from "../src/storage.ts";
 
 function tamper(cookie: string) {

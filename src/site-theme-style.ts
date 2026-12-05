@@ -1,5 +1,5 @@
-import { themes } from "./themes.ts";
-import type { SiteTheme } from "./themes.ts";
+import { themes } from "@monyo-markets/contract";
+import type { SiteTheme } from "@monyo-markets/contract";
 
 export function pageBackground(firstGlow: string, secondGlow: string): string {
   return [

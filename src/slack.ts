@@ -7,7 +7,7 @@ import { publishDirectory } from "./directory.ts";
 import { openEngine } from "./engine.ts";
 import type { EngineOptions } from "./engine.ts";
 import { marketHandlers } from "./slack-market.ts";
-import { isAdminId } from "./state.ts";
+import { isAdminId } from "@monyo-markets/contract";
 
 export function slackConfig(env: NodeJS.ProcessEnv) {
   function required(name: string) {

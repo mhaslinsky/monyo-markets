@@ -9,11 +9,11 @@ import type { TestContext } from "node:test";
 import { App, webApi } from "@slack/bolt";
 import type { types, ViewErrorsResponseAction, ViewStateValue } from "@slack/bolt";
 import { openEngine } from "../src/engine.ts";
-import { themes } from "../src/themes.ts";
+import { themes } from "@monyo-markets/contract";
 import { marketHandlers } from "../src/slack-market.ts";
 import { marketList, marketPost } from "../src/slack-views.ts";
 import { openSlackMarket, slackConfig, startSlack } from "../src/slack.ts";
-import { emptyState, parseState } from "../src/state.ts";
+import { emptyState, parseState } from "@monyo-markets/contract";
 
 const now = Date.parse("2026-12-03T15:00:00Z");
 const location = { channel: "CMARKETS", ts: "1234.5678" };

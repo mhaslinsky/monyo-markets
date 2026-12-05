@@ -1,7 +1,7 @@
 import { choiceLiquidation, choicePriceBasisPoints, priceBasisPoints, sellProceeds } from "./pricing.ts";
 import type { Shares } from "./pricing.ts";
-import { getEntry } from "./state.ts";
-import type { LeaderboardRow, Market, MarketStatus, MarketView, Results, State } from "./state.ts";
+import { getEntry } from "@monyo-markets/contract";
+import type { LeaderboardRow, Market, MarketStatus, MarketView, Results, State } from "@monyo-markets/contract";
 
 function integer(value: number, name: string, minimum = Number.MIN_SAFE_INTEGER): number {
   if (!Number.isSafeInteger(value) || value < minimum) {
