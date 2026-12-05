@@ -1,5 +1,6 @@
 const testPaths = "^(test|apps/bot/test)/";
 const botPath = "^apps/bot/";
+const nextSitePath = "^apps/site/";
 const botSource = botPath + "src/";
 const botFeatureSource = botSource + "[^/]+/(?!index\\.ts$)";
 
@@ -40,6 +41,18 @@ module.exports = {
       },
     },
     {
+      name: "no-bot-imports-from-next-site",
+      severity: "error",
+      from: { path: botPath },
+      to: { path: nextSitePath },
+    },
+    {
+      name: "no-next-site-imports-from-other-apps-or-legacy-site",
+      severity: "error",
+      from: { path: nextSitePath },
+      to: { path: "^(apps/(?!site/)|src/)" },
+    },
+    {
       name: "no-site-imports-from-apps",
       severity: "error",
       from: {
@@ -74,6 +87,7 @@ module.exports = {
     },
   ],
   options: {
+    exclude: "^apps/site/(\\.next/|next-env\\.d\\.ts$)",
     doNotFollow: {
       path: "(^|/)node_modules/",
     },

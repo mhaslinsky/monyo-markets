@@ -25,7 +25,8 @@ test("source files use named re-exports", () => {
   function sourceFiles(directory: string): string[] {
     return readdirSync(directory, { withFileTypes: true }).flatMap(entry => {
       const path = join(directory, entry.name);
-      if (entry.isDirectory() && entry.name !== "node_modules") return sourceFiles(path);
+      if (entry.name === "next-env.d.ts") return [];
+      if (entry.isDirectory() && !["node_modules", ".next"].includes(entry.name)) return sourceFiles(path);
       return entry.isFile() && extensions.includes(extname(entry.name)) ? [path] : [];
     });
   }

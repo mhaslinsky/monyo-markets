@@ -4,3 +4,5 @@ node_modules/
 state.json
 state.json.bak
 data/
+/apps/site/.next/
+/apps/site/next-env.d.ts
