@@ -1,6 +1,6 @@
 import type { types } from "@slack/bolt";
 import type { JobDeclaration, MarketView, Quote } from "./engine.ts";
-import { choicePriceBasisPoints, priceBasisPoints } from "./pricing.ts";
+import { choicePriceBasisPoints, priceBasisPoints } from "@monyo-markets/contract";
 
 export const creditsLine = "Play credits. Can never be redeemed (maybe).";
 const eastern = new Intl.DateTimeFormat("en-US", {

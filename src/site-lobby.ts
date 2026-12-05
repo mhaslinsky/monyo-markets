@@ -2,10 +2,10 @@ import type { SiteTheme } from "@monyo-markets/contract";
 import { renderCardArt } from "./site-card-art-render.ts";
 import { document, html } from "./site-html.ts";
 import { coin, flame, icon } from "./site-lobby-icons.ts";
-import type { SiteProfile } from "./site-profiles.ts";
+import type { SiteProfile } from "@monyo-markets/contract";
 import { getEntry } from "@monyo-markets/contract";
 import type { MarketView, State, TradeRecord } from "@monyo-markets/contract";
-import { markets, positions } from "./views.ts";
+import { markets, positions } from "@monyo-markets/contract";
 
 export const HOUR = 3_600_000;
 export const number = new Intl.NumberFormat("en-US");

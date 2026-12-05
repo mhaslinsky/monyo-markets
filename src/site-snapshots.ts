@@ -1,5 +1,5 @@
 import { closeSync, fstatSync, openSync, readFileSync } from "node:fs";
-import { parseProfiles } from "./site-profiles.ts";
+import { parseProfiles } from "@monyo-markets/contract";
 
 export function snapshotReader<Snapshot>(
   path: string, parse: (bytes: Buffer) => Snapshot, onFallback?: () => void,

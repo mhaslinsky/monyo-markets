@@ -2,9 +2,9 @@ import type { SiteTheme } from "@monyo-markets/contract";
 import { document, html } from "./site-html.ts";
 import { avatar, siteHeader, siteMarketSummary, nav, sitePlayerName } from "./site-lobby.ts";
 import { coin, flame } from "./site-lobby-icons.ts";
-import type { SiteProfile } from "./site-profiles.ts";
+import type { SiteProfile } from "@monyo-markets/contract";
 import type { LeaderboardRow, State } from "@monyo-markets/contract";
-import { leaderboard } from "./views.ts";
+import { leaderboard } from "@monyo-markets/contract";
 
 type Profiles = ReadonlyMap<string, SiteProfile>;
 type Markup = ReturnType<typeof html>;

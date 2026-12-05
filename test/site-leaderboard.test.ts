@@ -3,7 +3,7 @@ import test from "node:test";
 import { LEADERBOARD_MOTION_STYLES } from "../src/site-leaderboard-motion-style.ts";
 import { renderLeaderboard } from "../src/site-leaderboard.ts";
 import { STYLESHEET } from "../src/site-lobby-style.ts";
-import { parseProfiles } from "../src/site-profiles.ts";
+import { parseProfiles } from "@monyo-markets/contract";
 import { emptyState, parseState } from "@monyo-markets/contract";
 import type { Market, State } from "@monyo-markets/contract";
 

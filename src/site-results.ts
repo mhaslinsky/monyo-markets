@@ -2,10 +2,10 @@ import type { SiteTheme } from "@monyo-markets/contract";
 import { document, html } from "./site-html.ts";
 import { avatar, leadingOutcomes, lobbyMarkets, marketTitle, nav, oddsPercent, renderMarket, siteHeader } from "./site-lobby.ts";
 import { coin, icon } from "./site-lobby-icons.ts";
-import type { SiteProfile } from "./site-profiles.ts";
+import type { SiteProfile } from "@monyo-markets/contract";
 import { getEntry, isChoiceList } from "@monyo-markets/contract";
 import type { Market, MarketView, State } from "@monyo-markets/contract";
-import { positions, view } from "./views.ts";
+import { positions, view } from "@monyo-markets/contract";
 
 type Markup = ReturnType<typeof html>;
 type Profiles = ReadonlyMap<string, SiteProfile>;

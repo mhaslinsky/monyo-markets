@@ -8,10 +8,10 @@ import {
 } from "./site-lobby.ts";
 import type { LobbyMarket } from "./site-lobby.ts";
 import { oddsChart } from "./site-market-page-chart.ts";
-import type { SiteProfile } from "./site-profiles.ts";
+import type { SiteProfile } from "@monyo-markets/contract";
 import { getEntry } from "@monyo-markets/contract";
 import type { MarketView, PositionView, State } from "@monyo-markets/contract";
-import { positions, view } from "./views.ts";
+import { positions, view } from "@monyo-markets/contract";
 
 type Profiles = ReadonlyMap<string, SiteProfile>;
 const empty = html``;

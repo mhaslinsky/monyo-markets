@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import type { TestContext } from "node:test";
 import { openEngine } from "../src/engine.ts";
-import { buyFill, choiceBuyFill, choicePriceBasisPoints, choiceSellProceeds } from "../src/pricing.ts";
+import { buyFill, choiceBuyFill, choicePriceBasisPoints, choiceSellProceeds } from "@monyo-markets/contract";
 import type { EngineOptions, JobDeclaration } from "../src/engine.ts";
 import { emptyState, isKnownAuditEntry, parseState } from "@monyo-markets/contract";
 import { UnconfirmedSaveError } from "../src/storage.ts";
