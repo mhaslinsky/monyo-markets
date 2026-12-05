@@ -10,9 +10,9 @@ import { App, webApi } from "@slack/bolt";
 import type { types, ViewErrorsResponseAction, ViewStateValue } from "@slack/bolt";
 import { openEngine } from "../src/engine/index.ts";
 import { themes } from "@monyo-markets/contract";
-import { marketHandlers } from "../src/slack-market.ts";
-import { marketList, marketPost } from "../src/slack-views.ts";
-import { openSlackMarket, slackConfig, startSlack } from "../src/slack.ts";
+import { marketHandlers } from "../src/slack/index.ts";
+import { marketList, marketPost } from "../src/slack/index.ts";
+import { openSlackMarket, slackConfig, startSlack } from "../src/slack/index.ts";
 import { emptyState, parseState } from "@monyo-markets/contract";
 
 const now = Date.parse("2026-12-03T15:00:00Z");

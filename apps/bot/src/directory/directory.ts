@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { webApi } from "@slack/bolt";
-import { replaceFile } from "./storage/index.ts";
+import { replaceFile } from "../storage/index.ts";
 
 const REFRESH_MS = 60_000;
 const DEADLINE_MS = 10_000;

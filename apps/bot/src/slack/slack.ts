@@ -2,10 +2,10 @@ import { mkdirSync, mkdtempSync, rmdirSync } from "node:fs";
 import { join } from "node:path";
 import { App, webApi } from "@slack/bolt";
 import type { BlockButtonAction, ViewSubmitAction } from "@slack/bolt";
-import { actionConfig, startActionListener } from "./action-listener.ts";
-import { publishDirectory } from "./directory.ts";
-import { openEngine } from "./engine/index.ts";
-import type { EngineOptions } from "./engine/index.ts";
+import { actionConfig, startActionListener } from "../actions/index.ts";
+import { publishDirectory } from "../directory/index.ts";
+import { openEngine } from "../engine/index.ts";
+import type { EngineOptions } from "../engine/index.ts";
 import { marketHandlers } from "./slack-market.ts";
 import { isAdminId } from "@monyo-markets/contract";
 

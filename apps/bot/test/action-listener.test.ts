@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { openEngine } from "../src/engine/index.ts";
 import { parseState } from "@monyo-markets/contract";
 import { UnconfirmedSaveError } from "../src/storage/index.ts";
-import { channelMembership } from "../src/membership.ts";
+import { channelMembership } from "../src/membership/index.ts";
 
 test("balance leaves new and allowance-due players untouched", (context) => {
   const dataDir = mkdtempSync(join(tmpdir(), "monyo-balance-"));
@@ -30,7 +30,7 @@ test("balance leaves new and allowance-due players untouched", (context) => {
 });
 
 test("website membership caches late success and retries after an abort", async (context) => {
-  const { startActionListener } = await import("../src/action-listener.ts");
+  const { startActionListener } = await import("../src/actions/index.ts");
   let time = 0;
   let lookups = 0;
   let refreshSignal: AbortSignal | undefined;
@@ -98,7 +98,7 @@ test("website membership caches late success and retries after an abort", async 
 });
 
 test("HTTP authenticates before decoding and claims each id once", async (context) => {
-  const { actionConfig, startActionListener } = await import("../src/action-listener.ts");
+  const { actionConfig, startActionListener } = await import("../src/actions/index.ts");
   const secret = "test".repeat(8);
   assert.equal(actionConfig({}), undefined);
   assert.throws(() => actionConfig({ ACTION_SECRET: secret }));
