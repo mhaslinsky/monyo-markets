@@ -19,6 +19,12 @@ test("source imports respect repository boundaries", () => {
   assert.ok(summary.totalCruised > 0, "dependency-cruiser scanned " + summary.totalCruised + " modules");
   const missingRoots = ["apps/bot/src/", "packages/", "src/"].filter(path => !modules.some(({ source, followable }) => followable !== false && source.startsWith(path)));
   assert.deepEqual(missingRoots, [], "dependency-cruiser scanned no modules under " + missingRoots.join(", "));
+  const expectedRules = [
+    "no-bot-imports-from-site", "no-bot-root-imports-from-feature-source", "no-cross-feature-source-imports",
+    "no-package-imports-from-apps-or-site", "no-site-imports-from-apps", "no-source-imports-from-tests",
+  ].map(name => name + ":error");
+  const activeRules = (summary.ruleSetUsed?.forbidden ?? []).map(({ name, severity }) => name + ":" + severity).sort();
+  assert.deepEqual(activeRules, expectedRules);
   assert.equal(summary.error, 0, JSON.stringify(summary.violations, null, 2));
 });
 
