@@ -98,17 +98,6 @@ The engine SHALL keep, per player per market, the net credits from buys, sells a
 - **WHEN** a void leaves a player below zero
 - **THEN** the player cannot buy but can still sell shares in other markets
 
-### Requirement: People markets are limited to the creator
-Creating a market SHALL require one of: not about a job, about my own job, or about someone else's job. The engine SHALL refuse the third.
-
-#### Scenario: Market about someone else's job refused
-- **WHEN** a player creates a market declared as about someone else's job
-- **THEN** the engine refuses it
-
-#### Scenario: Market about own job allowed
-- **WHEN** a player creates a market declared as about their own job
-- **THEN** the market is created
-
 ### Requirement: Creation limits
 The engine SHALL cap each creator's unsettled markets (open or closed, not yet resolved or voided) and each creator's creations per rolling 7 days, both configurable.
 

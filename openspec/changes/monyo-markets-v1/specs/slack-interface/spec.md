@@ -5,7 +5,7 @@ The app SHALL run `@slack/bolt` 5.1.0 in Socket Mode and expose `/market` with s
 
 #### Scenario: Create opens a modal
 - **WHEN** a player runs `/market create`
-- **THEN** a modal opens asking for question, resolution criteria, close time and the job question
+- **THEN** a modal opens asking for question, resolution criteria and close time
 
 #### Scenario: Personal views are private
 - **WHEN** a player runs `/market balance`, `positions` or `leaderboard`
@@ -37,11 +37,7 @@ All user-written text SHALL have `&`, `<` and `>` escaped before it is posted, a
 - **THEN** the post shows the text literally and nobody is pinged
 
 ### Requirement: Engine refusals are shown, not swallowed
-Every engine refusal SHALL reach the player as a short ephemeral message or a modal field error. A refused market about someone else's job SHALL appear as a modal field error.
-
-#### Scenario: Refused job market
-- **WHEN** a player submits the create modal with "about someone else's job"
-- **THEN** the modal shows a field error and no market is created
+Every engine refusal SHALL reach the player as a short ephemeral message or a modal field error.
 
 ### Requirement: Bankruptcy is announced
 A successful bankruptcy reset SHALL be announced in the market channel naming the player and their bankruptcy count.

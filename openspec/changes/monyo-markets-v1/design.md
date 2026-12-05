@@ -34,7 +34,7 @@ Expected load: a few dozen players, a handful of open markets at a time, bursts 
 
 **Creators may not bet on their own markets.** All four panel families asked for this; it removes the incentive to resolve in their own favour.
 
-**People markets, kept light (operator ruling).** The creation modal asks: not about a job, about my own job, or about someone else's job. The engine refuses the third. Every market is announced in one configured channel with the creator's name and a Report button that DMs admins; admins can void.
+**People markets, kept light (operator ruling).** The job question was removed on 2026-12-05 in favour of a planned taste judge (PER-858). Every market is announced in one configured channel with the creator's name and a Report button that DMs admins; admins can void.
 
 **Allowance (operator decision).** Every player gets a configured amount each configured period (weekly, monthly or quarterly; default 100 weekly), credited on their first action in a new period. Missed periods are not back-paid.
 

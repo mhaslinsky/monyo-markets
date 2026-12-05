@@ -8,7 +8,7 @@ import { isThemeOverride } from "./themes.ts";
 export const schemaVersion = 1;
 export const DEFAULT_BANKRUPTCY_THRESHOLD = 50;
 
-export type JobDeclaration = "not-about-a-job" | "about-my-own-job" | "about-someone-elses-job";
+export type JobDeclaration = "not-about-a-job" | "about-my-own-job";
 export type MarketStatus = "open" | "closed" | "resolved" | "voided";
 type Bankruptcy = {
   delta: number; priorCount: number; priorMonth: string | null; at: string; priorAt?: string; undone?: true;
@@ -31,7 +31,7 @@ export type Market = {
   excludedIds: string[];
   question: string;
   criteria: string;
-  jobDeclaration: Exclude<JobDeclaration, "about-someone-elses-job">;
+  jobDeclaration: JobDeclaration;
   createdAt: string;
   closeAt: string;
   earlyClosed: boolean;

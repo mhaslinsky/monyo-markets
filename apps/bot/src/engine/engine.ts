@@ -6,7 +6,7 @@ import {
   isKnownInteractionAction, isMarketArt, isThemeOverride, putEntry, themeOptions,
 } from "@monyo-markets/contract";
 import type {
-  AuditEntry, AuditSource, JobDeclaration, Market, MarketArt, MarketView, Player, Position, Quote, Results, State,
+  AuditEntry, AuditSource, Market, MarketArt, MarketView, Player, Position, Quote, Results, State,
 } from "@monyo-markets/contract";
 import { appendAudit, auditMarketFields, summarizePayout } from "../admin/index.ts";
 import { assertChoiceLimit, buyFill, choiceBuyFill, choiceSellProceeds, opposite, sellProceeds } from "@monyo-markets/contract";
@@ -47,7 +47,7 @@ type AdminAction = { reason: string; source: AuditSource } & (
   | { kind: "setAdmin"; userId: string; enabled: boolean }
 );
 type Creation = {
-  question: string; criteria: string; closeAt: number; jobDeclaration: JobDeclaration; excludedIds?: string[];
+  question: string; criteria: string; closeAt: number; excludedIds?: string[];
   marketKind?: Market["kind"]; choices?: string[];
 };
 
@@ -187,10 +187,6 @@ function createMarket(context: ActionContext, input: Creation): MarketView {
   text(input.criteria, "Resolution criteria");
   const closeAt = instant(input.closeAt);
   if (input.closeAt <= now) throw new Error("Betting must close in the future.");
-  if (input.jobDeclaration === "about-someone-elses-job") throw new Error("Market about someone else's job refused");
-  if (input.jobDeclaration !== "not-about-a-job" && input.jobDeclaration !== "about-my-own-job") {
-    throw new Error("Job declaration is required");
-  }
   if (input.marketKind !== undefined && input.marketKind !== "binary" && input.marketKind !== "choice") {
     throw new Error("Select a market type");
   }
@@ -214,7 +210,8 @@ function createMarket(context: ActionContext, input: Creation): MarketView {
   const market: Market = {
     id: randomUUID(), creatorId: actorId, question: input.question, criteria: input.criteria,
     excludedIds: copyExcludedIds(input.excludedIds === undefined ? [] : input.excludedIds),
-    jobDeclaration: input.jobDeclaration, createdAt: instant(now), closeAt, earlyClosed: false,
+    // Older builds need this field to load state after a rollback.
+    jobDeclaration: "not-about-a-job", createdAt: instant(now), closeAt, earlyClosed: false,
     settlement: null, liquidity: config.liquidity, outstanding: emptyShares(choices), positions: {},
     ...(choices ? { kind: "choice", choices } : {}),
   };

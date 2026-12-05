@@ -1,5 +1,5 @@
 import type { types } from "@slack/bolt";
-import type { JobDeclaration, MarketView, Quote } from "../engine/index.ts";
+import type { MarketView, Quote } from "../engine/index.ts";
 import { choicePriceBasisPoints, priceBasisPoints } from "@monyo-markets/contract";
 
 export const creditsLine = "Play credits. Can never be redeemed (maybe).";
@@ -48,12 +48,6 @@ function modal(callback_id: string, title: string, submit: string, blocks: types
   return { type: "modal", callback_id, title: plain(title), submit: plain(submit), close: plain("Cancel"), blocks };
 }
 
-const jobs: Record<JobDeclaration, string> = {
-  "not-about-a-job": "Not about a job",
-  "about-my-own-job": "About my own job",
-  "about-someone-elses-job": "About someone else's job",
-};
-
 export function createModal(channel: string): types.ModalView {
   const marketTypes = select({ binary: "YES/NO", choice: "Multiple choice" });
   return {
@@ -63,7 +57,6 @@ export function createModal(channel: string): types.ModalView {
       input("close", "Betting closes", { type: "datetimepicker", action_id: "value" }),
       input("marketKind", "Market type", { ...marketTypes, initial_option: marketTypes.options?.[0] }),
       { ...input("choices", "Choices", textInput(1000, true)), optional: true, hint: plain("One choice per line") },
-      input("job", "Is this about a job?", select(jobs)),
       excludedPlayersInput(),
     ]),
     private_metadata: channel,

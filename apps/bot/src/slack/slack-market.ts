@@ -1,5 +1,5 @@
 import type { AckFn, types, ViewErrorsResponseAction, ViewOutput, webApi } from "@slack/bolt";
-import type { Action, JobDeclaration, MarketView, openEngine } from "../engine/index.ts";
+import type { Action, MarketView, openEngine } from "../engine/index.ts";
 import { assertCanEditExclusions } from "../engine/index.ts";
 import { channelMembership } from "../membership/index.ts";
 import { themeOptions } from "@monyo-markets/contract";
@@ -51,7 +51,6 @@ function holdingsText(holdings: BalanceView["choiceHoldings"]): string {
 function createField(error: string): string {
   if (error === "Betting must close in the future." || error.startsWith("Time must")) return "close";
   if (error.startsWith("Resolution criteria")) return "criteria";
-  if (error.startsWith("Job declaration") || error.includes("someone else's job")) return "job";
   if (error === "Invalid excluded player IDs.") return "excluded";
   if (error.startsWith("Enter 2 to 10")) return "choices";
   if (error === "Select a market type") return "marketKind";
@@ -223,7 +222,6 @@ export function marketHandlers({
         question: values.question?.value?.value ?? "",
         criteria: values.criteria?.value?.value ?? "",
         closeAt: (values.close?.value?.selected_date_time ?? NaN) * 1000,
-        jobDeclaration: values.job?.value?.selected_option?.value as JobDeclaration,
         excludedIds: values.excluded?.value?.selected_users ?? [],
       }, interactionId);
     } catch (error) {
