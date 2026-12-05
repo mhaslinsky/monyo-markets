@@ -5,11 +5,13 @@ ENV NODE_ENV=production DATA_DIR=/data
 
 COPY package.json package-lock.json ./
 COPY packages/contract/package.json ./packages/contract/
+COPY apps/bot/package.json ./apps/bot/
 RUN npm ci --omit=dev && mkdir /data && chown node:node /data
 
 COPY packages/contract/src/ ./packages/contract/src/
+COPY apps/bot/src/ ./apps/bot/src/
 COPY src/ ./src/
 
 USER node
 VOLUME ["/data"]
-CMD ["node", "--input-type=module", "--eval", "import { startSlack } from './src/slack.ts'; await startSlack(); console.log('Bolt connected in Socket Mode');"]
+CMD ["node", "apps/bot/src/main.ts"]

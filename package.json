@@ -3,13 +3,13 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "workspaces": ["packages/*"],
+  "workspaces": ["packages/*", "apps/*"],
   "engines": {
     "node": ">=22.18.0",
     "npm": ">=9.6.4"
   },
   "scripts": {
-    "test": "node --test --test-reporter=tap test/*.test.ts",
+    "test": "node --test --test-reporter=tap test/*.test.ts test/integration/*.test.ts apps/bot/test/*.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
