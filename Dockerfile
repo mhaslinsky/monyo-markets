@@ -7,7 +7,9 @@ COPY package.json package-lock.json ./
 COPY packages/contract/package.json ./packages/contract/
 COPY packages/site-server/package.json ./packages/site-server/
 COPY apps/bot/package.json ./apps/bot/
-RUN npm ci --omit=dev && mkdir /data && chown node:node /data
+RUN npm ci --omit=dev --include-workspace-root \
+      --workspace=apps/bot --workspace=packages/contract --workspace=packages/site-server \
+    && mkdir /data && chown node:node /data
 
 COPY packages/contract/src/ ./packages/contract/src/
 COPY packages/site-server/src/ ./packages/site-server/src/
