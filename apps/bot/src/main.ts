@@ -1,4 +1,4 @@
-import { startSlack } from "./slack.ts";
+import { startSlack } from "./slack/index.ts";
 
 await startSlack();
 console.log("Bolt connected in Socket Mode");

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { webApi } from "@slack/bolt";
-import { publishDirectory } from "../src/directory.ts";
+import { publishDirectory } from "../src/directory/index.ts";
 import { openEngine } from "../src/engine/index.ts";
 
 const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
