@@ -1,0 +1,5 @@
+{
+  "name": "@monyo-markets/bot",
+  "private": true,
+  "type": "module"
+}

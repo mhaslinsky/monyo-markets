@@ -814,8 +814,8 @@ test("duplicate interaction returns the original fill and charges once", (contex
 });
 
 test("package requires Node 22.18 or later for direct TypeScript", () => {
-  const manifest = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
-  const lock = JSON.parse(readFileSync(new URL("../package-lock.json", import.meta.url), "utf8"));
+  const manifest = JSON.parse(readFileSync(new URL("../../../package.json", import.meta.url), "utf8"));
+  const lock = JSON.parse(readFileSync(new URL("../../../package-lock.json", import.meta.url), "utf8"));
   assert.equal(manifest.engines.node, ">=22.18.0");
   assert.equal(lock.packages[""].engines.node, manifest.engines.node);
 });

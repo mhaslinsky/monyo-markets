@@ -5,14 +5,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { openEngine } from "../src/engine.ts";
-import { snapshotReader } from "../src/site-snapshots.ts";
+import { openEngine } from "../../apps/bot/src/engine.ts";
+import { snapshotReader } from "../../src/site-snapshots.ts";
 import { emptyState, parseState } from "@monyo-markets/contract";
 
 const rollbackCommit = "67d35c4c504373f3b38b7ef43458b60518edf189";
 
 test("67d35c4 preserves admin state, audit and the announcement through a rollback save", async (context) => {
-  const root = join(import.meta.dirname, "..");
+  const root = execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd: import.meta.dirname, encoding: "utf8" }).trim();
   const check = spawnSync("git", ["cat-file", "-e", `${rollbackCommit}^{commit}`], { cwd: root });
   if (check.error) throw check.error;
   assert.equal(check.status, 0, `Rollback test requires Git commit ${rollbackCommit}. Fetch the commit and rerun npm test.`);
@@ -21,7 +21,7 @@ test("67d35c4 preserves admin state, audit and the announcement through a rollba
   const archive = execFileSync("git", ["archive", rollbackCommit, "src", "package.json"], { cwd: root });
   execFileSync("tar", ["-xf", "-", "-C", dataDir], { input: archive });
   symlinkSync(join(root, "node_modules"), join(dataDir, "node_modules"));
-  const { openEngine: openPrevious }: typeof import("../src/engine.ts") = await import(pathToFileURL(join(dataDir, "src/engine.ts")).href);
+  const { openEngine: openPrevious }: typeof import("../../apps/bot/src/engine.ts") = await import(pathToFileURL(join(dataDir, "src/engine.ts")).href);
   const path = join(dataDir, "state.json");
   const extraFields = { revision: 9, idempotency: { "earlier-request": { result: "fixture" } } };
   writeFileSync(path, JSON.stringify({ ...emptyState(), admins: [], ...extraFields }));

@@ -8,13 +8,14 @@ import { pathToFileURL } from "node:url";
 import { openEngine } from "../src/engine.ts";
 
 test("67d35c4 loads the new state and preserves revision on save", async (context) => {
-  const git = (args: string[]) => execFileSync("git", args, { cwd: import.meta.dirname });
+  const root = execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd: import.meta.dirname, encoding: "utf8" }).trim();
+  const git = (args: string[]) => execFileSync("git", args, { cwd: root });
   try { git(["cat-file", "-e", "67d35c4^{commit}"]); } catch (cause) {
     throw new Error("Rollback test requires Git commit 67d35c4. Fetch main with history.", { cause });
   }
   const directory = mkdtempSync(join(tmpdir(), "monyo-rollback-"));
   context.after(() => rmSync(directory, { recursive: true, force: true }));
-  symlinkSync(join(import.meta.dirname, "../node_modules"), join(directory, "node_modules"));
+  symlinkSync(join(root, "node_modules"), join(directory, "node_modules"));
   for (const name of ["engine", "state", "pricing", "storage", "views", "market-art"]) {
     writeFileSync(join(directory, `${name}.ts`), git(["show", `67d35c4:src/${name}.ts`]));
   }
