@@ -2,12 +2,12 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { appendAudit, AUDIT_REASON_LIMIT, auditMarketFields, summarizePayout } from "./admin-audit.ts";
 import type { AuditEntry, AuditSource } from "./admin-audit.ts";
-import { activeTheme, isThemeOverride, themeOptions } from "./site-themes.ts";
+import { activeTheme, isThemeOverride, themeOptions } from "./themes.ts";
 import { assertChoiceLimit, buyFill, choiceBuyFill, choiceSellProceeds, opposite, sellProceeds } from "./pricing.ts";
 import type { Shares, Side } from "./pricing.ts";
 import {
-  ANNOUNCEMENT_TEXT_LIMIT, appendTrade, getEntry, isAdminId, isAdminIds, isAnnouncementText, isChoiceList,
-  isExcludedIds, isKnownInteractionAction, putEntry,
+  ANNOUNCEMENT_TEXT_LIMIT, appendTrade, DEFAULT_BANKRUPTCY_THRESHOLD, getEntry, isAdminId, isAdminIds,
+  isAnnouncementText, isChoiceList, isExcludedIds, isKnownInteractionAction, putEntry,
 } from "./state.ts";
 import type {
   JobDeclaration, Market, MarketView,
@@ -70,7 +70,6 @@ export type Action =
   | { kind: "bankrupt" | "balance" | "positions" | "markets" | "leaderboard" }
   | AdminAction;
 
-export const DEFAULT_BANKRUPTCY_THRESHOLD = 50;
 const ADMIN_BALANCE_LIMIT = 1_000_000_000;
 
 const weekMs = 7 * 24 * 60 * 60 * 1000;

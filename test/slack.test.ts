@@ -9,7 +9,7 @@ import type { TestContext } from "node:test";
 import { App, webApi } from "@slack/bolt";
 import type { types, ViewErrorsResponseAction, ViewStateValue } from "@slack/bolt";
 import { openEngine } from "../src/engine.ts";
-import { themes } from "../src/site-themes.ts";
+import { themes } from "../src/themes.ts";
 import { marketHandlers } from "../src/slack-market.ts";
 import { marketList, marketPost } from "../src/slack-views.ts";
 import { openSlackMarket, slackConfig, startSlack } from "../src/slack.ts";

@@ -6,10 +6,10 @@ import { document, html } from "../src/site-html.ts";
 import { emptyState, parseState } from "../src/state.ts";
 import { STYLESHEET } from "../src/site-lobby-style.ts";
 import { SNOW_TILE_HEIGHT_VH, THEME_STYLES, themeStyles } from "../src/site-theme-style.ts";
-import { themes } from "../src/site-themes.ts";
+import { themes } from "../src/themes.ts";
 
 const activeAt = async (date: string, override?: string) =>
-  (await import("../src/site-themes.ts")).activeTheme(Date.parse(date), override)?.name;
+  (await import("../src/themes.ts")).activeTheme(Date.parse(date), override)?.name;
 
 test("old state and invalid theme settings load as calendar mode", (context) => {
   const warn = context.mock.method(console, "warn", () => {});
@@ -33,7 +33,7 @@ test("a known override wins and an unknown override leaves the calendar in charg
 });
 
 test("theme definitions reject non-accent tokens in either scheme", async () => {
-  const { themes, defineThemes } = await import("../src/site-themes.ts");
+  const { themes, defineThemes } = await import("../src/themes.ts");
   const [christmas] = themes;
   assert.throws(() => defineThemes([{ ...christmas, light: { "--bg": "#000000" } }]), /cannot override --bg/);
   assert.throws(() => defineThemes([{ ...christmas, dark: { "--yes-fill": "#000000" } }]), /cannot override --yes-fill/);
@@ -90,7 +90,7 @@ test("reduced motion hides the theme effect and non-snow decoration CSS matches 
 });
 
 test("theme CSS rejects unsafe values and names and omits unused decorations", async () => {
-  const { defineThemes } = await import("../src/site-themes.ts");
+  const { defineThemes } = await import("../src/themes.ts");
   const [christmas] = themes;
   for (const value of ["#fff;--yes-fill:#000", "rgb(0,0,0)}body{color:red", "rgb(1,2)", "rgba(1,2,3,var(--alpha))", "#abcd"]) {
     assert.throws(() => defineThemes([{ ...christmas, light: { "--live": value } }]), /invalid color/i);
@@ -103,7 +103,7 @@ test("theme CSS rejects unsafe values and names and omits unused decorations", a
 });
 
 test("Eastern daylight time, year wrap, and holiday priority use the same picker", async () => {
-  const { themes, defineThemes, pickTheme } = await import("../src/site-themes.ts");
+  const { themes, defineThemes, pickTheme } = await import("../src/themes.ts");
   const [christmas] = themes;
   const winter = { ...christmas, kind: "season" as const, name: "winter", end: { month: 2, day: 1 } };
   const summer = { ...winter, name: "summer", start: { month: 7, day: 1 }, end: { month: 8, day: 31 } };
@@ -121,7 +121,7 @@ test("lobby odds backdrops use base closing-soon colors", () => {
 });
 
 test("seasons cover their Eastern calendar windows and Christmas takes priority", async () => {
-  const { themes, pickTheme } = await import("../src/site-themes.ts");
+  const { themes, pickTheme } = await import("../src/themes.ts");
   const seasons = themes.filter(({ kind }) => kind === "season");
   assert.equal(pickTheme(seasons, Date.parse("2026-12-20T17:00:00Z"))?.name, "fall");
   assert.equal(pickTheme(seasons, Date.parse("2026-12-21T17:00:00Z"))?.name, "winter");
@@ -138,7 +138,7 @@ test("seasons cover their Eastern calendar windows and Christmas takes priority"
 });
 
 test("all four season definitions use only valid accent tokens", async () => {
-  const { themes, defineThemes, allowedThemeTokens } = await import("../src/site-themes.ts");
+  const { themes, defineThemes, allowedThemeTokens } = await import("../src/themes.ts");
   const seasons = themes.filter(({ kind }) => kind === "season");
   assert.deepEqual(seasons.map(({ name }) => name).sort(), ["fall", "spring", "summer", "winter"]);
   assert.deepEqual(defineThemes(seasons), seasons);
@@ -165,7 +165,7 @@ for (const { name, dates, expected } of [
   },
 ]) {
   test(`${name} uses valid accent colors and takes priority over winter on its Eastern dates`, async () => {
-    const { allowedThemeTokens, defineThemes, pickTheme, themes } = await import("../src/site-themes.ts");
+    const { allowedThemeTokens, defineThemes, pickTheme, themes } = await import("../src/themes.ts");
     const holiday = themes.find((theme) => theme.name === name);
     assert.ok(holiday, `Missing ${name} theme`);
     assert.deepEqual(defineThemes([holiday]), [holiday]);

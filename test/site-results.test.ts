@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { STYLESHEET } from "../src/site-lobby-style.ts";
-import { allowedThemeTokens } from "../src/site-themes.ts";
+import { allowedThemeTokens } from "../src/themes.ts";
 import { renderResults } from "../src/site-results.ts";
 import { emptyState } from "../src/state.ts";
 import type { Market } from "../src/state.ts";

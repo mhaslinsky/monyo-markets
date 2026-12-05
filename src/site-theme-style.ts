@@ -1,5 +1,5 @@
-import { themes } from "./site-themes.ts";
-import type { SiteTheme } from "./site-themes.ts";
+import { themes } from "./themes.ts";
+import type { SiteTheme } from "./themes.ts";
 
 export function pageBackground(firstGlow: string, secondGlow: string): string {
   return [
