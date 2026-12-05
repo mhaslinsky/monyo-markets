@@ -3,6 +3,13 @@ export type { AuditChange, AuditEntry, AuditSource, AuditValue } from "./audit.t
 export { isMarketArt, MARKET_ART_IDS } from "./market-art.ts";
 export type { MarketArt } from "./market-art.ts";
 export {
+  assertChoiceLimit, buyFill, choiceBuyFill, choiceLiquidation, choicePriceBasisPoints, choiceSellProceeds,
+  opposite, priceBasisPoints, sellProceeds,
+} from "./pricing.ts";
+export type { Shares, Side } from "./pricing.ts";
+export { parseProfiles } from "./profiles.ts";
+export type { SiteProfile } from "./profiles.ts";
+export {
   ANNOUNCEMENT_TEXT_LIMIT, appendTrade, DEFAULT_BANKRUPTCY_THRESHOLD, emptyState, getEntry,
   isAdminId, isAdminIds, isAnnouncementId, isAnnouncementText, isChoiceList, isExcludedIds,
   isKnownAuditEntry, isKnownInteractionAction, parseState, putEntry, schemaVersion,
@@ -13,3 +20,4 @@ export type {
 } from "./state.ts";
 export { activeTheme, allowedThemeTokens, defineThemes, isThemeOverride, pickTheme, themeOptions, themes } from "./themes.ts";
 export type { SiteTheme } from "./themes.ts";
+export { choiceHoldings, isUnsettled, leaderboard, markets, positions, status, view } from "./views.ts";
