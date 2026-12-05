@@ -52,8 +52,8 @@ function fixture(context: TestContext, members: webApi.WebClient["conversations"
     ...interaction(actorId), view: { private_metadata, state: { values } },
     ack: async (response?: ViewErrorsResponseAction) => { errors.push(response); },
   });
-  async function create(question = "Will it ship?", job = "not-about-a-job") {
-    await handlers.submitCreate(submission("UCREATOR", location.channel, creationFields(question, job)));
+  async function create(question = "Will it ship?", closeAtSeconds?: number) {
+    await handlers.submitCreate(submission("UCREATOR", location.channel, creationFields(question, closeAtSeconds)));
     return engine.act("UCREATOR", { kind: "markets" })[0];
   }
   async function quote(actorId: string, marketId: string) {
@@ -121,7 +121,7 @@ test("theme status is ephemeral and only admins can change it", async (context) 
 test("create opens a modal with the market fields", async (context) => {
   const { command, views } = fixture(context);
   await command("create");
-  assert.deepEqual(views[0].blocks.map((block) => block.block_id), ["question", "criteria", "close", "marketKind", "choices", "job", "excluded"]);
+  assert.deepEqual(views[0].blocks.map((block) => block.block_id), ["question", "criteria", "close", "marketKind", "choices", "excluded"]);
   assert.equal((views[0].blocks.find((block) => block.block_id === "close") as types.InputBlock).label.text, "Betting closes");
 });
 
@@ -155,7 +155,7 @@ test("Slack admins can set and clear an announcement with one audit entry per ch
 test("choice markets show prices and allow members to trade and the creator to pick a winner", async (context) => {
   const { handlers, submission, posts, press, views, errors, confirmValue, engine, command, replies } = fixture(context);
   await handlers.submitCreate(submission("UCREATOR", location.channel, {
-    ...creationFields("Weather?", "not-about-a-job"),
+    ...creationFields("Weather?"),
     marketKind: selection("choice"), choices: field({ value: " Rain \r\n<!channel>\r\nClear" }),
   }));
   const [market] = engine.act("UCREATOR", { kind: "markets" });
@@ -243,12 +243,12 @@ test("a user-written channel mention is escaped in the market post", async (cont
   assert.match(posts[0].text ?? "", /Ship &amp; announce &lt;!channel&gt;\?/);
 });
 
-test("someone else's job is refused on the job field", async (context) => {
+test("a past close time is refused on the close field", async (context) => {
   const { create, errors } = fixture(context);
-  assert.equal(await create("Will they leave?", "about-someone-elses-job"), undefined);
-  assert.deepEqual(errors[0], {
-    response_action: "errors", errors: { job: "Market about someone else's job refused" },
-  });
+  assert.equal(await create("Will it ship?", now / 1000 - 60), undefined);
+  assert.deepEqual(errors, [{
+    response_action: "errors", errors: { close: "Betting must close in the future." },
+  }]);
 });
 
 test("bankruptcy is announced in the market channel with the count", async (context) => {
@@ -353,7 +353,7 @@ test("Bolt modal replay with a new trigger keeps one market", async (context) =>
   context.mock.method(App.prototype, "start", async () => {
     const listener = views.mock.calls.find(({ arguments: [name] }) => String(name) === "market_create")?.arguments[1];
     assert.ok(listener);
-    const view = { id: "VREPLAY", state: { values: creationFields("Replay?", "not-about-a-job") } };
+    const view = { id: "VREPLAY", state: { values: creationFields("Replay?") } };
     for (const trigger_id of ["trigger-original", "trigger-replay"]) {
       await Reflect.apply(listener, undefined, [{ body: { user: { id: "UCREATOR" }, trigger_id }, view, ack: noop }]);
     }
@@ -405,7 +405,7 @@ for (const [name, entry, actor, pages] of [
   const allowed = entry === "balance" && actor !== "UOUTSIDE";
   const refusal = failure ? "Couldn't check channel membership. Try again." : "Join <#CMARKETS> to play.";
   if (entry === "press") await press(actor, "market_confirm", "quote");
-  else if (entry === "question") await handlers.submitCreate(submission(actor, location.channel, creationFields("Will it ship?", "not-about-a-job")));
+  else if (entry === "question") await handlers.submitCreate(submission(actor, location.channel, creationFields("Will it ship?")));
   else if (entry === "excluded") await handlers.submitExclude(submission(actor, "market", {}));
   else if (entry === "amount") {
     const submitted = handlers.submitTrade(submission(actor, JSON.stringify({ trade: "buy", marketId: "market", channel: location.channel }), { side: selection("YES"), amount: field({ value: "100" }) }));
@@ -438,7 +438,7 @@ function startupEnv(dataDir: string) {
 
 const field = (value: Partial<ViewStateValue>) => ({ value: { type: "test", ...value } });
 const selection = (value: string) => field({ selected_option: { text: { type: "plain_text", text: value }, value } });
-const creationFields = (question: string, job: string) => ({
+const creationFields = (question: string, closeAtSeconds = now / 1000 + 3600) => ({
   question: field({ value: question }), criteria: field({ value: "Release published" }),
-  close: field({ selected_date_time: now / 1000 + 3600 }), job: selection(job),
+  close: field({ selected_date_time: closeAtSeconds }),
 });

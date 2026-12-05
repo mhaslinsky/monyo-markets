@@ -9,7 +9,7 @@ import { test } from "node:test";
 import type { TestContext } from "node:test";
 import { openEngine } from "../src/engine/index.ts";
 import { buyFill, choiceBuyFill, choicePriceBasisPoints, choiceSellProceeds } from "@monyo-markets/contract";
-import type { EngineOptions, JobDeclaration } from "../src/engine/index.ts";
+import type { EngineOptions } from "../src/engine/index.ts";
 import { emptyState, isKnownAuditEntry, parseState } from "@monyo-markets/contract";
 import { UnconfirmedSaveError } from "../src/storage/index.ts";
 import type { State } from "@monyo-markets/contract";
@@ -24,11 +24,11 @@ function setup(context: TestContext, config: Partial<EngineOptions> = {}, initia
   const options = { dataDir, now: () => now, adminIds: ["UADMIN"], ...config };
   let engine = openEngine(options);
   const act: typeof engine.act = (actor, action, interactionId) => engine.act(actor, action, interactionId);
-  const create = (creator = "OWNER", jobDeclaration: JobDeclaration = "not-about-a-job", closeAt = now + day) =>
-    act(creator, { kind: "create", question: "Will it rain?", criteria: "Official weather report", closeAt, jobDeclaration });
+  const create = (creator = "OWNER", closeAt = now + day) =>
+    act(creator, { kind: "create", question: "Will it rain?", criteria: "Official weather report", closeAt });
   const createChoice = (choices?: string[]) => act("OWNER", {
     kind: "create", marketKind: "choice", choices, question: "What will the weather be?",
-    criteria: "Official weather report", closeAt: now + day, jobDeclaration: "not-about-a-job",
+    criteria: "Official weather report", closeAt: now + day,
   });
   const quote = (actor: string, marketId: string, amount: number, side = "YES", trade: "buy" | "sell" = "buy") =>
     act(actor, { kind: "quote", marketId, amount, side, trade });
@@ -474,13 +474,11 @@ test("negative balances block buys while sells still fill", (context) => {
   assert.ok(game.trade("ALICE", second, spend, "YES", "sell").credits > 0);
 });
 
-test("job declarations, criteria and future close are required", (context) => {
+test("criteria and future close are required", (context) => {
   const game = setup(context);
-  assert.throws(() => game.create("OWNER", "about-someone-elses-job"), /someone else's job/);
-  assert.equal(game.create("OWNER", "about-my-own-job").jobDeclaration, "about-my-own-job");
-  assert.throws(() => game.create("OWNER", "not-about-a-job", start), /future/);
+  assert.throws(() => game.create("OWNER", start), /future/);
   assert.throws(() => game.act("OWNER", {
-    kind: "create", question: "Will it rain?", criteria: " ", closeAt: start + day, jobDeclaration: "not-about-a-job",
+    kind: "create", question: "Will it rain?", criteria: " ", closeAt: start + day,
   }), /Resolution criteria/);
 });
 
@@ -579,7 +577,7 @@ test("empty first boot without an admin seed, full restart recovery and byte-for
   const game = setup(context, { adminIds: [], bankruptcyThreshold: 1001 });
   assert.ok(!existsSync(game.path));
   assert.deepEqual(game.act("OWNER", { kind: "markets" }), []);
-  const { id } = game.create("OWNER", "not-about-a-job", start + 9 * day);
+  const { id } = game.create("OWNER", start + 9 * day);
   game.setTime(start + 7 * day);
   assert.equal(game.balance("CAROL"), 1000);
   game.act("CAROL", { kind: "bankrupt" });
@@ -663,7 +661,7 @@ test("nested state corruption refuses startup before overwriting the backup", (c
 test("an unrecognized create interaction still blocks replay", (context) => {
   const game = setup(context);
   const action = { kind: "create", question: "Will it rain?", criteria: "Weather report",
-    closeAt: start + day, jobDeclaration: "not-about-a-job" } as const;
+    closeAt: start + day } as const;
   game.act("OWNER", action, "create-id");
   const saved = readFileSync(game.path, "utf8").replace('"action":"create"', '"action":"creat"');
   writeFileSync(game.path, saved);

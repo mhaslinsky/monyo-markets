@@ -34,7 +34,7 @@ Expected load: a few dozen players, a handful of open markets at a time, bursts 
 
 **Creators may not bet on their own markets.** All four panel families asked for this; it removes the incentive to resolve in their own favour.
 
-**People markets, kept light (operator ruling).** The creation modal asks: not about a job, about my own job, or about someone else's job. The engine refuses the third. Every market is announced in one configured channel with the creator's name and a Report button that DMs admins; admins can void.
+**People markets, kept light (operator ruling).** The job question was removed on 2026-12-05 in favour of a planned taste judge (PER-858). Every market is announced in one configured channel with the creator's name and a Report button that DMs admins; admins can void.
 
 **Allowance (operator decision).** Every player gets a configured amount each configured period (weekly, monthly or quarterly; default 100 weekly), credited on their first action in a new period. Missed periods are not back-paid.
 
@@ -52,7 +52,7 @@ Expected load: a few dozen players, a handful of open markets at a time, bursts 
 
 ## Risks / Trade-offs
 
-- [The people-market rule is self-reported; someone can mislabel a market] → public attribution, Report button, admin void; an AI taste judge is a possible later ticket.
+- The job question was removed on 2026-12-05. The Report button and admin void are the moderation guards until the planned taste judge (PER-858).
 - [A dev process using production tokens silently takes a share of Socket Mode events] → the README requires a separate Slack app for development.
 - [Total credits grow with the allowance and resets, so the leaderboard favours long-time players] → acceptable; prizes, if any, can be per season.
 - [Slack post updates can fail and leave stale buttons] → the engine rejects stale actions; the next commit re-renders.

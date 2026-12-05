@@ -22,7 +22,7 @@ The README SHALL cover creating the Slack app, required environment variables, r
 - **THEN** they reach a running bot without reading the source
 
 ### Requirement: Smoke run in a test workspace
-Before rollout, a smoke run in a test Slack workspace SHALL cover: create a market, two players bet YES and NO and the price moves, a creator bet refused, early close, resolution with payout, leaderboard update, a market about someone else's job refused, a restart keeping state, and a bankruptcy reset announced. A screen capture SHALL be attached to the PR.
+Before rollout, a smoke run in a test Slack workspace SHALL cover: create a market, two players bet YES and NO and the price moves, a creator bet refused, early close, resolution with payout, leaderboard update, a restart keeping state, and a bankruptcy reset announced. A screen capture SHALL be attached to the PR.
 
 #### Scenario: Smoke run passes
 - **WHEN** the smoke run is performed against the built container

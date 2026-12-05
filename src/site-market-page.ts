@@ -112,7 +112,6 @@ function marketStats(market: MarketView) {
       ${Number.isFinite(date) ? html`<div><dt>Created</dt><dd>${eastern.format(date)} ET</dd></div>` : empty}
       ${Number.isFinite(close) ? html`<div><dt>Closes</dt><dd>${eastern.format(close)} ET</dd></div>` : empty}
       <div><dt>Liquidity</dt><dd>${number.format(market.liquidity)}</dd></div>
-      <div><dt>Job check</dt><dd>${market.jobDeclaration === "about-my-own-job" ? "About the creator's job" : "Not about a job"}</dd></div>
     </dl>
   </section>`;
 }
