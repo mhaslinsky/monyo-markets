@@ -3,6 +3,7 @@ import {
   number, oddsPercent, outcomes, payout, positions, ranked, relativeTime, remainingParts,
 } from "@monyo-markets/contract";
 import type { LobbyMarket } from "@monyo-markets/contract";
+import { cardArtDrawing } from "@monyo-markets/site-server/lobby-card-art";
 import { headers } from "next/headers";
 import Link from "next/link";
 import { cache, Fragment, Suspense } from "react";
@@ -127,13 +128,17 @@ async function MarketContent({ params }: RouteProps) {
   const { market } = entry;
   const { userId, directory: { profiles } } = access;
   const name = profiles.get(market.creatorId)?.name ?? market.creatorId;
+  const { art, drawing } = cardArtDrawing(market);
   const balance = <a className="wallet" href="/me"><Coin />
     <span className="wallet-n">{number.format(getEntry(state.players, userId)?.balance ?? 1000)}</span>
     <span className="wallet-u">credits</span>{avatar(userId, profiles, true)}</a>;
   return <MarketShell theme={activeTheme(now, state.themeOverride)} entries={lobbyMarkets(state, now)} balance={balance}>
     <div className="crumbs">{back}<MarketStatus {...entry} /></div>
     <section className="mk-hero">
-      <div className="market-sleeve"><h1 className="mk-q">{market.question}</h1></div>
+      <div className="market-sleeve"><h1 className="mk-q">{market.question}</h1>
+        <svg className="market-art" data-market-art={art} viewBox="0 0 100 100" aria-hidden="true" focusable="false"
+          dangerouslySetInnerHTML={{ __html: drawing }} />
+      </div>
       <div className="mk-meta">
         <div className="mk-creator">{avatar(market.creatorId, profiles)}
           <span><small>Created by</small><b>{name}</b></span>

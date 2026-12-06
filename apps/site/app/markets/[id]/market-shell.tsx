@@ -1,5 +1,5 @@
-import { oddsPercent, outcomes, ranked } from "@monyo-markets/contract";
 import type { LobbyMarket, SiteTheme } from "@monyo-markets/contract";
+import { tickerContents } from "@monyo-markets/contract/lobby-display";
 import { Fragment } from "react";
 import type { ReactNode } from "react";
 import { Coin, Icon } from "../../lobby-cards.tsx";
@@ -28,21 +28,13 @@ function Navigation({ mobile = false, openCount }: { mobile?: boolean; openCount
 }
 
 function Ticker({ entries }: { entries?: LobbyMarket[] }) {
-  const items = entries?.map(({ market, status }) => {
-    const odds = market.choices ? ranked(market).slice(0, 3) : outcomes(market);
-    const prices = odds.map(({ label, price, color }) => ({ text: `${label} ${oddsPercent(price)}%`, color }));
-    const textLength = prices.reduce((length, price) => length + price.text.length, market.question.length);
-    const markup = <span className="tk" key={market.id}>
-      {status === "locked" ? <span className="tk-lock"><Icon name="lock" /></span>
-        : status === "soon" ? <span className="tk-soon"><Flame /></span> : <i className="tk-dot" />}
-      <span className="tk-q">{market.question}</span>
-      {prices.map(({ color, text }) => <b key={color} className={`tk-price ${color}`}>{text}</b>)}
-    </span>;
-    return { markup, width: 58 + 6 * textLength };
-  }) ?? [];
-  const width = items.reduce((total, item) => total + item.width, 0);
-  const repeatCount = width ? Math.ceil(2800 / width) - 1 : 0;
-  const row = items.map(({ markup }) => markup);
+  const { items, repeatCount } = tickerContents(entries ?? []);
+  const row = items.map(({ id, question, status, prices }) => <span className="tk" key={id}>
+    {status === "locked" ? <span className="tk-lock"><Icon name="lock" /></span>
+      : status === "soon" ? <span className="tk-soon"><Flame /></span> : <i className="tk-dot" />}
+    <span className="tk-q">{question}</span>
+    {prices.map(({ color, text }) => <b key={color} className={`tk-price ${color}`}>{text}</b>)}
+  </span>);
   const half = <>{row}{repeatCount > 0 && <span aria-hidden="true" className="ticker-repeat">
     {Array.from({ length: repeatCount }, (_, index) => <Fragment key={index}>{row}</Fragment>)}
   </span>}</>;

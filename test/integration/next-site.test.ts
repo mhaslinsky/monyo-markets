@@ -14,8 +14,9 @@ import { text } from "node:stream/consumers";
 import { test } from "node:test";
 import { parse } from "parse5";
 import type { DefaultTreeAdapterTypes } from "parse5";
-import { emptyState } from "@monyo-markets/contract";
+import { emptyState, MARKET_ART_IDS } from "@monyo-markets/contract";
 import type { Market, TradeRecord } from "@monyo-markets/contract";
+import { pickMarketArt } from "@monyo-markets/contract/card-art";
 import { legacySiteHeaders, PROBE_COOKIE, SESSION_COOKIE, signedCookies, STATE_COOKIE } from "@monyo-markets/site-server";
 import { createSiteHandler, siteConfig } from "../../src/site.ts";
 import { authNonce, authOrigin, authSecret, authTime, fixtureSlackFetch, slack } from "../fixtures/slack-auth.ts";
@@ -383,21 +384,25 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     context.diagnostic("The page prefetch matched the static page segment and carried both placeholders. Neither prefetch segment nor signed-out bytes held a member's markers.");
     writeDirectory();
   });
+  const marketId = "6e258f57-8cb0-46ef-a16d-fdd45a55ed2d";
+  const marketPath = `/markets/${marketId}`;
+  const player = { balance: 1000, allowancePeriodStart: authTime, bankruptcyCount: 0, bankruptcyMonth: null };
+  const closeAt = new Date(authTime + 4 * 86_400_000).toISOString();
+  const market: Market = { id: marketId, question: "Will the DJ play Mr. Brightside?", creatorId: "U123", excludedIds: [],
+    criteria: "Before 9:00 PM ET", jobDeclaration: "not-about-a-job", createdAt: new Date(authTime).toISOString(), closeAt,
+    earlyClosed: false, settlement: null, liquidity: 100, outstanding: { YES: 100, NO: 0 },
+    positions: { U123: { shares: { YES: 1234, NO: 0 }, netCredits: -50 }, U789: { shares: { YES: 0, NO: 5678 }, netCredits: -60 } },
+    post: { channel: "C123", ts: "10.01" } };
+  const marketSnapshot = { ...emptyState(), players: { U123: player, U789: player } };
   await context.test("market proxy matches legacy statuses before streaming", async () => {
-    const id = "6e258f57-8cb0-46ef-a16d-fdd45a55ed2d";
-    const path = `/markets/${id}`;
     const missing = "/markets/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
-    const at = new Date(authTime).toISOString();
-    const market: Market = { id, question: "Can you see this market?", criteria: "Visible to members", creatorId: "U123",
-      excludedIds: [], jobDeclaration: "not-about-a-job", createdAt: at, closeAt: at, earlyClosed: false,
-      settlement: null, liquidity: 100, outstanding: { YES: 0, NO: 0 }, positions: {} };
-    writeFileSync(statePath, JSON.stringify({ ...emptyState(), markets: { [id]: market, malformed: { ...market, id: "malformed" } } }));
+    writeFileSync(statePath, JSON.stringify({ ...marketSnapshot, markets: { [marketId]: market, malformed: { ...market, id: "malformed" } } }));
     for (const [url, method, cookie, mode] of [
-      [path, "GET", memberCookie, "cors"], [missing, "GET", memberCookie, "cors"],
-      ...["malformed", "toString", "__proto__", "%", `${id}/`].map(badId => [`/markets/${badId}`, "GET", memberCookie, "cors"]),
+      [marketPath, "GET", memberCookie, "cors"], [missing, "GET", memberCookie, "cors"],
+      ...["malformed", "toString", "__proto__", "%", `${marketId}/`].map(badId => [`/markets/${badId}`, "GET", memberCookie, "cors"]),
       ["/markets", "GET", memberCookie, "cors"], ["/markets/", "GET", memberCookie, "cors"],
-      [path, "POST", memberCookie, "cors"], [path, "HEAD", memberCookie, "cors"], [path, "OPTIONS", memberCookie, "cors"],
-      [path, "GET", "", "cors"], [path, "GET", "", "navigate"], [path, "GET", nonmemberCookie, "cors"],
+      ...["POST", "HEAD", "OPTIONS"].map(method => [marketPath, method, memberCookie, "cors"]),
+      [marketPath, "GET", "", "cors"], [marketPath, "GET", "", "navigate"], [marketPath, "GET", nonmemberCookie, "cors"],
     ]) {
       const fields = { host: config.host, cookie, "sec-fetch-mode": mode, accept: "text/html",
         ...(mode === "navigate" && { "sec-fetch-dest": "document" }) };
@@ -407,7 +412,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       assert.equal(response.status, expected.status, url);
       assert.equal(response.headers.get("allow"), expected.headers.Allow ?? null, url);
       assert.equal(response.headers.get("cache-control"), "private, no-store", url);
-      if (url === path && cookie === memberCookie && method === "GET") assert.match(body, /Can you see this market\?/);
+      if (url === marketPath && cookie === memberCookie && method === "GET") assert.ok(body.includes(market.question));
       else assert.equal(body, expected.body, url);
       context.diagnostic(`Market ${method} ${url} ${mode} ${cookie === memberCookie ? "member" : cookie ? "non-member" : "signed-out"}: ${response.status}`);
     }
@@ -419,8 +424,8 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     rmSync(join(home, "directory.json"));
     try {
       const fields = { host: config.host, cookie: memberCookie };
-      const expected = await legacy({ url: path, method: "GET", headers: fields });
-      const response = await requestRaw(path, fields);
+      const expected = await legacy({ url: marketPath, method: "GET", headers: fields });
+      const response = await requestRaw(marketPath, fields);
       assert.equal(response.status, 503);
       assert.deepEqual([response.status, await response.text()], [expected.status, expected.body]);
       context.diagnostic("Market with missing directory snapshot: 503");
@@ -429,30 +434,29 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     }
   });
   await context.test("market islands render legacy content and keep positions out of other responses", async () => {
-    const id = "6e258f57-8cb0-46ef-a16d-fdd45a55ed2d";
-    const path = `/markets/${id}`;
     const secondCookie = signer.sign(SESSION_COOKIE, { userId: "U789" }, 43_200).split(";")[0];
-    const player = { balance: 1000, allowancePeriodStart: authTime, bankruptcyCount: 0, bankruptcyMonth: null };
-    const closeAt = new Date(authTime + 4 * 86_400_000).toISOString();
-    const market: Market = { id, question: "Will the DJ play Mr. Brightside?", creatorId: "U123", excludedIds: [],
-      criteria: "Before 9:00 PM ET", jobDeclaration: "not-about-a-job", createdAt: new Date(authTime).toISOString(), closeAt,
-      earlyClosed: false, settlement: null, liquidity: 100, outstanding: { YES: 100, NO: 0 },
-      positions: { U123: { shares: { YES: 1234, NO: 0 }, netCredits: -50 }, U789: { shares: { YES: 0, NO: 5678 }, netCredits: -60 } },
-      post: { channel: "C123", ts: "10.01" } };
     writeFileSync(join(home, "directory.json"), JSON.stringify({ version: 1, channel: "C123", updatedAt: market.createdAt,
       memberIds: ["U123", "U789"], profiles: { U123: { name: "Sam" } } }));
     const save = (overrides?: Partial<Market>, trades: TradeRecord[] = []) => writeFileSync(statePath, JSON.stringify({
-      ...emptyState(), markets: { [id]: { ...market, ...overrides } }, players: { U123: player, U789: player }, trades,
+      ...marketSnapshot, markets: { [marketId]: { ...market, ...overrides } }, trades,
     }));
     const marketHtml = async () => {
-      const response = await requestRaw(path, { cookie: memberCookie });
+      const response = await requestRaw(marketPath, { cookie: memberCookie });
       assert.equal(response.status, 200);
       const body = await response.text();
       checkHtml("market", parse(body));
       return body;
     };
     save();
-    const body = await marketHtml();
+    const reads = join(home, "state-reads");
+    writeFileSync(reads, "");
+    let body: string;
+    try {
+      body = await marketHtml();
+      assert.equal(readFileSync(reads, "utf8"), "open\nopen\n");
+    } finally {
+      rmSync(reads);
+    }
     const shell = readFileSync(join(site, ".next/server/app/markets/[id].html"), "utf8");
     assert.equal(body.slice(0, shell.length), shell);
     assert.doesNotMatch(shell, /Brightside|1,234|5,678/);
@@ -461,14 +465,6 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     assert.doesNotMatch(body, /class="trade-point /);
     assert.match(body, /href="https:\/\/fixture\.slack\.com\/archives\/C123\/p1001"[^>]*>[\s\S]*?Bet in Slack/);
     assert.ok(body.includes(`data-close-at="${closeAt}"`));
-    const reads = join(home, "state-reads");
-    writeFileSync(reads, "");
-    try {
-      await marketHtml();
-      assert.equal(readFileSync(reads, "utf8"), "open\nopen\n");
-    } finally {
-      rmSync(reads);
-    }
     for (const [index, cookie] of [memberCookie, secondCookie].entries()) {
       for (const [mode, fields] of [
         ["HTML", {}], ["RSC", { RSC: "1" }],
@@ -476,7 +472,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
           "Next-Router-Segment-Prefetch": segment }] as const),
       ] as const) {
         const requestHeaders = { ...fields, cookie };
-        let response = await requestRaw(path, requestHeaders);
+        let response = await requestRaw(marketPath, requestHeaders);
         if (response.status === 307) response = await requestRaw(response.headers.get("location") ?? "", requestHeaders);
         const payload = await response.text();
         assert.equal(response.status, 200, mode);
@@ -490,7 +486,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     }
     const trade = (marketId: string, yes: number): TradeRecord => ({ marketId, at: market.createdAt, userId: "U123",
       trade: "buy", side: "YES", shares: 1, credits: 1, prices: { YES: yes, NO: 10_000 - yes } });
-    save({}, [trade(id, 5000), trade("other", 8300), trade(id, 7500), trade(id, 6250)]);
+    save({}, [trade(marketId, 5000), trade("other", 8300), trade(marketId, 7500), trade(marketId, 6250)]);
     const plotted = await marketHtml();
     assert.deepEqual([...plotted.matchAll(/class="trade-point yes" cx="([^"]+)" cy="([^"]+)"[^>]*><title>YES (\d+)%/g)]
       .map(match => match.slice(1)), [["28", "92", "50"], ["303", "52", "75"], ["578", "72", "63"]]);
@@ -503,7 +499,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     const malformed = await marketHtml();
     assert.match(malformed, /&lt;script&gt;/);
     assert.doesNotMatch(malformed, /<script>|\/archives\/|Bet in Slack/);
-    save({ settlement: { status: "voided" } }, [trade(id, 7500)]);
+    save({ settlement: { status: "voided" } }, [trade(marketId, 7500)]);
     assert.deepEqual((await marketHtml()).match(/class="(?:mk-void|tile tile-(?:yes|no)[^"]*|trade-point yes)"|<p>All trades reversed<\/p>/g),
       ['class="mk-void"', "<p>All trades reversed</p>", 'class="trade-point yes"']);
     save({ settlement: { status: "voided" } });
@@ -511,6 +507,25 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       ["<p>No recorded trades</p>"]);
     save({ positions: { U123: { shares: { YES: 0, NO: 0 }, netCredits: -24 } } });
     assert.match(await marketHtml(), /<p>No shares<\/p><div class="mypos-net"><span>Net credits<\/span><b>-24<\/b>/);
+    const artPattern = /<svg class="market-art" data-market-art="([^"]+)"[^>]*aria-hidden="true"[^>]*>([\s\S]+?)<\/svg>/;
+    for (const [question, art] of [["Coffee while the DJ spins vinyl?", "record"], ["Will we get COFFEE?", "coffee"],
+      ["Will the train arrive?", "train"], ["Will training finish?", "neutral"],
+      ["Record present party sun die hours minutes", "neutral"], ["Will it be sunny?", "sun"]]) {
+      save({ question });
+      const payload = await marketHtml();
+      assert.ok(payload.includes(`<h1 class="mk-q">${question}</h1>`));
+      assert.equal(payload.match(artPattern)?.[1], art, question);
+    }
+    assert.equal(pickMarketArt(""), "neutral");
+    const drawings = new Set<string>();
+    for (const art of MARKET_ART_IDS) {
+      save({ art });
+      const drawing = (await marketHtml()).match(artPattern);
+      assert.equal(drawing?.[1], art);
+      assert.match(drawing[2], /<(path|rect|ellipse|circle) /);
+      drawings.add(drawing[2]);
+    }
+    assert.equal(drawings.size, MARKET_ART_IDS.length);
     writeDirectory();
     context.diagnostic(`Market prerender bytes: ${Buffer.byteLength(shell)}. One state read for proxy and one for render. Both members isolated in HTML, RSC and both prefetch segments. Charts passed served-stream CSP.`);
   });
