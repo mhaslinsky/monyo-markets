@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
+import { CALLBACK_PATH } from "@monyo-markets/site-server";
 import type { NextConfig } from "next";
-import { privateCacheHeaders, securityHeaders } from "./response-headers.ts";
+import { callbackSecurityHeaders, privateCacheHeaders, securityHeaders } from "./response-headers.ts";
 import { trailingSlashRoute } from "./trailing-slash.ts";
 
 export default function config(): NextConfig {
@@ -31,6 +32,7 @@ export default function config(): NextConfig {
     async headers() {
       return [
         { source: "/:path*", headers: Object.entries(securityHeaders).map(([key, value]) => ({ key, value })) },
+        { source: CALLBACK_PATH, headers: Object.entries(callbackSecurityHeaders).map(([key, value]) => ({ key, value })) },
         { source: "/:path((?!_next/static/).*)", headers: Object.entries(privateCacheHeaders).map(([key, value]) => ({ key, value })) },
       ];
     },

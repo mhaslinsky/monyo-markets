@@ -8,3 +8,5 @@ export const securityHeaders = {
 export const privateCacheHeaders = {
   "Cache-Control": "private, no-store",
 };
+
+export const callbackSecurityHeaders = { "Referrer-Policy": "no-referrer" };

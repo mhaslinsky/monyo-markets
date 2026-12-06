@@ -1,6 +1,7 @@
+import { CALLBACK_PATH } from "@monyo-markets/site-server";
 import { NextResponse } from "next/server.js";
 import type { NextRequest } from "next/server.js";
-import { privateCacheHeaders, securityHeaders } from "./response-headers.ts";
+import { callbackSecurityHeaders, privateCacheHeaders, securityHeaders } from "./response-headers.ts";
 import { decodeLocalPath, trailingSlashLocationHeader } from "./trailing-slash.ts";
 
 const errorDocument = `<!doctype html>
@@ -18,6 +19,7 @@ export function proxy(request: NextRequest) {
 
   const decoded = decodeLocalPath(pathname);
   if (decoded === null) return new NextResponse(null, { status: 400, headers });
+  if (decoded === CALLBACK_PATH) headers.set("Referrer-Policy", callbackSecurityHeaders["Referrer-Policy"]);
   if (decoded === "/500" || decoded.toLowerCase() === "/_global-error") {
     headers.set("Content-Type", "text/html; charset=utf-8");
     return new NextResponse(errorDocument, { status: 500, headers });

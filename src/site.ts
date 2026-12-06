@@ -1,11 +1,11 @@
 import { activeTheme } from "@monyo-markets/contract";
 import {
-  actionCsrf, actionThrottle, ANNOUNCEMENT_COOKIE, balanceClient, cookie, exchangeSlackCode, parseCookies, parseDirectory,
-  PROBE_COOKIE, readActionForm, SESSION_COOKIE, signedCookies, siteActionConfig, siteCookies, slackUser, snapshotReader, STATE_COOKIE,
+  actionCsrf, actionThrottle, ANNOUNCEMENT_COOKIE, balanceClient, CALLBACK_PATH, callbackFailure, cookie,
+  createAuthHandlers, createDirectoryMembership, isNavigation, membershipRefusal, parseCookies, PROBE_COOKIE,
+  readActionForm, refused, SESSION_COOKIE, signedCookies, signInPage, siteConfig, siteCookies, snapshotReader, START_PATH,
 } from "@monyo-markets/site-server";
 import { createServer } from "node:http";
 import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from "node:http";
-import { isIP } from "node:net";
 import { join } from "node:path";
 import { html, page } from "./site-html.ts";
 import { renderLeaderboard } from "./site-leaderboard.ts";
@@ -17,16 +17,11 @@ import { renderProfile } from "./site-profiles-page.ts";
 import { renderResults } from "./site-results.ts";
 import { getEntry, isAnnouncementId, parseState } from "@monyo-markets/contract";
 
-const START_PATH = "/auth/start";
 const PROBE_PATH = "/probe/balance";
 const PROBE_COOKIE_AGE = 15;
 const ANNOUNCEMENT_COOKIE_AGE = 30 * 24 * 60 * 60;
-const CALLBACK_PATH = "/auth/callback";
 const PUBLIC = new Set([START_PATH, CALLBACK_PATH, "/healthz", "/favicon.ico", "/robots.txt", "/site.css", "/site.js"]);
 const SESSION_ONLY = new Set(["/auth/logout", "/refused"]);
-const CHANNEL_REQUIRED = "You need to be in #monyo-markets to see this.";
-const DIRECTORY_UNAVAILABLE = "Couldn't check channel membership. Try again.";
-const SIGN_IN_FAILED = "Couldn't sign in with Slack.";
 const HEADERS = {
   "Cache-Control": "private, no-store",
   "Content-Security-Policy": "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' https://*.slack-edge.com https://secure.gravatar.com; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
@@ -34,36 +29,7 @@ const HEADERS = {
   "Strict-Transport-Security": "max-age=31536000",
   "X-Robots-Tag": "noindex",
 };
-const SIGN_OUT = html`<form method="post" action="/auth/logout"><button>Sign out</button></form>`;
-
-export function siteConfig(env: NodeJS.ProcessEnv) {
-  function required(name: string) {
-    const value = env[name]?.trim();
-    if (!value) throw new Error(`${name} is required`);
-    return value;
-  }
-  const origin = required("SITE_ORIGIN");
-  const url = new URL(origin);
-  if (url.protocol !== "https:" || url.origin !== origin) throw new Error("SITE_ORIGIN must be an HTTPS origin");
-  const slackWorkspaceUrl = required("SLACK_WORKSPACE_URL");
-  if (!/^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.slack\.com\/$/.test(slackWorkspaceUrl)) {
-    throw new Error("SLACK_WORKSPACE_URL must match https://<workspace>.slack.com/");
-  }
-  const secret = required("SESSION_SECRET");
-  if (Buffer.byteLength(secret) < 32) throw new Error("SESSION_SECRET must be at least 32 bytes");
-  const portValue = required("PORT");
-  const port = Number(portValue);
-  if (!/^\d+$/.test(portValue) || port < 1 || port > 65535) throw new Error("Invalid PORT");
-  return {
-    origin, host: url.host, secret, port, slackWorkspaceUrl, dataDir: required("DATA_DIR"),
-    action: siteActionConfig(env, secret),
-    marketChannel: required("MARKET_CHANNEL_ID"),
-    slack: {
-      clientId: required("SLACK_CLIENT_ID"), clientSecret: required("SLACK_CLIENT_SECRET"),
-      teamId: required("SLACK_TEAM_ID"), redirectUri: origin + CALLBACK_PATH,
-    },
-  };
-}
+export { siteConfig };
 
 type SiteRequest = Pick<IncomingMessage, "headers" | "method" | "url"> & {
   body?: IncomingMessage;
@@ -82,57 +48,6 @@ function view(status: number, content: ReturnType<typeof html>) {
   return reply(status, page("Monyo Markets", content), { "Content-Type": "text/html; charset=utf-8" });
 }
 
-function refusal(status: number, message: string, signedIn: boolean, retry = false) {
-  const retryLink = retry ? html`<p><a href="/auth/start">Try again</a></p>` : "";
-  return view(status, html`<p>${message}</p>${retryLink}${signedIn ? SIGN_OUT : ""}`);
-}
-
-function callbackParam(value: string, limit: number) {
-  return value.length <= limit && /^[\x21-\x7e]+$/.test(value);
-}
-
-function navigation(headers: SiteRequest["headers"]) {
-  const mode = headers["sec-fetch-mode"];
-  const dest = headers["sec-fetch-dest"];
-  if (mode !== undefined || dest !== undefined) return mode === "navigate" && dest === "document";
-  return headers.accept?.split(",").some((type) => type.split(";")[0].trim() === "text/html") ?? false;
-}
-
-function clientBucket(address: string) {
-  if (isIP(address) !== 6) return address;
-  const hostname = new URL(`http://[${address.split("%")[0]}]`).hostname.slice(1, -1);
-  const [leading, trailing] = hostname.split("::");
-  const words = leading ? leading.split(":") : [];
-  if (trailing !== undefined) {
-    const end = trailing ? trailing.split(":") : [];
-    words.push(...Array<string>(8 - words.length - end.length).fill("0"), ...end);
-  }
-  return `${words.slice(0, 4).join(":")}::/64`;
-}
-
-function authThrottle(now: () => number) {
-  const requests = new Map<string, number>();
-  let window = -1;
-  return ({ headers, socket }: SiteRequest) => {
-    const minute = Math.floor(now() / 60_000);
-    if (minute !== window) {
-      requests.clear();
-      window = minute;
-    }
-    const connectingIp = headers["cf-connecting-ip"];
-    const address = typeof connectingIp === "string" && isIP(connectingIp) ? connectingIp : socket?.remoteAddress ?? "";
-    const client = clientBucket(address);
-    const count = requests.get(client);
-    if (count === 30) return false;
-    if (count === undefined && requests.size >= 4096) {
-      const oldest = requests.keys().next();
-      if (!oldest.done) requests.delete(oldest.value);
-    }
-    requests.set(client, (count ?? 0) + 1);
-    return true;
-  };
-}
-
 function requestUrl(target: string | undefined, origin: string) {
   if (!target || !target.startsWith("/") || /^\/[\\/]/.test(target) || /[\x00-\x20\x7f#]/.test(target)) {
     throw new Error("Malformed request URL");
@@ -147,65 +62,13 @@ export function createSiteHandler(config: ReturnType<typeof siteConfig>, {
   const readState = snapshotReader(join(config.dataDir, "state.json"), parseState,
     () => logSnapshotError("state.json reload failed"));
   readState();
-  const readDirectory = snapshotReader(join(config.dataDir, "directory.json"), parseDirectory);
+  const membership = createDirectoryMembership(config.dataDir, config.marketChannel, now);
   const auth = siteCookies(config.secret, now);
-  const allowAuth = authThrottle(now);
+  const authHandlers = createAuthHandlers({ now, fetchToken });
   const probe = config.action && balanceClient(config.action, now, log);
   const allowAction = actionThrottle(now);
   const csrf = actionCsrf(config.secret);
   const flash = signedCookies(config.secret, now);
-  let exchanges = 0;
-
-  function membership(userId: string | undefined):
-    { status: 200; directory: ReturnType<typeof parseDirectory> } | { status: 403 | 503 } {
-    try {
-      const directory = readDirectory();
-      const age = now() - directory.updatedAt;
-      if (directory.channel === config.marketChannel && age <= 180_000 && age >= 0) {
-        return userId && directory.members.has(userId) ? { status: 200, directory } : { status: 403 };
-      }
-    } catch {
-      return { status: 503 };
-    }
-    return { status: 503 };
-  }
-
-  function membershipRefusal(status: number, signedIn: boolean, retry = false) {
-    return refusal(status, status === 403 ? CHANNEL_REQUIRED : DIRECTORY_UNAVAILABLE, signedIn, retry);
-  }
-
-  async function callback({ url, cookies, userId: sessionUser }: RouteInput) {
-    const { searchParams } = url;
-    const codes = searchParams.getAll("code");
-    const states = searchParams.getAll("state");
-    if (searchParams.has("error") || codes.length !== 1 || states.length !== 1) return reply(400);
-    const [code] = codes;
-    const [state] = states;
-    if (!callbackParam(code, 2048) || !callbackParam(state, 128)) return reply(400);
-    const nonce = auth.nonce(cookies.get(STATE_COOKIE), state);
-    if (!nonce) return reply(400);
-    if (exchanges >= 4) return reply(429);
-
-    exchanges++;
-    let token: string;
-    try {
-      token = await exchangeSlackCode(fetchToken, config.slack, code);
-    } catch {
-      return reply(502, "", { "Set-Cookie": auth.clearState() });
-    } finally {
-      exchanges--;
-    }
-    const userId = slackUser(token, config.slack, nonce, now());
-    const clearState = auth.clearState();
-    if (!userId) return reply(400, "", { "Set-Cookie": clearState });
-    const { status } = membership(userId);
-    if (status !== 200) {
-      const denied = membershipRefusal(status, status === 503 && sessionUser !== undefined, true);
-      denied.headers["Set-Cookie"] = status === 403 ? [clearState, auth.clearSession()] : clearState;
-      return denied;
-    }
-    return reply(302, "", { Location: "/", "Set-Cookie": [clearState, auth.session(userId)] });
-  }
 
   async function actionForm(request: SiteRequest, session: string) {
     const { origin, "sec-fetch-site": fetchSite } = request.headers;
@@ -271,37 +134,26 @@ export function createSiteHandler(config: ReturnType<typeof siteConfig>, {
     ["/robots.txt", { method: "GET", handle: () => reply(200, "User-agent: *\nDisallow: /\n", { "Content-Type": "text/plain; charset=utf-8" }) }],
     ["/site.css", { method: "GET", handle: () => reply(200, STYLESHEET, { "Content-Type": "text/css; charset=utf-8" }) }],
     ["/site.js", { method: "GET", handle: () => reply(200, SITE_SCRIPT, { "Content-Type": "text/javascript; charset=utf-8" }) }],
-    [START_PATH, { method: "GET", handle: () => {
-      const start = auth.start(config.slack);
-      return reply(302, "", { Location: start.url, "Set-Cookie": start.cookie });
-    } }],
-    [CALLBACK_PATH, { method: "GET", handle: callback }],
-    ["/auth/logout", { method: "POST", handle: ({ request }) => {
-      const { headers } = request;
-      if (headers.origin !== config.origin) return reply(403);
-      if (headers["transfer-encoding"] || (headers["content-length"] && headers["content-length"] !== "0")) {
-        return reply(400, "", { Connection: "close" });
-      }
-      return reply(303, "", { Location: "/", "Set-Cookie": auth.clearSession() });
-    } }],
-    ["/refused", { method: "GET", handle: ({ userId }) => {
-      const { status } = membership(userId);
-      return status === 200 ? reply(302, "", { Location: "/" }) : membershipRefusal(status, true);
-    } }],
+    [START_PATH, { method: "GET", handle: () => authHandlers.start(config) }],
+    [CALLBACK_PATH, { method: "GET", handle: ({ url, cookies, userId }) =>
+      authHandlers.callback(config, url.searchParams, cookies, membership, userId) }],
+    ["/auth/logout", { method: "POST", handle: ({ request: { headers } }) =>
+      authHandlers.logout(config, headers.origin, headers["transfer-encoding"], headers["content-length"]) }],
+    ["/refused", { method: "GET", handle: ({ userId }) => refused(membership(userId).status) }],
   ]);
 
   async function dispatch(request: SiteRequest, url: URL, path: string, rejectExpectation: boolean): Promise<Reply> {
     if (path !== "/healthz" && request.headers.host?.toLowerCase() !== config.host.toLowerCase()) return reply(400);
     if (rejectExpectation) return reply(417);
-    if ((path === START_PATH || path === CALLBACK_PATH) && !allowAuth(request)) return reply(429);
+    const { headers } = request;
 
     const cookies = parseCookies(request.headers.cookie);
     const session = cookies.get(SESSION_COOKIE);
     const userId = auth.user(session);
     if (!PUBLIC.has(path)) {
       if (!userId || !session) {
-        return request.method === "GET" && navigation(request.headers)
-          ? view(200, html`<a href="/auth/start">Sign in with Slack</a>`) : reply(401);
+        return request.method === "GET" && isNavigation(headers["sec-fetch-mode"], headers["sec-fetch-dest"], headers.accept)
+          ? signInPage() : reply(401);
       }
       if (!SESSION_ONLY.has(path)) {
         const access = membership(userId);
@@ -351,6 +203,8 @@ export function createSiteHandler(config: ReturnType<typeof siteConfig>, {
     const route = routes.get(path);
     if (!route) return reply(404);
     if (request.method !== route.method) return reply(405, "", { Allow: route.method });
+    if ((path === START_PATH || path === CALLBACK_PATH) &&
+        !authHandlers.allowAuth(headers["cf-connecting-ip"], request.socket?.remoteAddress)) return reply(429);
     return route.handle({ request, url, cookies, userId });
   }
 
@@ -376,8 +230,7 @@ export function createSiteHandler(config: ReturnType<typeof siteConfig>, {
     }
     const isCallback = path === CALLBACK_PATH;
     if (isCallback && response.status >= 400 && !response.body) {
-      const message = response.status === 429 ? "Too many sign-in requests." : SIGN_IN_FAILED;
-      const failure = refusal(response.status, message, false, true);
+      const failure = callbackFailure(response.status);
       response = { ...failure, headers: { ...failure.headers, ...response.headers } };
     }
     log(`${request.method ?? "-"} ${path} ${response.status}`);

@@ -7,6 +7,7 @@
   },
   "dependencies": {
     "@monyo-markets/contract": "file:../../packages/contract",
+    "@monyo-markets/site-server": "file:../../packages/site-server",
     "next": "16.5.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"
