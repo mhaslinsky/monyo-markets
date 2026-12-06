@@ -1,12 +1,14 @@
 import {
-  CALLBACK_PATH, callbackFailure, getSession, legacySiteHeaders, START_PATH,
+  CALLBACK_PATH, callbackFailure, getSession, legacySiteHeaders, requestUrl, START_PATH,
 } from "@monyo-markets/site-server";
 import type { AuthResponse } from "@monyo-markets/site-server";
 import { NextResponse } from "next/server.js";
 import type { NextRequest } from "next/server.js";
 import { authResponse, isBackgroundRequest, navigationRefusal, protectedRefusal } from "./auth.ts";
 import { readSiteConfig } from "./config.ts";
+import { currentLeaderboardRequest, leaderboardPath } from "./instrumentation-node.ts";
 import { callbackSecurityHeaders, privateCacheHeaders, securityHeaders } from "./response-headers.ts";
+import { readStateSnapshot } from "./snapshots.ts";
 import { decodeLocalPath, trailingSlashLocationHeader, trailingSlashRoute } from "./trailing-slash.ts";
 
 const faviconPath = "/favicon.ico";
@@ -49,19 +51,37 @@ export function proxy(request: NextRequest) {
     authResponse(callback ? callbackFailure(status, headers) : { status, headers, body: "" }, callback);
   const decoded = decodeLocalPath(pathname);
   if (decoded === null) return reject(400);
+  const config = readSiteConfig();
+  const leaderboard = pathname === leaderboardPath ? currentLeaderboardRequest() : undefined;
+  let legacyLeaderboardPath: string | undefined;
   try {
-    decodeURI(search);
+    if (leaderboard) {
+      legacyLeaderboardPath = requestUrl(leaderboard.target, config.origin).pathname;
+      decodeURI(leaderboard.target);
+    } else {
+      decodeURI(search);
+    }
   } catch {
     return reject(400);
   }
 
-  const config = readSiteConfig();
   const incoming = request.headers;
   if (pathname !== "/healthz" && incoming.get("host")?.toLowerCase() !== config.host.toLowerCase()) return reject(400);
   if (incoming.has("expect")) return reject(417, { Connection: "close" });
 
   const refusal = accessRefusal(request, canonicalPath, config);
   if (refusal) return authResponse(refusal);
+  if (pathname === leaderboardPath) {
+    if (!leaderboard) return reject(500);
+    if (legacyLeaderboardPath !== leaderboardPath) return reject(404);
+    if (leaderboard.method !== "GET") return reject(405, { Allow: "GET" });
+    try {
+      leaderboard.state = readStateSnapshot();
+    } catch (error) {
+      console.error("Leaderboard snapshot unavailable", error);
+      return reject(500);
+    }
+  }
   if (pathname === faviconPath) {
     if (request.method === "GET") return new NextResponse(null, { status: 204, headers: legacySiteHeaders });
     return new NextResponse(null, {

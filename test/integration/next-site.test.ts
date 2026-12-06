@@ -18,6 +18,7 @@ import { emptyState } from "@monyo-markets/contract";
 import type { Market } from "@monyo-markets/contract";
 import { legacySiteHeaders, PROBE_COOKIE, SESSION_COOKIE, signedCookies, STATE_COOKIE } from "@monyo-markets/site-server";
 import { createSiteHandler, siteConfig } from "../../src/site.ts";
+import { checkLeaderboard } from "../fixtures/next-leaderboard.ts";
 import { authNonce, authOrigin, authSecret, authTime, fixtureSlackFetch, slack } from "../fixtures/slack-auth.ts";
 
 const root = join(import.meta.dirname, "../..");
@@ -72,7 +73,8 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     SLACK_CLIENT_ID: slack.clientId, SLACK_CLIENT_SECRET: slack.clientSecret, SLACK_TEAM_ID: slack.teamId,
     SESSION_SECRET: authSecret, DATA_DIR: home, MARKET_CHANNEL_ID: "C123",
   };
-  writeFileSync(join(home, "state.json"), JSON.stringify(emptyState()));
+  const statePath = join(home, "state.json");
+  writeFileSync(statePath, JSON.stringify(emptyState()));
   const writeDirectory = (channel = "C123", updatedAt = authTime) => writeFileSync(join(home, "directory.json"), JSON.stringify({
     version: 1, updatedAt: new Date(updatedAt).toISOString(), channel, memberIds: ["U123"],
   }));
@@ -137,6 +139,15 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     const bodyText = await text(incoming);
     return new Response(bodyText || null, { status: incoming.statusCode, headers: responseHeaders });
   }
+
+  await checkLeaderboard({
+    context, legacy, config, home, statePath, site, requestRaw, memberCookie, nonmemberCookie, signer,
+    checkHtml: (body, response) => {
+      for (const [name, value] of Object.entries(headers)) assert.equal(response.headers.get(name), value);
+      checkHtml("/leaderboard", parse(body));
+    },
+    restoreDirectory: writeDirectory,
+  });
 
   for (const [method, cookie] of [["GET", ""], ["GET", memberCookie], ["HEAD", ""], ["POST", ""], ["OPTIONS", ""]]) {
     const url = "/favicon.ico";
@@ -252,13 +263,13 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   context.diagnostic("Callback 302 and 403 each served two Set-Cookie fields byte-equal to the legacy handler");
   const probe = "/probe/balance";
   assert.equal((await requestRaw(probe, { cookie: memberCookie })).status, 404);
-  const statePath = join(home, "state.json");
   assert.doesNotMatch(await (await requestRaw("/", { cookie: memberCookie })).text(), /data-theme="valentines"/);
   writeFileSync(statePath, JSON.stringify({ ...emptyState(), themeOverride: "valentines" }));
   assert.match(await (await requestRaw("/", { cookie: memberCookie })).text(), /data-theme="valentines"/);
+  const priorReloadWarnings = stderr.match(/state\.json reload failed/g)?.length ?? 0;
   writeFileSync(statePath, "{");
   for (const attempt of [1, 2]) assert.match(await (await requestRaw("/", { cookie: memberCookie })).text(), /data-theme="valentines"/, String(attempt));
-  assert.equal(stderr.match(/state\.json reload failed/g)?.length, 1);
+  assert.equal(stderr.match(/state\.json reload failed/g)?.length, priorReloadWarnings + 1);
   context.diagnostic("warm state.json override appeared on the next request and survived two malformed reads with one log");
   await context.test("lobby islands share one state read", async () => {
     const reads = join(home, "state-reads");
