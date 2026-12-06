@@ -77,18 +77,16 @@ export function tasteJudge({ apiKey, fetch: request = fetch, monotonicNow, log =
     return { kind: "unreachable", error: "malformed" };
   }
 
-  return async (question: string, resolution: string, remainingMs = deadlineMs, choices?: string[]): Promise<Verdict> => {
+  return async (question: string, resolution: string, choices?: string[]): Promise<Verdict> => {
     if (!apiKey) return { kind: "unreachable", error: "missingKey" };
-    const budget = Math.min(deadlineMs, remainingMs);
     const timeout = { kind: "unreachable", error: "timeout" } as const;
-    if (budget <= 0) return timeout;
-    const expiresAt = monotonicNow() + budget;
+    const expiresAt = monotonicNow() + deadlineMs;
     const controller = new AbortController();
     const { promise, resolve } = Promise.withResolvers<Verdict>();
     const timer = setTimeout(() => {
       resolve(timeout);
       controller.abort();
-    }, budget);
+    }, deadlineMs);
     try {
       const verdict = await Promise.race([decide(question, resolution, controller.signal, choices), promise]);
       return monotonicNow() >= expiresAt ? timeout : verdict;

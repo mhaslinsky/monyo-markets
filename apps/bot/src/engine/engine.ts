@@ -181,8 +181,7 @@ export function assertCanEditExclusions(actorId: string, admin: boolean, market:
   if (!isUnsettled(market)) throw new Error("Market is already settled.");
 }
 
-function createMarket(context: ActionContext, input: Creation): MarketView {
-  const { state, actorId, config, now } = context;
+function validateCreation({ state, actorId, config, now }: Pick<ActionContext, "state" | "actorId" | "config" | "now">, input: Creation) {
   text(input.question, "Question");
   text(input.criteria, "Resolution criteria");
   const closeAt = instant(input.closeAt);
@@ -207,9 +206,14 @@ function createMarket(context: ActionContext, input: Creation): MarketView {
     throw new Error("Weekly creation limit reached");
   }
 
+  return { closeAt, choices, excludedIds: copyExcludedIds(input.excludedIds === undefined ? [] : input.excludedIds) };
+}
+
+function createMarket(context: ActionContext, input: Creation): MarketView {
+  const { state, actorId, config, now } = context;
+  const { closeAt, choices, excludedIds } = validateCreation(context, input);
   const market: Market = {
-    id: randomUUID(), creatorId: actorId, question: input.question, criteria: input.criteria,
-    excludedIds: copyExcludedIds(input.excludedIds === undefined ? [] : input.excludedIds),
+    id: randomUUID(), creatorId: actorId, question: input.question, criteria: input.criteria, excludedIds,
     // Older builds need this field to load state after a rollback.
     jobDeclaration: "not-about-a-job", createdAt: instant(now), closeAt, earlyClosed: false,
     settlement: null, liquidity: config.liquidity, outstanding: emptyShares(choices), positions: {},
@@ -616,8 +620,25 @@ export function openEngine(options: EngineOptions) {
     return [...(current.admins ?? [])];
   }
 
+  function getReplay(actorId: string, action: Action["kind"], interactionId: string) {
+    text(interactionId, "Interaction ID");
+    const prior = getEntry(current.interactions, interactionId);
+    if (prior) {
+      if (!isKnownInteractionAction(prior.action)) throw new Error("That request was already handled.");
+      if (prior.actorId !== actorId || prior.action !== action) throw new Error("Interaction ID already used");
+    }
+    return prior;
+  }
+
   return {
     adminIds,
+    checkCreate(actorId: string, input: Creation, interactionId: string): void {
+      store.assertAvailable();
+      text(actorId, "Acting user ID");
+      if (!getReplay(actorId, "create", interactionId)) {
+        validateCreation({ state: current, config, actorId, now: options.now() }, input);
+      }
+    },
     auditTaste(action: TasteAuditAction, question: string, reason: string): void {
       store.assertAvailable();
       const state = { ...current, auditLog: [...(current.auditLog ?? [])] };
@@ -660,13 +681,8 @@ export function openEngine(options: EngineOptions) {
         throw new Error("Only an admin can change the theme.");
       }
       if (recordInteraction) {
-        text(interactionId, "Interaction ID");
-        const prior = getEntry(current.interactions, interactionId);
-        if (prior) {
-          if (!isKnownInteractionAction(prior.action)) throw new Error("That request was already handled.");
-          if (prior.actorId !== actorId || prior.action !== actionKind) throw new Error("Interaction ID already used");
-          return structuredClone(prior.result) as Results[TAction["kind"]];
-        }
+        const prior = getReplay(actorId, actionKind, interactionId);
+        if (prior) return structuredClone(prior.result) as Results[TAction["kind"]];
       }
 
       const now = options.now();

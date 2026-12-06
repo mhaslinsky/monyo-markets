@@ -1,22 +1,22 @@
-import type { AckFn, types, ViewErrorsResponseAction, ViewOutput, webApi } from "@slack/bolt";
+import type { AckFn, types, ViewErrorsResponseAction, ViewOutput, ViewUpdateResponseAction, webApi } from "@slack/bolt";
 import type { Action, MarketView, openEngine } from "../engine/index.ts";
 import { assertCanEditExclusions } from "../engine/index.ts";
 import { channelMembership } from "../membership/index.ts";
 import { themeOptions } from "@monyo-markets/contract";
-import { createModal, creditsLine, escapeSlack, excludeModal, marketList, marketPost, quoteMessage, resolveModal, tradeModal } from "./slack-views.ts";
+import { createModal, createStatusModal, creditsLine, escapeSlack, excludeModal, marketList, marketPost, quoteMessage, resolveModal, tradeModal } from "./slack-views.ts";
 import type { BalanceView, TasteAuditAction } from "@monyo-markets/contract";
-import { CREATE_TIMEOUT, createModeration, creationPaused } from "./create-moderation.ts";
+import { createModeration, creationPaused } from "./create-moderation.ts";
 import type { tasteJudge } from "./taste-judge.ts";
 import type { tasteVerdictLog } from "./taste-verdict-log.ts";
 
 type Client = {
   chat: Pick<webApi.WebClient["chat"], "postMessage" | "postEphemeral" | "update">;
-  views: Pick<webApi.WebClient["views"], "open">;
+  views: Pick<webApi.WebClient["views"], "open" | "update">;
   conversations: Pick<webApi.WebClient["conversations"], "open">;
 };
 
 type Options = {
-  engine: Pick<ReturnType<typeof openEngine>, "act" | "auditTaste" | "readMarket" | "adminIds" | "themeStatus">;
+  engine: Pick<ReturnType<typeof openEngine>, "act" | "auditTaste" | "checkCreate" | "readMarket" | "adminIds" | "themeStatus">;
   judge: ReturnType<typeof tasteJudge>;
   recordVerdict: ReturnType<typeof tasteVerdictLog>;
   client: Client;
@@ -38,8 +38,8 @@ type Interaction = {
 };
 
 type Submission = Omit<Interaction, "channel"> & {
-  view: Pick<ViewOutput, "private_metadata" | "state">;
-  ack: AckFn<ViewErrorsResponseAction>;
+  view: Pick<ViewOutput, "id" | "private_metadata" | "state">;
+  ack: AckFn<ViewErrorsResponseAction | ViewUpdateResponseAction>;
 };
 
 const message = (error: unknown) => error instanceof Error ? error.message : "Market action failed.";
@@ -72,7 +72,7 @@ export function marketHandlers({
     engine.auditTaste(action, question, reason), recordVerdict);
   const postUpdates = new Map<string, Promise<void>>();
 
-  async function syncPost(actorId: string, marketId: string, channel?: string): Promise<void> {
+  async function syncPost(actorId: string, marketId: string, channel?: string): Promise<boolean> {
     const previous = postUpdates.get(marketId);
     const { promise, resolve } = Promise.withResolvers<void>();
     postUpdates.set(marketId, promise);
@@ -93,8 +93,10 @@ export function marketHandlers({
         } catch (error) {
           log("Market announcement failed", error);
           if (channel) await ephemeral(actorId, channel, { text: "Market created. Announcement failed." });
+          return false;
         }
       }
+      return true;
     } finally {
       resolve();
       if (postUpdates.get(marketId) === promise) postUpdates.delete(marketId);
@@ -117,9 +119,8 @@ export function marketHandlers({
     actorId: string,
     reply: (content: Reply) => Promise<unknown>,
     opening = false,
-    deadlineMs?: number,
   ) {
-    const text = await membership.refusal(actorId, opening, deadlineMs);
+    const text = await membership.refusal(actorId, opening);
     if (!text) return true;
     await reply({ text });
     return false;
@@ -218,46 +219,54 @@ export function marketHandlers({
   }
 
   async function submitCreate({ actorId, interactionId, view, ack }: Submission) {
-    const deadline = monotonicNow() + CREATE_TIMEOUT.submissionBudgetMs;
-    const membershipBudget = Math.max(0, deadline - monotonicNow());
-    if (!await admitted(actorId, (reply) => fieldError(ack, "question", reply.text), false, membershipBudget)) return;
+    if (!await admitted(actorId, (reply) => fieldError(ack, "question", reply.text))) return;
     const values = view.state.values;
     const question = values.question?.value?.value ?? "";
     const criteria = values.criteria?.value?.value ?? "";
     const marketKind = values.marketKind?.value?.selected_option?.value as MarketView["kind"];
     const choices = values.choices?.value?.value?.trim().split(/\r?\n/).map((choice) => choice.trim());
+    const action = {
+      kind: "create", marketKind, choices, question, criteria,
+      closeAt: (values.close?.value?.selected_date_time ?? NaN) * 1000,
+      excludedIds: values.excluded?.value?.selected_users ?? [],
+    } as const;
+    try {
+      engine.checkCreate(actorId, action, interactionId);
+    } catch (error) {
+      const refusal = message(error);
+      await fieldError(ack, createField(refusal), refusal);
+      return;
+    }
+    await ack({ response_action: "update", view: createStatusModal("Checking...") });
     let moderation: Awaited<ReturnType<typeof moderateCreate>>;
     try {
-      moderation = await moderateCreate(actorId, question, criteria, deadline - monotonicNow(), marketKind === "choice" ? choices : undefined);
+      moderation = await moderateCreate(actorId, question, criteria, marketKind === "choice" ? choices : undefined);
     } catch (error) {
       log("Market taste audit failed", error);
       moderation = { refusal: creationPaused };
     }
-    if (moderation.refusal) {
-      await fieldError(ack, "question", moderation.refusal);
-      try { moderation.record?.(); } catch (error) { log("Market taste audit failed", error); }
-      return;
-    }
-    let market: MarketView;
+    let result: MarketView | string;
     try {
-      market = engine.act(actorId, {
-        kind: "create",
-        marketKind,
-        choices,
-        question,
-        criteria,
-        closeAt: (values.close?.value?.selected_date_time ?? NaN) * 1000,
-        excludedIds: values.excluded?.value?.selected_users ?? [],
-      }, interactionId);
+      result = moderation.refusal ?? engine.act(actorId, action, interactionId);
     } catch (error) {
-      const refusal = message(error);
-      await fieldError(ack, createField(refusal), refusal);
-      try { moderation.record?.(); } catch (auditError) { log("Market taste audit failed", auditError); }
-      return;
+      result = message(error);
     }
-    await ack();
     try { moderation.record?.(); } catch (error) { log("Market taste audit failed", error); }
-    await syncPost(actorId, market.id, view.private_metadata);
+    let updated: types.ModalView;
+    if (typeof result === "string") {
+      updated = createModal(view.private_metadata, values, result);
+    } else {
+      const posted = await syncPost(actorId, result.id, view.private_metadata).catch((error: unknown) => {
+        log("Market announcement failed", error);
+        return false;
+      });
+      updated = createStatusModal(posted ? "Market posted." : "Market created.");
+    }
+    try {
+      await client.views.update({ view_id: view.id, view: updated });
+    } catch (error) {
+      log("Market create view update failed", error);
+    }
   }
 
   async function submitExclude({ actorId, interactionId, view, ack }: Submission) {
