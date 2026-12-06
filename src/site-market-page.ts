@@ -3,15 +3,14 @@ import { renderCardArt } from "./site-card-art-render.ts";
 import { document, html } from "./site-html.ts";
 import { coin, icon } from "./site-lobby-icons.ts";
 import {
-  append, avatar, eastern, HOUR, isMarketId, lobbyMarkets, marketOdds, nav, number, oddsPercent, outcomes,
+  append, avatar, eastern, lobbyMarkets, marketOdds, nav, number, oddsPercent, outcomes,
   relativeTime, remainingParts, siteHeader, slackLink, statusPill,
 } from "./site-lobby.ts";
 import type { LobbyMarket } from "./site-lobby.ts";
 import { oddsChart } from "./site-market-page-chart.ts";
 import type { SiteProfile } from "@monyo-markets/contract";
-import { getEntry } from "@monyo-markets/contract";
+import { findMarket, getEntry, marketPageEntry, positions } from "@monyo-markets/contract";
 import type { MarketView, PositionView, State } from "@monyo-markets/contract";
-import { positions, view } from "@monyo-markets/contract";
 
 type Profiles = ReadonlyMap<string, SiteProfile>;
 const empty = html``;
@@ -120,12 +119,10 @@ export function renderMarketPage(
   state: State, id: string, viewer: string, profiles: Profiles, now: number, workspaceUrl: string,
   theme?: SiteTheme,
 ): string | undefined {
-  const stored = isMarketId(id) ? getEntry(state.markets, id) : undefined;
-  if (!stored || stored.id !== id) return undefined;
-  const market = view(stored, now);
-  const remaining = Date.parse(market.closeAt) - now;
-  const status = market.status !== "open" ? "locked" : remaining < 72 * HOUR ? "soon" : "live";
-  const entry = { market, status, created: Date.parse(market.createdAt), remaining, earlyClosed: stored.earlyClosed } satisfies LobbyMarket;
+  const stored = findMarket(state, id);
+  if (!stored) return undefined;
+  const entry = marketPageEntry(stored, now);
+  const { market, status } = entry;
   const name = profiles.get(market.creatorId)?.name ?? market.creatorId;
   const holding = positions({ ...state, markets: { [id]: stored } }, viewer, now)[0];
   const entries = lobbyMarkets(state, now);

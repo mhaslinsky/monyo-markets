@@ -1,25 +1,16 @@
 import { html } from "./site-html.ts";
-import { append, oddsPercent, outcomes } from "./site-lobby.ts";
+import { append, oddsPercent } from "./site-lobby.ts";
+import { marketHistory, plotWidth, plotY } from "@monyo-markets/contract";
 import type { MarketView, TradeRecord } from "@monyo-markets/contract";
 
-const plotWidth = 600;
-const plotHeight = 160;
-const plotY = (price: number) => 12 + (1 - price / 10_000) * plotHeight;
 const guides = append([75, 50, 25].map((percent) => html`
   <line class="chart-guide" x1="0" x2="${plotWidth}" y1="${plotY(percent * 100)}" y2="${plotY(percent * 100)}"/>
 `));
 const guideLabels = append([75, 50, 25].map((percent) =>
   html`<span class="guide-label guide-${percent}">${percent}</span>`));
 
-function validPrice(price: number) {
-  return Number.isInteger(price) && price >= 0 && price <= 10_000;
-}
-
 export function oddsChart(market: MarketView, trades: readonly TradeRecord[]) {
-  const options = outcomes(market);
-  const series = market.choices ? options : options.filter(({ label }) => label === "YES");
-  const records = trades.filter((trade) => trade.marketId === market.id &&
-    options.some(({ label }) => label === trade.side) && series.every(({ label }) => validPrice(trade.prices?.[label])));
+  const { series, records, indexX } = marketHistory(market, trades);
   if (!records.length && market.status !== "open") {
     return html`<section class="mk-card mk-chart">
       <h2>Odds history</h2>
@@ -27,8 +18,6 @@ export function oddsChart(market: MarketView, trades: readonly TradeRecord[]) {
     </section>`;
   }
   const leading = series.reduce((best, outcome) => outcome.price > best.price ? outcome : best);
-  const indexX = (index: number) => records.length === 1 ? plotWidth / 2
-    : 28 + index * (plotWidth - 50) / (records.length - 1);
   const current = oddsPercent(leading.price);
   const currentY = plotY(leading.price);
   const labelTop = Math.max(3, currentY - 28);
