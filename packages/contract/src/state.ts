@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { ADMIN_ACTIONS, AUDIT_LOG_LIMIT, AUDIT_REASON_LIMIT } from "./audit.ts";
+import { ADMIN_ACTIONS, AUDIT_LOG_LIMIT, AUDIT_REASON_LIMIT, TASTE_AUDIT_ACTIONS } from "./audit.ts";
 import type { AuditEntry } from "./audit.ts";
 import { isMarketArt } from "./market-art.ts";
 import type { MarketArt } from "./market-art.ts";
@@ -181,7 +181,7 @@ function isAuditValue(value: unknown): boolean {
 }
 
 const adminAuditKinds = new Set<string>(ADMIN_ACTIONS);
-const slackAuditKinds = new Set(["resolve", "void", "exclude", "setAnnouncement"]);
+const slackAuditKinds = new Set(["resolve", "void", "exclude", "setAnnouncement", ...TASTE_AUDIT_ACTIONS]);
 const reservedAuditKinds = new Set([...adminAuditKinds, ...slackAuditKinds].map((kind) => kind.toLowerCase()));
 
 export function isKnownAuditEntry(entry: AuditLogEntry): entry is AuditEntry {

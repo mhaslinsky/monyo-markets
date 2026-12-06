@@ -1,5 +1,5 @@
 export { ADMIN_ACTIONS, AUDIT_LOG_LIMIT, AUDIT_REASON_LIMIT } from "./audit.ts";
-export type { AuditChange, AuditEntry, AuditSource, AuditValue } from "./audit.ts";
+export type { AuditChange, AuditEntry, AuditSource, AuditValue, TasteAuditAction } from "./audit.ts";
 export { isMarketArt, MARKET_ART_IDS } from "./market-art.ts";
 export type { MarketArt } from "./market-art.ts";
 export {

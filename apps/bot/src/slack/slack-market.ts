@@ -5,6 +5,8 @@ import { channelMembership } from "../membership/index.ts";
 import { themeOptions } from "@monyo-markets/contract";
 import { createModal, creditsLine, escapeSlack, excludeModal, marketList, marketPost, quoteMessage, resolveModal, tradeModal } from "./slack-views.ts";
 import type { BalanceView } from "@monyo-markets/contract";
+import { createModeration, creationPaused } from "./create-moderation.ts";
+import type { tasteJudge } from "./taste-judge.ts";
 
 type Client = {
   chat: Pick<webApi.WebClient["chat"], "postMessage" | "postEphemeral" | "update">;
@@ -13,7 +15,8 @@ type Client = {
 };
 
 type Options = {
-  engine: Pick<ReturnType<typeof openEngine>, "act" | "readMarket" | "adminIds" | "themeStatus">;
+  engine: Pick<ReturnType<typeof openEngine>, "act" | "auditTaste" | "readMarket" | "adminIds" | "themeStatus">;
+  judge: ReturnType<typeof tasteJudge>;
   client: Client;
   marketChannel: string;
   membershipClient: Parameters<typeof channelMembership>[0]["conversations"];
@@ -38,6 +41,7 @@ type Submission = Omit<Interaction, "channel"> & {
 };
 
 const message = (error: unknown) => error instanceof Error ? error.message : "Market action failed.";
+const createSubmissionBudgetMs = 2_500;
 
 function labeledShares(shares: Record<string, number>, labels: string[]): string {
   return labels.map((label) => `${shares[label]} ${escapeSlack(label)}`).join(" · ");
@@ -58,12 +62,13 @@ function createField(error: string): string {
 }
 
 export function marketHandlers({
-  engine, client, marketChannel, membershipClient, websiteMembershipClient, monotonicNow, schedule = setTimeout, log,
+  engine, judge, client, marketChannel, membershipClient, websiteMembershipClient, monotonicNow, schedule = setTimeout, log,
 }: Options) {
   const isAdmin = (actorId: string) => engine.adminIds().includes(actorId);
   const membership = channelMembership({
     conversations: membershipClient, websiteConversations: websiteMembershipClient, marketChannel, isAdmin, monotonicNow, schedule, log,
   });
+  const moderateCreate = createModeration(judge, monotonicNow, engine.auditTaste);
   const postUpdates = new Map<string, Promise<void>>();
 
   async function syncPost(actorId: string, marketId: string, channel?: string): Promise<void> {
@@ -211,16 +216,30 @@ export function marketHandlers({
   }
 
   async function submitCreate({ actorId, interactionId, view, ack }: Submission) {
+    const deadline = monotonicNow() + createSubmissionBudgetMs;
     if (!await admitted(actorId, (reply) => fieldError(ack, "question", reply.text))) return;
     const values = view.state.values;
+    const question = values.question?.value?.value ?? "";
+    const criteria = values.criteria?.value?.value ?? "";
+    let tasteRefusal: string | undefined;
+    try {
+      tasteRefusal = await moderateCreate(actorId, question, criteria, deadline - monotonicNow());
+    } catch (error) {
+      log("Market taste audit failed", error);
+      tasteRefusal = creationPaused;
+    }
+    if (tasteRefusal) {
+      await fieldError(ack, "question", tasteRefusal);
+      return;
+    }
     let market: MarketView;
     try {
       market = engine.act(actorId, {
         kind: "create",
         marketKind: values.marketKind?.value?.selected_option?.value as MarketView["kind"],
         choices: values.choices?.value?.value?.trim().split(/\r?\n/),
-        question: values.question?.value?.value ?? "",
-        criteria: values.criteria?.value?.value ?? "",
+        question,
+        criteria,
         closeAt: (values.close?.value?.selected_date_time ?? NaN) * 1000,
         excludedIds: values.excluded?.value?.selected_users ?? [],
       }, interactionId);
