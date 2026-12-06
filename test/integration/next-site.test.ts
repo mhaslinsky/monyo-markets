@@ -670,6 +670,10 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     assert.doesNotMatch(body, /class="trade-point /);
     assert.match(body, /href="https:\/\/fixture\.slack\.com\/archives\/C123\/p1001"[^>]*>[\s\S]*?Bet in Slack/);
     assert.ok(body.includes(`data-close-at="${closeAt}"`));
+    assert.doesNotMatch(body, /<dt>Decided by<\/dt>/);
+    save({ decideAt: "2027-01-03T04:59:00.000Z" });
+    assert.match(await marketHtml(), /<dt>Decided by<\/dt><dd>Sat, Jan 2, 11:59 PM(?:<!-- -->)? ET<\/dd>/);
+    save();
     for (const [index, cookie] of [memberCookie, secondCookie].entries()) {
       for (const [mode, fields] of [
         ["HTML", {}], ["RSC", { RSC: "1" }],

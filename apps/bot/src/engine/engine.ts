@@ -37,7 +37,14 @@ export type EngineOptions = {
 type Trade = Pick<Quote, "marketId" | "trade" | "side" | "amount">;
 type AdminMarketAction =
   | { kind: "close"; marketId: string }
-  | { kind: "editMarket"; marketId: string; question?: string; criteria?: string; closeAt?: number }
+  | {
+      kind: "editMarket";
+      marketId: string;
+      question?: string;
+      criteria?: string;
+      closeAt?: number;
+      decideAt?: number;
+    }
   | { kind: "reopenMarket"; marketId: string; expectedSettlement: Market["settlement"] };
 type AdminAction = { reason: string; source: AuditSource } & (
   | AdminMarketAction
@@ -47,8 +54,13 @@ type AdminAction = { reason: string; source: AuditSource } & (
   | { kind: "setAdmin"; userId: string; enabled: boolean }
 );
 type Creation = {
-  question: string; criteria: string; closeAt: number; excludedIds?: string[];
-  marketKind?: Market["kind"]; choices?: string[];
+  question: string;
+  criteria: string;
+  closeAt: number;
+  decideAt: number;
+  excludedIds?: string[];
+  marketKind?: Market["kind"];
+  choices?: string[];
 };
 
 export type Action =
@@ -99,6 +111,20 @@ function emptyShares(choices?: string[]) {
 
 function instant(value: number): string {
   return new Date(integer(value, "Time")).toISOString();
+}
+
+function decisionInstant(value: number): string {
+  const date = new Date(value);
+  if (!Number.isSafeInteger(value) || !Number.isFinite(date.getTime())) {
+    throw new Error("Decided by must be a valid date and time.");
+  }
+  return date.toISOString();
+}
+
+function assertDecisionOrder(closeAt: string, decideAt?: string): void {
+  if (decideAt !== undefined && Date.parse(decideAt) < Date.parse(closeAt)) {
+    throw new Error("Decided by must be at or after betting closes.");
+  }
 }
 
 function settings(options: EngineOptions) {
@@ -186,6 +212,8 @@ function validateCreation({ state, actorId, config, now }: Pick<ActionContext, "
   text(input.criteria, "Resolution criteria");
   const closeAt = instant(input.closeAt);
   if (input.closeAt <= now) throw new Error("Betting must close in the future.");
+  const decideAt = decisionInstant(input.decideAt);
+  assertDecisionOrder(closeAt, decideAt);
   if (input.marketKind !== undefined && input.marketKind !== "binary" && input.marketKind !== "choice") {
     throw new Error("Select a market type");
   }
@@ -206,16 +234,19 @@ function validateCreation({ state, actorId, config, now }: Pick<ActionContext, "
     throw new Error("Weekly creation limit reached");
   }
 
-  return { closeAt, choices, excludedIds: copyExcludedIds(input.excludedIds === undefined ? [] : input.excludedIds) };
+  return {
+    closeAt, decideAt, choices,
+    excludedIds: copyExcludedIds(input.excludedIds === undefined ? [] : input.excludedIds),
+  };
 }
 
 function createMarket(context: ActionContext, input: Creation): MarketView {
   const { state, actorId, config, now } = context;
-  const { closeAt, choices, excludedIds } = validateCreation(context, input);
+  const { closeAt, decideAt, choices, excludedIds } = validateCreation(context, input);
   const market: Market = {
     id: randomUUID(), creatorId: actorId, question: input.question, criteria: input.criteria, excludedIds,
     // Older builds need this field to load state after a rollback.
-    jobDeclaration: "not-about-a-job", createdAt: instant(now), closeAt, earlyClosed: false,
+    jobDeclaration: "not-about-a-job", createdAt: instant(now), closeAt, decideAt, earlyClosed: false,
     settlement: null, liquidity: config.liquidity, outstanding: emptyShares(choices), positions: {},
     ...(choices ? { kind: "choice", choices } : {}),
   };
@@ -438,7 +469,13 @@ function applyAdminMarket(state: State, action: AdminMarketAction, entry: AuditD
     appendAudit(state, { ...details, bankruptPlayers, ...(settledAt === undefined ? { settlementTimeNotRecorded: true } : {}) },
       before, { ...auditMarketFields(market, true), earlyClosed: true });
   } else {
-    const fields = () => ({ question: market.question, criteria: market.criteria, closeAt: market.closeAt, earlyClosed: market.earlyClosed });
+    const fields = () => ({
+      question: market.question,
+      criteria: market.criteria,
+      closeAt: market.closeAt,
+      decideAt: market.decideAt ?? null,
+      earlyClosed: market.earlyClosed,
+    });
     const before = fields();
     if (action.kind === "close") closeMarket(market, now);
     else {
@@ -450,10 +487,16 @@ function applyAdminMarket(state: State, action: AdminMarketAction, entry: AuditD
         if (action.closeAt <= now) throw new Error("Betting must close in the future.");
         market.earlyClosed = false;
       }
+      if (action.decideAt !== undefined) market.decideAt = decisionInstant(action.decideAt);
+      assertDecisionOrder(market.closeAt, market.decideAt);
     }
     const after = fields();
     if (isDeepStrictEqual(before, after)) throw new Error("Market is unchanged");
-    if (action.kind === "editMarket") {
+    const invalidatesQuotes = before.question !== after.question
+      || before.criteria !== after.criteria
+      || before.closeAt !== after.closeAt
+      || before.earlyClosed !== after.earlyClosed;
+    if (action.kind === "editMarket" && invalidatesQuotes) {
       for (const [quoteId, pending] of Object.entries(state.quotes)) {
         if (pending.quote.marketId === market.id) delete state.quotes[quoteId];
       }

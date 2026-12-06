@@ -58,6 +58,7 @@ function holdingsText(holdings: BalanceView["choiceHoldings"]): string {
 
 function createField(error: string): string {
   if (error === "Betting must close in the future." || error.startsWith("Time must")) return "close";
+  if (error.startsWith("Decided by")) return "decide";
   if (error.startsWith("Resolution criteria")) return "criteria";
   if (error === "Invalid excluded player IDs.") return "excluded";
   if (error.startsWith("Enter 2 to 10")) return "choices";
@@ -260,6 +261,7 @@ export function marketHandlers({
     const action = {
       kind: "create", marketKind, choices, question, criteria,
       closeAt: (values.close?.value?.selected_date_time ?? NaN) * 1000,
+      decideAt: (values.decide?.value?.selected_date_time ?? NaN) * 1000,
       excludedIds: values.excluded?.value?.selected_users ?? [],
     } as const;
     try {
