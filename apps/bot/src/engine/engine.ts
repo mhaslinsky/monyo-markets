@@ -620,7 +620,7 @@ export function openEngine(options: EngineOptions) {
     return [...(current.admins ?? [])];
   }
 
-  function getReplay(actorId: string, action: Action["kind"], interactionId: string) {
+  function getReplay(actorId: string, action: Action["kind"] | "createRefusal", interactionId: string) {
     text(interactionId, "Interaction ID");
     const prior = getEntry(current.interactions, interactionId);
     if (prior) {
@@ -632,6 +632,17 @@ export function openEngine(options: EngineOptions) {
 
   return {
     adminIds,
+    readCreateOutcome(actorId: string, interactionId: string, refusalId: string): MarketView | string | undefined {
+      store.assertAvailable();
+      return structuredClone(getReplay(actorId, "createRefusal", refusalId)?.result
+        ?? getReplay(actorId, "create", interactionId)?.result) as MarketView | string | undefined;
+    },
+    recordCreateRefusal(actorId: string, refusalId: string, refusal: string): void {
+      store.assertAvailable();
+      const state = { ...current, interactions: { ...current.interactions } };
+      putEntry(state.interactions, refusalId, { actorId, action: "createRefusal", result: refusal });
+      save(state);
+    },
     checkCreate(actorId: string, input: Creation, interactionId: string): void {
       store.assertAvailable();
       text(actorId, "Acting user ID");

@@ -49,6 +49,7 @@ export async function startSlack(env = process.env, now = Date.now, monotonicNow
   const membershipClient = new webApi.WebClient(config.token, membershipOptions);
   const { engine, handlers } = openSlackMarket({ dataDir: config.dataDir, adminIds: config.adminIds, now }, {
     marketChannel: config.marketChannel, monotonicNow, client: app.client,
+    createViews: new webApi.WebClient(config.token, { ...membershipOptions, timeout: 5_000 }).views,
     judge: tasteJudge({ apiKey: liquidApiKey, monotonicNow }),
     membershipClient: membershipClient.conversations,
     websiteMembershipClient: (signal) => new webApi.WebClient(config.token, {

@@ -11,15 +11,16 @@ import type { tasteVerdictLog } from "./taste-verdict-log.ts";
 
 type Client = {
   chat: Pick<webApi.WebClient["chat"], "postMessage" | "postEphemeral" | "update">;
-  views: Pick<webApi.WebClient["views"], "open" | "update">;
+  views: Pick<webApi.WebClient["views"], "open">;
   conversations: Pick<webApi.WebClient["conversations"], "open">;
 };
 
 type Options = {
-  engine: Pick<ReturnType<typeof openEngine>, "act" | "auditTaste" | "checkCreate" | "readMarket" | "adminIds" | "themeStatus">;
+  engine: Pick<ReturnType<typeof openEngine>, "act" | "auditTaste" | "checkCreate" | "readCreateOutcome" | "recordCreateRefusal" | "readMarket" | "adminIds" | "themeStatus">;
   judge: ReturnType<typeof tasteJudge>;
   recordVerdict: ReturnType<typeof tasteVerdictLog>;
   client: Client;
+  createViews: Pick<webApi.WebClient["views"], "update">;
   marketChannel: string;
   membershipClient: Parameters<typeof channelMembership>[0]["conversations"];
   websiteMembershipClient?: Parameters<typeof channelMembership>[0]["websiteConversations"];
@@ -38,11 +39,12 @@ type Interaction = {
 };
 
 type Submission = Omit<Interaction, "channel"> & {
-  view: Pick<ViewOutput, "id" | "private_metadata" | "state">;
+  view: Pick<ViewOutput, "id" | "hash" | "private_metadata" | "state">;
   ack: AckFn<ViewErrorsResponseAction | ViewUpdateResponseAction>;
 };
 
 const message = (error: unknown) => error instanceof Error ? error.message : "Market action failed.";
+const marketPosted = "Market posted.";
 function labeledShares(shares: Record<string, number>, labels: string[]): string {
   return labels.map((label) => `${shares[label]} ${escapeSlack(label)}`).join(" · ");
 }
@@ -62,7 +64,7 @@ function createField(error: string): string {
 }
 
 export function marketHandlers({
-  engine, judge, recordVerdict, client, marketChannel, membershipClient, websiteMembershipClient, monotonicNow, schedule = setTimeout, log,
+  engine, judge, recordVerdict, client, createViews, marketChannel, membershipClient, websiteMembershipClient, monotonicNow, schedule = setTimeout, log,
 }: Options) {
   const isAdmin = (actorId: string) => engine.adminIds().includes(actorId);
   const membership = channelMembership({
@@ -78,7 +80,7 @@ export function marketHandlers({
     const { promise, resolve } = Promise.withResolvers<void>();
     postUpdates.set(marketId, promise);
     try {
-      await previous;
+      if (previous) await previous;
       const market = engine.readMarket(marketId);
       if (market.post) {
         try {
@@ -240,18 +242,13 @@ export function marketHandlers({
   }
 
   async function submitCreate({ actorId, interactionId, view, ack }: Submission) {
-    if (!inFlightCreates.has(actorId)) {
-      const allowed = await admitted(actorId, (reply) => fieldError(ack, "question", reply.text));
-      if (!allowed) return;
-    }
-    const checking: ViewUpdateResponseAction = { response_action: "update", view: createStatusModal("Checking...") };
-    const activeView = inFlightCreates.get(actorId);
-    if (activeView !== undefined) {
-      if (activeView === view.id) await ack(checking);
-      else await fieldError(ack, "question", "Still checking your last market.");
-      return;
-    }
+    const channel = view.private_metadata;
+    // Slack keeps the view ID when it restores the form, and gives the form a new hash.
+    const refusalId = `${interactionId}:${view.hash}`;
     const values = view.state.values;
+    const outcomeView = (result: MarketView | string) => typeof result === "string"
+      ? createModal(channel, values, result) : createStatusModal(marketPosted);
+    const checking: ViewUpdateResponseAction = { response_action: "update", view: createStatusModal("Checking...") };
     const question = values.question?.value?.value ?? "";
     const criteria = values.criteria?.value?.value ?? "";
     const marketKind = values.marketKind?.value?.selected_option?.value as MarketView["kind"];
@@ -262,33 +259,49 @@ export function marketHandlers({
       excludedIds: values.excluded?.value?.selected_users ?? [],
     } as const;
     try {
+      const readOutcome = () => engine.readCreateOutcome(actorId, interactionId, refusalId);
+      let prior = readOutcome();
+      if (prior === undefined && !inFlightCreates.has(actorId)) {
+        if (!await admitted(actorId, (reply) => fieldError(ack, "question", reply.text))) return;
+        prior = readOutcome();
+      }
+      if (prior !== undefined) {
+        await sendReply(() => ack({ response_action: "update", view: outcomeView(prior) }));
+        return;
+      }
+      const active = inFlightCreates.get(actorId);
+      if (active !== undefined) {
+        if (active === refusalId) await sendReply(() => ack(checking));
+        else await fieldError(ack, "question", "Still checking your last market.");
+        return;
+      }
       engine.checkCreate(actorId, action, interactionId);
     } catch (error) {
       const refusal = message(error);
       await fieldError(ack, createField(refusal), refusal);
       return;
     }
-    // Hold ownership through the modal update so a retry cannot replace the outcome.
-    inFlightCreates.set(actorId, view.id);
+    inFlightCreates.set(actorId, refusalId);
     let result: MarketView | string;
     try {
       await ack(checking);
       result = await moderateAndCreate(actorId, interactionId, action);
-      const updated = typeof result === "string"
-        ? createModal(view.private_metadata, values, result)
-        : createStatusModal("Market posted.");
-      try {
-        await client.views.update({ view_id: view.id, view: updated });
-      } catch (error) {
-        log("Market create view update failed", error);
+      if (typeof result === "string") {
+        try { engine.recordCreateRefusal(actorId, refusalId, result); }
+        catch (error) { log("Market create refusal save failed", error); }
       }
     } finally {
       inFlightCreates.delete(actorId);
     }
-    if (typeof result !== "string") {
-      await syncPost(actorId, result.id, view.private_metadata).catch((error: unknown) =>
-        log("Market announcement failed", error));
+    const announcement = typeof result === "string" ? undefined : syncPost(actorId, result.id, channel)
+      .catch((error: unknown) => log("Market announcement failed", error));
+    try {
+      await createViews.update({ view_id: view.id, view: outcomeView(result) });
+    } catch (error) {
+      log("Market create view update failed", error);
+      await ephemeral(actorId, channel, { text: escapeSlack(typeof result === "string" ? result : marketPosted) });
     }
+    await announcement;
   }
 
   async function submitExclude({ actorId, interactionId, view, ack }: Submission) {

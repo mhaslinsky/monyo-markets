@@ -100,7 +100,7 @@ export type Results = {
 };
 
 type InteractionAction = Exclude<keyof Results, "setArt" | "setTheme" | "adjustBalance" | "setAdmin"
-  | "editMarket" | "reopenMarket" | "undoBankruptcy" | "resetPlayer" | "setAnnouncement">;
+  | "editMarket" | "reopenMarket" | "undoBankruptcy" | "resetPlayer" | "setAnnouncement"> | "createRefusal";
 
 type UnrecognizedAuditEntry = Pick<AuditEntry, "adminId" | "subject" | "at" | "source" | "requestId" | "reason">
   & { action: string };
@@ -344,6 +344,7 @@ function isLeaderboardRow(value: unknown): boolean {
 
 const resultValidators = {
   create: isMarketView,
+  createRefusal: isText,
   post: isMarketView,
   close: isMarketView,
   resolve: isMarketView,

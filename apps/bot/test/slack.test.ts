@@ -41,22 +41,21 @@ function fixture(context: TestContext, members: webApi.WebClient["conversations"
   const errors: (ViewErrorsResponseAction | ViewUpdateResponseAction | undefined)[] = [];
   const logs: string[] = [];
   const loggedErrors: unknown[] = [];
-  const failures: { post?: () => Promise<never> } = {};
+  const failures = { post: false };
   const { engine, handlers } = openSlackMarket(options, {
     schedule, membershipClient: { members }, monotonicNow: () => clock, marketChannel: location.channel,
     log: (message, error) => { logs.push(message); loggedErrors.push(error); },
     judge: tasteJudge({ ...judgeOptions, monotonicNow: () => clock, log: (message) => logs.push(message) }),
     client: {
       chat: {
-        postMessage: async (post) => { if (failures.post) return failures.post(); posts.push(post); return { ok: true, ...location }; },
+        postMessage: async (post) => { if (failures.post) throw new Error("Slack unavailable"); posts.push(post); return { ok: true, ...location }; },
         update: async (post) => { posts.push(post); return { ok: true }; },
         postEphemeral: async (post) => { replies.push({ text: "text" in post ? post.text : undefined, blocks: "blocks" in post ? post.blocks : undefined }); return { ok: true }; },
       },
-      views: { open: async ({ view }) => { views.push(view); return { ok: true }; },
-        update: async (update) => { updates.push(update); return { ok: true }; },
-      },
+      views: { open: async ({ view }) => { views.push(view); return { ok: true }; } },
       conversations: { open: async () => ({ ok: true, channel: { id: "DADMIN" } }) },
     },
+    createViews: { update: async (update) => { updates.push(update); return { ok: true }; } },
   });
   context.after(() => { engine[Symbol.dispose](); rmSync(dataDir, { recursive: true, force: true }); });
   let nextId = 0;
@@ -311,24 +310,17 @@ test("escaped modal text fits Slack sections in posts and lists", async (context
 });
 
 test("a later sync announces a market whose first post failed", async (context) => {
-  const { create, press, engine, failures, updates, logs } = fixture(context);
-  let modalAtAnnouncement: string | undefined;
-  failures.post = async () => {
-    modalAtAnnouncement = viewText(updates[0]?.view);
-    throw new Error("Slack unavailable");
-  };
+  const { create, press, engine, failures } = fixture(context);
+  failures.post = true;
   const market = await create();
-  delete failures.post;
-  assert.equal(modalAtAnnouncement, "Market posted.");
-  assert.deepEqual(updates.map(({ view }) => viewText(view)), ["Market posted."]);
-  assert.deepEqual(logs, ["Market announcement failed"]);
+  failures.post = false;
   await press("UCREATOR", "market_close", market.id);
   assert.deepEqual(engine.act("UCREATOR", { kind: "market", marketId: market.id }).post, location);
 });
 
 test("bankruptcy reset succeeds when its announcement fails", async (context) => {
   const { command, replies, failures, logs } = fixture(context);
-  failures.post = async () => { throw new Error("Slack unavailable"); };
+  failures.post = true;
   await command("bankrupt");
   assert.match(replies.at(-1)?.text ?? "", /^Balance reset to 500 credits/);
   assert.ok(logs.includes("Bankruptcy announcement failed"));
@@ -370,24 +362,47 @@ test("an occupied action port leaves Bolt running and able to stop", async (cont
 
 test("Bolt modal replay with a new trigger keeps one market", async (context) => {
   const { options } = fixture(context);
-  const request = context.mock.method(globalThis, "fetch", async () => decision());
-  context.mock.method(webApi.WebClient.prototype, "apiCall", async () => ({ ok: true, ...location, members: channelMembers }));
+  const request = context.mock.method(globalThis, "fetch", async () => decision("offensive"));
+  request.mock.mockImplementationOnce(async () => decision());
+  const api = context.mock.method(webApi.WebClient.prototype, "apiCall", async (method: string) => {
+    if (method === "views.update") throw new Error("View closed");
+    return { ok: true, ...location, members: channelMembers };
+  });
+  const ack = context.mock.fn<(response: ViewUpdateResponseAction) => Promise<void>>(noop);
   const views = context.mock.method(App.prototype, "view");
   const dataDir = mkdtempSync(join(options.dataDir, "replay-"));
   context.mock.method(App.prototype, "start", async () => {
     const listener = views.mock.calls.find(({ arguments: [name] }) => String(name) === "market_create")?.arguments[1];
     assert.ok(listener);
-    const view = { id: "VREPLAY", state: { values: creationFields("Replay?") } };
+    const view = { id: "VREPLAY", hash: "submitted", private_metadata: location.channel, state: { values: creationFields("Replay?") } };
     for (const trigger_id of ["trigger-original", "trigger-replay"]) {
-      await Reflect.apply(listener, undefined, [{ body: { user: { id: "UCREATOR" }, trigger_id }, view, ack: noop }]);
+      await Reflect.apply(listener, undefined, [{ body: { user: { id: "UCREATOR" }, trigger_id }, view, ack }]);
     }
     throw new Error("Test socket stopped");
   });
   await assert.rejects(startSlack({ ...startupEnv(dataDir), LIQUID_API_KEY: tasteKey }, options.now), /Test socket stopped/);
-  assert.equal(request.mock.callCount(), 2);
+  assert.equal(request.mock.callCount(), 1);
+  assert.deepEqual(ack.mock.calls.map(({ arguments: [response] }) => viewText(response.view)), ["Checking...", "Market posted."]);
+  const delivery = api.mock.calls.map(({ arguments: args }) => args).filter(([method]) => method.startsWith("chat.") || method === "views.update");
+  assert.deepEqual(delivery.map(([method]) => method), ["chat.postMessage", "views.update", "chat.postEphemeral"]);
+  assert.partialDeepStrictEqual(delivery[2][1], { channel: location.channel, user: "UCREATOR", text: "Market posted." });
+  assert.equal(readFileSync(join(dataDir, "taste-verdicts.jsonl"), "utf8").trimEnd().split("\n").length, 1);
   const reopened = openEngine({ ...options, dataDir });
   context.after(() => reopened[Symbol.dispose]());
   assert.equal(reopened.act("UCREATOR", { kind: "markets" }).length, 1);
+});
+
+test("a corrected create on the restored view gets a fresh verdict", async (context) => {
+  const request = context.mock.fn<typeof fetch>(async () => decision());
+  request.mock.mockImplementationOnce(async () => decision("offensive"));
+  const { submission, handlers, errors, updates } = fixture(context, undefined, undefined, { apiKey: tasteKey, fetch: request });
+  const input = submission("UCREATOR", location.channel, creationFields("Original question?"));
+  await handlers.submitCreate(input);
+  await handlers.submitCreate(input);
+  await handlers.submitCreate({ ...input, view: { ...input.view, hash: "restored", state: { values: creationFields("Corrected question?") } } });
+  assert.equal(request.mock.callCount(), 2);
+  assert.deepEqual(errors[1], { response_action: "update", view: updates[0].view });
+  assert.deepEqual(updates.map(({ view }) => viewText(view)), ["This contains offensive content. Try rewording it.", "Market posted."]);
 });
 
 test("a refused exclusion press leaves state unchanged", async (context) => {
