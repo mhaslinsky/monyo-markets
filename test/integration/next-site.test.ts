@@ -374,6 +374,9 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     assert.match(changed, /Most action<\/span>[\s\S]*?<h3 class="mkt-q">ten<\/h3>/);
     assert.match(changed, /1 market couldn&#x27;t be shown/);
     assert.doesNotMatch(changed, /<h3 class="mkt-q">broken/);
+    assert.deepEqual(changed.match(/<span class="live-dot"><\/span>\d+ live · \d+ awaiting result|<b class="(?:nav|tab)-badge">\d+<\/b>/g), [
+      '<b class="nav-badge">8</b>', '<span class="live-dot"></span>8 live · 2 awaiting result', '<b class="tab-badge">8</b>',
+    ]);
     context.diagnostic(`Static shell matched the ${Buffer.byteLength(shell)}-byte prerender for both members and all three theme settings`);
     context.diagnostic("The live Christmas and Valentines wrappers enclosed the header and decorations.");
     context.diagnostic("The page prefetch matched the static page segment and carried both placeholders. Neither prefetch segment nor signed-out bytes held a member's markers.");

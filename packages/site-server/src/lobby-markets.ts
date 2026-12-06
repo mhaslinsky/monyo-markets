@@ -36,5 +36,5 @@ export function renderLobbyMarkets<Rendered>(
     ? heroFailed ? "Some market content couldn't be shown."
       : `${dropped} ${dropped === 1 ? "market" : "markets"} couldn't be shown.`
     : heroFailed ? "Featured market couldn't be shown." : "";
-  return { cards, entries, open, featured, notice };
+  return { candidates, cards, entries, open, featured, notice };
 }
