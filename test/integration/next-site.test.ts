@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import type { IncomingMessage } from "node:http";
 import { createServer } from "node:net";
@@ -66,9 +66,11 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     SESSION_SECRET: authSecret, DATA_DIR: home, MARKET_CHANNEL_ID: "C123",
   };
   writeFileSync(join(home, "state.json"), JSON.stringify(emptyState()));
-  writeFileSync(join(home, "directory.json"), JSON.stringify({
-    version: 1, updatedAt: new Date(authTime).toISOString(), channel: "C123", memberIds: ["U123"],
+  const directory = join(home, "directory.json");
+  const writeDirectory = (channel = "C123", updatedAt = authTime) => writeFileSync(directory, JSON.stringify({
+    version: 1, updatedAt: new Date(updatedAt).toISOString(), channel, memberIds: ["U123"],
   }));
+  writeDirectory();
   const config = siteConfig(authEnv);
   const legacy = createSiteHandler(config, { now: () => authTime, fetchToken: fixtureSlackFetch, log: () => {} });
   const signer = signedCookies(authSecret, () => authTime);
@@ -85,13 +87,28 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     assert.ok(Array.isArray(cookies) && cookies.length === 2);
     return cookies;
   };
-  const server = spawn(process.execPath, ["--import", join(root, "test/fixtures/next-slack-fetch.ts"), join(standalone, "server.js")], {
+  const entry = join(standalone, "server.js");
+  const startup = ["--import", join(standalone, "validate-startup.ts"), entry];
+  for (const [name, value, message] of [
+    ["SESSION_SECRET", undefined, "SESSION_SECRET is required"], ["PORT", undefined, "PORT is required"],
+    ["PORT", "3000invalid", "Invalid PORT"], ["SITE_ORIGIN", "invalid", "SITE_ORIGIN must be an HTTPS origin"],
+  ] as const) {
+    const failed = spawnSync(process.execPath, name === "SESSION_SECRET" ? [entry] : startup, {
+      cwd: standalone, env: { ...env, ...authEnv, HOSTNAME: host, [name]: value }, encoding: "utf8", timeout,
+    });
+    assert.equal(failed.status, 1, failed.error?.message ?? failed.stderr);
+    assert.ok(failed.stderr.includes(message), failed.stderr);
+    context.diagnostic(`Boot exit ${failed.status}: ${message}`);
+  }
+  const server = spawn(process.execPath, ["--import", join(root, "test/fixtures/next-slack-fetch.ts"), ...startup], {
     cwd: standalone, env: { ...env, ...authEnv, HOSTNAME: host }, stdio: ["ignore", "pipe", "pipe"],
   });
   const closed = once(server, "close");
   context.after(async () => { server.kill("SIGKILL"); await closed; });
   let stderr = "";
+  let stdout = "";
   server.stderr.setEncoding("utf8").on("data", chunk => { stderr += chunk; });
+  server.stdout.setEncoding("utf8").on("data", chunk => { stdout += chunk; });
   const output = createInterface({ input: server.stdout });
   let ready = false;
   for await (const line of output) {
@@ -99,9 +116,10 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   }
   server.stdout.resume();
   assert.ok(ready, stderr);
+  const staticChunk = readdirSync(join(site, ".next/static/chunks")).find(name => name.endsWith(".js"));
 
   async function requestRaw(path: string, headers?: Record<string, string>, method?: string, body?: string) {
-    const request = httpRequest({ host, port, path, headers, method, signal: context.signal });
+    const request = httpRequest({ host, port, path, headers: { host: config.host, ...headers }, method, signal: context.signal });
     request.end(body);
     const [incoming] = await once(request, "response") as [IncomingMessage];
     const responseHeaders = new Headers();
@@ -122,6 +140,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     { path: "/missing-page", status: 404, type: /^text\/html/, expected: /<h1>Page not found<\/h1>/ },
     { path: "/healthz", status: 200, type: /^text\/plain/, expected: "ok" },
     { path: "/robots.txt", status: 200, type: /^text\/plain/, expected: "User-agent: *\nDisallow: /\n" },
+    { path: `/_next/static/chunks/${staticChunk}`, status: 200, cache: "public, max-age=31536000, immutable", headers: { cookie: "" } },
     { path: "/", status: 200, type: /^text\/x-component/, expected: /Markets are coming soon\./, headers: { RSC: "1" } },
     { path: "/stream-error", status: 200, type: /^text\/html/, expected: /<p>Stream error fixture<\/p>[\s\S]*<template data-rxi/ },
     { path: "/server-error", status: 500 },
@@ -149,7 +168,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       headers: callbackHeaders, cookies: await legacyCookies(denied, 403) },
     { path: callback, status: 400, type: /^text\/html/, expected: /Try again/, cookies: [],
       headers: { host: config.host, cookie: `${stateCookie}; ${stateCookie}` } },
-    { path: "/refused", status: 200, type: /^text\/html/, expected: /Sign in with Slack/,
+    { path: "/refused", status: 401, type: /^text\/html/, expected: /Sign in with Slack/,
       headers: { host: config.host, accept: "text/html" } },
     { path: "/refused", status: 403, type: /^text\/html/, expected: /<button>Sign out<\/button>/,
       headers: { host: config.host, cookie: nonmemberCookie } },
@@ -169,15 +188,11 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   for (const { path, status, type, expected, location, raw, frameworkRedirect, cache, headers: requestHeaders,
     method, requestBody, cookies, allow } of routes) {
     const authPath = path.startsWith("/auth/") || path === "/refused";
-    let response: Response;
-    if (authPath || raw || frameworkRedirect) {
-      response = await requestRaw(path, requestHeaders, method, requestBody);
-      if (!authPath) context.diagnostic(`${JSON.stringify(path)} ${response.status} Location=${JSON.stringify(response.headers.get("location"))}`);
-    } else {
-      response = await fetch(`http://${host}:${port}${path}`, {
-        headers: requestHeaders, redirect: requestHeaders?.RSC === "1" ? "follow" : "manual", signal: context.signal,
-      });
-    }
+    const fields = authPath ? requestHeaders : { cookie: memberCookie, ...requestHeaders };
+    let response = await requestRaw(path, fields, method, requestBody);
+    const locationHeader = response.headers.get("location");
+    if (requestHeaders?.RSC === "1" && locationHeader) response = await requestRaw(locationHeader, fields);
+    if (!authPath && (raw || frameworkRedirect)) context.diagnostic(`${JSON.stringify(path)} ${response.status} Location=${JSON.stringify(locationHeader)}`);
     const body = await response.text();
     assert.equal(response.status, status, `${method ?? "GET"} ${path}${requestHeaders?.["transfer-encoding"] ? " (chunked)" : ""}`);
     if (!frameworkRedirect) {
@@ -190,6 +205,11 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     if (location !== undefined) assert.equal(response.headers.get("location"), location, path);
     if (allow) assert.equal(response.headers.get("allow"), allow, path);
     if (cookies) assert.deepEqual(response.headers.getSetCookie(), cookies, path);
+    if (path === callback && status === 302 && cookies) {
+      const session = response.headers.getSetCookie()[1].split(";")[0];
+      assert.equal((await legacy({ url: "/", method: "GET", headers: { host: config.host, cookie: session } })).status, 200);
+      assert.equal((await requestRaw("/", { cookie: cookies[1].split(";")[0] })).status, 200);
+    }
     if (requestBody) assert.equal(response.headers.get("connection"), "close", path);
     if (path === "/auth/start") {
       const authorize = new URL(response.headers.get("location") ?? "");
@@ -217,4 +237,43 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   assert.equal((await legacy({ url: "/auth/start", method: "GET", headers: quotaHeaders })).status, 302);
   for (let count = 0; count < 30; count++) assert.equal((await authRequest("/auth/start")).status, 302);
   assert.equal((await authRequest("/auth/callback")).status, 429);
+  const privateStrings = /Markets are coming soon|Loading markets|Stream error fixture/;
+  for (const path of ["/", "/me", "/leaderboard", "/results", "/markets", "/markets/unknown", "/players/U123",
+    "/probe/balance", "/announcement/dismiss", "/auth/logout", "/refused", "/stream-error", "/server-error", "/missing-page"]) {
+    for (const cookie of ["", nonmemberCookie]) {
+      const fields = { host: config.host, cookie, "sec-fetch-mode": "cors", accept: "text/html" };
+      const { status } = await legacy({ url: path, method: "GET", headers: fields });
+      const response = await requestRaw(path, fields);
+      assert.equal(response.status, status, path);
+      assert.deepEqual(response.headers.getSetCookie(), [], path);
+      assert.doesNotMatch(await response.text(), privateStrings, path);
+      context.diagnostic(`Sweep ${path} ${cookie ? "non-member" : "signed-out"} ${status}`);
+    }
+  }
+  const navigation = await requestRaw("/?private-query-marker=secret", { accept: "text/html" });
+  assert.equal(navigation.status, 401);
+  assert.match(await navigation.text(), /slack\.com\/openid\/connect\/authorize/);
+  assert.match(navigation.headers.getSetCookie().join(), /^__Host-monyo-state=/);
+  for (const cookie of [memberCookie + "x", stateCookie.replace(STATE_COOKIE, SESSION_COOKIE),
+    ...[-43_200_000, 1_000].map(offset => signedCookies(authSecret, () => authTime + offset)
+      .sign(SESSION_COOKIE, { userId: "U123" }, 43_200).split(";")[0])]) {
+    assert.equal((await requestRaw("/", { cookie })).status, 401);
+  }
+  assert.equal((await requestRaw("/", { host: "other.example", cookie: memberCookie })).status, 400);
+  assert.equal((await requestRaw("/healthz", { host: "other.example" })).status, 200);
+  for (const [channel, time] of [["C456", authTime], ["C123", authTime - 180_001], ["C123", authTime + 1]] as const) {
+    writeDirectory(channel, time);
+    assert.equal((await requestRaw("/", { cookie: memberCookie })).status, 503);
+  }
+  rmSync(directory);
+  assert.equal((await requestRaw("/", { cookie: memberCookie })).status, 503);
+  const from = (ip: string, path = "/auth/start", headers = {}) => requestRaw(path, { "cf-connecting-ip": ip, ...headers });
+  for (let count = 0; count < 29; count++) assert.equal((await from("2001:db8:abcd::1")).status, 302);
+  assert.equal((await from("2001:db8:abcd::2", "/", { accept: "text/html" })).status, 401);
+  assert.equal((await from("2001:0DB8:ABCD:0000:ffff::2")).status, 429);
+  assert.equal((await from("2001:db8:abcd:1::1")).status, 302);
+  assert.equal((await from("192.0.2.16")).status, 302);
+  assert.match(stdout, /^GET \/auth\/callback 302$/m);
+  assert.match(stdout, /^POST \/auth\/logout 303$/m);
+  assert.doesNotMatch(stdout + stderr, /private-query-marker|code=member|state=fixture-state/);
 });

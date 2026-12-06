@@ -22,4 +22,4 @@ COPY --from=build --chown=node:node /app/apps/site/.next/static/ ./apps/site/.ne
 COPY --from=build --chown=node:node /app/apps/site/public/ ./apps/site/public/
 USER node
 EXPOSE 3000
-CMD ["node", "apps/site/server.js"]
+CMD ["node", "--import", "./apps/site/validate-startup.ts", "apps/site/server.js"]

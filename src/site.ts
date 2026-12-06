@@ -1,8 +1,8 @@
 import { activeTheme } from "@monyo-markets/contract";
 import {
   actionCsrf, actionThrottle, ANNOUNCEMENT_COOKIE, balanceClient, CALLBACK_PATH, callbackFailure, cookie,
-  createAuthHandlers, createDirectoryMembership, isNavigation, membershipRefusal, parseCookies, PROBE_COOKIE,
-  readActionForm, refused, SESSION_COOKIE, signedCookies, signInPage, siteConfig, siteCookies, snapshotReader, START_PATH,
+  createAuthHandlers, createDirectoryMembership, getSession, isNavigation, membershipRefusal, parseCookies, PROBE_COOKIE,
+  readActionForm, refused, SESSION_COOKIE, signedCookies, signInPage, siteConfig, snapshotReader, START_PATH,
 } from "@monyo-markets/site-server";
 import { createServer } from "node:http";
 import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from "node:http";
@@ -63,7 +63,6 @@ export function createSiteHandler(config: ReturnType<typeof siteConfig>, {
     () => logSnapshotError("state.json reload failed"));
   readState();
   const membership = createDirectoryMembership(config.dataDir, config.marketChannel, now);
-  const auth = siteCookies(config.secret, now);
   const authHandlers = createAuthHandlers({ now, fetchToken });
   const probe = config.action && balanceClient(config.action, now, log);
   const allowAction = actionThrottle(now);
@@ -149,7 +148,7 @@ export function createSiteHandler(config: ReturnType<typeof siteConfig>, {
 
     const cookies = parseCookies(request.headers.cookie);
     const session = cookies.get(SESSION_COOKIE);
-    const userId = auth.user(session);
+    const userId = getSession(cookies, config.secret, now) ?? undefined;
     if (!PUBLIC.has(path)) {
       if (!userId || !session) {
         return request.method === "GET" && isNavigation(headers["sec-fetch-mode"], headers["sec-fetch-dest"], headers.accept)

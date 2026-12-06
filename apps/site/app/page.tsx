@@ -1,8 +1,9 @@
 import { activeTheme } from "@monyo-markets/contract";
 import type { SiteTheme } from "@monyo-markets/contract";
-import { connection } from "next/server";
+import { headers } from "next/headers";
 import { Suspense } from "react";
 import type { ReactNode } from "react";
+import { protectedRefusal } from "../auth.ts";
 import styles from "./market-shell.module.css";
 
 function MarketShell({ children, theme }: { children: ReactNode; theme?: SiteTheme }) {
@@ -23,7 +24,7 @@ function MarketShell({ children, theme }: { children: ReactNode; theme?: SiteThe
 }
 
 async function MarketStatus() {
-  await connection();
+  if (protectedRefusal(await headers())) return null;
   return (
     <MarketShell theme={activeTheme(Date.now())}>
       <p>Markets are coming soon.</p>
