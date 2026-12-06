@@ -70,9 +70,10 @@ export function marketHandlers({
   });
   const moderateCreate = createModeration(judge, monotonicNow, (action: TasteAuditAction, question: string, reason: string) =>
     engine.auditTaste(action, question, reason), recordVerdict);
+  const inFlightCreates = new Map<string, string>();
   const postUpdates = new Map<string, Promise<void>>();
 
-  async function syncPost(actorId: string, marketId: string, channel?: string): Promise<boolean> {
+  async function syncPost(actorId: string, marketId: string, channel?: string): Promise<void> {
     const previous = postUpdates.get(marketId);
     const { promise, resolve } = Promise.withResolvers<void>();
     postUpdates.set(marketId, promise);
@@ -93,10 +94,8 @@ export function marketHandlers({
         } catch (error) {
           log("Market announcement failed", error);
           if (channel) await ephemeral(actorId, channel, { text: "Market created. Announcement failed." });
-          return false;
         }
       }
-      return true;
     } finally {
       resolve();
       if (postUpdates.get(marketId) === promise) postUpdates.delete(marketId);
@@ -218,8 +217,40 @@ export function marketHandlers({
     }
   }
 
+  async function moderateAndCreate(
+    actorId: string,
+    interactionId: string,
+    action: Extract<Action, { kind: "create" }>,
+  ): Promise<MarketView | string> {
+    let moderation: Awaited<ReturnType<typeof moderateCreate>>;
+    try {
+      const { question, criteria, marketKind, choices } = action;
+      moderation = await moderateCreate(actorId, question, criteria, marketKind === "choice" ? choices : undefined);
+    } catch (error) {
+      log("Market moderation failed", error);
+      return creationPaused;
+    }
+    try {
+      return moderation.refusal ?? engine.act(actorId, action, interactionId);
+    } catch (error) {
+      return message(error);
+    } finally {
+      try { moderation.record?.(); } catch (error) { log("Market taste audit failed", error); }
+    }
+  }
+
   async function submitCreate({ actorId, interactionId, view, ack }: Submission) {
-    if (!await admitted(actorId, (reply) => fieldError(ack, "question", reply.text))) return;
+    if (!inFlightCreates.has(actorId)) {
+      const allowed = await admitted(actorId, (reply) => fieldError(ack, "question", reply.text));
+      if (!allowed) return;
+    }
+    const checking: ViewUpdateResponseAction = { response_action: "update", view: createStatusModal("Checking...") };
+    const activeView = inFlightCreates.get(actorId);
+    if (activeView !== undefined) {
+      if (activeView === view.id) await ack(checking);
+      else await fieldError(ack, "question", "Still checking your last market.");
+      return;
+    }
     const values = view.state.values;
     const question = values.question?.value?.value ?? "";
     const criteria = values.criteria?.value?.value ?? "";
@@ -237,35 +268,26 @@ export function marketHandlers({
       await fieldError(ack, createField(refusal), refusal);
       return;
     }
-    await ack({ response_action: "update", view: createStatusModal("Checking...") });
-    let moderation: Awaited<ReturnType<typeof moderateCreate>>;
-    try {
-      moderation = await moderateCreate(actorId, question, criteria, marketKind === "choice" ? choices : undefined);
-    } catch (error) {
-      log("Market taste audit failed", error);
-      moderation = { refusal: creationPaused };
-    }
+    // Hold ownership through the modal update so a retry cannot replace the outcome.
+    inFlightCreates.set(actorId, view.id);
     let result: MarketView | string;
     try {
-      result = moderation.refusal ?? engine.act(actorId, action, interactionId);
-    } catch (error) {
-      result = message(error);
+      await ack(checking);
+      result = await moderateAndCreate(actorId, interactionId, action);
+      const updated = typeof result === "string"
+        ? createModal(view.private_metadata, values, result)
+        : createStatusModal("Market posted.");
+      try {
+        await client.views.update({ view_id: view.id, view: updated });
+      } catch (error) {
+        log("Market create view update failed", error);
+      }
+    } finally {
+      inFlightCreates.delete(actorId);
     }
-    try { moderation.record?.(); } catch (error) { log("Market taste audit failed", error); }
-    let updated: types.ModalView;
-    if (typeof result === "string") {
-      updated = createModal(view.private_metadata, values, result);
-    } else {
-      const posted = await syncPost(actorId, result.id, view.private_metadata).catch((error: unknown) => {
-        log("Market announcement failed", error);
-        return false;
-      });
-      updated = createStatusModal(posted ? "Market posted." : "Market created.");
-    }
-    try {
-      await client.views.update({ view_id: view.id, view: updated });
-    } catch (error) {
-      log("Market create view update failed", error);
+    if (typeof result !== "string") {
+      await syncPost(actorId, result.id, view.private_metadata).catch((error: unknown) =>
+        log("Market announcement failed", error));
     }
   }
 
