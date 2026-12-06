@@ -1,9 +1,11 @@
 import {
   avatarDetails, eastern, holdingLabel, HOUR, isMarketId, leadingOutcomes, marketSlackLink, marketVolume,
-  number, oddsPercent, outcomes, payout, positions, ranked, relativeTime, remainingParts,
+  number, oddsPercent, outcomes, payout, positions, ranked, relativeTime,
 } from "@monyo-markets/contract";
 import type { LobbyMarket, MarketView, SiteProfile } from "@monyo-markets/contract";
-import { Fragment } from "react";
+import { cardArtDrawing } from "@monyo-markets/site-server/lobby-card-art";
+import Link from "next/link.js";
+import { LobbyCountdown } from "./lobby-countdown.tsx";
 
 const outlines = {
   markets: <><rect x="3.5" y="3.5" width="7" height="7" rx="1.8" /><rect x="13.5" y="3.5" width="7" height="7" rx="1.8" /><rect x="3.5" y="13.5" width="7" height="7" rx="1.8" /><rect x="13.5" y="13.5" width="7" height="7" rx="1.8" /></>,
@@ -27,6 +29,12 @@ export function Coin() {
     <circle cx="12" cy="12" r="7.4" fill="none" stroke="#d89a00" strokeWidth="1.2" />
     <path d="M8.2 15.6V8.6l3.8 4.3 3.8-4.3v7" fill="none" stroke="#6b4600" strokeWidth="2"
       strokeLinecap="round" strokeLinejoin="round" />
+  </svg>;
+}
+
+export function Flame() {
+  return <svg className="i" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+    <path d="M12.6 2.2c.5 3 2.4 4.4 3.9 6.2 1.4 1.6 2.3 3.4 2.3 5.5a6.8 6.8 0 0 1-13.6 0c0-2.9 1.5-4.9 3-6.2.1 1.8.8 3 2.1 3.7-.4-3.6.5-6.7 2.3-9.2z" />
   </svg>;
 }
 
@@ -57,15 +65,12 @@ function creator(market: MarketView, viewer: Viewer) {
 
 function StatusPill({ status }: { status: LobbyMarket["status"] }) {
   if (status === "locked") return <span className="pill pill-locked"><Icon name="lock" />Awaiting result</span>;
-  if (status === "soon") return <span className="pill pill-soon">
-    <svg className="i" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-      <path d="M12.6 2.2c.5 3 2.4 4.4 3.9 6.2 1.4 1.6 2.3 3.4 2.3 5.5a6.8 6.8 0 0 1-13.6 0c0-2.9 1.5-4.9 3-6.2.1 1.8.8 3 2.1 3.7-.4-3.6.5-6.7 2.3-9.2z" />
-    </svg>Closing soon</span>;
+  if (status === "soon") return <span className="pill pill-soon"><Flame />Closing soon</span>;
   return <span className="pill pill-live"><span className="dot" />Live</span>;
 }
 
 function MarketTitle({ id, question }: Pick<MarketView, "id" | "question">) {
-  return isMarketId(id) ? <a href={`/markets/${id}`}>{question}</a> : question;
+  return isMarketId(id) ? <Link href={`/markets/${id}`}>{question}</Link> : question;
 }
 
 function slackButton(entry: LobbyMarket, viewer: Viewer, large = false) {
@@ -136,22 +141,21 @@ export function marketCard(entry: LobbyMarket, viewer: Viewer, mostActive: boole
 
 export function featuredMarket(entry: LobbyMarket, viewer: Viewer) {
   const { market, status, remaining } = entry;
-  const { days, hours, minutes } = remainingParts(remaining);
-  const cells = [[days, "days"], [hours, "hrs"], [minutes, "min"]] as const;
+  const { art, drawing } = cardArtDrawing(market);
+  const closeAt = new Date(market.closeAt).toISOString();
   return <article className="feature" aria-label="Closing soonest">
     <div className="feature-head">
-      <div className="market-sleeve"><div>
-        <div className="feature-top"><StatusPill status={status} /><span className="feature-kicker">Last call</span></div>
-        <h2 className="feature-q"><MarketTitle id={market.id} question={market.question} /></h2>
-      </div></div>
-      <div className="feature-by">{creator(market, viewer)}</div>
-      <div className="clock" data-close-at={new Date(market.closeAt).toISOString()} aria-label={relativeTime(entry)}>
-        {cells.map(([value, label], index) => <Fragment key={label}>
-          {index > 0 && <i aria-hidden="true">:</i>}
-          <span className="clock-cell"><b>{String(value).padStart(2, "0")}</b><small>{label}</small></span>
-        </Fragment>)}
-        <span className="clock-when">{`${eastern.format(Date.parse(market.closeAt))} ET`}</span>
+      <div className="market-sleeve">
+        <div>
+          <div className="feature-top"><StatusPill status={status} /><span className="feature-kicker">Last call</span></div>
+          <h2 className="feature-q"><MarketTitle id={market.id} question={market.question} /></h2>
+        </div>
+        <svg className="market-art" data-market-art={art} viewBox="0 0 100 100" aria-hidden="true" focusable="false"
+          dangerouslySetInnerHTML={{ __html: drawing }} />
       </div>
+      <div className="feature-by">{creator(market, viewer)}</div>
+      <LobbyCountdown key={closeAt} closeAt={closeAt} remaining={remaining} label={relativeTime(entry)}
+        date={`${eastern.format(Date.parse(market.closeAt))} ET`} />
     </div>
     <div className="feature-grid"><div className="feature-odds">{marketOdds(entry, true)}</div>{slackButton(entry, viewer, true)}</div>
   </article>;

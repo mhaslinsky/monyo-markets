@@ -13,7 +13,7 @@ import { readStateSnapshot } from "./snapshots.ts";
 import { decodeLocalPath, trailingSlashLocationHeader, trailingSlashRoute } from "./trailing-slash.ts";
 
 const faviconPath = "/favicon.ico";
-const publicPaths = new Set(["/healthz", faviconPath, "/robots.txt", "/site.css", START_PATH, CALLBACK_PATH, trailingSlashRoute]);
+const publicPaths = new Set(["/healthz", faviconPath, "/robots.txt", "/site.css", "/site.js", START_PATH, CALLBACK_PATH, trailingSlashRoute]);
 const sessionOnly = new Set(["/auth/logout", "/refused"]);
 const unauthorized: AuthResponse = { status: 401, headers: {}, body: "" };
 const marketNotFound = page("Monyo Markets", html`<h1>Market not found</h1><a href="/">Markets</a>`);

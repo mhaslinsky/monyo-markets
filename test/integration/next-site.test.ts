@@ -35,7 +35,11 @@ const headers = {
 function checkHtml(path: string, node: DefaultTreeAdapterTypes.Node) {
   if ("tagName" in node) {
     assert.notEqual(node.tagName, "style", `${path}: inline <style>`);
-    if (node.tagName === "script") assert.ok(node.attrs.some(attr => attr.name === "src" && attr.value), `${path}: inline <script>`);
+    if (node.tagName === "script") {
+      const src = node.attrs.find(attr => attr.name === "src")?.value;
+      assert.ok(src, `${path}: inline <script>`);
+      assert.equal(new URL(src, authOrigin).origin, authOrigin, `${path}: cross-origin <script>`);
+    }
     for (const attr of node.attrs) assert.doesNotMatch(attr.name, /^(style$|on)/i, `${path}: inline ${attr.name} on <${node.tagName}>`);
   }
   if ("content" in node) checkHtml(path, node.content);
@@ -147,6 +151,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
 
   const quotaHeaders = { host: config.host, "cf-connecting-ip": "192.0.2.15" };
   const legacySignIn = await legacy({ url: "/", method: "GET", headers: { ...quotaHeaders, accept: "text/html" } });
+  const legacyCountdown = await legacy({ url: "/site.js", method: "GET", headers: quotaHeaders });
   const routes: {
     path: string; status: number; type?: RegExp; expected?: string | RegExp;
     location?: string | null; cache?: string; raw?: boolean; frameworkRedirect?: boolean; headers?: Record<string, string>;
@@ -155,6 +160,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     { path: "/", status: 200, type: /^text\/html/, expected: /<link rel="stylesheet" href="\/site\.css"\/>[\s\S]*<p class="board-empty">Loading markets…<\/p>[\s\S]*<p class="board-empty">No markets<\/p>[\s\S]*<template data-rci/ },
     { path: "/?private-query-marker=secret", status: legacySignIn.status, type: /^text\/html/, expected: legacySignIn.body, cookies: [], headers: { ...quotaHeaders, accept: "text/html" } },
     { path: "/site.css", status: 200, type: /^text\/css/, expected: readFileSync(join(site, "public/site.css"), "utf8") },
+    { path: "/site.js", status: 200, type: /^text\/javascript; charset=utf-8$/, expected: legacyCountdown.body },
     { path: "/missing-page", status: 404, type: /^text\/html/, expected: /<h1>Page not found<\/h1>/ },
     { path: "/healthz", status: 200, type: /^text\/plain/, expected: "ok" },
     { path: "/robots.txt", status: 200, type: /^text\/plain/, expected: "User-agent: *\nDisallow: /\n" },
@@ -263,9 +269,13 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     rmSync(reads);
     assert.match(document, /class="wallet-n">1,000/);
     assert.match(document, /class="board-empty">No markets/);
+    assert.equal(document.match(/<span class="tk">No markets<\/span>/g)?.length, 1);
+    assert.doesNotMatch(document, /class="ticker-(track|dup|repeat)"/);
     assert.equal(stateReads, "open\n");
   });
   await context.test("lobby prerender is shared and live HTML, RSC and prefetch isolate members", async () => {
+    const filterCounts = (markup: string) => [...markup.matchAll(/id="filter-(\w+)"[^>]*>[^<]+ <b>(\d+)<\/b>/g)]
+      .map(([, name, count]) => [name, count]);
     const secondCookie = signer.sign(SESSION_COOKIE, { userId: "U789" }, 43_200).split(";")[0];
     const memberIds = ["U123", "U789"];
     const profiles = { U123: { name: "<Sam & Co>", image: "http://example.com/photo" }, U789: { name: "Jamie" }, U999: { name: 42, image: null }, UFAIL: { name: "Fixture render fault" } };
@@ -279,10 +289,10 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       settlement: null, liquidity: 100, outstanding: { YES: 0, NO: 0 }, positions: {}, ...overrides,
     });
     const entries = [
-      market('<script>"&', { id, post, excludedIds: ["U123"], createdAt: at(-47), closeAt: at(71), liquidity: 50,
+      market('<script>"&', { id, post, art: "sun", excludedIds: ["U123"], createdAt: at(-47), closeAt: at(71), liquidity: 50,
         outstanding: { YES: 1, NO: 0 }, positions: { U123: { shares: { YES: 123456, NO: 0 }, netCredits: 0 },
           U789: { shares: { YES: 0, NO: 654321 }, netCredits: 0 } } }),
-      market("exact odds", { liquidity: 1000, outstanding: { YES: 7600, NO: 0 } }),
+      market("exact odds", { art: "coffee", liquidity: 1000, outstanding: { YES: 7600, NO: 0 } }),
       market("choice", { kind: "choice", choices: ["Alpha", "Zulu"], outstanding: { Alpha: 0, Zulu: 100 }, closeAt: at(-1) }),
       market("tied", { kind: "choice", choices: ["First", "Second"], outstanding: { First: 0, Second: 0 }, post: { ...post, ts: "bad" } }),
       market("shares", { outstanding: { YES: 7, NO: 3, extra: 20 }, creatorId: "U999", post: { ...post, channel: "bad" } }),
@@ -359,6 +369,13 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
           assert.deepEqual([...new Set(cards.join("").match(/href="[^"]+"/g))],
             [`href="/markets/${id}"`, 'href="https://fixture.slack.com/archives/C123/p1001"']);
           assert.match(payload, new RegExp(`class="clock" data-close-at="${at(71)}"`));
+          assert.deepEqual(live.match(/data-market-art="[^"]+"/g), ['data-market-art="sun"']);
+          assert.match(live, /class="market-sleeve"[\s\S]*?<svg class="market-art" data-market-art="sun"/);
+          assert.match(live, /role="radiogroup" aria-label="Filter markets"/);
+          assert.deepEqual(filterCounts(live), [["all", "9"], ["live", "7"], ["soon", "1"], ["locked", "2"]]);
+          assert.match(live, /class="ticker-viewport" tabindex="0"><div class="ticker-track">/);
+          assert.match(live, /<b class="tk-price no">NO 50%<\/b>/);
+          assert.match(live, /<span aria-hidden="true" class="ticker-dup">/);
           assert.equal((live.match(/<a href="\/me"/g) ?? []).length, 2);
           assert.equal((live.match(/<a href="\/results"/g) ?? []).length, 2);
           assert.equal((live.match(/<a href="\/leaderboard" class="(?:nav-a|tab)">/g) ?? []).length, 2);
@@ -379,6 +396,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     assert.deepEqual(changed.match(/<span class="live-dot"><\/span>\d+ live · \d+ awaiting result|<b class="(?:nav|tab)-badge">\d+<\/b>/g), [
       '<b class="nav-badge">8</b>', '<span class="live-dot"></span>8 live · 2 awaiting result', '<b class="tab-badge">8</b>',
     ]);
+    assert.deepEqual(filterCounts(changed), [["all", "10"], ["live", "8"], ["soon", "1"], ["locked", "2"]]);
     context.diagnostic(`Static shell matched the ${Buffer.byteLength(shell)}-byte prerender for both members and all three theme settings`);
     context.diagnostic("The live Christmas and Valentines wrappers enclosed the header and decorations.");
     context.diagnostic("The page prefetch matched the static page segment and carried both placeholders. Neither prefetch segment nor signed-out bytes held a member's markers.");
