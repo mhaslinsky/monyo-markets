@@ -1,5 +1,5 @@
 import { Readable } from "node:stream";
-import { createBalanceProbe, legacySiteHeaders, PROBE_PATH } from "@monyo-markets/site-server";
+import { createBalanceProbe, legacySiteHeaders, PROBE_PATH, requestUrl } from "@monyo-markets/site-server";
 import type { AuthResponse } from "@monyo-markets/site-server";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { isBackgroundRequest, navigationRefusal, protectedSession } from "../../../auth.ts";
@@ -28,13 +28,16 @@ export default async function handle(request: NextApiRequest, response: NextApiR
   const site = readSiteConfig();
   const method = request.method ?? "";
   const target = originalRequestTarget(request) ?? "";
-  const pathname = target.split("?", 1)[0];
   const send = ({ status, headers, body }: AuthResponse) => {
     response.writeHead(status, { ...legacySiteHeaders, ...headers }).end(body);
   };
   const reject = (status: number, headers: AuthResponse["headers"] = {}) => send({ status, headers, body: "" });
 
-  if (probePath === null || pathname !== probePath) return reject(404);
+  try {
+    requestUrl(target, site.origin);
+  } catch {
+    return reject(400);
+  }
   if (request.headers.host?.toLowerCase() !== site.host.toLowerCase()) return reject(400);
   if (request.headers.expect !== undefined) return reject(417, { Connection: "close" });
   try {
@@ -46,6 +49,7 @@ export default async function handle(request: NextApiRequest, response: NextApiR
   const headers = requestHeaders(request);
   const access = protectedSession(headers, site);
   if (access.refusal) return send(navigationRefusal({ method, headers }, access.refusal));
+  if (probePath === null || target.split("?", 1)[0] !== probePath) return reject(404);
   const destination = headers.get("sec-fetch-dest");
   const document = !isBackgroundRequest(headers) && (destination === null || destination === "document");
   const location = site.origin + probePath;

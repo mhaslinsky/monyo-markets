@@ -331,6 +331,20 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   for (const [name, value] of Object.entries(legacySiteHeaders)) assert.equal(form.headers.get(name), value, name);
   const body = `csrf=${csrf}`;
   const formHeaders = { cookie: memberCookie, origin: authOrigin, "content-type": "application/x-www-form-urlencoded" };
+  const targetStatuses: number[][] = [];
+  for (const [method, target, requestHeaders, requestBody] of [
+    ["GET", "http://authority.example" + probe, { cookie: memberCookie }, undefined],
+    ["GET", probe + "?check=yes#fragment", { cookie: memberCookie }, undefined],
+    ["POST", probe + "?check=yes#fragment", formHeaders, body],
+    ["GET", "/api" + probe, undefined, undefined],
+  ] as const) {
+    const legacyResponse = await legacyProbe({ method, url: target, headers: { host: config.host, ...requestHeaders } });
+    const nextResponse = await requestRaw(target, requestHeaders, method, requestBody);
+    assert.equal(legacyResponse.headers.Connection, undefined);
+    context.diagnostic(`${method} ${target}: legacy ${legacyResponse.status}, Next ${nextResponse.status}, bot calls ${calls}`);
+    targetStatuses.push([legacyResponse.status, nextResponse.status]);
+  }
+  assert.deepEqual([targetStatuses, calls], [[[400, 400], [400, 400], [400, 400], [401, 401]], 0]);
   const post = (value = body, headers = {}) => requestRaw(probe, { ...formHeaders, ...headers }, "POST", value);
   const { origin: _origin, ...withoutOrigin } = formHeaders;
   assert.equal((await requestRaw(probe, withoutOrigin, "POST", body)).status, 403);

@@ -2,7 +2,7 @@ import { activeTheme } from "@monyo-markets/contract";
 import {
   ANNOUNCEMENT_COOKIE, CALLBACK_PATH, callbackFailure, cookie, createActionForm, createAuthHandlers,
   createBalanceProbe, createDirectoryMembership, getSession, isNavigation, legacySiteHeaders, membershipRefusal,
-  parseCookies, PROBE_PATH, refused, SESSION_COOKIE, signInPage, siteConfig,
+  parseCookies, PROBE_PATH, refused, requestUrl, SESSION_COOKIE, signInPage, siteConfig,
   snapshotReader, START_PATH,
 } from "@monyo-markets/site-server";
 import { createServer } from "node:http";
@@ -38,13 +38,6 @@ function reply(status: number, body = "", headers: OutgoingHttpHeaders = {}): Re
 
 function view(status: number, content: ReturnType<typeof html>) {
   return reply(status, page("Monyo Markets", content), { "Content-Type": "text/html; charset=utf-8" });
-}
-
-function requestUrl(target: string | undefined, origin: string) {
-  if (!target || !target.startsWith("/") || /^\/[\\/]/.test(target) || /[\x00-\x20\x7f#]/.test(target)) {
-    throw new Error("Malformed request URL");
-  }
-  return new URL(target, origin);
 }
 
 function actionRequest({ method, headers, body }: SiteRequest) {

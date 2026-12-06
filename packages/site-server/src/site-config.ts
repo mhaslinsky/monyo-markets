@@ -2,6 +2,7 @@ import { siteActionConfig } from "./site-actions.ts";
 
 export const START_PATH = "/auth/start";
 export const CALLBACK_PATH = "/auth/callback";
+export const PROBE_PATH = "/probe/balance";
 
 export function siteConfig(env: NodeJS.ProcessEnv) {
   function required(name: string) {
