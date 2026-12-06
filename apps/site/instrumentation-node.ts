@@ -8,6 +8,7 @@ import { readSiteConfig } from "./config.ts";
 
 export const leaderboardPath = "/leaderboard";
 export const resultsPath = "/results";
+export const marketPathPrefix = "/markets/";
 type RequestContext = {
   target: string;
   method: string | undefined;
@@ -46,7 +47,6 @@ function prepareLeaderboardRequest(request: IncomingMessage, target: string) {
 }
 
 function isResultsRequest(rawPath: string) {
-  if (rawPath.startsWith("/markets/")) return false;
   const alias = /^\/+results\/*$/i;
   if (alias.test(rawPath.replaceAll("\\", "/"))) return true;
   const pathname = URL.parse(rawPath, "http://localhost")?.pathname;
@@ -89,9 +89,11 @@ export function registerNodeServer() {
       delete context.results;
     });
     const rawPath = target.split("?", 1)[0];
-    // A multi-segment market ID must reach the proxy before Next redirects or resolves it.
-    if (rawPath.startsWith("/markets/") && /[/\\]/.test(rawPath.slice("/markets/".length))) request.url = "/markets";
-    else if (isResultsRequest(rawPath)) {
+    if (rawPath.startsWith(marketPathPrefix)) {
+      // A multi-segment market ID must reach the proxy before Next redirects or resolves it.
+      const marketId = rawPath.slice(marketPathPrefix.length);
+      if (/[/\\]/.test(marketId)) request.url = "/markets";
+    } else if (isResultsRequest(rawPath)) {
       if (rawPath !== resultsPath) request.url = resultsPath + target.slice(rawPath.length);
       if (request.method === "TRACE") request.method = "POST";
     } else prepareLeaderboardRequest(request, target);

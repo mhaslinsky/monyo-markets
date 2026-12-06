@@ -295,7 +295,8 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       const expected = await legacy({ url, method, headers: requestHeaders });
       const actual = await requestRaw(url, requestHeaders, method);
       const body = await actual.text();
-      assert.deepEqual([actual.status, actual.headers.get("allow")], [expected.status, expected.headers.Allow ?? null], `${method} ${url}`);
+      assert.deepEqual([actual.status, actual.headers.get("allow"), actual.headers.get("location")],
+        [expected.status, expected.headers.Allow ?? null, null], `${method} ${url}`);
       assert.equal(actual.headers.get("cache-control"), "private, no-store");
       if (expected.status !== 200 || !cookie) assert.equal(body, expected.body, `${method} ${url}`);
       else assert.match(body, /<h1 class="h1" id="results-heading">Results<\/h1>/);
@@ -309,7 +310,9 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       await compare("/results", method, nonmemberCookie);
       for (const url of ["/results?bad=%", "/results/", "/results//", "/%72esults", "/RESULTS", "/old/../results",
         "/results\\", "http://authority.example/results", "//results", "/markets/%2e%2e/results",
-        "/markets/%2E%2E/results", "/markets/x/%2e%2e/../results"]) {
+        "/markets/%2E%2E/results", "/markets/x/%2e%2e/../results", "/markets/../results", "/markets/.%2e/results",
+        "/markets/%2e./results", "/markets/a/../../results", "/markets/%2e%2e/results/", "/markets/%ZZ/../results",
+        "/markets/%2e%2e/results?x=1"]) {
         await compare(url, method, memberCookie);
       }
     }
