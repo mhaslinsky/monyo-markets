@@ -5,6 +5,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./card-art": "./src/card-art.ts",
+    "./leaderboard": "./src/leaderboard.ts",
     "./lobby-display": "./src/lobby-display.ts",
     "./site-countdown": "./src/site-countdown.ts"
   }

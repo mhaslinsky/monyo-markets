@@ -6,7 +6,14 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { DISMISS_ANNOUNCEMENT_PATH, PROBE_PATH } from "../../packages/site-server/src/site-config.ts";
 import { readSiteConfig } from "./config.ts";
 
-type RequestContext = { target: string; closed: boolean; market?: { state: State; stored: Market } };
+export const leaderboardPath = "/leaderboard";
+type RequestContext = {
+  target: string;
+  method: string | undefined;
+  closed: boolean;
+  market?: { state: State; stored: Market };
+  leaderboard?: State;
+};
 const processState = globalThis as typeof globalThis & {
   monyoServerRegistered?: boolean;
   monyoRequestTargets?: WeakMap<IncomingMessage, string>;
@@ -20,6 +27,20 @@ export function currentSiteRequest() {
 
 export function originalRequestTarget(request: IncomingMessage) {
   return processState.monyoRequestTargets?.get(request) ?? request.url;
+}
+
+function prepareLeaderboardRequest(request: IncomingMessage, target: string) {
+  try {
+    const path = URL.parse(target, "http://localhost")?.pathname;
+    if (!path || decodeURIComponent(path).replace(/\/+$/, "").toLowerCase() !== leaderboardPath) return;
+  } catch {
+    return;
+  }
+  // Let the proxy decide status before Next redirects or decodes the path.
+  const query = target.indexOf("?");
+  request.url = leaderboardPath + (query < 0 ? "" : target.slice(query));
+  // Fetch's Request rejects TRACE before the proxy can see it.
+  if (request.method === "TRACE") request.method = "POST";
 }
 
 function requestPath(target: string | undefined) {
@@ -45,15 +66,17 @@ export function registerNodeServer() {
     if (target === undefined) return;
     targets.set(request, target);
     // Node publishes this before dispatching the request to Next.
-    const context: RequestContext = { target, closed: false };
+    const context: RequestContext = { target, method: request.method, closed: false };
     requestContext.enterWith(context);
     response.once("close", () => {
       context.closed = true;
       delete context.market;
+      delete context.leaderboard;
     });
     const rawPath = target.split("?", 1)[0];
     // A multi-segment market ID must reach the proxy before Next redirects or resolves it.
     if (rawPath.startsWith("/markets/") && /[/\\]/.test(rawPath.slice("/markets/".length))) request.url = "/markets";
+    else prepareLeaderboardRequest(request, target);
     // Next redirects absolute-form targets before routing. Form handlers reject the original target.
     if (!target.startsWith("/")) {
       const path = URL.parse(target)?.pathname;
@@ -62,7 +85,8 @@ export function registerNodeServer() {
   });
   subscribe("http.server.response.finish", message => {
     const { request, response } = message as { request: IncomingMessage; response: ServerResponse };
-    console.log(`${request.method ?? "-"} ${requestPath(originalRequestTarget(request))} ${response.statusCode}`);
+    const method = currentSiteRequest()?.method ?? request.method;
+    console.log(`${method ?? "-"} ${requestPath(originalRequestTarget(request))} ${response.statusCode}`);
   });
   processState.monyoServerRegistered = true;
 }
