@@ -253,6 +253,16 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   for (const attempt of [1, 2]) assert.match(await (await requestRaw("/", { cookie: memberCookie })).text(), /data-theme="valentines"/, String(attempt));
   assert.equal(stderr.match(/state\.json reload failed/g)?.length, 1);
   context.diagnostic("warm state.json override appeared on the next request and survived two malformed reads with one log");
+  await context.test("lobby islands share one state read", async () => {
+    const reads = join(home, "state-reads");
+    writeFileSync(reads, "");
+    const document = await (await requestRaw("/", { cookie: memberCookie })).text();
+    const stateReads = readFileSync(reads, "utf8");
+    rmSync(reads);
+    assert.match(document, /class="wallet-n">1,000/);
+    assert.match(document, /class="board-empty">No markets/);
+    assert.equal(stateReads, "open\n");
+  });
   await context.test("lobby prerender is shared and live HTML, RSC and prefetch isolate members", async () => {
     const secondCookie = signer.sign(SESSION_COOKIE, { userId: "U789" }, 43_200).split(";")[0];
     const memberIds = ["U123", "U789"];
@@ -290,11 +300,15 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     writeFileSync(join(home, "directory.json"), JSON.stringify({ version: 1, channel: "C123", updatedAt: at(0), memberIds, profiles }));
     const shell = readFileSync(join(site, ".next/server/app/index.html"), "utf8");
     assert.match(shell, /lobby-shell[\s\S]*Loading balance[\s\S]*Loading markets/);
+    assert.doesNotMatch(shell, /class="(?:nav|tab)-badge"/);
+    const pageSegment = readFileSync(join(site, ".next/server/app/index.segments/__PAGE__.segment.rsc"), "utf8");
     const markers = [/153,579|You hold 123,456 YES/, /246,802|You hold 654,321 NO/];
     for (const themeOverride of ["off", "auto", "valentines"]) {
       writeFileSync(statePath, JSON.stringify({ ...snapshot, themeOverride }));
       for (const [mode, fields] of [
-        ["HTML", {}], ["RSC", { RSC: "1" }], ["prefetch", { RSC: "1", "Next-Router-Prefetch": "1", "Next-Router-Segment-Prefetch": "/_tree" }],
+        ["HTML", {}], ["RSC", { RSC: "1" }],
+        ["route prefetch", { RSC: "1", "Next-Router-Prefetch": "1", "Next-Router-Segment-Prefetch": "/_tree" }],
+        ["page prefetch", { RSC: "1", "Next-Router-Prefetch": "1", "Next-Router-Segment-Prefetch": "/__PAGE__" }],
       ] as const) {
         for (const [index, cookie] of [memberCookie, secondCookie, ""].entries()) {
           const requestHeaders = { accept: "text/html", ...fields, cookie };
@@ -304,17 +318,28 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
           assert.equal(response.status, cookie || mode === "HTML" ? 200 : 401, mode);
           assert.equal(response.headers.get("cache-control"), "private, no-store", mode);
           assert.doesNotMatch(payload, markers[index === 0 ? 1 : 0], mode);
-          if (!cookie || mode === "prefetch") assert.doesNotMatch(payload, markers[index === 0 ? 0 : 1], mode);
+          if (!cookie || mode.endsWith("prefetch")) assert.doesNotMatch(payload, markers[index === 0 ? 0 : 1], mode);
           else {
             const [balance, holding] = markers[index].source.split("|");
             assert.match(payload, new RegExp(balance), mode);
             assert.match(payload, new RegExp(holding), mode);
           }
+          if (mode === "page prefetch" && cookie) {
+            assert.match(response.headers.get("content-type") ?? "", /^text\/x-component/);
+            assert.ok(payload.includes("Loading balance") && payload.includes("Loading markets"),
+              "The prefetched page segment must include both loading placeholders");
+            assert.ok(payload === pageSegment, "Page prefetch must match the prerendered page segment");
+          }
           if (mode !== "HTML" || !cookie) continue;
           assert.equal(payload.slice(0, shell.length), shell);
+          const live = payload.slice(shell.length);
           checkHtml("populated lobby", parse(payload));
           if (themeOverride === "off") assert.doesNotMatch(payload, /data-theme=/);
-          else assert.match(payload, new RegExp(`data-theme="${themeOverride === "auto" ? "christmas" : themeOverride}"`));
+          else {
+            const theme = themeOverride === "auto" ? "christmas" : themeOverride;
+            const themedHeader = new RegExp(`data-theme="${theme}"><div class="theme-fx theme-fx-${theme}"[^>]*>[\\s\\S]*?<\/div><header class="top">`);
+            assert.ok(themedHeader.test(live), `The ${theme} wrapper must enclose the decorations and header`);
+          }
           if (index === 1) assert.match(payload, /class="av[^"]* av-ring" aria-hidden="true">JA<\/span>/);
           if (index !== 0 || themeOverride !== "off") continue;
           const cards = [...payload.matchAll(/<article class="mkt is-(\w+)">[\s\S]*?<\/article>/g)].map(([markup]) => markup);
@@ -332,10 +357,12 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
           assert.deepEqual([...new Set(cards.join("").match(/href="[^"]+"/g))],
             [`href="/markets/${id}"`, 'href="https://fixture.slack.com/archives/C123/p1001"']);
           assert.match(payload, new RegExp(`class="clock" data-close-at="${at(71)}"`));
-          assert.equal((payload.match(/<a href="\/me"/g) ?? []).length, 2);
-          assert.equal((payload.match(/<a href="\/results"/g) ?? []).length, 2);
-          assert.equal((payload.match(/<a href="\/leaderboard" class="(?:nav-a|tab)">/g) ?? []).length, 2);
-          assert.equal((payload.match(/<a href="\/"[^>]+aria-current="page"/g) ?? []).length, 2);
+          assert.equal((live.match(/<a href="\/me"/g) ?? []).length, 2);
+          assert.equal((live.match(/<a href="\/results"/g) ?? []).length, 2);
+          assert.equal((live.match(/<a href="\/leaderboard" class="(?:nav-a|tab)">/g) ?? []).length, 2);
+          assert.equal((live.match(/<a href="\/"[^>]+aria-current="page"/g) ?? []).length, 2);
+          assert.match(live, /<b class="nav-badge">7<\/b>/);
+          assert.match(live, /<b class="tab-badge">7<\/b>/);
           assert.match(payload, /<a class="wallet" href="\/me"/);
         }
       }
@@ -348,7 +375,8 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     assert.match(changed, /1 market couldn&#x27;t be shown/);
     assert.doesNotMatch(changed, /<h3 class="mkt-q">broken/);
     context.diagnostic(`Static shell matched the ${Buffer.byteLength(shell)}-byte prerender for both members and all three theme settings`);
-    context.diagnostic("Both members saw their own balance and holding in HTML and RSC. Prefetch and signed-out bytes held neither.");
+    context.diagnostic("The live Christmas and Valentines wrappers enclosed the header and decorations.");
+    context.diagnostic("The page prefetch matched the static page segment and carried both placeholders. Neither prefetch segment nor signed-out bytes held a member's markers.");
     writeDirectory();
   });
   const oddTarget = await requestRaw("http://authority.example/log-probe?log-query#log-fragment");
