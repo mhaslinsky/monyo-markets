@@ -1,5 +1,5 @@
 import {
-  CALLBACK_PATH, callbackFailure, getSession, legacySiteHeaders, requestUrl, START_PATH,
+  CALLBACK_PATH, callbackFailure, getSession, html, legacySiteHeaders, page, requestUrl, START_PATH,
 } from "@monyo-markets/site-server";
 import type { AuthResponse } from "@monyo-markets/site-server";
 import { NextResponse } from "next/server.js";
@@ -15,6 +15,7 @@ const faviconPath = "/favicon.ico";
 const publicPaths = new Set(["/healthz", faviconPath, "/robots.txt", "/site.css", "/site.js", START_PATH, CALLBACK_PATH, trailingSlashRoute]);
 const sessionOnly = new Set(["/auth/logout", "/refused"]);
 const unauthorized: AuthResponse = { status: 401, headers: {}, body: "" };
+const marketNotFound = page("Monyo Markets", html`<h1>Market not found</h1><a href="/">Markets</a>`);
 
 // Next buffers proxy bodies before calling route handlers, which would delay the form upload limits.
 export const config = { matcher: ["/((?!probe/balance$|announcement/dismiss$).*)"] };
@@ -56,8 +57,11 @@ export function proxy(request: NextRequest) {
   let legacyLeaderboardPath: string | undefined;
   try {
     if (leaderboard) {
-      legacyLeaderboardPath = requestUrl(leaderboard.target, config.origin).pathname;
-      decodeURI(leaderboard.target);
+      const url = requestUrl(leaderboard.target, config.origin);
+      const rawPath = leaderboard.target.split("?", 1)[0];
+      const marketPath = rawPath.startsWith("/markets/");
+      legacyLeaderboardPath = marketPath ? rawPath : url.pathname;
+      decodeURI(marketPath ? url.search : leaderboard.target);
     } else {
       decodeURI(search);
     }
@@ -73,8 +77,13 @@ export function proxy(request: NextRequest) {
   if (refusal) return authResponse(refusal);
   if (pathname === leaderboardPath) {
     if (!leaderboard) return reject(500);
-    if (legacyLeaderboardPath !== leaderboardPath) return reject(404);
+    const marketPath = legacyLeaderboardPath?.startsWith("/markets/");
+    if (!marketPath && legacyLeaderboardPath !== leaderboardPath) return reject(404);
     if (leaderboard.method !== "GET") return reject(405, { Allow: "GET" });
+    if (marketPath) {
+      headers.set("Content-Type", "text/html; charset=utf-8");
+      return new NextResponse(marketNotFound, { status: 404, headers });
+    }
     try {
       leaderboard.state = readStateSnapshot();
     } catch (error) {

@@ -54,6 +54,9 @@ export async function checkLeaderboard({
       [path + "/", "GET", memberCookie, 404], [path + "//", "POST", memberCookie, 404],
       ["/%6ceaderboard", "GET", memberCookie, 404], ["/LEADERBOARD", "GET", memberCookie, 404],
       ["/ignored/%2e%2e/leaderboard", "GET", memberCookie, 200],
+      ["/markets/%2e%2e/leaderboard", "GET", memberCookie, 404],
+      ["/markets/%2E%2E/leaderboard", "GET", memberCookie, 404],
+      ["/markets/x/%2e%2e/../leaderboard", "GET", memberCookie, 404],
       [path + "?q=%FF", "GET", memberCookie, 400], [authOrigin + path, "GET", memberCookie, 400],
     ];
     for (const [url, method, cookie, expected, accept = "*/*"] of vectors) {
