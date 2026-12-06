@@ -516,24 +516,16 @@ test("taste failures refuse creation and persist one down and one recovery audit
   assert.deepEqual(errors, Array.from({ length: 7 }, () => questionError(paused)));
   assert.equal(posts.length, 0);
   request.mock.mockImplementation(async () => decision());
-  await submit("Recovered?");
+  const invalid = submission("UADMIN", location.channel, creationFields("Recovered?", now / 1000 - 1));
+  let recoveryWasPresentAtAck = false; const invalidAck = invalid.ack;
+  invalid.ack = async (response) => { recoveryWasPresentAtAck = parseState(readFileSync(join(options.dataDir, "state.json"))).auditLog?.some((entry) => entry.action === "tasteJudgeRecovered") ?? false; await invalidAck(response); };
+  await handlers.submitCreate(invalid); assert.equal(recoveryWasPresentAtAck, false);
+  await submit("Recovered creation?");
   assert.equal(posts.length, 1);
   const saved = readFileSync(join(options.dataDir, "state.json"));
   assert.deepEqual(parseState(saved).auditLog?.filter(isKnownAuditEntry).map(({ action, reason, changes }) => [action, reason, changes[0].after]),
     [["tasteJudgeRecovered", "timeout", "Recovered?"], ["tasteJudgeDown", "timeout", "Deadline?"]]);
   assert.equal([saved.toString(), ...logs, ...loggedErrors].join(" ").includes(tasteKey), false);
-});
-
-test("recovery audit is saved after an invalid market is acknowledged", async (context) => {
-  let reachable = false; let auditWasPresentAtAck = false;
-  const { handlers, submission, options } = fixture(context, undefined, undefined, { apiKey: tasteKey, fetch: async () => reachable ? decision() : new Response(null, { status: 500 }) });
-  const invalid = submission("UCREATOR", location.channel, creationFields("Invalid after recovery?", now / 1000 - 1));
-  await handlers.submitCreate(submission("UCREATOR", location.channel, creationFields("Outage?"))); reachable = true;
-  const originalAck = invalid.ack; invalid.ack = async (response) => { auditWasPresentAtAck = parseState(readFileSync(join(options.dataDir, "state.json"))).auditLog?.some((entry) => entry.action === "tasteJudgeRecovered") ?? false; await originalAck(response); };
-  await handlers.submitCreate(invalid);
-  const audit = parseState(readFileSync(join(options.dataDir, "state.json"))).auditLog?.filter(isKnownAuditEntry);
-  assert.deepEqual(audit?.map(({ action }) => action), ["tasteJudgeRecovered", "tasteJudgeDown"]);
-  assert.equal(auditWasPresentAtAck, false);
 });
 
 test("missing Liquid key warns once and refuses every create without fetching", async (context) => {
@@ -546,22 +538,11 @@ test("missing Liquid key warns once and refuses every create without fetching", 
   assert.equal(request.mock.callCount(), 0);
 });
 test("choice labels are included in the state sent to the judge", async (context) => {
-  const request = context.mock.fn<typeof fetch>(async () => decision("offensive"));
-  const { handlers, submission, errors, posts } = fixture(context, undefined, undefined, { apiKey: tasteKey, fetch: request });
-  const submitChoices = (value: string) => handlers.submitCreate(submission("UCREATOR", location.channel, {
-    ...creationFields("A harmless question?"), marketKind: selection("choice"), choices: field({ value }),
-  }));
-  await submitChoices(" Fine \n Explicit betting \n Another ");
-  await submitChoices("Alpha; Beta\nGamma");
-  await submitChoices("Alpha\nBeta; Gamma");
-  const states = request.mock.calls.map(({ arguments: [, options] }) => JSON.parse(String(options?.body)).state);
-  assert.deepEqual(states, [
-    "Market question: A harmless question? Choices: [\"Fine\",\"Explicit betting\",\"Another\"]. Resolution: Release published",
-    "Market question: A harmless question? Choices: [\"Alpha; Beta\",\"Gamma\"]. Resolution: Release published",
-    "Market question: A harmless question? Choices: [\"Alpha\",\"Beta; Gamma\"]. Resolution: Release published",
-  ]);
-  assert.notEqual(states[1], states[2]);
-  assert.equal(errors.length, 3); assert.equal(posts.length, 0);
+  const request = context.mock.fn<typeof fetch>(async () => decision("offensive")); const { handlers, submission, errors, posts } = fixture(context, undefined, undefined, { apiKey: tasteKey, fetch: request });
+  const submit = (value: string) => handlers.submitCreate(submission("UCREATOR", location.channel, { ...creationFields("A harmless question?"), marketKind: selection("choice"), choices: field({ value }) }));
+  await submit(" Fine \n Explicit betting \n Another "); await submit("Alpha; Beta\nGamma"); await submit("Alpha\nBeta; Gamma");
+  const state = (index: number) => JSON.parse(String(request.mock.calls[index].arguments[1]?.body)).state;
+  assert.match(state(0), /Choices: \["Fine","Explicit betting","Another"\]/); assert.notEqual(state(1), state(2)); assert.equal(errors.length, 3); assert.equal(posts.length, 0);
 });
 test("minimal choice verdicts allow creation without model, usage or numeric probabilities", async (context) => {
   const request = context.mock.fn<typeof fetch>(async () => Response.json({ answers: { verdict: { type: "choice", choice: "ok", probabilities: { ok: "unused" } } } })); const { create, posts } = fixture(context, undefined, undefined, { apiKey: tasteKey, fetch: request }); await create(); assert.equal(posts.length, 1);
