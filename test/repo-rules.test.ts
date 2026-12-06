@@ -7,7 +7,7 @@ import type { ICruiseResult } from "dependency-cruiser";
 import ts from "typescript";
 
 const root = join(import.meta.dirname, "..");
-const sourceRoots = ["apps", "packages", "src"];
+const sourceRoots = ["apps", "packages"];
 
 test("source imports respect repository boundaries", () => {
   const result = spawnSync(process.execPath, [

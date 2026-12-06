@@ -9,7 +9,6 @@
     "npm": ">=9.6.4"
   },
   "scripts": {
-    "generate:site-css": "node scripts/generate-site-css.mts",
     "test": "node --test --test-reporter=tap test/*.test.ts test/integration/*.test.ts apps/bot/test/*.test.ts",
     "typecheck": "tsc --noEmit"
   },
@@ -21,6 +20,7 @@
     "@types/node": "24.19.4",
     "dependency-cruiser": "17.4.3",
     "parse5": "8.1.1",
+    "postcss": "8.5.23",
     "typescript": "5.9.3"
   }
 }

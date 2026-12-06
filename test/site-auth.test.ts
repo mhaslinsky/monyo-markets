@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createAuthHandlers, parseCookies, siteCookies } from "@monyo-markets/site-server";
-import { authOrigin, authSecret, authTime, slack, slackToken } from "./fixtures/slack-auth.ts";
+import { createAuthHandlers, document, getSession, html, page, parseCookies, SESSION_COOKIE, signedCookies, siteCookies, STATE_COOKIE } from "@monyo-markets/site-server";
+import { authNonce, authOrigin, authSecret, authTime, slack, slackToken } from "./fixtures/slack-auth.ts";
 
 for (const failure of ["missing state", "tampered state", "expired state", "wrong state", "duplicate cookie",
   "duplicate code", "duplicate state", "nonce", "expiry", "team", "exchange", "none"]) {
@@ -42,6 +42,39 @@ for (const failure of ["missing state", "tampered state", "expired state", "wron
   });
 }
 
+test("invalid Slack callback inputs return a retry page without contacting Slack", async () => {
+  const config = { origin: authOrigin, secret: authSecret, slack };
+  const signer = signedCookies(authSecret, () => authTime);
+  let exchanges = 0;
+  const auth = createAuthHandlers({ now: () => authTime, async fetchToken() {
+    exchanges++;
+    return slackToken(authNonce);
+  } });
+  for (const [code, state, error] of [
+    [undefined, "fixture-state"], ["", "fixture-state"], [" ", "fixture-state"], ["x".repeat(2049), "fixture-state"],
+    ["fixture-code", ""], ["fixture-code", " "], ["fixture-code", "x".repeat(129)],
+    ["fixture-code", "fixture-state", "access_denied"], ["fixture-code", "fixture-state", "denied"],
+  ] as const) {
+    const query = new URLSearchParams({ state });
+    if (code !== undefined) query.set("code", code);
+    if (error) query.set("error", error);
+    const cookie = signer.sign(STATE_COOKIE, { state, nonce: authNonce }, 600).split(";")[0];
+    const response = await auth.callback(config, query, parseCookies(cookie), () => ({ status: 200 }));
+    assert.equal(exchanges, 0, "invalid callback contacted Slack");
+    assert.equal(response.status, 400);
+    assert.match(response.body, /<a href="\/auth\/start">Try again<\/a>/);
+  }
+});
+
+test("shared HTML escapes text in the title and nested body", () => {
+  const text = '<script>& "quoted" \'text\'</script>';
+  const content = html`<p>${text}</p>`;
+  for (const output of [page(text, content), document(text, content)]) {
+    assert.match(output, /<title>&lt;script&gt;&amp; &quot;quoted&quot; &#39;text&#39;&lt;\/script&gt;<\/title>/);
+    assert.match(output, /<p>&lt;script&gt;&amp; &quot;quoted&quot; &#39;text&#39;&lt;\/script&gt;<\/p>/);
+  }
+});
+
 test("shared Slack auth resets the IP limit at the next minute", () => {
   let now = authTime;
   const { allowAuth } = createAuthHandlers({ now: () => now });
@@ -49,4 +82,61 @@ test("shared Slack auth resets the IP limit at the next minute", () => {
   assert.equal(allowAuth("192.0.2.1"), false);
   now += 60_000;
   assert.equal(allowAuth("192.0.2.1"), true);
+});
+
+test("state and session cookie signatures cannot be replayed across purposes", () => {
+  const signer = signedCookies(authSecret, () => authTime);
+  const payload = { state: "fixture-state", nonce: authNonce, userId: "U123" };
+  const state = signer.sign(STATE_COOKIE, payload, 600).split(";")[0];
+  const session = signer.sign(SESSION_COOKIE, payload, 600).split(";")[0];
+  const auth = siteCookies(authSecret, () => authTime);
+  assert.equal(auth.nonce(parseCookies(state).get(STATE_COOKIE), payload.state), authNonce);
+  assert.equal(getSession(state.replace(STATE_COOKIE, SESSION_COOKIE), authSecret, () => authTime), null);
+  assert.equal(auth.nonce(parseCookies(session.replace(SESSION_COOKIE, STATE_COOKIE)).get(STATE_COOKIE), payload.state), undefined);
+});
+
+test("shared Slack auth caps concurrent exchanges and frees an aborted slot", async context => {
+  const deadlines: AbortController[] = [];
+  const suppliedSignals: (AbortSignal | null | undefined)[] = [];
+  context.after(() => deadlines.forEach(deadline => deadline.abort()));
+  context.mock.method(AbortSignal, "timeout", (duration: number) => {
+    assert.equal(duration, 10_000);
+    const deadline = new AbortController();
+    deadlines.push(deadline);
+    return deadline.signal;
+  });
+  const auth = createAuthHandlers({ now: () => authTime, fetchToken: (_url, options) => new Promise((_resolve, reject) => {
+    const signal = options?.signal;
+    suppliedSignals.push(signal);
+    signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
+  }) });
+  const config = { origin: authOrigin, secret: authSecret, slack };
+  const state = signedCookies(authSecret, () => authTime).sign(STATE_COOKIE, { state: "fixture-state", nonce: authNonce }, 600);
+  const query = new URLSearchParams({ code: "fixture-code", state: "fixture-state" });
+  const callback = () => auth.callback(config, query, parseCookies(state.split(";")[0]), () => ({ status: 200 }));
+  const active = Array.from({ length: 4 }, callback);
+  assert.equal((await callback()).status, 429);
+  assert.equal(deadlines.length, 4);
+  assert.equal(suppliedSignals.length, 4);
+  for (const [index, deadline] of deadlines.entries()) {
+    assert.equal(suppliedSignals[index], deadline.signal, `fetchToken signal for exchange ${index + 1}`);
+  }
+  deadlines[0].abort();
+  assert.equal((await active[0]).status, 502);
+  const resumed = callback();
+  assert.equal(suppliedSignals[4], deadlines[4].signal, "fetchToken signal for the resumed exchange");
+  deadlines[4].abort();
+  assert.equal((await resumed).status, 502);
+  deadlines.forEach(deadline => deadline.abort());
+  await Promise.all(active);
+});
+
+test("auth shares IPv6 /64 buckets and evicts the oldest bucket when full", () => {
+  const { allowAuth } = createAuthHandlers({ now: () => authTime });
+  const oldest = "2001:db8:abcd::1";
+  for (let count = 0; count < 30; count++) assert.equal(allowAuth(oldest), true);
+  assert.equal(allowAuth("2001:0DB8:ABCD:0000:ffff::2"), false);
+  for (let index = 0; index < 4095; index++) assert.equal(allowAuth(`10.20.${Math.floor(index / 256)}.${index % 256}`), true);
+  assert.equal(allowAuth("192.0.2.1"), true);
+  assert.equal(allowAuth(oldest), true);
 });

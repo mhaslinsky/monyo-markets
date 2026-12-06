@@ -23,7 +23,7 @@ export default function config(): NextConfig {
     outputFileTracingIncludes: {
       "/": [
         "./validate-startup.ts", "./config.ts", "./instrumentation-node.ts",
-        "../../packages/site-server/package.json", "../../packages/site-server/src/site-{actions,config}.ts",
+        "../../packages/site-server/package.json", "../../packages/site-server/src/{actions,config}.ts",
       ],
     },
     pageExtensions: process.env.MONYO_SITE_TEST_BUILD === "1" ? ["tsx", "ts", "fixture.tsx"] : ["tsx", "ts"],

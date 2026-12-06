@@ -70,14 +70,15 @@ Create a separate private `.env.site` file:
 Set the Cloudflare tunnel's public hostname service to `http://monyo-site:8080` and put its `TUNNEL_TOKEN` in a private `.env.cloudflared` file. The site and cloudflared share a Docker network. The site mounts the bot volume read-only and publishes no host port.
 
 ```sh
+docker build -f apps/site/Dockerfile -t monyo-site .
 docker network create monyo-site-net
 docker run -d --name monyo-cloudflared --network monyo-site-net --env-file .env.cloudflared \
   cloudflare/cloudflared:latest tunnel --no-autoupdate run
 docker run -d --name monyo-site --network monyo-site-net --env-file .env.site \
-  -v monyo-data:/data:ro monyo-markets node src/site.ts
+  -v monyo-data:/data:ro monyo-site
 ```
 
-The site needs an existing `state.json` to start. It refuses everyone once the last successful channel member read is more than three minutes old.
+The site reads `state.json` from the bot volume when serving market data. It refuses everyone once the last successful channel member read is more than three minutes old.
 
 ## Website action listener
 
@@ -143,6 +144,8 @@ docker start monyo-markets
 ## Develop separately
 
 Create a separate Slack app and use its own bot and app tokens for development. Socket Mode splits events across connections to the same app, so a development instance using the same app can take events meant for the running bot.
+
+Edit the website stylesheet directly in `apps/site/public/site.css`.
 
 The idea came from [katherineworden/prediction-bot](https://github.com/katherineworden/prediction-bot) (MIT).
 

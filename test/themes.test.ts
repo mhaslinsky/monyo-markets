@@ -1,11 +1,6 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import test from "node:test";
-import { gzipSync } from "node:zlib";
-import { document, html } from "../src/site-html.ts";
 import { emptyState, parseState } from "@monyo-markets/contract";
-import { STYLESHEET } from "../src/site-lobby-style.ts";
-import { SNOW_TILE_HEIGHT_VH, THEME_STYLES, themeStyles } from "../src/site-theme-style.ts";
 import { themes } from "@monyo-markets/contract";
 
 const activeAt = async (date: string, override?: string) =>
@@ -39,57 +34,7 @@ test("theme definitions reject non-accent tokens in either scheme", async () => 
   assert.throws(() => defineThemes([{ ...christmas, dark: { "--yes-fill": "#000000" } }]), /cannot override --yes-fill/);
 });
 
-test("the document keeps its exact base output without a theme", () => {
-  assert.equal(document("Example & sample", html`<main>Odds</main>`, "p-markets"), `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Example &amp; sample</title><link rel="stylesheet" href="/site.css"></head>
-<body class="p-markets"><main>Odds</main></body></html>`);
-});
-
-test("the active theme adds one decoration with a third layer only for snow", () => {
-  for (const theme of themes) {
-    const body = document("Markets", html`<main>Odds</main>`, "p-markets", theme);
-    const snow = theme.decoration === "snow" || theme.decoration === "light-snow";
-    const layer = snow ? '<span class="snow-layer"></span>' : "";
-    const decoration = `<div class="theme-fx theme-fx-${theme.name}" aria-hidden="true">${layer}</div>`;
-    assert.ok(body.endsWith(`<body class="p-markets" data-theme="${theme.name}">${decoration}<main>Odds</main></body></html>`), theme.name);
-  }
-});
-
-const snowThemes = themes.filter(({ decoration }) => decoration === "snow" || decoration === "light-snow");
-
-test("both snow themes emit three shadow layers with light and dark colors", () => {
-  assert.deepEqual(snowThemes.map(({ name }) => name).sort(), ["christmas", "winter"]);
-  for (const { name } of snowThemes) {
-    for (const layer of ["::before", "::after", ">.snow-layer"]) {
-      const shadows = THEME_STYLES.split(`.theme-fx-${name}${layer}{\n  box-shadow:`, 2)[1]?.split(";", 1)[0];
-      assert.match(shadows ?? "", /^-?\d+(?:\.\d+)?vw -?\d+(?:\.\d+)?vh /, `${name}${layer}`);
-    }
-  }
-  assert.match(THEME_STYLES, /color:#6f86a3/);
-  assert.match(THEME_STYLES, /@media \(prefers-color-scheme:dark\)\{[^{}]*\{color:#fff\}/);
-});
-
-test("snow CSS is deterministic, asset-free, within budget and loops over one tile", () => {
-  const css = themeStyles(snowThemes);
-  assert.equal(themeStyles(snowThemes), css);
-  assert.doesNotMatch(css, /url\(/i);
-  assert.ok(Buffer.byteLength(css) < 64_000);
-  assert.ok(gzipSync(css).length < 16_000);
-  const endpoints = css.match(/from\{transform:translate3d\(0,(-?\d+)vh,0\)\}[^]*?to\{transform:translate3d\(0,(-?\d+)vh,0\)\}/);
-  assert.ok(endpoints, "Expected zero sway at both ends of the snowfall loop");
-  assert.equal(Number(endpoints[2]) - Number(endpoints[1]), SNOW_TILE_HEIGHT_VH);
-});
-
-test("reduced motion hides the theme effect and non-snow decoration CSS matches the base", () => {
-  assert.ok(THEME_STYLES.includes("@media (prefers-reduced-motion:reduce){\n  .theme-fx{display:none}\n}"));
-  const css = themeStyles(themes.filter((theme) => !snowThemes.includes(theme)));
-  const decorationStart = css.indexOf("body[data-theme]");
-  assert.equal(createHash("sha256").update(css.slice(decorationStart)).digest("hex"),
-    "f038b093324af7db00c7e4ddf53d9c7879693e6ad50b858d3d48b761317e6c04");
-});
-
-test("theme CSS rejects unsafe values and names and omits unused decorations", async () => {
+test("theme definitions reject unsafe colors and names", async () => {
   const { defineThemes } = await import("@monyo-markets/contract");
   const [christmas] = themes;
   for (const value of ["#fff;--yes-fill:#000", "rgb(0,0,0)}body{color:red", "rgb(1,2)", "rgba(1,2,3,var(--alpha))", "#abcd"]) {
@@ -98,8 +43,6 @@ test("theme CSS rejects unsafe values and names and omits unused decorations", a
   for (const name of ['winter"]', "off", "auto"]) {
     assert.throws(() => defineThemes([{ ...christmas, name }]), /invalid theme name/i);
   }
-  assert.doesNotMatch(themeStyles([{ ...christmas, decoration: null }]), /theme-fx|theme-snowfall|theme-fireworks-burst|theme-hearts-rise/);
-  assert.doesNotMatch(themeStyles([christmas]), /theme-fireworks-burst|theme-hearts-rise/);
 });
 
 test("Eastern daylight time, year wrap, and holiday priority use the same picker", async () => {
@@ -112,12 +55,6 @@ test("Eastern daylight time, year wrap, and holiday priority use the same picker
   assert.deepEqual(["2026-07-01T03:59:59Z", "2026-07-01T04:00:00Z", "2026-12-04T12:00:00Z",
     "2027-01-01T12:00:00Z", "2027-02-02T05:00:00Z"].map(pick),
     [undefined, "summer", "christmas", "winter", undefined]);
-});
-
-test("lobby odds backdrops use base closing-soon colors", () => {
-  assert.match(STYLESHEET, /\.mkt\.is-soon\{[^}]*background:linear-gradient\(160deg,var\(--base-soon-tint\)/);
-  assert.match(STYLESHEET, /\.feature\{display:block;[^}]*background:[^;]*color-mix\(in srgb,var\(--base-soon-fill\) 20%/);
-  assert.match(STYLESHEET, /@keyframes lobby-closing-throb\{[\s\S]*?50%\{\s*box-shadow:inset 0 0 0 2px var\(--soon-line\),\s*inset 0 0 26px color-mix\(in srgb,var\(--base-soon-fill\) 18%,transparent\)/);
 });
 
 test("seasons cover their Eastern calendar windows and Christmas takes priority", async () => {

@@ -15,8 +15,6 @@
 !apps/bot/package.json
 !apps/bot/src/
 !apps/bot/src/**/*.ts
-!src/
-!src/*.ts
 **/.env*
 **/state.json*
 **/data/

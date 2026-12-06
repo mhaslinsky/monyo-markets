@@ -9,6 +9,6 @@
     "verbatimModuleSyntax": true,
     "types": ["node"]
   },
-  "include": ["src/**/*.ts", "test/**/*.ts", "packages/**/*.ts", "apps/**/*.ts", "scripts/**/*.mts"],
+  "include": ["test/**/*.ts", "packages/**/*.ts", "apps/**/*.ts", "scripts/**/*.mts"],
   "exclude": ["apps/site"]
 }

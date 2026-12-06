@@ -1,10 +1,10 @@
 import type { IncomingMessage } from "node:http";
-import { actionCsrf, actionThrottle, balanceClient, readActionForm } from "./site-actions.ts";
+import { actionCsrf, actionThrottle, balanceClient, readActionForm } from "./actions.ts";
 import type { AuthResponse } from "./site-auth-routes.ts";
 import { PROBE_COOKIE } from "./site-auth.ts";
 import type { parseCookies } from "./site-auth.ts";
-import { PROBE_PATH } from "./site-config.ts";
-import type { siteConfig } from "./site-config.ts";
+import { PROBE_PATH } from "./config.ts";
+import type { siteConfig } from "./config.ts";
 import { signedCookies } from "./site-cookies.ts";
 import { html, page } from "./site-html.ts";
 

@@ -1,10 +1,10 @@
 import { getEntry } from "./state.ts";
 import type { MarketView, State, TradeRecord } from "./state.ts";
 import type { SiteProfile } from "./profiles.ts";
-import { HOUR, remainingParts } from "./site-countdown.ts";
+import { HOUR, remainingParts } from "./countdown.ts";
 import { markets, positions } from "./views.ts";
 
-export { HOUR, remainingParts } from "./site-countdown.ts";
+export { HOUR, remainingParts } from "./countdown.ts";
 export const number = new Intl.NumberFormat("en-US");
 export const eastern = new Intl.DateTimeFormat("en-US", {
   timeZone: "America/New_York", weekday: "short", month: "short", day: "numeric",

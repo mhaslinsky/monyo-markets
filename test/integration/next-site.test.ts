@@ -9,7 +9,6 @@ import { createConnection, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import { Readable } from "node:stream";
 import { text } from "node:stream/consumers";
 import { test } from "node:test";
 import { parse } from "parse5";
@@ -17,10 +16,10 @@ import type { DefaultTreeAdapterTypes } from "parse5";
 import { emptyState, MARKET_ART_IDS } from "@monyo-markets/contract";
 import type { Market, TradeRecord } from "@monyo-markets/contract";
 import { pickMarketArt } from "@monyo-markets/contract/card-art";
-import { legacySiteHeaders, PROBE_COOKIE, SESSION_COOKIE, signedCookies, STATE_COOKIE } from "@monyo-markets/site-server";
-import { createSiteHandler, siteConfig } from "../../src/site.ts";
+import { SITE_SCRIPT } from "@monyo-markets/contract/site-countdown";
+import { actionCsrf, legacySiteHeaders, PROBE_COOKIE, SESSION_COOKIE, siteConfig, signedCookies, STATE_COOKIE } from "@monyo-markets/site-server";
 import { checkLeaderboard } from "../fixtures/next-leaderboard.ts";
-import { authNonce, authOrigin, authSecret, authTime, fixtureSlackFetch, slack } from "../fixtures/slack-auth.ts";
+import { authNonce, authOrigin, authSecret, authTime, slack } from "../fixtures/slack-auth.ts";
 
 const root = join(import.meta.dirname, "../..");
 const site = join(root, "apps/site");
@@ -96,26 +95,19 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   };
   const statePath = join(home, "state.json");
   writeFileSync(statePath, JSON.stringify(emptyState()));
-  const writeDirectory = (channel = "C123", updatedAt = authTime) => writeFileSync(join(home, "directory.json"), JSON.stringify({
-    version: 1, updatedAt: new Date(updatedAt).toISOString(), channel, memberIds: ["U123"],
+  const writeDirectory = (channel = "C123", updatedAt = authTime, memberIds = ["U123"]) => writeFileSync(join(home, "directory.json"), JSON.stringify({
+    version: 1, updatedAt: new Date(updatedAt).toISOString(), channel, memberIds,
   }));
   writeDirectory();
   const config = siteConfig(authEnv);
-  const legacy = createSiteHandler(config, { now: () => authTime, fetchToken: fixtureSlackFetch, log: () => {} });
   const signer = signedCookies(authSecret, () => authTime);
+  const memberSession = signer.sign(SESSION_COOKIE, { userId: "U123" }, 43_200);
   const stateCookie = signer.sign(STATE_COOKIE, { state: "fixture-state", nonce: authNonce }, 600).split(";")[0];
-  const memberCookie = signer.sign(SESSION_COOKIE, { userId: "U123" }, 43_200).split(";")[0];
+  const memberCookie = memberSession.split(";")[0];
   const nonmemberCookie = signer.sign(SESSION_COOKIE, { userId: "U456" }, 43_200).split(";")[0];
   const callback = "/auth/callback?code=member&state=fixture-state";
   const denied = callback.replace("=member", "=nonmember");
   const callbackHeaders = { host: config.host, cookie: stateCookie };
-  const legacyCookies = async (url: string, status: number) => {
-    const response = await legacy({ url, method: "GET", headers: callbackHeaders });
-    assert.equal(response.status, status);
-    const cookies = response.headers["Set-Cookie"];
-    assert.ok(Array.isArray(cookies) && cookies.length === 2);
-    return cookies;
-  };
   const entry = join(standalone, "server.js");
   const startup = ["--import", join(standalone, "validate-startup.ts"), entry];
   for (const [name, value, message] of [
@@ -162,7 +154,6 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   }
 
   rmSync(statePath);
-  assert.throws(() => createSiteHandler(config), { code: "ENOENT" });
   const coldProfile = await requestRaw("/me", { cookie: memberCookie });
   assert.equal(coldProfile.status, 500);
   const coldBody = await coldProfile.text();
@@ -171,7 +162,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   writeFileSync(statePath, JSON.stringify(emptyState()));
 
   await checkLeaderboard({
-    context, legacy, config, home, statePath, site, requestRaw, memberCookie, nonmemberCookie, signer,
+    context, home, statePath, site, requestRaw, memberCookie, nonmemberCookie, signer,
     checkHtml: (body, response) => {
       for (const [name, value] of Object.entries(headers)) assert.equal(response.headers.get(name), value);
       checkHtml("/leaderboard", parse(body));
@@ -181,26 +172,26 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
 
   for (const [method, cookie] of [["GET", ""], ["GET", memberCookie], ["HEAD", ""], ["POST", ""], ["OPTIONS", ""]]) {
     const url = "/favicon.ico";
-    const { status, body, headers } = await legacy({ url, method, headers: { host: config.host, cookie } });
-    await context.test(`favicon ${method} ${cookie ? "signed-in" : "signed-out"} matches legacy ${status}`, async () => {
+    const status = method === "GET" ? 204 : 405;
+    await context.test(`favicon ${method} ${cookie ? "signed-in" : "signed-out"} returns ${status}`, async () => {
       const response = await requestRaw(url, { cookie }, method);
-      assert.deepEqual([response.status, await response.text()], [status, body]);
-      for (const [name, value] of Object.entries(headers)) assert.equal(response.headers.get(name), value, name);
+      assert.deepEqual([response.status, await response.text(), response.headers.get("allow")], [status, "", status === 405 ? "GET" : null]);
+      for (const [name, value] of Object.entries(legacySiteHeaders)) assert.equal(response.headers.get(name), value, name);
     });
   }
 
   const quotaHeaders = { host: config.host, "cf-connecting-ip": "192.0.2.15" };
-  const legacySignIn = await legacy({ url: "/", method: "GET", headers: { ...quotaHeaders, accept: "text/html" } });
-  const legacyCountdown = await legacy({ url: "/site.js", method: "GET", headers: quotaHeaders });
+  assert.equal((await requestRaw("/", { cookie: `junk; ${memberCookie}; other=one; other=bad value` })).status, 200, "ignore unrelated cookies");
+  assert.equal((await requestRaw("/", { cookie: `${memberCookie}; ${memberCookie}` })).status, 401, "reject duplicate session cookies");
   const routes: {
     path: string; status: number; type?: RegExp; expected?: string | RegExp;
     location?: string | null; cache?: string; raw?: boolean; frameworkRedirect?: boolean; headers?: Record<string, string>;
     method?: string; requestBody?: string; cookies?: string[]; allow?: string;
   }[] = [
     { path: "/", status: 200, type: /^text\/html/, expected: /<link rel="stylesheet" href="\/site\.css"\/>[\s\S]*<p class="board-empty">Loading markets…<\/p>[\s\S]*<p class="board-empty">No markets<\/p>[\s\S]*<template data-rci/ },
-    { path: "/?private-query-marker=secret", status: legacySignIn.status, type: /^text\/html/, expected: legacySignIn.body, cookies: [], headers: { ...quotaHeaders, accept: "text/html" } },
+    { path: "/?private-query-marker=secret", status: 200, type: /^text\/html/, expected: /<a href="\/auth\/start">Sign in with Slack<\/a>/, cookies: [], headers: { ...quotaHeaders, accept: "text/html" } },
     { path: "/site.css", status: 200, type: /^text\/css/, expected: readFileSync(join(site, "public/site.css"), "utf8") },
-    { path: "/site.js", status: 200, type: /^text\/javascript; charset=utf-8$/, expected: legacyCountdown.body },
+    { path: "/site.js", status: 200, type: /^text\/javascript; charset=utf-8$/, expected: SITE_SCRIPT },
     { path: "/missing-page", status: 404, type: /^text\/html/, expected: /<h1>Page not found<\/h1>/ },
     { path: "/healthz", status: 200, type: /^text\/plain/, expected: "ok" },
     { path: "/robots.txt", status: 200, type: /^text\/plain/, expected: "User-agent: *\nDisallow: /\n" },
@@ -229,9 +220,9 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     { path: "/auth/start", status: 401, headers: { ...quotaHeaders, "sec-fetch-mode": "cors" }, cookies: [] },
     { path: "/auth/logout", method: "OPTIONS", status: 401, headers: { host: config.host } },
     { path: callback, method: "POST", status: 405, allow: "GET", type: /^text\/html/, expected: /Try again/, headers: callbackHeaders },
-    { path: callback, status: 302, location: "/", headers: callbackHeaders, cookies: await legacyCookies(callback, 302) },
+    { path: callback, status: 302, location: "/", headers: callbackHeaders, cookies: [signer.clear(STATE_COOKIE), memberSession] },
     { path: denied, status: 403, type: /^text\/html/, expected: /You need to be in #monyo-markets/,
-      headers: callbackHeaders, cookies: await legacyCookies(denied, 403) },
+      headers: callbackHeaders, cookies: [signer.clear(STATE_COOKIE), signer.clear(SESSION_COOKIE)] },
     { path: callback, status: 400, type: /^text\/html/, expected: /Try again/, cookies: [],
       headers: { host: config.host, cookie: `${stateCookie}; ${stateCookie}` } },
     { path: "/refused", status: 200, type: /^text\/html/, expected: /Sign in with Slack/,
@@ -240,6 +231,8 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       headers: { host: config.host, cookie: nonmemberCookie } },
     { path: "/refused", status: 302, location: "/", headers: { host: config.host, cookie: memberCookie } },
     { path: "/auth/logout", status: 405, headers: { host: config.host, cookie: memberCookie } },
+    { path: "/auth/logout", method: "POST", status: 403, cookies: [],
+      headers: { host: config.host, cookie: memberCookie } },
     { path: "/auth/logout", method: "POST", status: 403, cookies: [],
       headers: { host: config.host, cookie: memberCookie, origin: "https://other.example" } },
     { path: "/auth/logout", method: "POST", status: 400, requestBody: "body", cookies: [],
@@ -274,8 +267,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     if (cookies) assert.deepEqual(response.headers.getSetCookie(), cookies, path);
     if (path === callback && status === 302 && cookies) {
       const session = response.headers.getSetCookie()[1].split(";")[0];
-      assert.equal((await legacy({ url: "/", method: "GET", headers: { host: config.host, cookie: session } })).status, 200);
-      assert.equal((await requestRaw("/", { cookie: cookies[1].split(";")[0] })).status, 200);
+      assert.equal((await requestRaw("/", { cookie: session })).status, 200);
     }
     if (requestBody) assert.equal(response.headers.get("connection"), "close", path);
     if (path === "/auth/start" && status === 302) {
@@ -290,7 +282,6 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     if (typeof expected === "string") assert.equal(body, expected, path);
     if (expected instanceof RegExp) assert.ok(expected.test(body), `${path}: expected ${expected}`);
   }
-  context.diagnostic("Callback 302 and 403 each served two Set-Cookie fields byte-equal to the legacy handler");
   const probe = "/probe/balance";
   assert.equal((await requestRaw(probe, { cookie: memberCookie })).status, 404);
   assert.doesNotMatch(await (await requestRaw("/", { cookie: memberCookie })).text(), /data-theme="valentines"/);
@@ -301,44 +292,47 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   for (const attempt of [1, 2]) assert.match(await (await requestRaw("/", { cookie: memberCookie })).text(), /data-theme="valentines"/, String(attempt));
   assert.equal(stderr.match(/state\.json reload failed/g)?.length, priorReloadWarnings + 1);
   context.diagnostic("warm state.json override appeared on the next request and survived two malformed reads with one log");
-  await context.test("results status and Allow match the legacy handler before streaming", async () => {
+  await context.test("results sets status and Allow before streaming", async () => {
     const directoryPath = join(home, "directory.json");
-    const compare = async (url: string, method: string, cookie: string, accept = "*/*") => {
+    const checkResults = async (url: string, method: string, cookie: string, status: number, accept = "*/*") => {
       const requestHeaders = { host: config.host, cookie, accept };
-      const expected = await legacy({ url, method, headers: requestHeaders });
       const actual = await requestRaw(url, requestHeaders, method);
       const body = await actual.text();
       assert.deepEqual([actual.status, actual.headers.get("allow"), actual.headers.get("location")],
-        [expected.status, expected.headers.Allow ?? null, null], `${method} ${url}`);
+        [status, status === 405 ? "GET" : null, null], `${method} ${url}`);
       assert.equal(actual.headers.get("cache-control"), "private, no-store");
-      if (expected.status !== 200 || !cookie) assert.equal(body, expected.body, `${method} ${url}`);
-      else assert.match(body, /<h1 class="h1" id="results-heading">Results<\/h1>/);
-      context.diagnostic(`${method} ${url} ${cookie === memberCookie ? "member" : cookie ? "non-member" : accept} => ${actual.status}${expected.headers.Allow ? " Allow GET" : ""}`);
+      if (status === 200) assert.match(body, cookie ? /<h1 class="h1" id="results-heading">Results<\/h1>/ : /Sign in with Slack/);
+      else if (status === 403) assert.match(body, /You need to be in #monyo-markets/);
+      else if (status === 503) assert.match(body, /check channel membership/);
+      else if (status === 404 && url.startsWith("/markets/")) assert.match(body, /Market not found/);
+      else assert.equal(body, "");
     };
-    for (const method of METHODS.filter(method => method !== "CONNECT")) await compare("/results", method, memberCookie);
-    await compare("/results", "GET", "", "text/html");
-    await compare("/results", "GET", "");
-    await compare("/results", "POST", "", "text/html");
+    for (const method of METHODS.filter(method => method !== "CONNECT")) await checkResults("/results", method, memberCookie, method === "GET" ? 200 : 405);
+    await checkResults("/results", "GET", "", 200, "text/html");
+    await checkResults("/results", "GET", "", 401);
+    await checkResults("/results", "POST", "", 401, "text/html");
     for (const method of ["GET", "POST"]) {
-      await compare("/results", method, nonmemberCookie);
-      for (const url of ["/results?bad=%", "/results/", "/results//", "/%72esults", "/RESULTS", "/old/../results",
-        "/results\\", "http://authority.example/results", "//results", "/markets/%2e%2e/results",
+      await checkResults("/results", method, nonmemberCookie, 403);
+      for (const url of ["/results?bad=%", "http://authority.example/results", "//results"]) await checkResults(url, method, memberCookie, 400);
+      for (const url of ["/results/", "/results//", "/%72esults", "/RESULTS", "/results\\"]) await checkResults(url, method, memberCookie, 404);
+      await checkResults("/old/../results", method, memberCookie, method === "GET" ? 200 : 405);
+      for (const url of ["/markets/%2e%2e/results",
         "/markets/%2E%2E/results", "/markets/x/%2e%2e/../results", "/markets/../results", "/markets/.%2e/results",
         "/markets/%2e./results", "/markets/a/../../results", "/markets/%2e%2e/results/", "/markets/%ZZ/../results",
         "/markets/%2e%2e/results?x=1"]) {
-        await compare(url, method, memberCookie);
+        await checkResults(url, method, memberCookie, method === "GET" ? 404 : 405);
       }
     }
     rmSync(directoryPath);
-    try { await compare("/results", "GET", memberCookie); await compare("/results", "POST", memberCookie); }
+    try { await checkResults("/results", "GET", memberCookie, 503); await checkResults("/results", "POST", memberCookie, 503); }
     finally { writeDirectory(); }
     writeFileSync(statePath, JSON.stringify(emptyState()));
-    await compare("/results", "GET", memberCookie);
+    await checkResults("/results", "GET", memberCookie, 200);
     rmSync(statePath);
-    try { await compare("/results", "GET", memberCookie); }
+    try { await checkResults("/results", "GET", memberCookie, 200); }
     finally { writeFileSync(statePath, JSON.stringify(emptyState())); }
   });
-  await context.test("populated results preserve legacy cards and isolate HTML, RSC and prefetch", async resultsCase => {
+  await context.test("populated results show settled cards and isolate HTML, RSC and prefetch", async resultsCase => {
     resultsCase.after(() => { writeDirectory(); writeFileSync(statePath, JSON.stringify(emptyState())); });
     const at = (day: number) => new Date(Date.UTC(2026, 10, day)).toISOString();
     const market = (id: string, overrides: Partial<Market> = {}): Market => ({
@@ -542,6 +536,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
           assert.deepEqual(filterCounts(live), [["all", "9"], ["live", "7"], ["soon", "1"], ["locked", "2"]]);
           assert.match(live, /class="ticker-viewport" tabindex="0"><div class="ticker-track">/);
           assert.match(live, /<b class="tk-price no">NO 50%<\/b>/);
+          assert.match(live, /<span aria-hidden="true" class="ticker-repeat">/);
           assert.match(live, /<span aria-hidden="true" class="ticker-dup">/);
           assert.equal((live.match(/<a href="\/me"/g) ?? []).length, 2);
           assert.equal((live.match(/<a href="\/results"/g) ?? []).length, 2);
@@ -579,43 +574,39 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     positions: { U123: { shares: { YES: 1234, NO: 0 }, netCredits: -50 }, U789: { shares: { YES: 0, NO: 5678 }, netCredits: -60 } },
     post: { channel: "C123", ts: "10.01" } };
   const marketSnapshot = { ...emptyState(), players: { U123: player, U789: player } };
-  await context.test("market proxy matches legacy statuses before streaming", async () => {
+  await context.test("market proxy sets status and Allow before streaming", async () => {
     const missing = "/markets/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
     writeFileSync(statePath, JSON.stringify({ ...marketSnapshot, markets: { [marketId]: market, malformed: { ...market, id: "malformed" } } }));
-    for (const [url, method, cookie, mode] of [
-      [marketPath, "GET", memberCookie, "cors"], [missing, "GET", memberCookie, "cors"],
-      ...["malformed", "toString", "__proto__", "%", `${marketId}/`].map(badId => [`/markets/${badId}`, "GET", memberCookie, "cors"]),
-      ["/markets", "GET", memberCookie, "cors"], ["/markets/", "GET", memberCookie, "cors"],
-      ...["POST", "HEAD", "OPTIONS"].map(method => [marketPath, method, memberCookie, "cors"]),
-      [marketPath, "GET", "", "cors"], [marketPath, "GET", "", "navigate"], [marketPath, "GET", nonmemberCookie, "cors"],
-    ]) {
+    for (const [url, method, cookie, mode, status] of [
+      [marketPath, "GET", memberCookie, "cors", 200], [missing, "GET", memberCookie, "cors", 404],
+      ...["malformed", "toString", "__proto__", "%", `${marketId}/`].map(badId => [`/markets/${badId}`, "GET", memberCookie, "cors", 404] as const),
+      ["/markets", "GET", memberCookie, "cors", 404], ["/markets/", "GET", memberCookie, "cors", 404],
+      ...["POST", "HEAD", "OPTIONS"].map(method => [marketPath, method, memberCookie, "cors", 405] as const),
+      [marketPath, "GET", "", "cors", 401], [marketPath, "GET", "", "navigate", 200], [marketPath, "GET", nonmemberCookie, "cors", 403],
+    ] as const) {
       const fields = { host: config.host, cookie, "sec-fetch-mode": mode, accept: "text/html",
         ...(mode === "navigate" && { "sec-fetch-dest": "document" }) };
-      const expected = await legacy({ url, method, headers: fields });
       const response = await requestRaw(url, fields, method);
       const body = await response.text();
-      assert.equal(response.status, expected.status, url);
-      assert.equal(response.headers.get("allow"), expected.headers.Allow ?? null, url);
+      assert.equal(response.status, status, url);
+      assert.equal(response.headers.get("allow"), status === 405 ? "GET" : null, url);
       assert.equal(response.headers.get("cache-control"), "private, no-store", url);
-      if (url === marketPath && cookie === memberCookie && method === "GET") assert.ok(body.includes(market.question));
-      else assert.equal(body, expected.body, url);
+      if (status === 200 && cookie) assert.ok(body.includes(market.question));
+      else if (status === 200) assert.match(body, /Sign in with Slack/);
+      else if (status === 403) assert.match(body, /You need to be in #monyo-markets/);
+      else if (status === 404) assert.match(body, /Market not found/);
+      else assert.equal(body, "", url);
       context.diagnostic(`Market ${method} ${url} ${mode} ${cookie === memberCookie ? "member" : cookie ? "non-member" : "signed-out"}: ${response.status}`);
     }
-    const mismatches = [];
     for (const url of [`/%6darkets/${marketId}`, `/markets/%2E/${marketId}`, `/markets/ignored/%2e%2e/${marketId}`,
       `/markets//${marketId}`, "/markets/../probe/balance"]) {
       for (const method of ["GET", "POST"]) {
         const fields = { host: config.host, cookie: memberCookie };
-        const expected = await legacy({ url, method, headers: fields });
         const response = await requestRaw(url, fields, method);
-        const bodyMatches = await response.text() === expected.body;
-        context.diagnostic(`Market raw ${method} ${url}: legacy ${expected.status}, Next ${response.status}`);
-        if (response.status !== expected.status || response.headers.get("allow") !== (expected.headers.Allow ?? null) || !bodyMatches) {
-          mismatches.push({ url, method, expected: expected.status, actual: response.status, bodyMatches });
-        }
+        const status = method === "POST" && url.startsWith("/markets/") ? 405 : 404;
+        assert.deepEqual([response.status, response.headers.get("allow")], [status, status === 405 ? "GET" : null], `${method} ${url}`);
       }
     }
-    assert.deepEqual(mismatches, []);
     const socket = createConnection({ host, port, signal: context.signal });
     socket.write(`GET ${missing} HTTP/1.1\r\nHost: ${config.host}\r\nCookie: ${memberCookie}\r\nConnection: close\r\n\r\n`);
     const wire = await text(socket);
@@ -624,16 +615,15 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     rmSync(join(home, "directory.json"));
     try {
       const fields = { host: config.host, cookie: memberCookie };
-      const expected = await legacy({ url: marketPath, method: "GET", headers: fields });
       const response = await requestRaw(marketPath, fields);
       assert.equal(response.status, 503);
-      assert.deepEqual([response.status, await response.text()], [expected.status, expected.body]);
+      assert.match(await response.text(), /check channel membership/);
       context.diagnostic("Market with missing directory snapshot: 503");
     } finally {
       writeDirectory();
     }
   });
-  await context.test("market islands render legacy content and keep positions out of other responses", async () => {
+  await context.test("market islands render market details and isolate private positions", async () => {
     const secondCookie = signer.sign(SESSION_COOKIE, { userId: "U789" }, 43_200).split(";")[0];
     writeFileSync(join(home, "directory.json"), JSON.stringify({ version: 1, channel: "C123", updatedAt: market.createdAt,
       memberIds: ["U123", "U789"], profiles: { U123: { name: "Sam" } } }));
@@ -738,7 +728,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     writeDirectory();
     context.diagnostic(`Market prerender bytes: ${Buffer.byteLength(shell)}. Snapshot replacement preserved the market in flight and returned 404 on the next request. One state read. Both members isolated in HTML, RSC and both prefetch segments. Charts passed served-stream CSP.`);
   });
-  await context.test("standalone announcement dismissal matches the legacy form and responses", async () => {
+  await context.test("standalone announcement dismissal validates the form and hides only the matching announcement", async () => {
     const id = "a".repeat(32);
     const announcement = { id, text: '<news "here">', setAt: new Date(authTime).toISOString(), setBy: "U123" };
     const save = (value: typeof announcement | undefined) => writeFileSync(statePath, JSON.stringify({ ...emptyState(), announcement: value }));
@@ -751,13 +741,14 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     const body = `csrf=${csrf}&id=${id}`;
     const form = { cookie: memberCookie, origin: authOrigin, "content-type": "application/x-www-form-urlencoded" };
     const path = "/announcement/dismiss?return=https://elsewhere.example";
-    async function vector(expected: number, value: string, overrides = {}, method = "POST", target = path, expectedCookie?: string) {
+    async function vector(expected: number, value: string, overrides: Record<string, string> = {}, method = "POST", target = path, expectedCookie?: string) {
       const headers = { host: config.host, ...form, ...overrides };
-      const input = Object.assign(Readable.from([Buffer.from(value)]), { headers }) as IncomingMessage;
-      const old = await legacy({ url: target, method, headers, body: input });
       const next = await requestRaw(target, headers, method, method === "POST" ? value : undefined);
-      assert.deepEqual([next.status, old.status, await next.text()], [expected, expected, old.body]);
-      for (const [name, value] of Object.entries(old.headers)) assert.equal(next.headers.get(name), value, name);
+      assert.equal(next.status, expected, `${method} ${target}`);
+      const responseBody = await next.text();
+      if (overrides.cookie === nonmemberCookie) assert.match(responseBody, /You need to be in #monyo-markets/);
+      else assert.equal(responseBody, "");
+      for (const [name, value] of Object.entries(legacySiteHeaders)) assert.equal(next.headers.get(name), value, name);
       assert.deepEqual(next.headers.getSetCookie(), expectedCookie ? [expectedCookie] : []);
       assert.equal(next.headers.get("location"), expected === 303 ? authOrigin + "/" : null);
       assert.equal(next.headers.get("allow"), expected === 405 ? "POST" : null);
@@ -788,7 +779,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     assert.doesNotMatch(await lobby(), /class="announcement"/);
     save(undefined);
   });
-  await context.test("Next profiles match legacy status and keep private positions in the viewer's stream", async test => {
+  await context.test("Next profiles set status and keep private positions in the viewer's stream", async test => {
     const otherCookie = signer.sign(SESSION_COOKIE, { userId: "U789" }, 43_200).split(";")[0];
     writeFileSync(join(home, "directory.json"), JSON.stringify({
       version: 1, channel: "C123", updatedAt: new Date(authTime).toISOString(), memberIds: ["U123", "U789", "W777"],
@@ -812,14 +803,16 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     };
     writeFileSync(statePath, JSON.stringify(snapshot));
     const get = async (path: string, cookie = memberCookie) => (await requestRaw(path, { cookie })).text();
-    async function parity(method: string, url: string, cookie: string, status: number, accept = "*/*") {
+    async function checkProfile(method: string, url: string, cookie: string, status: number, accept = "*/*") {
       const headers = { host: config.host, cookie, accept };
-      const old = await legacy({ url, method, headers });
       const next = await requestRaw(url, headers, method);
-      assert.deepEqual([old.status, next.status, next.headers.get("allow"), next.headers.get("location")],
-        [status, status, old.headers.Allow ?? null, null], `${method} ${url}`);
-      assert.equal(next.headers.get("cache-control"), old.headers["Cache-Control"]);
-      if (status !== 200 || !cookie) assert.equal(await next.text(), old.body);
+      assert.deepEqual([next.status, next.headers.get("allow"), next.headers.get("location")],
+        [status, status === 405 ? "GET" : null, null], `${method} ${url}`);
+      assert.equal(next.headers.get("cache-control"), "private, no-store");
+      const body = await next.text();
+      if (status === 200 && !cookie) assert.match(body, /Sign in with Slack/);
+      if (status === 403) assert.match(body, /You need to be in #monyo-markets/);
+      if (status === 503) assert.match(body, /check channel membership/);
       test.diagnostic(`${method} ${url} ${cookie === "" ? "signed-out" : cookie === nonmemberCookie ? "non-member" : "member"}: ${status}`);
     }
     for (const [path, status] of [
@@ -828,20 +821,20 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       ["/players/U999", 404], ["/players/%20", 404], ["/players/%2fU123", 404], ["/players/%2555123", 404],
       ["/players/%FF", 400], ["/players/%ZZ", 400], ["/me?query=%FF", 400], ["/players", 404], ["/me/", 404],
       ["/players/U123/", 404], ["/players//U123", 404], ["//players/U123", 400], ["http://fixture.example/me", 400],
-    ] as const) await parity("GET", path, otherCookie, status);
+    ] as const) await checkProfile("GET", path, otherCookie, status);
     for (const path of ["/%6de", "/m%65", "/%70layers/U123", "/%70layers/U999", "/%6de/", "/%70layers/U123/"])
-      await parity("GET", path, memberCookie, 404);
-    for (const path of ["/ME", "/Me", "/%4de", "/PLAYERS/U123", "/Players/U123"]) await parity("GET", path, memberCookie, 404);
-    for (const path of ["/%6de", "/pla%79ers/U123", "/ME"]) await parity("POST", path, memberCookie, 404);
+      await checkProfile("GET", path, memberCookie, 404);
+    for (const path of ["/ME", "/Me", "/%4de", "/PLAYERS/U123", "/Players/U123"]) await checkProfile("GET", path, memberCookie, 404);
+    for (const path of ["/%6de", "/pla%79ers/U123", "/ME"]) await checkProfile("POST", path, memberCookie, 404);
     for (const path of ["/markets/../me", "/markets/../players/U123", "/markets/%2e%2e/players/%55123"]) {
-      await parity("GET", path, memberCookie, 404);
-      await parity("POST", path, memberCookie, 405);
+      await checkProfile("GET", path, memberCookie, 404);
+      await checkProfile("POST", path, memberCookie, 405);
     }
     for (const path of ["/me", "/players/U123", "/players/U999"]) {
-      for (const method of ["POST", "HEAD", "OPTIONS", "PUT", "PATCH", "DELETE", "COPY", "TRACE"]) await parity(method, path, memberCookie, 405);
-      await parity("GET", path, "", 200, "text/html");
-      await parity("GET", path, "", 401);
-      await parity("GET", path, nonmemberCookie, 403);
+      for (const method of ["POST", "HEAD", "OPTIONS", "PUT", "PATCH", "DELETE", "COPY", "TRACE"]) await checkProfile(method, path, memberCookie, 405);
+      await checkProfile("GET", path, "", 200, "text/html");
+      await checkProfile("GET", path, "", 401);
+      await checkProfile("GET", path, nonmemberCookie, 403);
     }
     const own = await get("/me");
     const publicProfile = await get("/players/U123", otherCookie);
@@ -881,8 +874,8 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     }
     test.diagnostic("24 responses covered two members in HTML, RSC, and both prefetch segments. Prefetch carried zero private holding markers.");
     rmSync(statePath);
-    await parity("GET", "/me", memberCookie, 200);
-    await parity("GET", "/players/U123", otherCookie, 200);
+    await checkProfile("GET", "/me", memberCookie, 200);
+    await checkProfile("GET", "/players/U123", otherCookie, 200);
     snapshot.players.U123.balance = Number.MAX_SAFE_INTEGER;
     snapshot.markets.open.positions.U123.shares.NO = 1;
     writeFileSync(statePath, JSON.stringify(snapshot));
@@ -894,7 +887,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     assert.match(collision, /\+25 settled/);
     assert.doesNotMatch(collision, /71 YES/);
     rmSync(join(home, "directory.json"));
-    await parity("GET", "/players/U123", memberCookie, 503);
+    await checkProfile("GET", "/players/U123", memberCookie, 503);
     writeDirectory();
     writeFileSync(statePath, JSON.stringify(emptyState()));
   });
@@ -905,10 +898,8 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       const response = await authRequest("/auth/start", method);
       assert.equal(response.status, 405, `${method} /auth/start request ${count + 1}`);
       assert.deepEqual(response.headers.getSetCookie(), []);
-      assert.equal((await legacy({ url: "/auth/start", method, headers: quotaHeaders })).status, 405);
     }
   }
-  assert.equal((await legacy({ url: "/auth/start", method: "GET", headers: quotaHeaders })).status, 302);
   for (let count = 0; count < 30; count++) assert.equal((await authRequest("/auth/start")).status, 302);
   assert.equal((await authRequest("/auth/callback")).status, 429);
   const privateStrings = /lobby-shell|Loading markets|Stream error fixture/;
@@ -916,7 +907,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     "/probe/balance", "/announcement/dismiss", "/auth/logout", "/refused", "/stream-error", "/server-error", "/missing-page"]) {
     for (const cookie of ["", nonmemberCookie]) {
       const fields = { host: config.host, cookie, "sec-fetch-mode": "cors", accept: "text/html" };
-      const { status } = await legacy({ url: path, method: "GET", headers: fields });
+      const status = !cookie ? 401 : path === "/auth/logout" ? 405 : 403;
       const response = await requestRaw(path, fields);
       assert.equal(response.status, status, path);
       assert.deepEqual(response.headers.getSetCookie(), [], path);
@@ -938,6 +929,9 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   rmSync(join(home, "directory.json"));
   assert.equal((await requestRaw("/", { cookie: memberCookie })).status, 503);
   assert.equal((await requestRaw("/markets/unknown/", { cookie: memberCookie })).status, 503);
+  const logout = await requestRaw("/auth/logout", { cookie: memberCookie, origin: authOrigin }, "POST");
+  assert.equal(logout.status, 303, "logout works without the directory");
+  assert.deepEqual(logout.headers.getSetCookie(), [signer.clear(SESSION_COOKIE)]);
   const from = (ip: string) => requestRaw("/auth/start", { "cf-connecting-ip": ip });
   for (let count = 0; count < 30; count++) assert.equal((await from("2001:db8:abcd::1")).status, 302);
   assert.equal((await from("2001:0DB8:ABCD:0000:ffff::2")).status, 429);
@@ -949,7 +943,6 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
 
   await context.test("results with no initial state snapshot sends 500 before the shell", async () => {
     rmSync(statePath);
-    assert.throws(() => createSiteHandler(config), { code: "ENOENT" });
     const cold = await startServer();
     try {
       const response = await requestRaw("/results", { cookie: memberCookie });
@@ -962,13 +955,22 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   let calls = 0;
   const revision = 3;
   const balance = 14 * revision;
+  const probeReplies = [
+    { status: 403, reply: { kind: "refused", text: "<Join>", internal: "private" }, message: /&lt;Join&gt;/ },
+    { status: 503, reply: { kind: "outcome-unknown" }, message: /Balance unavailable\./ },
+    { status: 200, reply: { kind: "ok", revision, player: null }, message: /No player yet/ },
+  ];
   const bot = httpServer(async (request, response) => {
     const body = await text(request);
     const signature = createHmac("sha256", Buffer.from(key)).update("v1\nPOST\n/action\n").update(body).digest("hex");
     const action = JSON.parse(body);
+    assert.deepEqual(Object.keys(action).sort(), ["actorId", "at", "kind", "requestId"]);
+    assert.match(action.requestId, /^[0-9a-f-]{36}$/);
     assert.ok(request.headers["x-action-signature"] === signature, "fixture action signature");
     assert.deepEqual([request.method, request.url, action.kind, action.actorId], ["POST", "/action", "balance", "U123"]);
     if (++calls === 2) return response.writeHead(429, { "Retry-After": "17" }).end('{"kind":"refused","text":"Try again shortly."}');
+    const fixture = probeReplies[calls - 3];
+    if (fixture) return response.writeHead(fixture.status).end(JSON.stringify(fixture.reply));
     response.end(JSON.stringify({ kind: "ok", revision, player: { balance } }));
   }).listen(0, host);
   context.after(() => { bot.close(); });
@@ -978,31 +980,36 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   const enabled = await startServer(actionEnv);
   writeFileSync(statePath, JSON.stringify(emptyState()));
   assert.match(await (await requestRaw("/", { cookie: memberCookie })).text(), /class="board-empty">No markets/);
-  const legacyProbe = createSiteHandler(siteConfig({ ...authEnv, ...actionEnv }), { now: () => authTime, log: () => {} });
-  const legacyForm = await legacyProbe({ method: "GET", url: probe, headers: { host: config.host, cookie: memberCookie } });
   const form = await requestRaw(probe, { cookie: memberCookie });
   const html = await form.text();
-  assert.ok(form.status === legacyForm.status && html === legacyForm.body, "probe GET matches legacy document");
+  assert.equal(form.status, 200);
   const csrf = /name="csrf" value="([\da-f]{64})"/.exec(html)?.[1];
   assert.ok(csrf && html.includes('<!doctype html>') && html.includes(`<form method="post" action="${probe}">`));
-  for (const [name, value] of Object.entries(legacySiteHeaders)) assert.equal(form.headers.get(name), value, name);
+  for (const [name, value] of Object.entries({
+    "content-security-policy": "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' https://*.slack-edge.com https://secure.gravatar.com; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+    "x-content-type-options": "nosniff", "strict-transport-security": "max-age=31536000",
+    "referrer-policy": "same-origin", "x-robots-tag": "noindex", "cache-control": "private, no-store",
+  })) assert.equal(form.headers.get(name), value, name);
   const body = `csrf=${csrf}`;
   const formHeaders = { cookie: memberCookie, origin: authOrigin, "content-type": "application/x-www-form-urlencoded" };
-  const targetStatuses: number[][] = [];
-  for (const [method, target, requestHeaders, requestBody] of [
-    ["GET", "http://authority.example" + probe, { cookie: memberCookie }, undefined],
-    ["GET", probe + "?check=yes#fragment", { cookie: memberCookie }, undefined],
-    ["POST", probe + "?check=yes#fragment", formHeaders, body],
-    ["GET", "/api" + probe, undefined, undefined],
+  for (const [method, target, requestHeaders, requestBody, status] of [
+    ["GET", "http://authority.example" + probe, { cookie: memberCookie }, undefined, 400],
+    ["GET", probe + "?check=yes#fragment", { cookie: memberCookie }, undefined, 400],
+    ["POST", probe + "?check=yes#fragment", formHeaders, body, 400],
+    ["GET", "/api" + probe, undefined, undefined, 401],
   ] as const) {
-    const legacyResponse = await legacyProbe({ method, url: target, headers: { host: config.host, ...requestHeaders } });
     const nextResponse = await requestRaw(target, requestHeaders, method, requestBody);
-    assert.equal(legacyResponse.headers.Connection, undefined);
-    context.diagnostic(`${method} ${target}: legacy ${legacyResponse.status}, Next ${nextResponse.status}, bot calls ${calls}`);
-    targetStatuses.push([legacyResponse.status, nextResponse.status]);
+    assert.equal(nextResponse.status, status, `${method} ${target}`);
   }
-  assert.deepEqual([targetStatuses, calls], [[[400, 400], [400, 400], [400, 400], [401, 401]], 0]);
   const post = (value = body, headers = {}) => requestRaw(probe, { ...formHeaders, ...headers }, "POST", value);
+  const olderSession = signedCookies(authSecret, () => authTime - 1000)
+    .sign(SESSION_COOKIE, { userId: "U123" }, 43_200).split(";")[0];
+  const olderForm = await requestRaw(probe, { cookie: olderSession });
+  assert.equal(olderForm.status, 200);
+  const otherToken = /name="csrf" value="([\da-f]{64})"/.exec(await olderForm.text())?.[1];
+  assert.ok(otherToken);
+  assert.notEqual(otherToken, csrf, "rendered CSRF tokens differ between sessions of the same user");
+  assert.equal((await post(`csrf=${otherToken}`)).status, 403, "CSRF token belongs to a different session");
   const { origin: _origin, ...withoutOrigin } = formHeaders;
   assert.equal((await requestRaw(probe, withoutOrigin, "POST", body)).status, 403);
   assert.equal((await requestRaw(probe + "?x=%FF", { cookie: memberCookie })).status, 400);
@@ -1012,7 +1019,8 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     [403, body, { "sec-fetch-site": "same-site" }, true], [415, body, { "content-type": "text/plain", "content-length": "4096" }, true],
     [413, body, { "content-length": "4096" }, true], [400, "csrf=%FF", {}, true], [400, `${body}&${body}`, {}, true],
     [403, "csrf=bad", {}, false], [400, `${body}&actorId=U456`, {}, false],
-    [401, body, { cookie: "" }, false], [403, body, { cookie: nonmemberCookie }, false],
+    [401, body, { cookie: "" }, false],
+    [403, `csrf=${actionCsrf(config.secret).token(nonmemberCookie.slice(SESSION_COOKIE.length + 1))}`, { cookie: nonmemberCookie }, false],
   ] as const) {
     const response = await post(value, overrides);
     assert.equal(response.status, expected, `form vector ${expected}`);
@@ -1044,7 +1052,8 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   ), "signed flash cookie attributes");
   const location = new URL(sent.headers.get("location") ?? "");
   assert.equal(location.href, authOrigin + probe);
-  const withFlash = { cookie: `${memberCookie}; ${sent.headers.getSetCookie()[0].split(";")[0]}` };
+  const flash = sent.headers.getSetCookie()[0].split(";")[0];
+  const withFlash = { cookie: `${memberCookie}; ${flash}` };
   const background = await requestRaw(location.pathname, { ...withFlash, "sec-purpose": "prefetch" });
   assert.deepEqual(background.headers.getSetCookie(), []);
   assert.doesNotMatch(await background.text(), /Balance:/);
@@ -1052,10 +1061,23 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   assert.match(await receipt.text(), new RegExp(`Balance: ${balance}`));
   assert.deepEqual(receipt.headers.getSetCookie(), [signer.clear(PROBE_COOKIE)]);
   assert.doesNotMatch(await (await requestRaw(location.pathname, { cookie: memberCookie })).text(), /Balance:/);
+  writeDirectory("C123", authTime, ["U123", "U456"]);
+  const replay = await requestRaw(location.pathname, { cookie: `${nonmemberCookie}; ${flash}`, "sec-fetch-mode": "navigate" });
+  assert.equal(replay.status, 200);
+  assert.doesNotMatch(await replay.text(), new RegExp(`Balance: ${balance}`));
   context.diagnostic(`HTTP form POST followed its 303 as a document GET; fixture revision ${revision} yielded Balance: ${balance} once`);
   const botLimited = await post();
   assert.deepEqual([botLimited.status, botLimited.headers.get("retry-after")], [429, "17"]);
-  for (let attempt = 2; attempt < 8; attempt++) assert.equal((await post()).status, 303);
+  for (const { message } of probeReplies) {
+    const reply = await post();
+    assert.equal(reply.status, 303);
+    const cookie = reply.headers.getSetCookie()[0].split(";")[0];
+    const page = await requestRaw(location.pathname, { cookie: `${memberCookie}; ${cookie}`, "sec-fetch-mode": "navigate" });
+    const markup = await page.text();
+    assert.match(markup, message);
+    assert.doesNotMatch(markup, /private/);
+  }
+  for (let attempt = 2 + probeReplies.length; attempt < 8; attempt++) assert.equal((await post()).status, 303);
   const limited = await post();
   assert.deepEqual([limited.status, limited.headers.get("retry-after")], [429, "60"]);
   assert.equal(calls, 8);

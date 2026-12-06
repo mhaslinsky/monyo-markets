@@ -9,6 +9,6 @@
     "./lobby-display": "./src/lobby-display.ts",
     "./profile-view": "./src/profile-view.ts",
     "./results": "./src/results.ts",
-    "./site-countdown": "./src/site-countdown.ts"
+    "./site-countdown": "./src/countdown.ts"
   }
 }
