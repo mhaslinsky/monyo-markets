@@ -1,10 +1,10 @@
 import {
-  CALLBACK_PATH, callbackFailure, getSession, isNavigation, legacySiteHeaders, signInPage, START_PATH,
+  CALLBACK_PATH, callbackFailure, getSession, legacySiteHeaders, START_PATH,
 } from "@monyo-markets/site-server";
 import type { AuthResponse } from "@monyo-markets/site-server";
 import { NextResponse } from "next/server.js";
 import type { NextRequest } from "next/server.js";
-import { authResponse, isBackgroundRequest, protectedRefusal } from "./auth.ts";
+import { authResponse, isBackgroundRequest, navigationRefusal, protectedRefusal } from "./auth.ts";
 import { readSiteConfig } from "./config.ts";
 import { callbackSecurityHeaders, privateCacheHeaders, securityHeaders } from "./response-headers.ts";
 import { decodeLocalPath, trailingSlashLocationHeader, trailingSlashRoute } from "./trailing-slash.ts";
@@ -13,6 +13,9 @@ const faviconPath = "/favicon.ico";
 const publicPaths = new Set(["/healthz", faviconPath, "/robots.txt", "/site.css", START_PATH, CALLBACK_PATH, trailingSlashRoute]);
 const sessionOnly = new Set(["/auth/logout", "/refused"]);
 const unauthorized: AuthResponse = { status: 401, headers: {}, body: "" };
+
+// Next buffers proxy bodies before calling route handlers, which would delay the probe's upload limits.
+export const config = { matcher: ["/((?!probe/balance$).*)"] };
 
 const errorDocument = `<!doctype html>
 <html lang="en">
@@ -28,11 +31,7 @@ function accessRefusal(request: NextRequest, path: string, config: ReturnType<ty
   const refusal = sessionOnly.has(path)
     ? (getSession(headers.get("cookie"), config.secret) ? null : unauthorized)
     : protectedRefusal(headers, config);
-  if (refusal?.status === 401 && method === "GET" && !isBackgroundRequest(headers) &&
-      isNavigation(headers.get("sec-fetch-mode"), headers.get("sec-fetch-dest"), headers.get("accept"))) {
-    return signInPage();
-  }
-  return refusal;
+  return refusal && navigationRefusal(request, refusal);
 }
 
 export function proxy(request: NextRequest) {
