@@ -84,7 +84,7 @@ async function MarketList() {
     id: access.userId, profiles: access.directory.profiles, workspaceUrl: config.slackWorkspaceUrl, now,
     holdings: new Map(positions(state, access.userId, now).map(holding => [holding.marketId, holding])),
   };
-  const { candidates, cards, entries, open, featured, notice } = renderLobbyMarkets(state, now,
+  const { candidates, cards, entries, featured, notice } = renderLobbyMarkets(state, now,
     (id, error) => console.error("Lobby market render failed", id, error),
     (entry, mostActive) => marketCard(entry, viewer, mostActive), entry => featuredMarket(entry, viewer));
   const { announcement } = state;
@@ -96,13 +96,14 @@ async function MarketList() {
       <button type="submit">Dismiss</button>
     </form>;
   const openCount = candidates.filter(({ status }) => status !== "locked").length;
+  const lockedCount = candidates.length - openCount;
   return <LobbyShell theme={activeTheme(now, state.themeOverride)} openCount={openCount}
     balance={<Suspense fallback={loadingBalance}><Balance /></Suspense>} ticker={<OddsTicker entries={entries} />}>
     <LobbyContent announcement={banner} featured={featured} filters={<MarketFilters counts={{
-      all: entries.length, live: open.length, soon: open.filter(({ status }) => status === "soon").length,
-      locked: entries.length - open.length,
+      all: candidates.length, live: openCount, soon: candidates.filter(({ status }) => status === "soon").length,
+      locked: lockedCount,
     }} />} summary={<>
-      <p className="sub"><span className="live-dot" />{`${openCount} live · ${candidates.length - openCount} awaiting result`}</p>
+      <p className="sub"><span className="live-dot" />{`${openCount} live · ${lockedCount} awaiting result`}</p>
       {notice && <p className="sub">{notice}</p>}
     </>}>
       {cards.map(({ markup }) => markup)}

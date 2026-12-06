@@ -273,6 +273,8 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     assert.equal(stateReads, "open\n");
   });
   await context.test("lobby prerender is shared and live HTML, RSC and prefetch isolate members", async () => {
+    const filterCounts = (markup: string) => [...markup.matchAll(/id="filter-(\w+)"[^>]*>[^<]+ <b>(\d+)<\/b>/g)]
+      .map(([, name, count]) => [name, count]);
     const secondCookie = signer.sign(SESSION_COOKIE, { userId: "U789" }, 43_200).split(";")[0];
     const memberIds = ["U123", "U789"];
     const profiles = { U123: { name: "<Sam & Co>", image: "http://example.com/photo" }, U789: { name: "Jamie" }, U999: { name: 42, image: null }, UFAIL: { name: "Fixture render fault" } };
@@ -369,8 +371,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
           assert.deepEqual(live.match(/data-market-art="[^"]+"/g), ['data-market-art="sun"']);
           assert.match(live, /class="market-sleeve"[\s\S]*?<svg class="market-art" data-market-art="sun"/);
           assert.match(live, /role="radiogroup" aria-label="Filter markets"/);
-          assert.deepEqual([...live.matchAll(/id="filter-(\w+)"[^>]*>[^<]+ <b>(\d+)<\/b>/g)]
-            .map(([, name, count]) => [name, count]), [["all", "9"], ["live", "7"], ["soon", "1"], ["locked", "2"]]);
+          assert.deepEqual(filterCounts(live), [["all", "9"], ["live", "7"], ["soon", "1"], ["locked", "2"]]);
           assert.match(live, /class="ticker-viewport" tabindex="0"><div class="ticker-track">/);
           assert.match(live, /<b class="tk-price no">NO 50%<\/b>/);
           assert.match(live, /<span aria-hidden="true" class="ticker-dup">/);
@@ -394,6 +395,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     assert.deepEqual(changed.match(/<span class="live-dot"><\/span>\d+ live · \d+ awaiting result|<b class="(?:nav|tab)-badge">\d+<\/b>/g), [
       '<b class="nav-badge">8</b>', '<span class="live-dot"></span>8 live · 2 awaiting result', '<b class="tab-badge">8</b>',
     ]);
+    assert.deepEqual(filterCounts(changed), [["all", "10"], ["live", "8"], ["soon", "1"], ["locked", "2"]]);
     context.diagnostic(`Static shell matched the ${Buffer.byteLength(shell)}-byte prerender for both members and all three theme settings`);
     context.diagnostic("The live Christmas and Valentines wrappers enclosed the header and decorations.");
     context.diagnostic("The page prefetch matched the static page segment and carried both placeholders. Neither prefetch segment nor signed-out bytes held a member's markers.");
