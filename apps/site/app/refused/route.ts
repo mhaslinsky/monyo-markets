@@ -1,4 +1,13 @@
 import { authRoute } from "../../auth.ts";
 
-export const GET = authRoute("refused");
-export const HEAD = GET;
+const handle = authRoute("refused");
+
+export {
+  handle as GET,
+  handle as HEAD,
+  handle as POST,
+  handle as PUT,
+  handle as PATCH,
+  handle as DELETE,
+  handle as OPTIONS,
+};

@@ -146,8 +146,6 @@ export function createSiteHandler(config: ReturnType<typeof siteConfig>, {
     if (path !== "/healthz" && request.headers.host?.toLowerCase() !== config.host.toLowerCase()) return reply(400);
     if (rejectExpectation) return reply(417);
     const { headers } = request;
-    if ((path === START_PATH || path === CALLBACK_PATH) &&
-        !authHandlers.allowAuth(headers["cf-connecting-ip"], request.socket?.remoteAddress)) return reply(429);
 
     const cookies = parseCookies(request.headers.cookie);
     const session = cookies.get(SESSION_COOKIE);
@@ -205,6 +203,8 @@ export function createSiteHandler(config: ReturnType<typeof siteConfig>, {
     const route = routes.get(path);
     if (!route) return reply(404);
     if (request.method !== route.method) return reply(405, "", { Allow: route.method });
+    if ((path === START_PATH || path === CALLBACK_PATH) &&
+        !authHandlers.allowAuth(headers["cf-connecting-ip"], request.socket?.remoteAddress)) return reply(429);
     return route.handle({ request, url, cookies, userId });
   }
 

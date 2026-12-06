@@ -42,8 +42,6 @@ export function authRoute(route: "start" | "callback" | "logout" | "refused") {
     } catch {
       return reject(400);
     }
-    if (!sessionOnly && !auth.allowAuth(headers.get("cf-connecting-ip"))) return reject(429);
-
     const cookies = parseCookies(headers.get("cookie") ?? undefined);
     const userId = siteCookies(config.secret, Date.now).user(cookies.get(SESSION_COOKIE));
     if (sessionOnly && !userId) {
@@ -52,6 +50,7 @@ export function authRoute(route: "start" | "callback" | "logout" | "refused") {
         ? send(signInPage()) : reject(401);
     }
     if (request.method !== method) return reject(405, { Allow: method });
+    if (!sessionOnly && !auth.allowAuth(headers.get("cf-connecting-ip"))) return reject(429);
 
     switch (route) {
       case "start":

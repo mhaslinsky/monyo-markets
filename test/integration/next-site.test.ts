@@ -107,13 +107,14 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     for (const [name, values] of Object.entries(incoming.headersDistinct)) {
       for (const value of values ?? []) responseHeaders.append(name, value);
     }
-    return new Response(await text(incoming), { status: incoming.statusCode, headers: responseHeaders });
+    const bodyText = await text(incoming);
+    return new Response(bodyText || null, { status: incoming.statusCode, headers: responseHeaders });
   }
 
   const routes: {
     path: string; status: number; type?: RegExp; expected?: string | RegExp;
     location?: string | null; cache?: string; raw?: boolean; frameworkRedirect?: boolean; headers?: Record<string, string>;
-    method?: string; requestBody?: string; cookies?: string[];
+    method?: string; requestBody?: string; cookies?: string[]; allow?: string;
   }[] = [
     { path: "/", status: 200, type: /^text\/html/, expected: /<p>Loading markets…<\/p>[\s\S]*<p>Markets are coming soon\.<\/p><\/div><template data-rci/ },
     { path: "/missing-page", status: 404, type: /^text\/html/, expected: /<h1>Page not found<\/h1>/ },
@@ -139,6 +140,8 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     { path: "/500", status: 500, type: /^text\/html/, expected: /<h1>Something went wrong<\/h1>/ },
     { path: "/_global-error", status: 500, type: /^text\/html/, expected: /<h1>Something went wrong<\/h1>/ },
     { path: "/auth/start", status: 302, headers: { host: config.host } },
+    { path: "/auth/logout", method: "OPTIONS", status: 401, headers: { host: config.host } },
+    { path: callback, method: "POST", status: 405, allow: "GET", type: /^text\/html/, expected: /Try again/, headers: callbackHeaders },
     { path: callback, status: 302, location: "/", headers: callbackHeaders, cookies: await legacyCookies(callback, 302) },
     { path: denied, status: 403, type: /^text\/html/, expected: /You need to be in #monyo-markets/,
       headers: callbackHeaders, cookies: await legacyCookies(denied, 403) },
@@ -153,7 +156,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     { path: "/auth/logout", method: "POST", status: 403, cookies: [],
       headers: { host: config.host, cookie: memberCookie, origin: "https://other.example" } },
     { path: "/auth/logout", method: "POST", status: 400, requestBody: "body", cookies: [],
-      headers: { host: config.host, cookie: memberCookie, origin: authOrigin } },
+      headers: { host: config.host, cookie: memberCookie, origin: authOrigin, "transfer-encoding": "chunked" } },
     { path: "/auth/logout", method: "POST", status: 400, requestBody: "body", cookies: [],
       headers: { host: config.host, cookie: memberCookie, origin: authOrigin, "content-length": "4" } },
     { path: "/auth/logout", method: "POST", status: 401, cookies: [],
@@ -162,7 +165,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       headers: { host: config.host, cookie: memberCookie, origin: authOrigin } },
   ];
   for (const { path, status, type, expected, location, raw, frameworkRedirect, cache, headers: requestHeaders,
-    method, requestBody, cookies } of routes) {
+    method, requestBody, cookies, allow } of routes) {
     const authPath = path.startsWith("/auth/") || path === "/refused";
     let response: Response;
     if (authPath || raw || frameworkRedirect) {
@@ -174,7 +177,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       });
     }
     const body = await response.text();
-    assert.equal(response.status, status, path);
+    assert.equal(response.status, status, `${method ?? "GET"} ${path}${requestHeaders?.["transfer-encoding"] ? " (chunked)" : ""}`);
     if (!frameworkRedirect) {
       const expectedHeaders = path.startsWith("/auth/callback") ? { ...headers, "referrer-policy": "no-referrer" } : headers;
       for (const [header, value] of Object.entries(expectedHeaders)) assert.equal(response.headers.get(header), value, `${path}: ${header}`);
@@ -183,6 +186,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     }
     if (authPath) assert.equal(response.headers.get("x-robots-tag"), "noindex", path);
     if (location !== undefined) assert.equal(response.headers.get("location"), location, path);
+    if (allow) assert.equal(response.headers.get("allow"), allow, path);
     if (cookies) assert.deepEqual(response.headers.getSetCookie(), cookies, path);
     if (requestBody) assert.equal(response.headers.get("connection"), "close", path);
     if (path === "/auth/start") {
@@ -198,7 +202,17 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     if (expected instanceof RegExp) assert.ok(expected.test(body), `${path}: expected ${expected}`);
   }
   context.diagnostic("Callback 302 and 403 each served two Set-Cookie fields byte-equal to the legacy handler");
-  const authRequest = (path: string) => requestRaw(path, { host: config.host, "cf-connecting-ip": "192.0.2.15" });
+  const quotaHeaders = { host: config.host, "cf-connecting-ip": "192.0.2.15" };
+  const authRequest = (path: string, method?: string) => requestRaw(path, quotaHeaders, method);
+  for (const method of ["HEAD", "PUT"]) {
+    for (let count = 0; count < 40; count++) {
+      const response = await authRequest("/auth/start", method);
+      assert.equal(response.status, 405, `${method} /auth/start request ${count + 1}`);
+      assert.deepEqual(response.headers.getSetCookie(), []);
+      assert.equal((await legacy({ url: "/auth/start", method, headers: quotaHeaders })).status, 405);
+    }
+  }
+  assert.equal((await legacy({ url: "/auth/start", method: "GET", headers: quotaHeaders })).status, 302);
   for (let count = 0; count < 30; count++) assert.equal((await authRequest("/auth/start")).status, 302);
   assert.equal((await authRequest("/auth/callback")).status, 429);
 });
