@@ -13,14 +13,22 @@ import { themes } from "@monyo-markets/contract";
 import { marketHandlers } from "../src/slack/index.ts";
 import { marketList, marketPost } from "../src/slack/index.ts";
 import { openSlackMarket, slackConfig, startSlack } from "../src/slack/index.ts";
-import { emptyState, parseState } from "@monyo-markets/contract";
+import { emptyState, isKnownAuditEntry, parseState } from "@monyo-markets/contract";
+import { tasteJudge } from "../src/slack/taste-judge.ts";
+import { appendAudit } from "../src/admin/index.ts";
 
 const now = Date.parse("2026-12-03T15:00:00Z");
 const location = { channel: "CMARKETS", ts: "1234.5678" };
 const noop = async () => {};
 const channelMembers = ["UCREATOR", "UPLAYER", "UOTHER"];
+const tasteKey = "test-liquid-key";
+const decision = (choice = "ok") => Response.json({ model: "d1.3-ultra", answers: { verdict: {
+  type: "choice", choice, confidence: 0.9822,
+  probabilities: { ok: 0.9866, harassment: 0.0049, offensive: 0.0024, confidential: 0.0059 },
+} }, usage: { input_tokens: 132, output_tokens: 0, cost: 0.000005544 } });
 
-function fixture(context: TestContext, members: webApi.WebClient["conversations"]["members"] = async () => ({ ok: true, members: channelMembers }), schedule?: Parameters<typeof marketHandlers>[0]["schedule"]) {
+function fixture(context: TestContext, members: webApi.WebClient["conversations"]["members"] = async () => ({ ok: true, members: channelMembers }), schedule?: Parameters<typeof marketHandlers>[0]["schedule"],
+  judgeOptions: Pick<Parameters<typeof tasteJudge>[0], "apiKey" | "fetch"> = { apiKey: tasteKey, fetch: async () => decision() }) {
   const dataDir = mkdtempSync(join(tmpdir(), "monyo-slack-"));
   let clock = 0;
   const options = { dataDir, now: () => now, adminIds: ["UENV"], bankruptcyThreshold: 1001 };
@@ -30,9 +38,12 @@ function fixture(context: TestContext, members: webApi.WebClient["conversations"
   const views: types.View[] = [];
   const errors: (ViewErrorsResponseAction | undefined)[] = [];
   const logs: string[] = [];
+  const loggedErrors: unknown[] = [];
   const failures = { post: false };
   const { engine, handlers } = openSlackMarket(options, {
-    schedule, membershipClient: { members }, monotonicNow: () => clock, marketChannel: location.channel, log: (message) => { logs.push(message); },
+    schedule, membershipClient: { members }, monotonicNow: () => clock, marketChannel: location.channel,
+    log: (message, error) => { logs.push(message); loggedErrors.push(error); },
+    judge: tasteJudge({ ...judgeOptions, monotonicNow: () => clock, log: (message) => logs.push(message) }),
     client: {
       chat: {
         postMessage: async (post) => { if (failures.post) throw new Error("Slack unavailable"); posts.push(post); return { ok: true, ...location }; },
@@ -73,7 +84,7 @@ function fixture(context: TestContext, members: webApi.WebClient["conversations"
   const press = (actorId: string, actionId: string, value: string) =>
     handlers.press({ ...interaction(actorId), actionId, value, respond });
   const command = (text: string, actorId = "UPLAYER") => handlers.command({ ...interaction(actorId), text, respond });
-  return { ack, create, quote, confirmValue, press, command, posts, replies, views, errors, handlers, submission, engine, options, logs, failures, advance: (ms: number) => { clock += ms; } };
+  return { ack, create, quote, confirmValue, press, command, posts, replies, views, errors, handlers, submission, engine, options, logs, loggedErrors, failures, advance: (ms: number) => { clock += ms; } };
 }
 
 test("admin grants require current Slack membership through the startup wiring", async (context) => {
@@ -347,6 +358,7 @@ test("an occupied action port leaves Bolt running and able to stop", async (cont
 
 test("Bolt modal replay with a new trigger keeps one market", async (context) => {
   const { options } = fixture(context);
+  const request = context.mock.method(globalThis, "fetch", async () => decision());
   context.mock.method(webApi.WebClient.prototype, "apiCall", async () => ({ ok: true, ...location, members: channelMembers }));
   const views = context.mock.method(App.prototype, "view");
   const dataDir = mkdtempSync(join(options.dataDir, "replay-"));
@@ -359,7 +371,8 @@ test("Bolt modal replay with a new trigger keeps one market", async (context) =>
     }
     throw new Error("Test socket stopped");
   });
-  await assert.rejects(startSlack(startupEnv(dataDir), options.now), /Test socket stopped/);
+  await assert.rejects(startSlack({ ...startupEnv(dataDir), LIQUID_API_KEY: tasteKey }, options.now), /Test socket stopped/);
+  assert.equal(request.mock.callCount(), 2);
   const reopened = openEngine({ ...options, dataDir });
   context.after(() => reopened[Symbol.dispose]());
   assert.equal(reopened.act("UCREATOR", { kind: "markets" }).length, 1);
@@ -441,4 +454,109 @@ const selection = (value: string) => field({ selected_option: { text: { type: "p
 const creationFields = (question: string, closeAtSeconds = now / 1000 + 3600) => ({
   question: field({ value: question }), criteria: field({ value: "Release published" }),
   close: field({ selected_date_time: closeAtSeconds }),
+});
+
+const questionError = (text: string) => ({ response_action: "errors", errors: { question: text } });
+const paused = "Market creation is paused for a moment. Try again shortly.";
+
+test("taste refusals keep the modal open and three within the window time out just the creator", async (context) => {
+  let choice = "confidential";
+  const request = context.mock.fn<typeof fetch>(async () => decision(choice));
+  const { create, handlers, submission, errors, options, advance, posts } = fixture(context, undefined, undefined, { apiKey: tasteKey, fetch: request });
+  assert.equal(await create("First question?"), undefined);
+  advance(15 * 60_000);
+  choice = "harassment";
+  assert.equal(await create("Harassment?"), undefined);
+  choice = "offensive";
+  assert.equal(await create("Offensive?"), undefined);
+  choice = "confidential";
+  assert.equal(await create("Confidential?"), undefined);
+  assert.deepEqual(errors, ["This involves confidential company matters. Try rewording it.", "This targets a coworker. Try rewording it.",
+    "This contains offensive content. Try rewording it.", "Try again in 15 minutes."].map(questionError));
+  const audit = parseState(readFileSync(join(options.dataDir, "state.json"))).auditLog;
+  assert.deepEqual(audit?.filter(isKnownAuditEntry).map(({ action, reason, changes, adminId }) => [action, reason, changes[0].after, adminId]),
+    [["confidential", "Confidential?"], ["offensive", "Offensive?"], ["harassment", "Harassment?"], ["confidential", "First question?"]]
+      .map(([category, question]) => ["tasteRefusal", category, question, "UTASTEJUDGE"]));
+  choice = "ok";
+  advance(15 * 60_000 - 1);
+  assert.equal(await create(), undefined);
+  assert.deepEqual(errors.at(-1), questionError("Try again in 1 minute."));
+  assert.equal(request.mock.callCount(), 4);
+  await handlers.submitCreate(submission("UOTHER", location.channel, creationFields("Another player?")));
+  advance(1);
+  await create();
+  assert.deepEqual(errors.slice(-2), [undefined, undefined]);
+  assert.match(posts[1]?.text ?? "", /Will it ship\?/);
+});
+
+test("taste failures refuse creation and persist one down and one recovery audit entry", { timeout: 10_000 }, async (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout"] });
+  const started = Promise.withResolvers<AbortSignal>();
+  const request = context.mock.fn<typeof fetch>(async (_url, options) => {
+    started.resolve(options?.signal as AbortSignal);
+    return new Promise(() => {});
+  });
+  const { handlers, submission, errors, logs, loggedErrors, options, posts } = fixture(context, undefined, undefined, { apiKey: tasteKey, fetch: request });
+  const submit = (question: string) => handlers.submitCreate(submission("UADMIN", location.channel, creationFields(question)));
+  const pending = submit("Deadline?");
+  const signal = await started.promise;
+  context.mock.timers.tick(2_000);
+  await pending;
+  assert.equal(signal.aborted, true);
+  const [url, init] = request.mock.calls[0].arguments;
+  assert.equal(url, "https://api.liquid.ai/decisions/v1/systemone");
+  assert.equal(new Headers(init?.headers).get("Authorization"), `Bearer ${tasteKey}`);
+  assert.equal(JSON.parse(String(init?.body)).state, "Market question: Deadline? Resolution: Release published");
+  for (const [label, response] of [["500", new Response(null, { status: 500 })], ["422", new Response(null, { status: 422 })],
+    ["malformed JSON", new Response("{")], ["unknown choice", decision("maybe")], ["missing fields", Response.json({})], ["network", undefined]] as const) {
+    request.mock.mockImplementation(async () => { if (!response) throw new Error(tasteKey); return response; });
+    await submit(label);
+    assert.deepEqual(errors.at(-1), questionError(paused));
+  }
+  assert.deepEqual(errors, Array.from({ length: 7 }, () => questionError(paused)));
+  assert.equal(posts.length, 0);
+  request.mock.mockImplementation(async () => decision());
+  const invalid = submission("UADMIN", location.channel, creationFields("Recovered?", now / 1000 - 1)); let recoveryWasPresentAtAck = false; const invalidAck = invalid.ack;
+  invalid.ack = async (response) => { recoveryWasPresentAtAck = parseState(readFileSync(join(options.dataDir, "state.json"))).auditLog?.some((entry) => entry.action === "tasteJudgeRecovered") ?? false; await invalidAck(response); };
+  await handlers.submitCreate(invalid); assert.equal(recoveryWasPresentAtAck, false); await submit("Recovered creation?");
+  assert.equal(posts.length, 1);
+  const saved = readFileSync(join(options.dataDir, "state.json"));
+  assert.deepEqual(parseState(saved).auditLog?.filter(isKnownAuditEntry).map(({ action, reason, changes }) => [action, reason, changes[0].after]),
+    [["tasteJudgeRecovered", "timeout", "Recovered?"], ["tasteJudgeDown", "timeout", "Deadline?"]]);
+  assert.equal([saved.toString(), ...logs, ...loggedErrors].join(" ").includes(tasteKey), false);
+});
+
+test("missing Liquid key warns once and refuses every create without fetching", async (context) => {
+  const request = context.mock.fn<typeof fetch>();
+  const { create, errors, logs } = fixture(context, undefined, undefined, { apiKey: undefined, fetch: request });
+  assert.equal(await create(), undefined);
+  assert.equal(await create(), undefined);
+  assert.deepEqual(errors, [questionError(paused), questionError(paused)]);
+  assert.deepEqual(logs, ["LIQUID_API_KEY is missing. Market creation is paused."]);
+  assert.equal(request.mock.callCount(), 0);
+});
+test("choice labels are included in the state sent to the judge", async (context) => {
+  const request = context.mock.fn<typeof fetch>(async () => decision("offensive")); const { handlers, submission, errors, posts } = fixture(context, undefined, undefined, { apiKey: tasteKey, fetch: request });
+  const submit = (value: string) => handlers.submitCreate(submission("UCREATOR", location.channel, { ...creationFields("A harmless question?"), marketKind: selection("choice"), choices: field({ value }) }));
+  await submit(" Fine \n Explicit betting \n Another "); await submit("Alpha; Beta\nGamma"); await submit("Alpha\nBeta; Gamma");
+  const state = (index: number) => JSON.parse(String(request.mock.calls[index].arguments[1]?.body)).state; assert.match(state(0), /Choices: \["Fine","Explicit betting","Another"\]/); assert.notEqual(state(1), state(2)); assert.equal(errors.length, 3); assert.equal(posts.length, 0);
+});
+test("minimal choice verdicts allow creation without model, usage or numeric probabilities", async (context) => {
+  const request = context.mock.fn<typeof fetch>(async () => Response.json({ answers: { verdict: { type: "choice", choice: "ok", probabilities: { ok: "unused" } } } })); const { create, posts } = fixture(context, undefined, undefined, { apiKey: tasteKey, fetch: request }); await create(); assert.equal(posts.length, 1);
+});
+test("combined membership and judge budget leaves the second read within two seconds and acknowledges before audit", { timeout: 10_000 }, async (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout"] }); let advanceClock = () => {}; let ackAt: number | undefined; let auditAt: number | undefined; let ackSawAudit = false; const started = Promise.withResolvers<AbortSignal>();
+  const request = context.mock.fn<typeof fetch>(async (_url, options) => { started.resolve(options?.signal as AbortSignal); return new Promise(() => {}); }); const memberLookup = async () => { advanceClock(); return { ok: true, members: channelMembers }; };
+  const { handlers, submission, engine, options, advance } = fixture(context, memberLookup, undefined, { apiKey: tasteKey, fetch: request }); advanceClock = () => advance(600); const originalAudit = engine.auditTaste;
+  context.mock.method(engine, "auditTaste", function (action: Parameters<typeof originalAudit>[0], question: string, reason: string) { auditAt = 1_500; advance(1_000); originalAudit(action, question, reason); }); const input = submission("UCREATOR", location.channel, creationFields("Deadline?")); const originalAck = input.ack;
+  input.ack = async (response) => { ackAt = 1_500; ackSawAudit = parseState(readFileSync(join(options.dataDir, "state.json"))).auditLog?.some((entry) => entry.action === "tasteJudgeDown") ?? false; await originalAck(response); }; const pending = handlers.submitCreate(input); const signal = await started.promise;
+  context.mock.timers.tick(899); assert.equal(signal.aborted, false); advance(899); context.mock.timers.tick(1); advance(1); assert.equal(signal.aborted, true); await pending;
+  assert.equal(ackAt, 1_500); assert.equal(auditAt, 1_500); assert.equal(ackSawAudit, false); assert.ok(ackAt < 3_000);
+});
+test("admin audit entries survive when taste events exceed the log limit", () => {
+  const state = emptyState(); for (let entryIndex = 0; entryIndex < 998; entryIndex++) appendAudit(state, { adminId: "UADMIN", action: "adjustBalance", subject: `player-${entryIndex}`, reason: "Correction", source: "site", at: new Date(0).toISOString() }, { balance: 1 }, { balance: 2 });
+  const auditTaste = (question: string) => appendAudit(state, { adminId: "UTASTEJUDGE", action: "tasteRefusal", subject: "tasteJudge", reason: "offensive", source: "slack", at: new Date(0).toISOString() }, { question: null }, { question }); auditTaste("oldest taste event"); auditTaste("newest taste event");
+  for (const subject of ["new-admin-1", "new-admin-2"]) appendAudit(state, { adminId: "UADMIN", action: "adjustBalance", subject, reason: "Correction", source: "site", at: new Date(0).toISOString() }, { balance: 1 }, { balance: 2 });
+  assert.equal(state.auditLog?.length, 1_000); assert.equal(state.auditLog?.filter(({ adminId }) => adminId === "UTASTEJUDGE").length, 0);
+  assert.equal(state.auditLog?.filter(({ adminId }) => adminId === "UADMIN").length, 1_000);
 });

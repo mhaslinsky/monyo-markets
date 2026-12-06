@@ -6,7 +6,7 @@ import {
   isKnownInteractionAction, isMarketArt, isThemeOverride, putEntry, themeOptions,
 } from "@monyo-markets/contract";
 import type {
-  AuditEntry, AuditSource, Market, MarketArt, MarketView, Player, Position, Quote, Results, State,
+  AuditEntry, AuditSource, Market, MarketArt, MarketView, Player, Position, Quote, Results, State, TasteAuditAction,
 } from "@monyo-markets/contract";
 import { appendAudit, auditMarketFields, summarizePayout } from "../admin/index.ts";
 import { assertChoiceLimit, buyFill, choiceBuyFill, choiceSellProceeds, opposite, sellProceeds } from "@monyo-markets/contract";
@@ -618,6 +618,14 @@ export function openEngine(options: EngineOptions) {
 
   return {
     adminIds,
+    auditTaste(action: TasteAuditAction, question: string, reason: string): void {
+      store.assertAvailable();
+      const state = { ...current, auditLog: [...(current.auditLog ?? [])] };
+      appendAudit(state, {
+        adminId: "UTASTEJUDGE", action, subject: "tasteJudge", reason, source: "slack", at: instant(options.now()),
+      }, { question: null }, { question });
+      save(state);
+    },
     playerIds(): string[] {
       store.assertAvailable();
       return Object.keys(current.players);

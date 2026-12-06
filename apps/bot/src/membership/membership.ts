@@ -69,7 +69,7 @@ export function channelMembership({
     return members;
   }
 
-  async function refusal(actorId: string, opening = false) {
+  async function refusal(actorId: string, opening = false, deadlineMs = INTERACTION_DEADLINE_MS) {
     if (isAdmin(actorId)) return;
     const join = `Join <#${marketChannel}> to play.`;
     const cached = freshCache();
@@ -77,7 +77,7 @@ export function channelMembership({
     if (opening) return;
 
     try {
-      if (!(await members(INTERACTION_DEADLINE_MS)).has(actorId)) return join;
+      if (!(await members(deadlineMs)).has(actorId)) return join;
     } catch (error) {
       log("Slack channel membership read failed", error);
       return unavailable;

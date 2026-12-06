@@ -8,10 +8,13 @@ export const ADMIN_ACTIONS = [
 ] as const;
 type AdminActionKind = typeof ADMIN_ACTIONS[number];
 
+export const TASTE_AUDIT_ACTIONS = ["tasteRefusal", "tasteJudgeDown", "tasteJudgeRecovered"] as const;
+export type TasteAuditAction = typeof TASTE_AUDIT_ACTIONS[number];
+
 export type AuditSource = "slack" | "site";
 export type AuditEntry = {
   adminId: string;
-  action: AdminActionKind | "resolve" | "void" | "exclude" | "setAnnouncement";
+  action: AdminActionKind | TasteAuditAction | "resolve" | "void" | "exclude" | "setAnnouncement";
   bankruptPlayers?: string[];
   settlementTimeNotRecorded?: true;
   subject: string;

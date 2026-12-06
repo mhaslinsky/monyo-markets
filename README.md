@@ -21,6 +21,7 @@ Create a private `.env` file in Docker env-file format (`NAME=value`, one per li
 | `SLACK_BOT_TOKEN` | Bot User OAuth Token from the workspace installation |
 | `SLACK_APP_TOKEN` | App-level token with `connections:write` |
 | `MARKET_CHANNEL_ID` | Slack channel ID where markets are posted |
+| `LIQUID_API_KEY` | Required for market creation. Without it, every create is refused. |
 | `ADMIN_USER_IDS` | Required Slack user IDs used to seed market admins and for rollback, separated by commas or spaces |
 | `DATA_DIR` | State directory. Docker defaults to `/data`, so omit it from `.env` when using the commands below. |
 

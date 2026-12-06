@@ -7,6 +7,7 @@ import { publishDirectory } from "../directory/index.ts";
 import { openEngine } from "../engine/index.ts";
 import type { EngineOptions } from "../engine/index.ts";
 import { marketHandlers } from "./slack-market.ts";
+import { tasteJudge } from "./taste-judge.ts";
 import { isAdminId } from "@monyo-markets/contract";
 
 export function slackConfig(env: NodeJS.ProcessEnv) {
@@ -30,7 +31,7 @@ export function slackConfig(env: NodeJS.ProcessEnv) {
   } catch (cause) {
     throw new Error(`DATA_DIR is not writable: ${dataDir}`, { cause });
   }
-  return { token, appToken, marketChannel, adminIds, dataDir };
+  return { token, appToken, marketChannel, adminIds, dataDir, liquidApiKey: env.LIQUID_API_KEY?.trim() };
 }
 
 export function openSlackMarket(options: EngineOptions, slack: Omit<Parameters<typeof marketHandlers>[0], "engine">) {
@@ -41,12 +42,13 @@ export function openSlackMarket(options: EngineOptions, slack: Omit<Parameters<t
 
 export async function startSlack(env = process.env, now = Date.now, monotonicNow = () => performance.now()) {
   const actions = actionConfig(env);
-  const config = slackConfig(env);
+  const { liquidApiKey, ...config } = slackConfig(env);
   const app = new App({ token: config.token, appToken: config.appToken, socketMode: true, deferInitialization: true });
   const membershipOptions = { rejectRateLimitedCalls: true, retryConfig: { retries: 0 } };
   const membershipClient = new webApi.WebClient(config.token, membershipOptions);
   const { engine, handlers } = openSlackMarket({ dataDir: config.dataDir, adminIds: config.adminIds, now }, {
     marketChannel: config.marketChannel, monotonicNow, client: app.client,
+    judge: tasteJudge({ apiKey: liquidApiKey, monotonicNow }),
     membershipClient: membershipClient.conversations,
     websiteMembershipClient: (signal) => new webApi.WebClient(config.token, {
       ...membershipOptions, fetch: (url, options) => fetch(url, { ...options, signal }),
