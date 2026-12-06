@@ -34,6 +34,7 @@ export type Market = {
   jobDeclaration: JobDeclaration;
   createdAt: string;
   closeAt: string;
+  decideAt?: string;
   earlyClosed: boolean;
   settlement: ({ status: "resolved"; winner: string } | { status: "voided" }) & { settledAt?: string } | null;
   lastReopenedSettlementAt?: string;
@@ -283,6 +284,7 @@ function isMarketFields(value: unknown): value is Record<string, unknown> & { ch
     && isExcludedIds(value.excludedIds)
     && (value.jobDeclaration === "not-about-a-job" || value.jobDeclaration === "about-my-own-job")
     && isUtcDate(value.createdAt) && isUtcDate(value.closeAt) && isInteger(value.liquidity, 1) && isShares(value.outstanding, labels)
+    && (value.decideAt === undefined || isUtcDate(value.decideAt))
     && (value.post === undefined || (isRecord(value.post) && isText(value.post.channel) && isText(value.post.ts)))
     && isSettlement(value.settlement, labels);
 }

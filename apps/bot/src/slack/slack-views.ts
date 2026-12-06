@@ -60,12 +60,14 @@ export function createModal(channel: string, values: ViewOutput["state"]["values
   const criteria = values.criteria?.value?.value ?? undefined;
   const choices = values.choices?.value?.value ?? undefined;
   const close = values.close?.value?.selected_date_time ?? undefined;
+  const decide = values.decide?.value?.selected_date_time ?? undefined;
   return {
     ...modal("market_create", "Create market", "Create", [
       ...(refusal ? [{ type: "section" as const, text: plain(refusal) }] : []),
       input("question", "Question", { ...textInput(250), initial_value: question }),
       input("criteria", "Resolution criteria", { ...textInput(500, true), initial_value: criteria }),
       input("close", "Betting closes", { type: "datetimepicker", action_id: "value", initial_date_time: close }),
+      input("decide", "Decided by", { type: "datetimepicker", action_id: "value", initial_date_time: decide }),
       input("marketKind", "Market type", { ...marketTypes, initial_option: initialType }),
       { ...input("choices", "Choices", { ...textInput(1000, true), initial_value: choices }), optional: true, hint: plain("One choice per line") },
       excludedPlayersInput(values.excluded?.value?.selected_users),
@@ -114,9 +116,13 @@ export function marketPost(market: MarketView) {
   const prices = market.choices
     ? market.choices.map((label) => `${escapeSlack(label)} ${percent(market.priceBasisPoints[label])}`).join(" · ")
     : `YES ${percent(market.priceBasisPoints.YES)}`;
+  const decidedBy = market.decideAt === undefined
+    ? ""
+    : ` · Decided by ${eastern.format(Date.parse(market.decideAt))} ET`;
   const details = voided
     ? "\nVoided"
-    : `\nCreated by <@${market.creatorId}> · ${status}\n${prices} · Betting closes ${eastern.format(Date.parse(market.closeAt))} ET`;
+    : `\nCreated by <@${market.creatorId}> · ${status}\n`
+      + `${prices} · Betting closes ${eastern.format(Date.parse(market.closeAt))} ET${decidedBy}`;
   const sections = [boundedText(market.question, sectionLimit - details.length) + details];
   if (!voided) sections.push(boundedText(market.criteria, sectionLimit));
   const blocks: types.KnownBlock[] = sections.map((section) =>

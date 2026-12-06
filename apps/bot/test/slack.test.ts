@@ -136,7 +136,7 @@ test("theme status is ephemeral and only admins can change it", async (context) 
 test("create opens a modal with the market fields", async (context) => {
   const { command, views } = fixture(context);
   await command("create");
-  assert.deepEqual(views[0].blocks.map((block) => block.block_id), ["question", "criteria", "close", "marketKind", "choices", "excluded"]);
+  assert.deepEqual(views[0].blocks.map((block) => block.block_id), ["question", "criteria", "close", "decide", "marketKind", "choices", "excluded"]);
   assert.equal((views[0].blocks.find((block) => block.block_id === "close") as types.InputBlock).label.text, "Betting closes");
 });
 
@@ -266,6 +266,19 @@ test("a past close time is refused on the close field", async (context) => {
   }]);
 });
 
+test("Decided by refuses earlier times and accepts the closing time", async (context) => {
+  const { engine, handlers, submission, errors, posts } = fixture(context);
+  const close = now / 1000 + 3600;
+  const submit = (decide: number) => handlers.submitCreate(submission("UCREATOR", location.channel, creationFields("Will it ship?", close, decide)));
+  await submit(close - 1);
+  assert.deepEqual(errors[0], { response_action: "errors", errors: { decide: "Decided by must be at or after betting closes." } });
+  assert.deepEqual(engine.act("UCREATOR", { kind: "markets" }), []);
+  assert.equal(posts.length, 0);
+  await submit(close);
+  assert.equal(engine.act("UCREATOR", { kind: "markets" })[0]?.decideAt, "2026-12-03T16:00:00.000Z");
+  assert.match(posts[0]?.text ?? "", /Decided by Dec 3, 2026, 11:00 AM ET/);
+});
+
 test("bankruptcy is announced in the market channel with the count", async (context) => {
   const { command, posts } = fixture(context);
   await command("bankrupt");
@@ -291,7 +304,8 @@ test("market post reference survives reopening the engine", async (context) => {
   engine[Symbol.dispose]();
   const reopened = openEngine(options);
   context.after(() => reopened[Symbol.dispose]());
-  assert.deepEqual(reopened.act("UCREATOR", { kind: "market", marketId: market.id }).post, location);
+  const restored = reopened.act("UCREATOR", { kind: "market", marketId: market.id });
+  assert.deepEqual([restored.post, restored.decideAt], [location, "2026-12-03T17:00:00.000Z"]);
 });
 
 test("middle list page uses distinct navigation IDs", async (context) => {
@@ -415,7 +429,7 @@ test("create refusals retain the newest 200 and clear when their view commits", 
   const ids = [...Array.from({ length: 200 }, (_, index) => `view:${index}`), "viewer:other"];
   for (const id of ids) engine.recordCreateRefusal("UCREATOR", id, "Try again.");
   assert.deepEqual(savedIds(), ["saved", ...ids.slice(1)]);
-  engine.act("UCREATOR", { kind: "create", question: "Will it ship?", criteria: "Release published", closeAt: now + 60_000 }, "view");
+  engine.act("UCREATOR", { kind: "create", question: "Will it ship?", criteria: "Release published", closeAt: now + 60_000, decideAt: now + 120_000 }, "view");
   assert.deepEqual(savedIds(), ["saved", "viewer:other", "view"]);
 });
 
@@ -492,9 +506,10 @@ function startupEnv(dataDir: string) {
 
 const field = (value: Partial<ViewStateValue>) => ({ value: { type: "test", ...value } });
 const selection = (value: string) => field({ selected_option: { text: { type: "plain_text", text: value }, value } });
-const creationFields = (question: string, closeAtSeconds = now / 1000 + 3600) => ({
+const creationFields = (question: string, closeAtSeconds = now / 1000 + 3600, decideAtSeconds = closeAtSeconds + 3600) => ({
   question: field({ value: question }), criteria: field({ value: "Release published" }),
   close: field({ selected_date_time: closeAtSeconds }),
+  decide: field({ selected_date_time: decideAtSeconds }),
 });
 
 const paused = "Market creation is paused for a moment. Try again shortly.";

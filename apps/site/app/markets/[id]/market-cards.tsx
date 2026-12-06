@@ -59,7 +59,13 @@ export function PositionCard({ market, holding }: { market: MarketView; holding:
 export function MarketStats({ market }: { market: MarketView }) {
   const counts = outcomes(market).map(({ label, color }) => ({ label, color, count: market.outstanding[label] }));
   const total = counts.reduce((sum, { count }) => sum + count, 0);
-  const dates = [["Created", Date.parse(market.createdAt)], ["Closes", Date.parse(market.closeAt)]] as const;
+  const dates: [string, number][] = [
+    ["Created", Date.parse(market.createdAt)],
+    ["Closes", Date.parse(market.closeAt)],
+  ];
+  if (market.decideAt !== undefined) {
+    dates.push(["Decided by", Date.parse(market.decideAt)]);
+  }
   return <>
     <section className="mk-card">
       <div className="mk-card-head"><h2>Shares in play</h2><b>{number.format(total)}</b></div>

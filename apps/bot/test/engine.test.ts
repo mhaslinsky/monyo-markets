@@ -25,10 +25,10 @@ function setup(context: TestContext, config: Partial<EngineOptions> = {}, initia
   let engine = openEngine(options);
   const act: typeof engine.act = (actor, action, interactionId) => engine.act(actor, action, interactionId);
   const create = (creator = "OWNER", closeAt = now + day) =>
-    act(creator, { kind: "create", question: "Will it rain?", criteria: "Official weather report", closeAt });
+    act(creator, { kind: "create", question: "Will it rain?", criteria: "Official weather report", closeAt, decideAt: closeAt + day });
   const createChoice = (choices?: string[]) => act("OWNER", {
     kind: "create", marketKind: "choice", choices, question: "What will the weather be?",
-    criteria: "Official weather report", closeAt: now + day,
+    criteria: "Official weather report", closeAt: now + day, decideAt: now + 2 * day,
   });
   const quote = (actor: string, marketId: string, amount: number, side = "YES", trade: "buy" | "sell" = "buy") =>
     act(actor, { kind: "quote", marketId, amount, side, trade });
@@ -478,7 +478,7 @@ test("criteria and future close are required", (context) => {
   const game = setup(context);
   assert.throws(() => game.create("OWNER", start), /future/);
   assert.throws(() => game.act("OWNER", {
-    kind: "create", question: "Will it rain?", criteria: " ", closeAt: start + day,
+    kind: "create", question: "Will it rain?", criteria: " ", closeAt: start + day, decideAt: start + 2 * day,
   }), /Resolution criteria/);
 });
 
@@ -661,7 +661,7 @@ test("nested state corruption refuses startup before overwriting the backup", (c
 test("an unrecognized create interaction still blocks replay", (context) => {
   const game = setup(context);
   const action = { kind: "create", question: "Will it rain?", criteria: "Weather report",
-    closeAt: start + day } as const;
+    closeAt: start + day, decideAt: start + 2 * day } as const;
   game.act("OWNER", action, "create-id");
   const saved = readFileSync(game.path, "utf8").replace('"action":"create"', '"action":"creat"');
   writeFileSync(game.path, saved);
@@ -926,6 +926,8 @@ test("admin edit and close require valid input, and reset keeps positions and dr
   assert.throws(() => game.act("UADMIN", edit, "noop"), /unchanged/);
   assert.throws(() => game.act("UADMIN", { ...edit, question: "New" }), /Request ID is required/);
   assert.throws(() => game.act("UADMIN", { ...edit, closeAt: start }, "past"), /future/);
+  assert.throws(() => game.act("UADMIN", { ...edit, decideAt: start }, "decision-too-early"), /Decided by must be at or after betting closes/);
+  assert.throws(() => game.act("UADMIN", { ...edit, closeAt: start + 3 * day }, "close-too-late"), /Decided by must be at or after betting closes/);
   assert.throws(() => game.act("OWNER", { ...edit, question: "New" }, "other"), /Admin access/);
   assert.throws(() => game.act("UADMIN", { ...edit, question: " " }, "blank"), /Question is required/);
   assert.throws(() => game.act("UADMIN", { kind: "close", marketId: id }), /Reason is required/);
@@ -946,6 +948,7 @@ test("admin edit and close require valid input, and reset keeps positions and dr
   assert.deepEqual(state.interactions, {});
   assert.deepEqual(state.auditLog?.map(({ requestId, reason }) => [requestId, reason]),
     [["reset", "Correction"], ["edit", "Correction"], ["close", "Correction"]]);
+  assert.equal(game.act("UADMIN", { ...edit, decideAt: start + 3 * day }, "decision-only").decideAt, new Date(start + 3 * day).toISOString());
   game.close(id);
   game.resolve(id, "Rain");
   assert.throws(() => game.act("UADMIN", { ...edit, question: "Settled" }, "settled"), /already settled/);

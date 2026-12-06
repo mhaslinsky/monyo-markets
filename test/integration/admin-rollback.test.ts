@@ -33,7 +33,7 @@ test("67d35c4 preserves admin state, audit and the announcement through a rollba
     engine.act("UADMIN", { kind: "setAdmin", userId: "UTARGET", enabled: true, reason: "Backup admin", source: "site" }, "grant-request");
     const audit = { reason: "Correction", source: "site" } as const;
     const { id: marketId } = engine.act("UTARGET", { kind: "create", question: "Rain?", criteria: "Weather report",
-      closeAt: 1000 });
+      closeAt: 1000, decideAt: 2000 });
     engine.act("UADMIN", { ...audit, kind: "editMarket", marketId, criteria: "Official weather report" }, "edit-request");
     engine.act("UADMIN", { ...audit, kind: "close", marketId }, "close-request");
     const { settlement } = engine.act("UTARGET", { kind: "resolve", marketId, winner: "YES" });
