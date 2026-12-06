@@ -48,7 +48,7 @@ function checkHtml(path: string, node: DefaultTreeAdapterTypes.Node) {
 }
 
 function checkRequestClose(route: "market" | "results") {
-  const probe = spawnSync(process.execPath, ["--test", join(root, "test/fixtures/market-request-close.mts")], {
+  const probe = spawnSync(process.execPath, ["--test", "--test-reporter=tap", join(root, "test/fixtures/market-request-close.mts")], {
     encoding: "utf8", timeout, env: { ...process.env, NODE_TEST_CONTEXT: undefined, MONYO_TEST_CLOSE_ROUTE: route },
   });
   assert.equal(probe.status, 0, probe.error?.message ?? probe.stdout + probe.stderr);
