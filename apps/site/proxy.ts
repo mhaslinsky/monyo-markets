@@ -1,12 +1,15 @@
 import {
-  CALLBACK_PATH, callbackFailure, getSession, legacySiteHeaders, START_PATH,
+  CALLBACK_PATH, callbackFailure, getSession, legacySiteHeaders, requestUrl, START_PATH,
 } from "@monyo-markets/site-server";
 import type { AuthResponse } from "@monyo-markets/site-server";
+import { getEntry, isAdminId } from "@monyo-markets/contract";
 import { NextResponse } from "next/server.js";
 import type { NextRequest } from "next/server.js";
-import { authResponse, isBackgroundRequest, navigationRefusal, protectedRefusal } from "./auth.ts";
+import { authResponse, isBackgroundRequest, navigationRefusal, protectedRefusal, protectedSession } from "./auth.ts";
 import { readSiteConfig } from "./config.ts";
+import { currentSiteRequest, profileTargetPath } from "./instrumentation-node.ts";
 import { callbackSecurityHeaders, privateCacheHeaders, securityHeaders } from "./response-headers.ts";
+import { readStateSnapshot } from "./snapshots.ts";
 import { decodeLocalPath, trailingSlashLocationHeader, trailingSlashRoute } from "./trailing-slash.ts";
 
 const faviconPath = "/favicon.ico";
@@ -37,6 +40,9 @@ function accessRefusal(request: NextRequest, path: string, config: ReturnType<ty
 export function proxy(request: NextRequest) {
   const headers = new Headers(securityHeaders);
   const { pathname, search } = request.nextUrl;
+  const siteRequest = currentSiteRequest();
+  const target = siteRequest?.target ?? pathname + search;
+  const profilePath = profileTargetPath(target);
   const redirecting = pathname.length > 1 && pathname.endsWith("/");
   const canonicalPath = redirecting ? pathname.replace(/\/+$/, "") : pathname;
   if (!pathname.startsWith("/_next/static/")) {
@@ -48,20 +54,40 @@ export function proxy(request: NextRequest) {
   const reject = (status: number, headers: Record<string, string> = {}) =>
     authResponse(callback ? callbackFailure(status, headers) : { status, headers, body: "" }, callback);
   const decoded = decodeLocalPath(pathname);
-  if (decoded === null) return reject(400);
+  const config = readSiteConfig();
   try {
-    decodeURI(search);
+    if (profilePath) requestUrl(target, config.origin);
+    else if (decoded === null) return reject(400);
+    decodeURI(profilePath ? target : search);
   } catch {
     return reject(400);
   }
 
-  const config = readSiteConfig();
   const incoming = request.headers;
   if (pathname !== "/healthz" && incoming.get("host")?.toLowerCase() !== config.host.toLowerCase()) return reject(400);
   if (incoming.has("expect")) return reject(417, { Connection: "close" });
 
-  const refusal = accessRefusal(request, canonicalPath, config);
-  if (refusal) return authResponse(refusal);
+  if (profilePath) {
+    const access = protectedSession(incoming, config);
+    if (access.refusal) return authResponse(navigationRefusal(request, access.refusal));
+    const player = /^\/players\/([^/]+)$/.exec(profilePath);
+    if (profilePath !== "/me" && !player) return reject(404);
+    if (request.method !== "GET") return reject(405, { Allow: "GET" });
+    const subject = player ? decodeURIComponent(player[1]) : access.userId;
+    try {
+      const state = readStateSnapshot();
+      if (player && (!isAdminId(subject) ||
+        (!getEntry(state.players, subject) && !access.directory.members.has(subject)))) return reject(404);
+      if (!siteRequest) throw new Error("Missing site request context");
+      siteRequest.profile = { state, viewer: access.userId, subject };
+    } catch {
+      headers.set("Content-Type", "text/html; charset=utf-8");
+      return new NextResponse(errorDocument, { status: 500, headers });
+    }
+  } else {
+    const refusal = accessRefusal(request, canonicalPath, config);
+    if (refusal) return authResponse(refusal);
+  }
   if (pathname === faviconPath) {
     if (request.method === "GET") return new NextResponse(null, { status: 204, headers: legacySiteHeaders });
     return new NextResponse(null, {
@@ -69,7 +95,7 @@ export function proxy(request: NextRequest) {
       headers: { ...legacySiteHeaders, Allow: "GET" },
     });
   }
-  if (decoded === "/500" || decoded.toLowerCase() === "/_global-error") {
+  if (decoded === "/500" || decoded?.toLowerCase() === "/_global-error") {
     headers.set("Content-Type", "text/html; charset=utf-8");
     return new NextResponse(errorDocument, { status: 500, headers });
   }
