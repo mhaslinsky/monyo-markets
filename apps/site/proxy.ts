@@ -83,11 +83,11 @@ export function proxy(request: NextRequest) {
   if ((marketRequest || pathname !== "/healthz") && incoming.get("host")?.toLowerCase() !== config.host.toLowerCase()) return reject(400);
   if (incoming.has("expect")) return reject(417, { Connection: "close" });
 
-  if (profilePath && siteRequest) {
+  if (profilePath && siteRequest && legacyPath !== undefined) {
     const access = protectedSession(incoming, config);
     if (access.refusal) return authResponse(navigationRefusal(request, access.refusal));
-    const player = /^\/players\/([^/]+)$/.exec(profilePath);
-    if (profilePath !== "/me" && !player) return reject(404);
+    const player = /^\/players\/([^/]+)$/.exec(legacyPath);
+    if (legacyPath !== "/me" && !player) return reject(404);
     if (siteRequest.method !== "GET") return reject(405, { Allow: "GET" });
     if (siteRequest.closed) return reject(204);
     const subject = player ? decodeURIComponent(player[1]) : access.userId;

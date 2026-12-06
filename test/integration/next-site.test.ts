@@ -675,7 +675,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       const next = await requestRaw(url, headers, method);
       assert.deepEqual([old.status, next.status, next.headers.get("allow"), next.headers.get("location")],
         [status, status, old.headers.Allow ?? null, null], `${method} ${url}`);
-      assert.equal(next.headers.get("cache-control"), "private, no-store");
+      assert.equal(next.headers.get("cache-control"), old.headers["Cache-Control"]);
       if (status !== 200 || !cookie) assert.equal(await next.text(), old.body);
       test.diagnostic(`${method} ${url} ${cookie === "" ? "signed-out" : cookie === nonmemberCookie ? "non-member" : "member"}: ${status}`);
     }
@@ -686,6 +686,9 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       ["/players/%FF", 400], ["/players/%ZZ", 400], ["/me?query=%FF", 400], ["/players", 404], ["/me/", 404],
       ["/players/U123/", 404], ["/players//U123", 404], ["//players/U123", 400], ["http://fixture.example/me", 400],
     ] as const) await parity("GET", path, otherCookie, status);
+    for (const path of ["/%6de", "/m%65", "/%70layers/U123", "/%70layers/U999", "/%6de/", "/%70layers/U123/"])
+      await parity("GET", path, memberCookie, 404);
+    for (const path of ["/%6de", "/pla%79ers/U123"]) await parity("POST", path, memberCookie, 404);
     for (const path of ["/markets/../me", "/markets/../players/U123", "/markets/%2e%2e/players/%55123"]) {
       await parity("GET", path, memberCookie, 404);
       await parity("POST", path, memberCookie, 405);

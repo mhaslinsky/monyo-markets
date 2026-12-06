@@ -54,6 +54,14 @@ function profileTargetPath(target: string, rawPath: string) {
     const collapsed = rawPath.replace(/^[\\/]+/, "/");
     if (isProfile(collapsed)) return collapsed;
   }
+  if (!path) return;
+
+  try {
+    // Use a stable dispatch path so Next cannot redirect or render a decoded alias.
+    if (isProfile(decodeURIComponent(path))) return "/players";
+  } catch {
+    return;
+  }
 }
 
 function requestPath(target: string | undefined) {
