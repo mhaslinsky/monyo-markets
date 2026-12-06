@@ -8,6 +8,7 @@ import { protectedSession } from "../auth.ts";
 import { readSiteConfig } from "../config.ts";
 import { readState } from "../snapshots.ts";
 import { avatar, Coin, featuredMarket, Icon, marketCard } from "./lobby-cards.tsx";
+import { MarketFilters, OddsTicker } from "./lobby-controls.tsx";
 import styles from "./market-shell.module.css";
 
 export const metadata = { title: "Markets · Monyo Markets" };
@@ -43,8 +44,8 @@ async function Balance() {
     <span className="wallet-u">credits</span>{avatar(access.userId, access.directory.profiles, true)}</a>;
 }
 
-function LobbyContent({ announcement, featured, summary, children }: {
-  announcement?: ReactNode; featured?: ReactNode; summary?: ReactNode; children: ReactNode;
+function LobbyContent({ announcement, featured, summary, filters, children }: {
+  announcement?: ReactNode; featured?: ReactNode; summary?: ReactNode; filters?: ReactNode; children: ReactNode;
 }) {
   return <>
     {announcement}
@@ -63,7 +64,7 @@ function LobbyContent({ announcement, featured, summary, children }: {
       </div>
     </section>
     <section className="lobby" aria-labelledby="lobby-heading">
-      <div className="sec-head"><div><h1 className="h1" id="lobby-heading">Markets</h1>{summary}</div></div>
+      <div className="sec-head"><div><h1 className="h1" id="lobby-heading">Markets</h1>{summary}</div>{filters}</div>
       <div className="board">
         <div className="board-head" aria-hidden="true"><span>Status</span><span>Market</span><span>Odds</span><span>Action</span></div>
         {children}
@@ -83,7 +84,7 @@ async function MarketList() {
     id: access.userId, profiles: access.directory.profiles, workspaceUrl: config.slackWorkspaceUrl, now,
     holdings: new Map(positions(state, access.userId, now).map(holding => [holding.marketId, holding])),
   };
-  const { candidates, cards, featured, notice } = renderLobbyMarkets(state, now,
+  const { candidates, cards, entries, featured, notice } = renderLobbyMarkets(state, now,
     (id, error) => console.error("Lobby market render failed", id, error),
     (entry, mostActive) => marketCard(entry, viewer, mostActive), entry => featuredMarket(entry, viewer));
   const { announcement } = state;
@@ -95,19 +96,24 @@ async function MarketList() {
       <button type="submit">Dismiss</button>
     </form>;
   const openCount = candidates.filter(({ status }) => status !== "locked").length;
+  const lockedCount = candidates.length - openCount;
   return <LobbyShell theme={activeTheme(now, state.themeOverride)} openCount={openCount}
-    balance={<Suspense fallback={loadingBalance}><Balance /></Suspense>}>
-    <LobbyContent announcement={banner} featured={featured} summary={<>
-      <p className="sub"><span className="live-dot" />{`${openCount} live · ${candidates.length - openCount} awaiting result`}</p>
+    balance={<Suspense fallback={loadingBalance}><Balance /></Suspense>} ticker={<OddsTicker entries={entries} />}>
+    <LobbyContent announcement={banner} featured={featured} filters={<MarketFilters counts={{
+      all: candidates.length, live: openCount, soon: candidates.filter(({ status }) => status === "soon").length,
+      locked: lockedCount,
+    }} />} summary={<>
+      <p className="sub"><span className="live-dot" />{`${openCount} live · ${lockedCount} awaiting result`}</p>
       {notice && <p className="sub">{notice}</p>}
     </>}>
-      {cards.length ? cards.map(({ markup }) => markup) : <p className="board-empty">No markets</p>}
+      {cards.map(({ markup }) => markup)}
+      <p className="board-empty">No markets</p>
     </LobbyContent>
   </LobbyShell>;
 }
 
-function LobbyShell({ theme, openCount = 0, balance = loadingBalance, children }: {
-  theme?: SiteTheme; openCount?: number; balance?: ReactNode; children: ReactNode;
+function LobbyShell({ theme, openCount = 0, balance = loadingBalance, ticker = <OddsTicker />, children }: {
+  theme?: SiteTheme; openCount?: number; balance?: ReactNode; ticker?: ReactNode; children: ReactNode;
 }) {
   const snow = theme?.decoration === "snow" || theme?.decoration === "light-snow";
   return <div className={`p-markets ${styles.shell}`} id="lobby-shell" data-theme={theme?.name}>
@@ -121,10 +127,7 @@ function LobbyShell({ theme, openCount = 0, balance = loadingBalance, children }
         <Navigation openCount={openCount} />
         {balance}
       </div>
-      <div className="ticker" aria-label="Current odds">
-        <span className="ticker-label"><span className="dot" />Odds</span>
-        <div className="ticker-viewport" />
-      </div>
+      {ticker}
     </header>
     <main className="wrap main">{children}</main>
     <Navigation mobile openCount={openCount} />

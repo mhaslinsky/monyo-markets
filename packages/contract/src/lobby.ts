@@ -1,9 +1,10 @@
 import { getEntry } from "./state.ts";
 import type { MarketView, State, TradeRecord } from "./state.ts";
 import type { SiteProfile } from "./profiles.ts";
+import { HOUR, remainingParts } from "./site-countdown.ts";
 import { markets, positions } from "./views.ts";
 
-export const HOUR = 3_600_000;
+export { HOUR, remainingParts } from "./site-countdown.ts";
 export const number = new Intl.NumberFormat("en-US");
 export const eastern = new Intl.DateTimeFormat("en-US", {
   timeZone: "America/New_York", weekday: "short", month: "short", day: "numeric",
@@ -99,16 +100,6 @@ export function leadingOutcomes(market: MarketView) {
   const labels = market.choices ?? ["YES", "NO"];
   const highestShares = Math.max(...labels.map((label) => market.outstanding[label]));
   return labels.filter((label) => market.outstanding[label] === highestShares);
-}
-
-export function remainingParts(duration: number) {
-  const seconds = Math.floor(Math.max(0, duration) / 1000);
-  return {
-    days: Math.floor(seconds / 86_400),
-    hours: Math.floor(seconds / 3600) % 24,
-    minutes: Math.floor(seconds / 60) % 60,
-    seconds: seconds % 60,
-  };
 }
 
 export function relativeTime(entry: LobbyMarket) {
