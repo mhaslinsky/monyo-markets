@@ -1,14 +1,16 @@
 import type { SiteTheme } from "@monyo-markets/contract";
+import { renderLobbyMarkets, renderMarket } from "@monyo-markets/site-server";
 import { renderCardArt } from "./site-card-art-render.ts";
 import { document, html } from "./site-html.ts";
 import { coin, flame, icon } from "./site-lobby-icons.ts";
 import type { SiteProfile } from "@monyo-markets/contract";
 import {
-  eastern, getEntry, HOUR, isMarketId, lobbyMarkets, leadingOutcomes, mostActiveMarket, number, oddsPercent, outcomes,
-  payout, positions, ranked, relativeTime, remainingParts,
+  avatarDetails, eastern, getEntry, holdingLabel, HOUR, isMarketId, leadingOutcomes, lobbyMarkets, marketSlackLink,
+  marketVolume, number, oddsPercent, outcomes, payout, positions, ranked, relativeTime, remainingParts,
 } from "@monyo-markets/contract";
 import type { LobbyMarket, MarketView, Outcome, State } from "@monyo-markets/contract";
 
+export { renderMarket };
 export { eastern, HOUR, isMarketId, lobbyMarkets, leadingOutcomes, number, oddsPercent, outcomes, relativeTime, remainingParts };
 export type { LobbyMarket };
 
@@ -32,14 +34,6 @@ export function marketTitle({ id, question }: MarketView) {
   return isMarketId(id) ? html`<a href="/markets/${id}">${question}</a>` : html`${question}`;
 }
 
-export function renderMarket(id: string, logError: MarketErrorLogger, render: () => Markup): Markup | undefined {
-  try {
-    return render();
-  } catch (error) {
-    logError(id, error);
-  }
-}
-
 export function statusPill(status: LobbyMarket["status"]) {
   if (status === "locked") return html`<span class="pill pill-locked">${icon("lock")}Awaiting result</span>`;
   if (status === "soon") return html`<span class="pill pill-soon">${flame}Closing soon</span>`;
@@ -47,22 +41,15 @@ export function statusPill(status: LobbyMarket["status"]) {
 }
 
 export function avatar(id: string, profiles: Profiles, ring = false) {
-  const profile = profiles.get(id);
-  const name = profile?.name ?? id;
-  const words = name.trim().split(/\s+/);
-  const initials = (words.length > 1 ? words.slice(0, 2).map((word) => Array.from(word)[0]).join("")
-    : Array.from(words[0]).slice(0, 2).join("")).toUpperCase();
-  const color = Array.from(id).reduce((sum, letter) => (sum * 31 + letter.codePointAt(0)!) % 10, 0);
-  const classes = `av choice-${color + 1}${ring ? " av-ring" : ""}`;
-  return profile?.image
-    ? html`<img class="${classes}" src="${profile.image}" alt="" referrerpolicy="no-referrer">`
+  const { image, initials, classes } = avatarDetails(id, profiles, ring);
+  return image
+    ? html`<img class="${classes}" src="${image}" alt="" referrerpolicy="no-referrer">`
     : html`<span class="${classes}" aria-hidden="true">${initials}</span>`;
 }
 
 function creator(market: MarketView, viewer: string, profiles: Profiles, holding: Holding | undefined) {
   const name = profiles.get(market.creatorId)?.name ?? market.creatorId;
-  const shares = Object.entries(holding?.shares ?? {}).filter(([, count]) => count > 0)
-    .map(([label, count]) => `${number.format(count)} ${label}`).join(", ");
+  const shares = holdingLabel(holding);
   return html`${avatar(market.creatorId, profiles)}<span>by ${name}</span>
     ${market.choices ? html`<span class="chip-kind">Multiple choice</span>` : empty}
     ${market.creatorId === viewer ? html`<span class="chip-mine">Your market</span>` : empty}
@@ -70,14 +57,11 @@ function creator(market: MarketView, viewer: string, profiles: Profiles, holding
 }
 
 export function slackLink(entry: LobbyMarket, viewer: string, workspaceUrl: string, large = false) {
-  const { market, status } = entry;
-  if (!market.post) return undefined;
-  const { channel, ts } = market.post;
-  if (!/^[CGD][A-Z0-9]{2,}$/.test(channel) || !/^\d+\.\d+$/.test(ts)) return undefined;
-  const timestamp = ts.replace(".", "");
-  const canBet = market.status === "open" && status !== "locked" && !market.excludedIds.includes(viewer);
+  const link = marketSlackLink(entry, viewer, workspaceUrl);
+  if (!link) return undefined;
+  const { canBet, href } = link;
   return html`<a class="btn ${canBet ? "btn-slack" : "btn-ghost"} ${large ? "btn-xl" : ""}"
-    href="${workspaceUrl}archives/${channel}/p${timestamp}">${icon("slack")}${canBet ? "Bet in Slack" : "Open in Slack"}</a>`;
+    href="${href}">${icon("slack")}${canBet ? "Bet in Slack" : "Open in Slack"}</a>`;
 }
 
 function oddsBar(odds: Outcome[]) {
@@ -129,9 +113,7 @@ function card(
     isMostActive ? html`<span class="pill tag-most-action">Most action</span>` : empty,
     isLongshot ? html`<span class="pill tag-longshot">Longshot</span>` : empty,
   ];
-  const shares = (market.choices ?? ["YES", "NO"]).reduce((total, label) => total + market.outstanding[label], 0);
-  const split = market.choices ? `${market.choices.length} choices`
-    : shares > 0 ? `${Math.round(100 * market.outstanding.YES / shares)}% on YES` : "";
+  const { shares, split } = marketVolume(market);
   const excluded = market.excludedIds.map((id) => profiles.get(id)?.name ?? id);
   return html`<article class="mkt is-${status}">
     <div class="mkt-status">${statusPill(status)}
@@ -278,26 +260,9 @@ export function renderLobby(
   announcementForm?: { csrf: string; dismissedId?: string },
 ): string {
   const holdings = new Map(positions(state, viewer, now).map((holding) => [holding.marketId, holding]));
-  const candidates = lobbyMarkets(state, now);
-  const mostActive = mostActiveMarket(candidates, state.trades, now);
-  const cards = candidates.flatMap((entry) => {
-    const id = entry.market.id;
-    const markup = renderMarket(id, logError,
-      () => card(entry, viewer, profiles, holdings.get(id), now, workspaceUrl, id === mostActive));
-    return markup ? [{ entry, markup }] : [];
-  });
-  const entries = cards.map(({ entry }) => entry);
-  const open = entries.filter((entry) => entry.status !== "locked");
-  const next = open.reduce<LobbyMarket | undefined>((earliest, entry) =>
-    !earliest || entry.remaining < earliest.remaining ? entry : earliest, undefined);
-  const featured = next && renderMarket(next.market.id, logError,
-    () => feature(next, viewer, profiles, holdings.get(next.market.id), workspaceUrl));
-  const dropped = candidates.length - cards.length;
-  const heroFailed = next && !featured;
-  const notice = dropped
-    ? heroFailed ? "Some market content couldn't be shown."
-      : `${dropped} ${dropped === 1 ? "market" : "markets"} couldn't be shown.`
-    : heroFailed ? "Featured market couldn't be shown." : "";
+  const { cards, entries, open, featured, notice } = renderLobbyMarkets(state, now, logError,
+    (entry, isMostActive) => card(entry, viewer, profiles, holdings.get(entry.market.id), now, workspaceUrl, isMostActive),
+    (entry) => feature(entry, viewer, profiles, holdings.get(entry.market.id), workspaceUrl));
   const locked = entries.length - open.length;
   const counts = { all: entries.length, live: open.length, soon: open.filter((entry) => entry.status === "soon").length, locked };
   const { announcement } = state;

@@ -23,8 +23,9 @@ export function protectedSession(headers: Pick<Headers, "get">, config = readSit
   const session = cookies.get(SESSION_COOKIE);
   const userId = getSession(cookies, config.secret);
   if (!session || !userId) return { refusal: { status: 401, headers: {}, body: "" } };
-  const { status } = directoryMembership(config)(userId);
-  return status === 200 ? { cookies, session, userId } : { refusal: membershipRefusal(status, true) };
+  const access = directoryMembership(config)(userId);
+  return access.status === 200 ? { cookies, session, userId, directory: access.directory }
+    : { refusal: membershipRefusal(access.status, true) };
 }
 
 export function protectedRefusal(headers: Pick<Headers, "get">, config = readSiteConfig()) {
