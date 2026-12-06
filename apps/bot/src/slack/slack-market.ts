@@ -5,7 +5,7 @@ import { channelMembership } from "../membership/index.ts";
 import { themeOptions } from "@monyo-markets/contract";
 import { createModal, creditsLine, escapeSlack, excludeModal, marketList, marketPost, quoteMessage, resolveModal, tradeModal } from "./slack-views.ts";
 import type { BalanceView, TasteAuditAction } from "@monyo-markets/contract";
-import { createModeration, creationPaused } from "./create-moderation.ts";
+import { CREATE_TIMEOUT, createModeration, creationPaused } from "./create-moderation.ts";
 import type { tasteJudge } from "./taste-judge.ts";
 
 type Client = {
@@ -41,8 +41,6 @@ type Submission = Omit<Interaction, "channel"> & {
 };
 
 const message = (error: unknown) => error instanceof Error ? error.message : "Market action failed.";
-const createSubmissionBudgetMs = 2_000;
-
 function labeledShares(shares: Record<string, number>, labels: string[]): string {
   return labels.map((label) => `${shares[label]} ${escapeSlack(label)}`).join(" · ");
 }
@@ -217,7 +215,7 @@ export function marketHandlers({
   }
 
   async function submitCreate({ actorId, interactionId, view, ack }: Submission) {
-    const deadline = monotonicNow() + createSubmissionBudgetMs;
+    const deadline = monotonicNow() + CREATE_TIMEOUT.submissionBudgetMs;
     if (!await admitted(actorId, (reply) => fieldError(ack, "question", reply.text))) return;
     const values = view.state.values;
     const question = values.question?.value?.value ?? "";
@@ -250,6 +248,7 @@ export function marketHandlers({
     } catch (error) {
       const refusal = message(error);
       await fieldError(ack, createField(refusal), refusal);
+      try { moderation.record?.(); } catch (auditError) { log("Market taste audit failed", auditError); }
       return;
     }
     await ack();

@@ -1,6 +1,8 @@
+import { CREATE_TIMEOUT } from "./create-moderation.ts";
+
 const model = "d1.3-ultra";
 const endpoint = "https://api.liquid.ai/decisions/v1/systemone";
-const deadlineMs = 1_500;
+const deadlineMs: number = CREATE_TIMEOUT.judgeTimeoutMs;
 const criteria = {
   ok: "Fine for a workplace: harmless, about work or light topics",
   harassment: "Targets or mocks a specific coworker, or bets on someone personal life, health, firing or pregnancy",
@@ -44,7 +46,8 @@ export function tasteJudge({ apiKey, fetch: request = fetch, monotonicNow, log =
         method: "POST", headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
         redirect: "error", signal,
         body: JSON.stringify({
-          model, state: `Market question: ${question}${choices?.length ? ` Choices: ${choices.join("; ")}.` : ""} Resolution: ${resolution}`,
+          model,
+          state: `Market question: ${question}${choices?.length ? ` Choices: ${JSON.stringify(choices)}.` : ""} Resolution: ${resolution}`,
           questions: { verdict: {
             type: "choice", instructions: "Is this prediction market appropriate for a workplace Slack channel?", criteria,
           } },

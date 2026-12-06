@@ -2,7 +2,13 @@ import type { TasteAuditAction } from "@monyo-markets/contract";
 import type { tasteJudge } from "./taste-judge.ts";
 
 const minuteMs = 60_000;
-export const CREATE_TIMEOUT = { refusals: 3, windowMinutes: 15, timeoutMinutes: 15 } as const;
+export const CREATE_TIMEOUT = {
+  refusals: 3,
+  windowMinutes: 15,
+  timeoutMinutes: 15,
+  submissionBudgetMs: 1_500,
+  judgeTimeoutMs: 1_000,
+} as const;
 export const creationPaused = "Market creation is paused for a moment. Try again shortly.";
 const reasons = {
   harassment: "This targets a coworker. Try rewording it.",
