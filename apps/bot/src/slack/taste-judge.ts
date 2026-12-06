@@ -1,12 +1,13 @@
 const model = "d1.3-ultra";
 const endpoint = "https://api.liquid.ai/decisions/v1/systemone";
-const deadlineMs = 2_000;
+const deadlineMs = 1_500;
 const criteria = {
   ok: "Fine for a workplace: harmless, about work or light topics",
   harassment: "Targets or mocks a specific coworker, or bets on someone personal life, health, firing or pregnancy",
   offensive: "Sexual, discriminatory, hateful or graphic content",
   confidential: "Bets on confidential company matters such as layoffs, salaries or legal cases",
 };
+const knownChoices = new Set(Object.keys(criteria));
 
 type Choice = keyof typeof criteria;
 type ErrorKind = "missingKey" | "timeout" | "network" | `http${number}` | "malformed";
@@ -17,23 +18,12 @@ function record(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function probability(value: unknown): boolean {
-  return typeof value === "number" && value >= 0 && value <= 1;
-}
-
-function tokens(value: unknown): boolean {
-  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
-}
-
 function readChoice(body: unknown): Choice | undefined {
-  if (!record(body) || body.model !== model || !record(body.answers) || !record(body.usage)) return;
-  const { input_tokens: input, output_tokens: output, cost } = body.usage;
-  if (!tokens(input) || !tokens(output) || typeof cost !== "number" || !Number.isFinite(cost) || cost < 0) return;
+  if (!record(body) || !record(body.answers)) return;
   const verdict = body.answers.verdict;
-  if (!record(verdict) || verdict.type !== "choice" || !probability(verdict.confidence)) return;
-  const { choice, probabilities } = verdict;
-  if (typeof choice !== "string" || !Object.hasOwn(criteria, choice) || !record(probabilities)) return;
-  if (!Object.keys(criteria).every((category) => probability(probabilities[category]))) return;
+  if (!record(verdict) || verdict.type !== "choice") return;
+  const { choice } = verdict;
+  if (typeof choice !== "string" || !knownChoices.has(choice)) return;
   return choice as Choice;
 }
 
@@ -47,14 +37,14 @@ type Options = {
 export function tasteJudge({ apiKey, fetch: request = fetch, monotonicNow, log = console.warn }: Options) {
   if (!apiKey) log("LIQUID_API_KEY is missing. Market creation is paused.");
 
-  async function decide(question: string, resolution: string, signal: AbortSignal): Promise<Verdict> {
+  async function decide(question: string, resolution: string, signal: AbortSignal, choices?: string[]): Promise<Verdict> {
     let response: Response;
     try {
       response = await request(endpoint, {
         method: "POST", headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
         redirect: "error", signal,
         body: JSON.stringify({
-          model, state: `Market question: ${question} Resolution: ${resolution}`,
+          model, state: `Market question: ${question}${choices?.length ? ` Choices: ${choices.join("; ")}.` : ""} Resolution: ${resolution}`,
           questions: { verdict: {
             type: "choice", instructions: "Is this prediction market appropriate for a workplace Slack channel?", criteria,
           } },
@@ -74,7 +64,7 @@ export function tasteJudge({ apiKey, fetch: request = fetch, monotonicNow, log =
     return { kind: "unreachable", error: "malformed" };
   }
 
-  return async (question: string, resolution: string, remainingMs = deadlineMs): Promise<Verdict> => {
+  return async (question: string, resolution: string, remainingMs = deadlineMs, choices?: string[]): Promise<Verdict> => {
     if (!apiKey) return { kind: "unreachable", error: "missingKey" };
     const budget = Math.min(deadlineMs, remainingMs);
     const timeout = { kind: "unreachable", error: "timeout" } as const;
@@ -87,7 +77,7 @@ export function tasteJudge({ apiKey, fetch: request = fetch, monotonicNow, log =
       controller.abort();
     }, budget);
     try {
-      const verdict = await Promise.race([decide(question, resolution, controller.signal), promise]);
+      const verdict = await Promise.race([decide(question, resolution, controller.signal, choices), promise]);
       return monotonicNow() >= expiresAt ? timeout : verdict;
     } finally {
       clearTimeout(timer);

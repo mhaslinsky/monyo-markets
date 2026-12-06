@@ -15,6 +15,8 @@ function retryIn(remainingMs: number): string {
   return `Try again in ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`;
 }
 
+type Moderation = { refusal?: string; record?: () => void };
+
 export function createModeration(
   judge: ReturnType<typeof tasteJudge>, now: () => number,
   audit: (action: TasteAuditAction, question: string, reason: string) => void,
@@ -22,29 +24,37 @@ export function createModeration(
   const attempts = new Map<string, { refusals: number[]; expiresAt: number; blocked: boolean }>();
   let outage: string | undefined;
 
-  return async (actorId: string, question: string, criteria: string, remainingMs: number): Promise<string | undefined> => {
+  return async (actorId: string, question: string, criteria: string, remainingMs: number, choices?: string[]): Promise<Moderation> => {
     const prior = attempts.get(actorId);
     const startedAt = now();
-    if (prior?.blocked && prior.expiresAt > startedAt) return retryIn(prior.expiresAt - startedAt);
+    if (prior?.blocked && prior.expiresAt > startedAt) return { refusal: retryIn(prior.expiresAt - startedAt) };
 
-    const verdict = await judge(question, criteria, remainingMs);
+    const verdict = await judge(question, criteria, remainingMs, choices);
     if (verdict.kind === "unreachable") {
       if (!outage) {
-        audit("tasteJudgeDown", question, verdict.error);
         outage = verdict.error;
+        return { refusal: creationPaused, record: () => audit("tasteJudgeDown", question, verdict.error) };
       }
-      return creationPaused;
+      return { refusal: creationPaused };
     }
+    let record: (() => void) | undefined;
     if (outage) {
-      audit("tasteJudgeRecovered", question, outage);
+      const previousError = outage;
+      record = () => audit("tasteJudgeRecovered", question, previousError);
       outage = undefined;
     }
 
     const finishedAt = now();
     const active = attempts.get(actorId);
-    if (verdict.kind === "refused") audit("tasteRefusal", question, verdict.category);
-    if (active?.blocked && active.expiresAt > finishedAt) return retryIn(active.expiresAt - finishedAt);
-    if (verdict.kind === "ok") return;
+    if (verdict.kind === "refused") {
+      const previousRecord = record;
+      record = () => {
+        previousRecord?.();
+        audit("tasteRefusal", question, verdict.category);
+      };
+    }
+    if (active?.blocked && active.expiresAt > finishedAt) return { refusal: retryIn(active.expiresAt - finishedAt), record };
+    if (verdict.kind === "ok") return { record };
 
     for (const [id, attempt] of attempts) {
       if (attempt.expiresAt <= finishedAt) attempts.delete(id);
@@ -57,6 +67,6 @@ export function createModeration(
     attempts.set(actorId, {
       refusals: blocked ? [] : refusals, blocked, expiresAt: finishedAt + (blocked ? timeoutMs : windowMs),
     });
-    return blocked ? retryIn(timeoutMs) : reasons[verdict.category];
+    return { refusal: blocked ? retryIn(timeoutMs) : reasons[verdict.category], record };
   };
 }

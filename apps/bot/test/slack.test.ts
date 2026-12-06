@@ -15,6 +15,7 @@ import { marketList, marketPost } from "../src/slack/index.ts";
 import { openSlackMarket, slackConfig, startSlack } from "../src/slack/index.ts";
 import { emptyState, isKnownAuditEntry, parseState } from "@monyo-markets/contract";
 import { tasteJudge } from "../src/slack/taste-judge.ts";
+import { appendAudit } from "../src/admin/index.ts";
 
 const now = Date.parse("2026-12-03T15:00:00Z");
 const location = { channel: "CMARKETS", ts: "1234.5678" };
@@ -531,4 +532,28 @@ test("missing Liquid key warns once and refuses every create without fetching", 
   assert.deepEqual(errors, [questionError(paused), questionError(paused)]);
   assert.deepEqual(logs, ["LIQUID_API_KEY is missing. Market creation is paused."]);
   assert.equal(request.mock.callCount(), 0);
+});
+test("choice labels are included in the state sent to the judge", async (context) => {
+  const request = context.mock.fn<typeof fetch>(async () => decision("offensive")); const { handlers, submission, errors, posts } = fixture(context, undefined, undefined, { apiKey: tasteKey, fetch: request });
+  await handlers.submitCreate(submission("UCREATOR", location.channel, { ...creationFields("A harmless question?"), marketKind: selection("choice"), choices: field({ value: " Fine \n Explicit betting \n Another " }) }));
+  const payload = JSON.parse(String(request.mock.calls[0].arguments[1]?.body)); assert.equal(payload.state, "Market question: A harmless question? Choices: Fine; Explicit betting; Another. Resolution: Release published"); assert.deepEqual(errors, [questionError("This contains offensive content. Try rewording it.")]); assert.equal(posts.length, 0);
+});
+test("minimal choice verdicts allow creation without model, usage or numeric probabilities", async (context) => {
+  const request = context.mock.fn<typeof fetch>(async () => Response.json({ answers: { verdict: { type: "choice", choice: "ok", probabilities: { ok: "unused" } } } })); const { create, posts } = fixture(context, undefined, undefined, { apiKey: tasteKey, fetch: request }); await create(); assert.equal(posts.length, 1);
+});
+test("combined membership and judge budget leaves the second read within two seconds and acknowledges before audit", { timeout: 10_000 }, async (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout"] }); let advanceClock = () => {}; let ackAt: number | undefined; let auditAt: number | undefined; let ackSawAudit = false; const started = Promise.withResolvers<AbortSignal>();
+  const request = context.mock.fn<typeof fetch>(async (_url, options) => { started.resolve(options?.signal as AbortSignal); return new Promise(() => {}); }); const memberLookup = async () => { advanceClock(); return { ok: true, members: channelMembers }; };
+  const { handlers, submission, engine, options, advance } = fixture(context, memberLookup, undefined, { apiKey: tasteKey, fetch: request }); advanceClock = () => advance(600); const originalAudit = engine.auditTaste;
+  context.mock.method(engine, "auditTaste", function (action: Parameters<typeof originalAudit>[0], question: string, reason: string) { auditAt = 2_000; advance(1_000); originalAudit(action, question, reason); }); const input = submission("UCREATOR", location.channel, creationFields("Deadline?")); const originalAck = input.ack;
+  input.ack = async (response) => { ackAt = 2_000; ackSawAudit = parseState(readFileSync(join(options.dataDir, "state.json"))).auditLog?.some((entry) => entry.action === "tasteJudgeDown") ?? false; await originalAck(response); }; const pending = handlers.submitCreate(input); const signal = await started.promise;
+  context.mock.timers.tick(1_399); assert.equal(signal.aborted, false); advance(1_399); context.mock.timers.tick(1); advance(1); assert.equal(signal.aborted, true); await pending;
+  assert.equal(ackAt, 2_000); assert.equal(auditAt, 2_000); assert.equal(ackSawAudit, false); assert.ok(ackAt < 3_000);
+});
+test("admin audit entries survive when taste events exceed the log limit", () => {
+  const state = emptyState(); for (let entryIndex = 0; entryIndex < 998; entryIndex++) appendAudit(state, { adminId: "UADMIN", action: "adjustBalance", subject: `player-${entryIndex}`, reason: "Correction", source: "site", at: new Date(0).toISOString() }, { balance: 1 }, { balance: 2 });
+  const auditTaste = (question: string) => appendAudit(state, { adminId: "UTASTEJUDGE", action: "tasteRefusal", subject: "tasteJudge", reason: "offensive", source: "slack", at: new Date(0).toISOString() }, { question: null }, { question }); auditTaste("oldest taste event"); auditTaste("newest taste event");
+  for (const subject of ["new-admin-1", "new-admin-2"]) appendAudit(state, { adminId: "UADMIN", action: "adjustBalance", subject, reason: "Correction", source: "site", at: new Date(0).toISOString() }, { balance: 1 }, { balance: 2 });
+  assert.equal(state.auditLog?.length, 1_000); assert.equal(state.auditLog?.filter(({ adminId }) => adminId === "UTASTEJUDGE").length, 0);
+  assert.equal(state.auditLog?.filter(({ adminId }) => adminId === "UADMIN").length, 1_000);
 });

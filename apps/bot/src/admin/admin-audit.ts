@@ -52,5 +52,9 @@ export function appendAudit(
   if (!changes.length) return;
   const log = state.auditLog ??= [];
   log.unshift({ ...entry, changes });
-  if (log.length > AUDIT_LOG_LIMIT) log.length = AUDIT_LOG_LIMIT;
+  while (log.length > AUDIT_LOG_LIMIT) {
+    const oldestTasteEntry = log.findLastIndex((item) => item.adminId === "UTASTEJUDGE");
+    if (oldestTasteEntry === -1) log.length = AUDIT_LOG_LIMIT;
+    else log.splice(oldestTasteEntry, 1);
+  }
 }

@@ -4,7 +4,7 @@ import { assertCanEditExclusions } from "../engine/index.ts";
 import { channelMembership } from "../membership/index.ts";
 import { themeOptions } from "@monyo-markets/contract";
 import { createModal, creditsLine, escapeSlack, excludeModal, marketList, marketPost, quoteMessage, resolveModal, tradeModal } from "./slack-views.ts";
-import type { BalanceView } from "@monyo-markets/contract";
+import type { BalanceView, TasteAuditAction } from "@monyo-markets/contract";
 import { createModeration, creationPaused } from "./create-moderation.ts";
 import type { tasteJudge } from "./taste-judge.ts";
 
@@ -41,7 +41,7 @@ type Submission = Omit<Interaction, "channel"> & {
 };
 
 const message = (error: unknown) => error instanceof Error ? error.message : "Market action failed.";
-const createSubmissionBudgetMs = 2_500;
+const createSubmissionBudgetMs = 2_000;
 
 function labeledShares(shares: Record<string, number>, labels: string[]): string {
   return labels.map((label) => `${shares[label]} ${escapeSlack(label)}`).join(" · ");
@@ -68,7 +68,8 @@ export function marketHandlers({
   const membership = channelMembership({
     conversations: membershipClient, websiteConversations: websiteMembershipClient, marketChannel, isAdmin, monotonicNow, schedule, log,
   });
-  const moderateCreate = createModeration(judge, monotonicNow, engine.auditTaste);
+  const moderateCreate = createModeration(judge, monotonicNow, (action: TasteAuditAction, question: string, reason: string) =>
+    engine.auditTaste(action, question, reason));
   const postUpdates = new Map<string, Promise<void>>();
 
   async function syncPost(actorId: string, marketId: string, channel?: string): Promise<void> {
@@ -221,23 +222,26 @@ export function marketHandlers({
     const values = view.state.values;
     const question = values.question?.value?.value ?? "";
     const criteria = values.criteria?.value?.value ?? "";
-    let tasteRefusal: string | undefined;
+    const marketKind = values.marketKind?.value?.selected_option?.value as MarketView["kind"];
+    const choices = values.choices?.value?.value?.trim().split(/\r?\n/).map((choice) => choice.trim());
+    let moderation: Awaited<ReturnType<typeof moderateCreate>>;
     try {
-      tasteRefusal = await moderateCreate(actorId, question, criteria, deadline - monotonicNow());
+      moderation = await moderateCreate(actorId, question, criteria, deadline - monotonicNow(), marketKind === "choice" ? choices : undefined);
     } catch (error) {
       log("Market taste audit failed", error);
-      tasteRefusal = creationPaused;
+      moderation = { refusal: creationPaused };
     }
-    if (tasteRefusal) {
-      await fieldError(ack, "question", tasteRefusal);
+    if (moderation.refusal) {
+      await fieldError(ack, "question", moderation.refusal);
+      try { moderation.record?.(); } catch (error) { log("Market taste audit failed", error); }
       return;
     }
     let market: MarketView;
     try {
       market = engine.act(actorId, {
         kind: "create",
-        marketKind: values.marketKind?.value?.selected_option?.value as MarketView["kind"],
-        choices: values.choices?.value?.value?.trim().split(/\r?\n/),
+        marketKind,
+        choices,
         question,
         criteria,
         closeAt: (values.close?.value?.selected_date_time ?? NaN) * 1000,
@@ -249,6 +253,7 @@ export function marketHandlers({
       return;
     }
     await ack();
+    try { moderation.record?.(); } catch (error) { log("Market taste audit failed", error); }
     await syncPost(actorId, market.id, view.private_metadata);
   }
 
