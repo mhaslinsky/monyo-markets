@@ -363,12 +363,15 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
         assert.deepEqual(cards.map(card => /class="res-q">([^<]+)/.exec(card)?.[1]), titles);
         assert.deepEqual(cards.map(card => /class="pill pill-(upset|fav)"/.exec(card)?.[1]),
           [undefined, "upset", "fav", undefined, undefined, undefined, undefined, "upset", undefined, undefined]);
+        assert.match(cards[1], /class="res-tile res-win res-yes"[\s\S]*class="res-side">YES<\/span><span class="res-px">41<small>%/);
         assert.match(cards[1], /Paid out <b>42<\/b> credits to YES holders/);
         assert.match(cards[1], index === 0 ? /You won<\/span><b>\+83,761/ : /You lost<\/span><b>91,624/);
         assert.match(cards[0], /class="void-stamp">VOID<\/span>[\s\S]*All trades reversed/);
         if (index === 0) assert.match(cards[0], /Your trades were reversed/);
         assert.match(live, /Some results couldn&#x27;t be shown/);
-        assert.match(live, /id="result-all"[^>]*checked=""[^>]*>All <b>10<\/b>/);
+        assert.match(live, /id="result-all"[^>]*checked=""/);
+        assert.deepEqual([...live.matchAll(/id="result-(\w+)"[^>]*>[^<]+ <b>(\d+)<\/b>/g)].map(([, kind, count]) => [kind, count]),
+          [["all", "10"], ["bin", "4"], ["choice", "3"], ["void", "3"]]);
       }
     }
     assert.match(stderr, /Result render failed fixture-results-invalid-market Error: Fixture results market fault/);
