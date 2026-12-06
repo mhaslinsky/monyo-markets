@@ -1,4 +1,3 @@
 .shell {
-  display: flow-root;
   isolation: isolate;
 }
