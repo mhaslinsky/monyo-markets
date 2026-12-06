@@ -188,7 +188,8 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   for (const { path, status, type, expected, location, raw, frameworkRedirect, cache, headers: requestHeaders,
     method, requestBody, cookies, allow } of routes) {
     const authPath = path.startsWith("/auth/") || path === "/refused";
-    const fields = authPath ? requestHeaders : { cookie: memberCookie, ...requestHeaders };
+    const memberPage = ["/", "/missing-page", "/stream-error", "/server-error", "/500", "/_global-error"].includes(path);
+    const fields = memberPage ? { cookie: memberCookie, ...requestHeaders } : requestHeaders;
     let response = await requestRaw(path, fields, method, requestBody);
     const locationHeader = response.headers.get("location");
     if (requestHeaders?.RSC === "1" && locationHeader) response = await requestRaw(locationHeader, fields);
@@ -271,8 +272,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   for (let count = 0; count < 29; count++) assert.equal((await from("2001:db8:abcd::1")).status, 302);
   assert.equal((await from("2001:db8:abcd::2", "/", { accept: "text/html" })).status, 401);
   assert.equal((await from("2001:0DB8:ABCD:0000:ffff::2")).status, 429);
-  assert.equal((await from("2001:db8:abcd:1::1")).status, 302);
-  assert.equal((await from("192.0.2.16")).status, 302);
+  for (const ip of ["2001:db8:abcd:1::1", "192.0.2.16"]) assert.equal((await from(ip)).status, 302);
   assert.match(stdout, /^GET \/auth\/callback 302$/m);
   assert.match(stdout, /^POST \/auth\/logout 303$/m);
   assert.doesNotMatch(stdout + stderr, /private-query-marker|code=member|state=fixture-state/);
