@@ -2,6 +2,7 @@ export { actionCsrf, actionThrottle, balanceClient, readActionForm, redirectAfte
 export {
   callbackFailure, createAuthHandlers, createDirectoryMembership, isNavigation, membershipRefusal, refused, signInPage,
 } from "./site-auth-routes.ts";
+export type { AuthResponse } from "./site-auth-routes.ts";
 export {
   ANNOUNCEMENT_COOKIE, exchangeSlackCode, parseCookies, PROBE_COOKIE, SESSION_COOKIE, siteCookies, slackUser, STATE_COOKIE,
 } from "./site-auth.ts";

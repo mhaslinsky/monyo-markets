@@ -1,13 +1,14 @@
 import { isIP } from "node:net";
 import { join } from "node:path";
-import { exchangeSlackCode, parseCookies, siteCookies, slackUser, STATE_COOKIE } from "./site-auth.ts";
+import { exchangeSlackCode, siteCookies, slackUser, STATE_COOKIE } from "./site-auth.ts";
+import type { parseCookies } from "./site-auth.ts";
 import type { siteConfig } from "./site-config.ts";
 import { html, page } from "./site-html.ts";
 import { parseDirectory, snapshotReader } from "./site-snapshots.ts";
 
 type AuthConfig = Pick<ReturnType<typeof siteConfig>, "origin" | "secret" | "slack">;
 type MembershipStatus = 200 | 403 | 503;
-type AuthResponse = { status: number; body: string; headers: Record<string, string | string[]> };
+export type AuthResponse = { status: number; body: string; headers: Record<string, string | string[]> };
 
 function reply(status: number, body = "", headers: AuthResponse["headers"] = {}): AuthResponse {
   return { status, body, headers };
