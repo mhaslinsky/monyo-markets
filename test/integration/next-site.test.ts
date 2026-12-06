@@ -688,7 +688,8 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     ] as const) await parity("GET", path, otherCookie, status);
     for (const path of ["/%6de", "/m%65", "/%70layers/U123", "/%70layers/U999", "/%6de/", "/%70layers/U123/"])
       await parity("GET", path, memberCookie, 404);
-    for (const path of ["/%6de", "/pla%79ers/U123"]) await parity("POST", path, memberCookie, 404);
+    for (const path of ["/ME", "/Me", "/%4de", "/PLAYERS/U123", "/Players/U123"]) await parity("GET", path, memberCookie, 404);
+    for (const path of ["/%6de", "/pla%79ers/U123", "/ME"]) await parity("POST", path, memberCookie, 404);
     for (const path of ["/markets/../me", "/markets/../players/U123", "/markets/%2e%2e/players/%55123"]) {
       await parity("GET", path, memberCookie, 404);
       await parity("POST", path, memberCookie, 405);

@@ -57,8 +57,11 @@ function profileTargetPath(target: string, rawPath: string) {
   if (!path) return;
 
   try {
-    // Use a stable dispatch path so Next cannot redirect or render a decoded alias.
-    if (isProfile(decodeURIComponent(path))) return "/players";
+    const decodedPath = decodeURIComponent(path).toLowerCase();
+    if (isProfile(decodedPath)) {
+      // Give the proxy the original pathname before Next handles the alias.
+      return "/players";
+    }
   } catch {
     return;
   }
