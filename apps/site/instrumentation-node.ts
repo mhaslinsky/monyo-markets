@@ -1,4 +1,4 @@
-import type { State } from "@monyo-markets/contract";
+import type { Market, State } from "@monyo-markets/contract";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { subscribe } from "node:diagnostics_channel";
 import { writeSync } from "node:fs";
@@ -6,8 +6,13 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { DISMISS_ANNOUNCEMENT_PATH, PROBE_PATH } from "../../packages/site-server/src/site-config.ts";
 import { readSiteConfig } from "./config.ts";
 
-type RequestContext = { target: string; profile?: { state: State; viewer: string; subject: string } };
-
+type RequestContext = {
+  target: string;
+  closed: boolean;
+  market?: { state: State; stored: Market };
+  profilePath?: string;
+  profile?: { state: State; viewer: string; subject: string };
+};
 const processState = globalThis as typeof globalThis & {
   monyoServerRegistered?: boolean;
   monyoRequestTargets?: WeakMap<IncomingMessage, string>;
@@ -19,7 +24,7 @@ export function currentSiteRequest() {
   return requestContext.getStore();
 }
 
-export function profileTargetPath(target: string) {
+function profileTargetPath(target: string) {
   const isProfile = (path: string) => path === "/me" || path.startsWith("/me/") ||
     path === "/players" || path.startsWith("/players/");
   const path = URL.parse(target, "http://localhost")?.pathname;
@@ -57,18 +62,26 @@ export function registerNodeServer() {
     const target = request.url;
     if (target === undefined) return;
     targets.set(request, target);
-    const context: RequestContext = { target };
+    const rawPath = target.split("?", 1)[0];
+    const profilePath = rawPath.startsWith("/markets/") ? undefined : profileTargetPath(target);
+    // Node publishes this before dispatching the request to Next.
+    const context: RequestContext = { target, closed: false, profilePath };
     requestContext.enterWith(context);
-    response.once("close", () => { delete context.profile; });
-    const profilePath = profileTargetPath(target);
+    response.once("close", () => {
+      context.closed = true;
+      delete context.market;
+      delete context.profile;
+    });
     // Repeated slashes must reach the profile gate before Next redirects.
     if (profilePath) request.url = profilePath.includes("//")
-      ? "/players" : profilePath + target.slice(target.split("?", 1)[0].length);
+      ? "/players" : profilePath + target.slice(rawPath.length);
     // Fetch rejects TRACE before the profile gate can return 405.
     if (profilePath && request.method === "TRACE") {
       profileTraceRequests.add(request);
       request.method = "POST";
     }
+    // A multi-segment market ID must reach the proxy before Next redirects or resolves it.
+    if (rawPath.startsWith("/markets/") && /[/\\]/.test(rawPath.slice("/markets/".length))) request.url = "/markets";
     // Next redirects absolute-form targets before routing. Form handlers reject the original target.
     if (!target.startsWith("/")) {
       const path = URL.parse(target)?.pathname;

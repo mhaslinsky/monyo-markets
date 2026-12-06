@@ -1,13 +1,13 @@
 import {
-  CALLBACK_PATH, callbackFailure, getSession, legacySiteHeaders, requestUrl, START_PATH,
+  CALLBACK_PATH, callbackFailure, getSession, html, legacySiteHeaders, page, requestUrl, START_PATH,
 } from "@monyo-markets/site-server";
 import type { AuthResponse } from "@monyo-markets/site-server";
-import { getEntry, isAdminId } from "@monyo-markets/contract";
+import { findMarket, getEntry, isAdminId } from "@monyo-markets/contract";
 import { NextResponse } from "next/server.js";
 import type { NextRequest } from "next/server.js";
 import { authResponse, isBackgroundRequest, navigationRefusal, protectedRefusal, protectedSession } from "./auth.ts";
 import { readSiteConfig } from "./config.ts";
-import { currentSiteRequest, profileTargetPath } from "./instrumentation-node.ts";
+import { currentSiteRequest } from "./instrumentation-node.ts";
 import { callbackSecurityHeaders, privateCacheHeaders, securityHeaders } from "./response-headers.ts";
 import { readStateSnapshot } from "./snapshots.ts";
 import { decodeLocalPath, trailingSlashLocationHeader, trailingSlashRoute } from "./trailing-slash.ts";
@@ -16,6 +16,7 @@ const faviconPath = "/favicon.ico";
 const publicPaths = new Set(["/healthz", faviconPath, "/robots.txt", "/site.css", "/site.js", START_PATH, CALLBACK_PATH, trailingSlashRoute]);
 const sessionOnly = new Set(["/auth/logout", "/refused"]);
 const unauthorized: AuthResponse = { status: 401, headers: {}, body: "" };
+const marketNotFound = page("Monyo Markets", html`<h1>Market not found</h1><a href="/">Markets</a>`);
 
 // Next buffers proxy bodies before calling route handlers, which would delay the form upload limits.
 export const config = { matcher: ["/((?!probe/balance$|announcement/dismiss$).*)"] };
@@ -37,34 +38,51 @@ function accessRefusal(request: NextRequest, path: string, config: ReturnType<ty
   return refusal && navigationRefusal(request, refusal);
 }
 
+function isMarketPath(path: string | null) {
+  return path === "/markets" || path?.startsWith("/markets/") === true;
+}
+
 export function proxy(request: NextRequest) {
   const headers = new Headers(securityHeaders);
   const { pathname, search } = request.nextUrl;
   const siteRequest = currentSiteRequest();
   const target = siteRequest?.target ?? pathname + search;
-  const profilePath = profileTargetPath(target);
+  const rawPath = target.split("?", 1)[0];
+  const decoded = decodeLocalPath(pathname);
+  const marketRequest = isMarketPath(rawPath) || isMarketPath(pathname) || isMarketPath(decoded);
+  const profilePath = marketRequest ? undefined : siteRequest?.profilePath;
   const redirecting = pathname.length > 1 && pathname.endsWith("/");
   const canonicalPath = redirecting ? pathname.replace(/\/+$/, "") : pathname;
   if (!pathname.startsWith("/_next/static/")) {
     headers.set("Cache-Control", privateCacheHeaders["Cache-Control"]);
   }
 
-  const callback = canonicalPath === CALLBACK_PATH;
+  const routePath = marketRequest ? "/markets" : canonicalPath;
+  const callback = routePath === CALLBACK_PATH;
   if (callback) headers.set("Referrer-Policy", callbackSecurityHeaders["Referrer-Policy"]);
   const reject = (status: number, headers: Record<string, string> = {}) =>
     authResponse(callback ? callbackFailure(status, headers) : { status, headers, body: "" }, callback);
-  const decoded = decodeLocalPath(pathname);
   const config = readSiteConfig();
+  let legacyMarketPath: string | undefined;
   try {
-    if (profilePath) requestUrl(target, config.origin);
-    else if (decoded === null) return reject(400);
-    decodeURI(profilePath ? target : search);
+    if (marketRequest) {
+      const url = requestUrl(target, config.origin);
+      const rawMarket = rawPath.startsWith("/markets/");
+      decodeURI(rawMarket ? url.search : target);
+      legacyMarketPath = rawMarket ? rawPath : url.pathname;
+    } else if (profilePath) {
+      requestUrl(target, config.origin);
+      decodeURI(target);
+    } else {
+      if (decoded === null) return reject(400);
+      decodeURI(search);
+    }
   } catch {
     return reject(400);
   }
 
   const incoming = request.headers;
-  if (pathname !== "/healthz" && incoming.get("host")?.toLowerCase() !== config.host.toLowerCase()) return reject(400);
+  if ((marketRequest || pathname !== "/healthz") && incoming.get("host")?.toLowerCase() !== config.host.toLowerCase()) return reject(400);
   if (incoming.has("expect")) return reject(417, { Connection: "close" });
 
   if (profilePath) {
@@ -75,18 +93,32 @@ export function proxy(request: NextRequest) {
     if (request.method !== "GET") return reject(405, { Allow: "GET" });
     const subject = player ? decodeURIComponent(player[1]) : access.userId;
     try {
+      if (!siteRequest) throw new Error("Missing site request context");
+      if (siteRequest.closed) return reject(204);
       const state = readStateSnapshot();
       if (player && (!isAdminId(subject) ||
         (!getEntry(state.players, subject) && !access.directory.members.has(subject)))) return reject(404);
-      if (!siteRequest) throw new Error("Missing site request context");
       siteRequest.profile = { state, viewer: access.userId, subject };
     } catch {
       headers.set("Content-Type", "text/html; charset=utf-8");
       return new NextResponse(errorDocument, { status: 500, headers });
     }
   } else {
-    const refusal = accessRefusal(request, canonicalPath, config);
+    const refusal = accessRefusal(request, routePath, config);
     if (refusal) return authResponse(refusal);
+  }
+  if (legacyMarketPath !== undefined) {
+    if (!isMarketPath(legacyMarketPath)) return reject(404);
+    if (request.method !== "GET") return reject(405, { Allow: "GET" });
+    if (!siteRequest) throw new Error("Missing site request context");
+    if (siteRequest.closed) return reject(204);
+    const state = readStateSnapshot();
+    const stored = findMarket(state, legacyMarketPath.slice("/markets/".length));
+    if (!stored) {
+      headers.set("Content-Type", "text/html; charset=utf-8");
+      return new NextResponse(marketNotFound, { status: 404, headers });
+    }
+    siteRequest.market = { state, stored };
   }
   if (pathname === faviconPath) {
     if (request.method === "GET") return new NextResponse(null, { status: 204, headers: legacySiteHeaders });
