@@ -1,4 +1,6 @@
-import { CALLBACK_PATH, callbackFailure, getSession, isNavigation, signInPage, START_PATH } from "@monyo-markets/site-server";
+import {
+  CALLBACK_PATH, callbackFailure, getSession, isNavigation, legacySiteHeaders, signInPage, START_PATH,
+} from "@monyo-markets/site-server";
 import type { AuthResponse } from "@monyo-markets/site-server";
 import { NextResponse } from "next/server.js";
 import type { NextRequest } from "next/server.js";
@@ -7,7 +9,8 @@ import { readSiteConfig } from "./config.ts";
 import { callbackSecurityHeaders, privateCacheHeaders, securityHeaders } from "./response-headers.ts";
 import { decodeLocalPath, trailingSlashLocationHeader, trailingSlashRoute } from "./trailing-slash.ts";
 
-const publicPaths = new Set(["/healthz", "/robots.txt", "/site.css", START_PATH, CALLBACK_PATH, trailingSlashRoute]);
+const faviconPath = "/favicon.ico";
+const publicPaths = new Set(["/healthz", faviconPath, "/robots.txt", "/site.css", START_PATH, CALLBACK_PATH, trailingSlashRoute]);
 const sessionOnly = new Set(["/auth/logout", "/refused"]);
 const unauthorized: AuthResponse = { status: 401, headers: {}, body: "" };
 
@@ -60,6 +63,13 @@ export function proxy(request: NextRequest) {
 
   const refusal = accessRefusal(request, canonicalPath, config);
   if (refusal) return authResponse(refusal);
+  if (pathname === faviconPath) {
+    if (request.method === "GET") return new NextResponse(null, { status: 204, headers: legacySiteHeaders });
+    return new NextResponse(null, {
+      status: 405,
+      headers: { ...legacySiteHeaders, Allow: "GET" },
+    });
+  }
   if (decoded === "/500" || decoded.toLowerCase() === "/_global-error") {
     headers.set("Content-Type", "text/html; charset=utf-8");
     return new NextResponse(errorDocument, { status: 500, headers });

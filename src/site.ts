@@ -1,8 +1,9 @@
 import { activeTheme } from "@monyo-markets/contract";
 import {
   actionCsrf, actionThrottle, ANNOUNCEMENT_COOKIE, balanceClient, CALLBACK_PATH, callbackFailure, cookie,
-  createAuthHandlers, createDirectoryMembership, getSession, isNavigation, membershipRefusal, parseCookies, PROBE_COOKIE,
-  readActionForm, refused, SESSION_COOKIE, signedCookies, signInPage, siteConfig, snapshotReader, START_PATH,
+  createAuthHandlers, createDirectoryMembership, getSession, isNavigation, legacySiteHeaders, membershipRefusal,
+  parseCookies, PROBE_COOKIE, readActionForm, refused, SESSION_COOKIE, signedCookies, signInPage, siteConfig,
+  snapshotReader, START_PATH,
 } from "@monyo-markets/site-server";
 import { createServer } from "node:http";
 import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from "node:http";
@@ -22,13 +23,6 @@ const PROBE_COOKIE_AGE = 15;
 const ANNOUNCEMENT_COOKIE_AGE = 30 * 24 * 60 * 60;
 const PUBLIC = new Set([START_PATH, CALLBACK_PATH, "/healthz", "/favicon.ico", "/robots.txt", "/site.css", "/site.js"]);
 const SESSION_ONLY = new Set(["/auth/logout", "/refused"]);
-const HEADERS = {
-  "Cache-Control": "private, no-store",
-  "Content-Security-Policy": "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' https://*.slack-edge.com https://secure.gravatar.com; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
-  "X-Content-Type-Options": "nosniff",
-  "Strict-Transport-Security": "max-age=31536000",
-  "X-Robots-Tag": "noindex",
-};
 export { siteConfig };
 
 type SiteRequest = Pick<IncomingMessage, "headers" | "method" | "url"> & {
@@ -234,7 +228,8 @@ export function createSiteHandler(config: ReturnType<typeof siteConfig>, {
     }
     log(`${request.method ?? "-"} ${path} ${response.status}`);
     response.headers = {
-      ...HEADERS, "Referrer-Policy": isCallback ? "no-referrer" : "same-origin",
+      ...legacySiteHeaders,
+      "Referrer-Policy": isCallback ? "no-referrer" : legacySiteHeaders["Referrer-Policy"],
       ...response.headers,
       ...(rejectExpectation ? { Connection: "close" } : {}),
     };

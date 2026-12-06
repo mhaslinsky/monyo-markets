@@ -128,6 +128,16 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     return new Response(bodyText || null, { status: incoming.statusCode, headers: responseHeaders });
   }
 
+  for (const [method, cookie] of [["GET", ""], ["GET", memberCookie], ["HEAD", ""], ["POST", ""], ["OPTIONS", ""]]) {
+    const url = "/favicon.ico";
+    const { status, body, headers } = await legacy({ url, method, headers: { host: config.host, cookie } });
+    await context.test(`favicon ${method} ${cookie ? "signed-in" : "signed-out"} matches legacy ${status}`, async () => {
+      const response = await requestRaw(url, { cookie }, method);
+      assert.deepEqual([response.status, await response.text()], [status, body]);
+      for (const [name, value] of Object.entries(headers)) assert.equal(response.headers.get(name), value, name);
+    });
+  }
+
   const quotaHeaders = { host: config.host, "cf-connecting-ip": "192.0.2.15" };
   const legacySignIn = await legacy({ url: "/", method: "GET", headers: { ...quotaHeaders, accept: "text/html" } });
   const routes: {

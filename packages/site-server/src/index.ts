@@ -9,4 +9,5 @@ export {
 export { CALLBACK_PATH, siteConfig, START_PATH } from "./site-config.ts";
 export { cookie, signedCookies } from "./site-cookies.ts";
 export { document, html, page } from "./site-html.ts";
+export { legacySiteHeaders } from "./site-response-headers.ts";
 export { parseDirectory, snapshotReader } from "./site-snapshots.ts";
