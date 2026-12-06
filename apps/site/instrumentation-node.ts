@@ -1,13 +1,22 @@
+import type { Market, State } from "@monyo-markets/contract";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { subscribe } from "node:diagnostics_channel";
 import { writeSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { DISMISS_ANNOUNCEMENT_PATH, PROBE_PATH } from "../../packages/site-server/src/site-config.ts";
 import { readSiteConfig } from "./config.ts";
 
+type RequestContext = { target: string; closed: boolean; market?: { state: State; stored: Market } };
 const processState = globalThis as typeof globalThis & {
   monyoServerRegistered?: boolean;
   monyoRequestTargets?: WeakMap<IncomingMessage, string>;
+  monyoRequestContext?: AsyncLocalStorage<RequestContext>;
 };
+const requestContext = processState.monyoRequestContext ??= new AsyncLocalStorage<RequestContext>();
+
+export function currentSiteRequest() {
+  return requestContext.getStore();
+}
 
 export function originalRequestTarget(request: IncomingMessage) {
   return processState.monyoRequestTargets?.get(request) ?? request.url;
@@ -31,10 +40,20 @@ export function registerNodeServer() {
   const targets = processState.monyoRequestTargets ??= new WeakMap();
   // Capture the path before Next rewrites it and the status after it sends the response.
   subscribe("http.server.request.start", message => {
-    const { request } = message as { request: IncomingMessage };
+    const { request, response } = message as { request: IncomingMessage; response: ServerResponse };
     const target = request.url;
     if (target === undefined) return;
     targets.set(request, target);
+    // Node publishes this before dispatching the request to Next.
+    const context: RequestContext = { target, closed: false };
+    requestContext.enterWith(context);
+    response.once("close", () => {
+      context.closed = true;
+      delete context.market;
+    });
+    const rawPath = target.split("?", 1)[0];
+    // A multi-segment market ID must reach the proxy before Next redirects or resolves it.
+    if (rawPath.startsWith("/markets/") && /[/\\]/.test(rawPath.slice("/markets/".length))) request.url = "/markets";
     // Next redirects absolute-form targets before routing. Form handlers reject the original target.
     if (!target.startsWith("/")) {
       const path = URL.parse(target)?.pathname;

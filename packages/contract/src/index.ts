@@ -26,3 +26,4 @@ export {
   mostActiveMarket, number, oddsPercent, outcomes, payout, ranked, relativeTime, remainingParts,
 } from "./lobby.ts";
 export type { LobbyMarket, Outcome } from "./lobby.ts";
+export { findMarket, marketHistory, marketPageEntry, plotWidth, plotY } from "./market-page.ts";
