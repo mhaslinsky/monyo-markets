@@ -4,9 +4,10 @@ export {
 } from "./site-auth-routes.ts";
 export type { AuthResponse } from "./site-auth-routes.ts";
 export {
-  ANNOUNCEMENT_COOKIE, exchangeSlackCode, parseCookies, PROBE_COOKIE, SESSION_COOKIE, siteCookies, slackUser, STATE_COOKIE,
+  ANNOUNCEMENT_COOKIE, exchangeSlackCode, getSession, parseCookies, PROBE_COOKIE, SESSION_COOKIE, siteCookies, slackUser, STATE_COOKIE,
 } from "./site-auth.ts";
 export { CALLBACK_PATH, siteConfig, START_PATH } from "./site-config.ts";
 export { cookie, signedCookies } from "./site-cookies.ts";
 export { document, html, page } from "./site-html.ts";
+export { legacySiteHeaders } from "./site-response-headers.ts";
 export { parseDirectory, snapshotReader } from "./site-snapshots.ts";

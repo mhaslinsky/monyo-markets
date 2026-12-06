@@ -28,6 +28,15 @@ export function parseCookies(header = "") {
   return cookies;
 }
 
+export function getSession(
+  cookieInput: string | null | undefined | ReturnType<typeof parseCookies>,
+  secret: string,
+  now = Date.now,
+) {
+  const cookies = cookieInput instanceof Map ? cookieInput : parseCookies(cookieInput ?? undefined);
+  return siteCookies(secret, now).user(cookies.get(SESSION_COOKIE)) ?? null;
+}
+
 export function siteCookies(secret: string, now: () => number) {
   const { sign, verify, clear } = signedCookies(secret, now);
   return {

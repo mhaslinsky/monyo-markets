@@ -1,8 +1,18 @@
-import { CALLBACK_PATH } from "@monyo-markets/site-server";
+import {
+  CALLBACK_PATH, callbackFailure, getSession, isNavigation, legacySiteHeaders, signInPage, START_PATH,
+} from "@monyo-markets/site-server";
+import type { AuthResponse } from "@monyo-markets/site-server";
 import { NextResponse } from "next/server.js";
 import type { NextRequest } from "next/server.js";
+import { authResponse, isBackgroundRequest, protectedRefusal } from "./auth.ts";
+import { readSiteConfig } from "./config.ts";
 import { callbackSecurityHeaders, privateCacheHeaders, securityHeaders } from "./response-headers.ts";
-import { decodeLocalPath, trailingSlashLocationHeader } from "./trailing-slash.ts";
+import { decodeLocalPath, trailingSlashLocationHeader, trailingSlashRoute } from "./trailing-slash.ts";
+
+const faviconPath = "/favicon.ico";
+const publicPaths = new Set(["/healthz", faviconPath, "/robots.txt", "/site.css", START_PATH, CALLBACK_PATH, trailingSlashRoute]);
+const sessionOnly = new Set(["/auth/logout", "/refused"]);
+const unauthorized: AuthResponse = { status: 401, headers: {}, body: "" };
 
 const errorDocument = `<!doctype html>
 <html lang="en">
@@ -10,28 +20,67 @@ const errorDocument = `<!doctype html>
   <body><main><h1>Something went wrong</h1><a href="/">Home</a></main></body>
 </html>`;
 
+function accessRefusal(request: NextRequest, path: string, config: ReturnType<typeof readSiteConfig>) {
+  const { headers, method } = request;
+  if (path === START_PATH && method === "GET" && isBackgroundRequest(headers)) return unauthorized;
+  if (publicPaths.has(path) || path.startsWith("/_next/static/")) return null;
+
+  const refusal = sessionOnly.has(path)
+    ? (getSession(headers.get("cookie"), config.secret) ? null : unauthorized)
+    : protectedRefusal(headers, config);
+  if (refusal?.status === 401 && method === "GET" && !isBackgroundRequest(headers) &&
+      isNavigation(headers.get("sec-fetch-mode"), headers.get("sec-fetch-dest"), headers.get("accept"))) {
+    return signInPage();
+  }
+  return refusal;
+}
+
 export function proxy(request: NextRequest) {
   const headers = new Headers(securityHeaders);
   const { pathname, search } = request.nextUrl;
+  const redirecting = pathname.length > 1 && pathname.endsWith("/");
+  const canonicalPath = redirecting ? pathname.replace(/\/+$/, "") : pathname;
   if (!pathname.startsWith("/_next/static/")) {
     headers.set("Cache-Control", privateCacheHeaders["Cache-Control"]);
   }
 
+  const callback = canonicalPath === CALLBACK_PATH;
+  if (callback) headers.set("Referrer-Policy", callbackSecurityHeaders["Referrer-Policy"]);
+  const reject = (status: number, headers: Record<string, string> = {}) =>
+    authResponse(callback ? callbackFailure(status, headers) : { status, headers, body: "" }, callback);
   const decoded = decodeLocalPath(pathname);
-  if (decoded === null) return new NextResponse(null, { status: 400, headers });
-  if (decoded === CALLBACK_PATH) headers.set("Referrer-Policy", callbackSecurityHeaders["Referrer-Policy"]);
+  if (decoded === null) return reject(400);
+  try {
+    decodeURI(search);
+  } catch {
+    return reject(400);
+  }
+
+  const config = readSiteConfig();
+  const incoming = request.headers;
+  if (pathname !== "/healthz" && incoming.get("host")?.toLowerCase() !== config.host.toLowerCase()) return reject(400);
+  if (incoming.has("expect")) return reject(417, { Connection: "close" });
+
+  const refusal = accessRefusal(request, canonicalPath, config);
+  if (refusal) return authResponse(refusal);
+  if (pathname === faviconPath) {
+    if (request.method === "GET") return new NextResponse(null, { status: 204, headers: legacySiteHeaders });
+    return new NextResponse(null, {
+      status: 405,
+      headers: { ...legacySiteHeaders, Allow: "GET" },
+    });
+  }
   if (decoded === "/500" || decoded.toLowerCase() === "/_global-error") {
     headers.set("Content-Type", "text/html; charset=utf-8");
     return new NextResponse(errorDocument, { status: 500, headers });
   }
 
-  const redirecting = pathname.length > 1 && pathname.endsWith("/");
-  if (!redirecting && !request.headers.has(trailingSlashLocationHeader)) {
+  if (!redirecting && !incoming.has(trailingSlashLocationHeader)) {
     return NextResponse.next({ headers });
   }
 
-  const forwarded = new Headers(request.headers);
+  const forwarded = new Headers(incoming);
   forwarded.delete(trailingSlashLocationHeader);
-  if (redirecting) forwarded.set(trailingSlashLocationHeader, pathname.replace(/\/+$/, "") + search);
+  if (redirecting) forwarded.set(trailingSlashLocationHeader, canonicalPath + search);
   return NextResponse.next({ headers, request: { headers: forwarded } });
 }

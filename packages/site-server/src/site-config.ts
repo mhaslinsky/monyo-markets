@@ -10,8 +10,8 @@ export function siteConfig(env: NodeJS.ProcessEnv) {
     return value;
   }
   const origin = required("SITE_ORIGIN");
-  const url = new URL(origin);
-  if (url.protocol !== "https:" || url.origin !== origin) throw new Error("SITE_ORIGIN must be an HTTPS origin");
+  const url = URL.parse(origin);
+  if (url?.protocol !== "https:" || url.origin !== origin) throw new Error("SITE_ORIGIN must be an HTTPS origin");
   const slackWorkspaceUrl = required("SLACK_WORKSPACE_URL");
   if (!/^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.slack\.com\/$/.test(slackWorkspaceUrl)) {
     throw new Error("SLACK_WORKSPACE_URL must match https://<workspace>.slack.com/");

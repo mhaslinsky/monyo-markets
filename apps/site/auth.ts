@@ -1,14 +1,38 @@
 import {
-  callbackFailure, createAuthHandlers, createDirectoryMembership, isNavigation, parseCookies, refused,
-  SESSION_COOKIE, signInPage, siteCookies,
+  callbackFailure, createAuthHandlers, createDirectoryMembership, getSession, membershipRefusal, parseCookies, refused,
 } from "@monyo-markets/site-server";
 import type { AuthResponse } from "@monyo-markets/site-server";
 import { readSiteConfig } from "./config.ts";
 import { callbackSecurityHeaders, privateCacheHeaders, securityHeaders } from "./response-headers.ts";
 
-const auth = createAuthHandlers();
+const processState = globalThis as typeof globalThis & { monyoSiteAuth?: ReturnType<typeof createAuthHandlers> };
+let membership: ReturnType<typeof createDirectoryMembership> | undefined;
 
-function authResponse({ status, headers, body }: AuthResponse, callback: boolean) {
+export function siteAuth() {
+  // Next bundles the proxy and route handlers separately.
+  return processState.monyoSiteAuth ??= createAuthHandlers();
+}
+
+function directoryMembership(config: ReturnType<typeof readSiteConfig>) {
+  return membership ??= createDirectoryMembership(config.dataDir, config.marketChannel, Date.now);
+}
+
+export function protectedRefusal(headers: Pick<Headers, "get">, config = readSiteConfig()) {
+  const userId = getSession(headers.get("cookie"), config.secret);
+  if (!userId) return { status: 401, headers: {}, body: "" };
+  const { status } = directoryMembership(config)(userId);
+  return status === 200 ? null : membershipRefusal(status, true);
+}
+
+export function isBackgroundRequest(headers: Headers) {
+  const mode = headers.get("sec-fetch-mode");
+  if (mode !== null && mode !== "navigate") return true;
+  if (headers.has("rsc") || headers.has("next-router-prefetch")) return true;
+  return ["sec-purpose", "purpose"].some(name =>
+    headers.get(name)?.split(/[;,]/).some(value => value.trim().toLowerCase() === "prefetch"));
+}
+
+export function authResponse({ status, headers, body }: AuthResponse, callback = false) {
   const responseHeaders = new Headers({
     ...securityHeaders, ...privateCacheHeaders, "X-Robots-Tag": "noindex",
     ...(callback ? callbackSecurityHeaders : {}),
@@ -43,25 +67,22 @@ export function authRoute(route: "start" | "callback" | "logout" | "refused") {
       return reject(400);
     }
     const cookies = parseCookies(headers.get("cookie") ?? undefined);
-    const userId = siteCookies(config.secret, Date.now).user(cookies.get(SESSION_COOKIE));
-    if (sessionOnly && !userId) {
-      return request.method === "GET" &&
-          isNavigation(headers.get("sec-fetch-mode"), headers.get("sec-fetch-dest"), headers.get("accept"))
-        ? send(signInPage()) : reject(401);
-    }
+    const userId = getSession(cookies, config.secret);
+    if (sessionOnly && !userId) return reject(401);
     if (request.method !== method) return reject(405, { Allow: method });
+    if (route === "start" && isBackgroundRequest(headers)) return reject(401);
+    const auth = siteAuth();
     if (!sessionOnly && !auth.allowAuth(headers.get("cf-connecting-ip"))) return reject(429);
 
     switch (route) {
       case "start":
         return send(auth.start(config));
       case "callback":
-        return send(await auth.callback(config, url.searchParams, cookies,
-          createDirectoryMembership(config.dataDir, config.marketChannel, Date.now), userId));
+        return send(await auth.callback(config, url.searchParams, cookies, directoryMembership(config), userId ?? undefined));
       case "logout":
         return send(auth.logout(config, headers.get("origin"), headers.get("transfer-encoding"), headers.get("content-length")));
       case "refused":
-        return send(refused(createDirectoryMembership(config.dataDir, config.marketChannel, Date.now)(userId).status));
+        return send(refused(directoryMembership(config)(userId ?? undefined).status));
     }
   };
 }

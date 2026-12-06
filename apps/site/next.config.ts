@@ -20,6 +20,12 @@ export default function config(): NextConfig {
     skipProxyUrlNormalize: true,
     output: "standalone",
     outputFileTracingRoot: resolve(import.meta.dirname, "../.."),
+    outputFileTracingIncludes: {
+      "/": [
+        "./validate-startup.ts", "./config.ts", "./instrumentation-node.ts",
+        "../../packages/site-server/package.json", "../../packages/site-server/src/site-{actions,config}.ts",
+      ],
+    },
     pageExtensions: process.env.MONYO_SITE_TEST_BUILD === "1" ? ["tsx", "ts", "fixture.tsx"] : ["tsx", "ts"],
     async rewrites() {
       // The proxy adapter requires absolute redirect URLs. Route handlers can send relative ones.
