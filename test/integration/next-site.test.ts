@@ -47,7 +47,7 @@ function checkHtml(path: string, node: DefaultTreeAdapterTypes.Node) {
   if ("childNodes" in node) for (const child of node.childNodes) checkHtml(path, child);
 }
 
-function checkRequestClose(route: "market" | "results") {
+function checkRequestClose(route: "market" | "results" | "profile") {
   const probe = spawnSync(process.execPath, ["--test", "--test-reporter=tap", join(root, "test/fixtures/market-request-close.mts")], {
     encoding: "utf8", timeout, env: { ...process.env, NODE_TEST_CONTEXT: undefined, MONYO_TEST_CLOSE_ROUTE: route },
   });
@@ -61,6 +61,10 @@ test("market proxy skips a snapshot when the response closes before the proxy ru
 
 test("results proxy clears its snapshot on disconnect and cannot reattach it", () => {
   checkRequestClose("results");
+});
+
+test("profile snapshot clears on disconnect and cannot be restored", () => {
+  checkRequestClose("profile");
 });
 
 test("standalone Next site serves CSP-safe streams, errors and endpoints without Server Actions", { timeout }, async context => {
@@ -90,7 +94,8 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     SLACK_CLIENT_ID: slack.clientId, SLACK_CLIENT_SECRET: slack.clientSecret, SLACK_TEAM_ID: slack.teamId,
     SESSION_SECRET: authSecret, DATA_DIR: home, MARKET_CHANNEL_ID: "C123",
   };
-  writeFileSync(join(home, "state.json"), JSON.stringify(emptyState()));
+  const statePath = join(home, "state.json");
+  writeFileSync(statePath, JSON.stringify(emptyState()));
   const writeDirectory = (channel = "C123", updatedAt = authTime) => writeFileSync(join(home, "directory.json"), JSON.stringify({
     version: 1, updatedAt: new Date(updatedAt).toISOString(), channel, memberIds: ["U123"],
   }));
@@ -156,7 +161,15 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     return new Response(bodyText || null, { status: incoming.statusCode, headers: responseHeaders });
   }
 
-  const statePath = join(home, "state.json");
+  rmSync(statePath);
+  assert.throws(() => createSiteHandler(config), { code: "ENOENT" });
+  const coldProfile = await requestRaw("/me", { cookie: memberCookie });
+  assert.equal(coldProfile.status, 500);
+  const coldBody = await coldProfile.text();
+  checkHtml("/me cold snapshot", parse(coldBody));
+  assert.doesNotMatch(coldBody, /Loading profile/);
+  writeFileSync(statePath, JSON.stringify(emptyState()));
+
   await checkLeaderboard({
     context, legacy, config, home, statePath, site, requestRaw, memberCookie, nonmemberCookie, signer,
     checkHtml: (body, response) => {
@@ -770,6 +783,116 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     save({ ...announcement, id: "malformed" });
     assert.doesNotMatch(await lobby(), /class="announcement"/);
     save(undefined);
+  });
+  await context.test("Next profiles match legacy status and keep private positions in the viewer's stream", async test => {
+    const otherCookie = signer.sign(SESSION_COOKIE, { userId: "U789" }, 43_200).split(";")[0];
+    writeFileSync(join(home, "directory.json"), JSON.stringify({
+      version: 1, channel: "C123", updatedAt: new Date(authTime).toISOString(), memberIds: ["U123", "U789", "W777"],
+      profiles: { U123: { name: "<Profile & One>" }, U789: { name: "Profile Two" } },
+    }));
+    const day = (offset: number) => new Date(authTime + offset * 86_400_000).toISOString();
+    const position = (yes: number, no: number, netCredits: number) => ({ shares: { YES: yes, NO: no }, netCredits });
+    const market = (question: string, positions: Market["positions"], settlement: Market["settlement"] = null): Market => ({
+      id: question, question, criteria: question, creatorId: "U789", excludedIds: [], jobDeclaration: "not-about-a-job",
+      createdAt: day(-10), closeAt: day(2), earlyClosed: false, settlement, liquidity: 100, outstanding: { YES: 75, NO: 10 }, positions,
+    });
+    const player = (balance: number) => ({ balance, allowancePeriodStart: 0, bankruptcyCount: 0, bankruptcyMonth: null });
+    const snapshot = { ...emptyState(), themeOverride: "valentines", players: { U123: player(962), U789: player(1200), U555: player(1000) },
+      markets: {
+        won: market("First settlement", { U123: position(75, 0, 34) }, { status: "resolved", winner: "YES", settledAt: day(-1) }),
+        lost: market("Second settlement", { U123: position(10, 10, -9) }, { status: "resolved", winner: "YES" }),
+        voided: market("Third settlement", { U123: position(0, 0, 0) }, { status: "voided", settledAt: day(-4) }),
+        open: market("Open question", { U123: position(75, 0, -41), U789: position(0, 10, -789123) }),
+        private: market("Second open question", { U123: position(1, 0, -465739) }),
+      },
+    };
+    writeFileSync(statePath, JSON.stringify(snapshot));
+    const get = async (path: string, cookie = memberCookie) => (await requestRaw(path, { cookie })).text();
+    async function parity(method: string, url: string, cookie: string, status: number, accept = "*/*") {
+      const headers = { host: config.host, cookie, accept };
+      const old = await legacy({ url, method, headers });
+      const next = await requestRaw(url, headers, method);
+      assert.deepEqual([old.status, next.status, next.headers.get("allow"), next.headers.get("location")],
+        [status, status, old.headers.Allow ?? null, null], `${method} ${url}`);
+      assert.equal(next.headers.get("cache-control"), old.headers["Cache-Control"]);
+      if (status !== 200 || !cookie) assert.equal(await next.text(), old.body);
+      test.diagnostic(`${method} ${url} ${cookie === "" ? "signed-out" : cookie === nonmemberCookie ? "non-member" : "member"}: ${status}`);
+    }
+    for (const [path, status] of [
+      ["/me", 200], ["/players/U123", 200], ["/players/W777", 200], ["/players/U555", 200],
+      ["/players/%55123", 200], ["/players/../players/U123", 200], ["/players\\U123", 200],
+      ["/players/U999", 404], ["/players/%20", 404], ["/players/%2fU123", 404], ["/players/%2555123", 404],
+      ["/players/%FF", 400], ["/players/%ZZ", 400], ["/me?query=%FF", 400], ["/players", 404], ["/me/", 404],
+      ["/players/U123/", 404], ["/players//U123", 404], ["//players/U123", 400], ["http://fixture.example/me", 400],
+    ] as const) await parity("GET", path, otherCookie, status);
+    for (const path of ["/%6de", "/m%65", "/%70layers/U123", "/%70layers/U999", "/%6de/", "/%70layers/U123/"])
+      await parity("GET", path, memberCookie, 404);
+    for (const path of ["/ME", "/Me", "/%4de", "/PLAYERS/U123", "/Players/U123"]) await parity("GET", path, memberCookie, 404);
+    for (const path of ["/%6de", "/pla%79ers/U123", "/ME"]) await parity("POST", path, memberCookie, 404);
+    for (const path of ["/markets/../me", "/markets/../players/U123", "/markets/%2e%2e/players/%55123"]) {
+      await parity("GET", path, memberCookie, 404);
+      await parity("POST", path, memberCookie, 405);
+    }
+    for (const path of ["/me", "/players/U123", "/players/U999"]) {
+      for (const method of ["POST", "HEAD", "OPTIONS", "PUT", "PATCH", "DELETE", "COPY", "TRACE"]) await parity(method, path, memberCookie, 405);
+      await parity("GET", path, "", 200, "text/html");
+      await parity("GET", path, "", 401);
+      await parity("GET", path, nonmemberCookie, 403);
+    }
+    const own = await get("/me");
+    const publicProfile = await get("/players/U123", otherCookie);
+    for (const pattern of [/\+25 settled/, /1W · 1L · 1 void/, /Open positions/, /75 YES/, /Bust line 50/,
+      /<dt>Stored balance<\/dt><dd><svg[^]*?<\/svg>962<\/dd>/, /<dt>Net if won<\/dt><dd class="pf-pos">\+34<\/dd>/]) assert.match(own, pattern);
+    for (const pattern of [/behind you/, /First settlement/, /Open question/]) assert.match(publicProfile, pattern);
+    assert.doesNotMatch(publicProfile, /Open positions|Bust line|If YES wins|Net if won|Stored balance|>962</);
+    assert.match(own, /data-theme="valentines"><div class="theme-fx theme-fx-valentines"[^>]*><\/div><header class="top">/);
+    const reads = join(home, "state-reads");
+    writeFileSync(reads, "");
+    assert.match(await get("/players/%55123", otherCookie), /<h1 class="pcard-name">&lt;Profile &amp; One&gt;/);
+    assert.equal(readFileSync(reads, "utf8"), "open\n");
+    rmSync(reads);
+    for (const [path, owner] of [["/me", "both"], ["/players/U123", "first"], ["/players/U789", "other"]]) {
+      const segment = path === "/me" ? "/me/__PAGE__" : "/players/$d$id/__PAGE__";
+      for (const prefetch of [null, "", "/_tree", segment]) {
+        const fields = prefetch === null ? {} : { RSC: "1", ...(prefetch &&
+          { "Next-Router-Prefetch": "1", "Next-Router-Segment-Prefetch": prefetch }) };
+        const payloads = await Promise.all([memberCookie, otherCookie].map(async cookie => {
+          let response = await requestRaw(path, { cookie, ...fields });
+          const location = response.headers.get("location");
+          if (response.status === 307 && location) response = await requestRaw(location, { cookie, ...fields });
+          assert.equal(response.status, 200, JSON.stringify({ path, prefetch, location }));
+          assert.equal(response.headers.get("cache-control"), "private, no-store");
+          if (prefetch !== null) assert.match(response.headers.get("content-type") ?? "", /^text\/x-component/);
+          return response.text();
+        }));
+        for (const [index, payload] of payloads.entries()) {
+          const markers = [/465,739/, /789,123/];
+          assert.doesNotMatch(payload, markers[1 - index]);
+          if (prefetch || (owner !== "both" && owner !== (index === 0 ? "first" : "other"))) assert.doesNotMatch(payload, markers[index]);
+          else assert.match(payload, markers[index]);
+          if (prefetch === null) checkHtml(path, parse(payload));
+          if (prefetch === segment) assert.match(payload, /Loading profile/);
+        }
+      }
+    }
+    test.diagnostic("24 responses covered two members in HTML, RSC, and both prefetch segments. Prefetch carried zero private holding markers.");
+    rmSync(statePath);
+    await parity("GET", "/me", memberCookie, 200);
+    await parity("GET", "/players/U123", otherCookie, 200);
+    snapshot.players.U123.balance = Number.MAX_SAFE_INTEGER;
+    snapshot.markets.open.positions.U123.shares.NO = 1;
+    writeFileSync(statePath, JSON.stringify(snapshot));
+    assert.match(await get("/me"), /<dt>Equity<\/dt><dd>Unavailable<\/dd>[\s\S]*\+25 settled[\s\S]*First settlement/);
+    snapshot.markets.open.id = snapshot.markets.won.id;
+    snapshot.markets.open.positions.U123.shares.YES = 71;
+    writeFileSync(statePath, JSON.stringify(snapshot));
+    const collision = await get("/players/U123", otherCookie);
+    assert.match(collision, /\+25 settled/);
+    assert.doesNotMatch(collision, /71 YES/);
+    rmSync(join(home, "directory.json"));
+    await parity("GET", "/players/U123", memberCookie, 503);
+    writeDirectory();
+    writeFileSync(statePath, JSON.stringify(emptyState()));
   });
   const oddTarget = await requestRaw("http://authority.example/log-probe?log-query#log-fragment");
   const authRequest = (path: string, method?: string) => requestRaw(path, quotaHeaders, method);

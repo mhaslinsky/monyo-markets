@@ -14,13 +14,14 @@ import { currentSiteRequest, registerNodeServer } from "../../apps/site/instrume
 import { proxy } from "../../apps/site/proxy.ts";
 import { authOrigin, authSecret, authTime, slack } from "./slack-auth.ts";
 
-const label = process.env.MONYO_TEST_CLOSE_ROUTE === "results" ? "results" : "market";
+const requestedRoute = process.env.MONYO_TEST_CLOSE_ROUTE;
+const label = requestedRoute === "results" || requestedRoute === "profile" ? requestedRoute : "market";
 test(`a ${label} proxy resumed after response close cannot retain its snapshot`, { timeout: 120_000 }, async context => {
   const directory = mkdtempSync(join(tmpdir(), "monyo-market-close-"));
   context.after(() => rmSync(directory, { recursive: true, force: true }));
   context.mock.method(Date, "now", () => authTime);
   const id = "6e258f57-8cb0-46ef-a16d-fdd45a55ed2d";
-  const path = label === "results" ? "/results" : `/markets/${id}`;
+  const path = label === "results" ? "/results" : label === "profile" ? "/me" : `/markets/${id}`;
   const date = new Date(authTime).toISOString();
   const market: Market = { id, question: "Will it snow?", criteria: "Snow at home", creatorId: "U123",
     excludedIds: [], jobDeclaration: "not-about-a-job", createdAt: date, closeAt: date, earlyClosed: false,
@@ -37,13 +38,13 @@ test(`a ${label} proxy resumed after response close cannot retain its snapshot`,
   const server = createServer((_request, response) => {
     const requestContext = currentSiteRequest();
     const checkProxy = () => proxy(new NextRequest(authOrigin + path, { headers: { host, cookie } }));
-    if (label === "results") {
+    if (label !== "market") {
       assert.equal(checkProxy().headers.get("x-middleware-next"), "1");
-      assert.ok(requestContext?.results, "the proxy stored the results snapshot before response close");
+      assert.ok(requestContext?.[label], `the proxy stored the ${label} snapshot before response close`);
     }
     const finished = once(response, "close").then(() => {
       assert.ok(requestContext);
-      if (label === "results") assert.equal(requestContext.results, undefined, "the close handler cleared the results slot");
+      assert.equal(requestContext[label], undefined, `the close handler retained the ${label} snapshot`);
       const result = checkProxy();
       assert.equal(requestContext[label], undefined, `the proxy stored a ${label} snapshot after response close`);
       assert.equal(result.status, 204);

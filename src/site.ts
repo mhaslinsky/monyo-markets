@@ -14,7 +14,7 @@ import { renderLobby } from "./site-lobby.ts";
 import { renderMarketPage } from "./site-market-page.ts";
 import { STYLESHEET } from "./site-lobby-style.ts";
 import { SITE_SCRIPT } from "./site-script.ts";
-import { renderProfile } from "./site-profiles-page.ts";
+import { renderProfile } from "./site-profile.ts";
 import { renderResults } from "./site-results.ts";
 import { getEntry, parseState } from "@monyo-markets/contract";
 

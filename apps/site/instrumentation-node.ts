@@ -16,6 +16,8 @@ type RequestContext = {
   market?: { state: State; stored: Market };
   leaderboard?: State;
   results?: State;
+  profilePath?: string;
+  profile?: { state: State; viewer: string; subject: string };
 };
 const processState = globalThis as typeof globalThis & {
   monyoServerRegistered?: boolean;
@@ -44,6 +46,28 @@ function prepareLeaderboardRequest(request: IncomingMessage, target: string) {
   request.url = leaderboardPath + (query < 0 ? "" : target.slice(query));
   // Fetch's Request rejects TRACE before the proxy can see it.
   if (request.method === "TRACE") request.method = "POST";
+}
+
+function profileTargetPath(target: string, rawPath: string) {
+  const isProfile = (path: string) => path === "/me" || path.startsWith("/me/") ||
+    path === "/players" || path.startsWith("/players/");
+  const path = URL.parse(target, "http://localhost")?.pathname;
+  if (path && isProfile(path)) return path;
+  if (/^\/[\\/]/.test(rawPath)) {
+    const collapsed = rawPath.replace(/^[\\/]+/, "/");
+    if (isProfile(collapsed)) return collapsed;
+  }
+  if (!path) return;
+
+  try {
+    const decodedPath = decodeURIComponent(path).toLowerCase();
+    if (isProfile(decodedPath)) {
+      // Give the proxy the original pathname before Next handles the alias.
+      return "/players";
+    }
+  } catch {
+    return;
+  }
 }
 
 function isResultsRequest(rawPath: string) {
@@ -79,22 +103,29 @@ export function registerNodeServer() {
     const target = request.url;
     if (target === undefined) return;
     targets.set(request, target);
+    const rawPath = target.split("?", 1)[0];
+    const rawMarket = rawPath.startsWith(marketPathPrefix);
+    const profilePath = rawMarket ? undefined : profileTargetPath(target, rawPath);
     // Node publishes this before dispatching the request to Next.
-    const context: RequestContext = { target, method: request.method, closed: false };
+    const context: RequestContext = { target, method: request.method, closed: false, profilePath };
     requestContext.enterWith(context);
     response.once("close", () => {
       context.closed = true;
       delete context.market;
       delete context.leaderboard;
       delete context.results;
+      delete context.profile;
     });
-    const rawPath = target.split("?", 1)[0];
-    if (rawPath.startsWith(marketPathPrefix)) {
+    if (rawMarket) {
       // A multi-segment market ID must reach the proxy before Next redirects or resolves it.
       const marketId = rawPath.slice(marketPathPrefix.length);
       if (/[/\\]/.test(marketId)) request.url = "/markets";
     } else if (isResultsRequest(rawPath)) {
       if (rawPath !== resultsPath) request.url = resultsPath + target.slice(rawPath.length);
+      if (request.method === "TRACE") request.method = "POST";
+    } else if (profilePath) {
+      // The proxy needs to see repeated slashes and TRACE before Next rejects or rewrites them.
+      request.url = profilePath.includes("//") ? "/players" : profilePath + target.slice(rawPath.length);
       if (request.method === "TRACE") request.method = "POST";
     } else prepareLeaderboardRequest(request, target);
     // Next redirects absolute-form targets before routing. Form handlers reject the original target.
