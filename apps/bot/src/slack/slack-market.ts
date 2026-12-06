@@ -7,6 +7,7 @@ import { createModal, creditsLine, escapeSlack, excludeModal, marketList, market
 import type { BalanceView, TasteAuditAction } from "@monyo-markets/contract";
 import { CREATE_TIMEOUT, createModeration, creationPaused } from "./create-moderation.ts";
 import type { tasteJudge } from "./taste-judge.ts";
+import type { tasteVerdictLog } from "./taste-verdict-log.ts";
 
 type Client = {
   chat: Pick<webApi.WebClient["chat"], "postMessage" | "postEphemeral" | "update">;
@@ -17,6 +18,7 @@ type Client = {
 type Options = {
   engine: Pick<ReturnType<typeof openEngine>, "act" | "auditTaste" | "readMarket" | "adminIds" | "themeStatus">;
   judge: ReturnType<typeof tasteJudge>;
+  recordVerdict: ReturnType<typeof tasteVerdictLog>;
   client: Client;
   marketChannel: string;
   membershipClient: Parameters<typeof channelMembership>[0]["conversations"];
@@ -60,14 +62,14 @@ function createField(error: string): string {
 }
 
 export function marketHandlers({
-  engine, judge, client, marketChannel, membershipClient, websiteMembershipClient, monotonicNow, schedule = setTimeout, log,
+  engine, judge, recordVerdict, client, marketChannel, membershipClient, websiteMembershipClient, monotonicNow, schedule = setTimeout, log,
 }: Options) {
   const isAdmin = (actorId: string) => engine.adminIds().includes(actorId);
   const membership = channelMembership({
     conversations: membershipClient, websiteConversations: websiteMembershipClient, marketChannel, isAdmin, monotonicNow, schedule, log,
   });
   const moderateCreate = createModeration(judge, monotonicNow, (action: TasteAuditAction, question: string, reason: string) =>
-    engine.auditTaste(action, question, reason));
+    engine.auditTaste(action, question, reason), recordVerdict);
   const postUpdates = new Map<string, Promise<void>>();
 
   async function syncPost(actorId: string, marketId: string, channel?: string): Promise<void> {

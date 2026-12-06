@@ -1,5 +1,6 @@
 import type { TasteAuditAction } from "@monyo-markets/contract";
 import type { tasteJudge } from "./taste-judge.ts";
+import type { tasteVerdictLog } from "./taste-verdict-log.ts";
 
 const minuteMs = 60_000;
 export const CREATE_TIMEOUT = {
@@ -26,6 +27,7 @@ type Moderation = { refusal?: string; record?: () => void };
 export function createModeration(
   judge: ReturnType<typeof tasteJudge>, now: () => number,
   audit: (action: TasteAuditAction, question: string, reason: string) => void,
+  recordVerdict: ReturnType<typeof tasteVerdictLog>,
 ) {
   const attempts = new Map<string, { refusals: number[]; expiresAt: number; blocked: boolean }>();
   let outage: string | undefined;
@@ -36,6 +38,8 @@ export function createModeration(
     if (prior?.blocked && prior.expiresAt > startedAt) return { refusal: retryIn(prior.expiresAt - startedAt) };
 
     const verdict = await judge(question, criteria, remainingMs, choices);
+    const finishedAt = now();
+    recordVerdict(actorId, question, criteria, choices ?? [], verdict, finishedAt - startedAt);
     if (verdict.kind === "unreachable") {
       if (!outage) {
         outage = verdict.error;
@@ -50,7 +54,6 @@ export function createModeration(
       outage = undefined;
     }
 
-    const finishedAt = now();
     const active = attempts.get(actorId);
     if (verdict.kind === "refused") {
       const previousRecord = record;

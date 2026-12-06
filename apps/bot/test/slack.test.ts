@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -543,6 +543,38 @@ test("choice labels are included in the state sent to the judge", async (context
 });
 test("minimal choice verdicts allow creation without model, usage or numeric probabilities", async (context) => {
   const request = context.mock.fn<typeof fetch>(async () => Response.json({ answers: { verdict: { type: "choice", choice: "ok", probabilities: { ok: "unused" } } } })); const { create, posts } = fixture(context, undefined, undefined, { apiKey: tasteKey, fetch: request }); await create(); assert.equal(posts.length, 1);
+});
+test("taste verdicts rotate on the data volume and a write failure still allows creation", async (context) => {
+  let choice = "ok";
+  const { create, advance, options, logs, posts } = fixture(context, undefined, undefined, {
+    apiKey: tasteKey, fetch: async () => { advance(125); return decision(choice); },
+  });
+  const path = join(options.dataDir, "taste-verdicts.jsonl");
+  const entries = () => readFileSync(path, "utf8").trimEnd().split("\n").map((line) => JSON.parse(line));
+  await create("Allowed?");
+  choice = "offensive";
+  await create("Refused?");
+  const { probabilities, confidence } = (await decision().json()).answers.verdict;
+  assert.deepEqual(entries(), ["ok", "offensive"].map((verdict, index) => ({
+    at: new Date(now).toISOString(), creatorId: "UCREATOR", question: index ? "Refused?" : "Allowed?",
+    resolution: "Release published", choices: [], verdict, probabilities, confidence, latencyMs: 125,
+  })));
+  choice = "ok";
+  const filler = `${JSON.stringify({ question: "test" })}\n`;
+  const full = filler.repeat(Math.floor((1024 * 1024) / filler.length));
+  writeFileSync(path, full);
+  await create("After cap?");
+  assert.deepEqual(entries().map(({ question }) => question), ["After cap?"]);
+  assert.equal(readFileSync(`${path}.1`, "utf8"), full);
+  writeFileSync(path, full.replace("test", "next"));
+  await create("After second rotation?");
+  assert.deepEqual(entries().map(({ question }) => question), ["After second rotation?"]);
+  assert.equal(readFileSync(`${path}.1`, "utf8").startsWith('{"question":"next"}'), true);
+  rmSync(path);
+  mkdirSync(path);
+  await create("After write failure?");
+  assert.match(posts.at(-1)?.text ?? "", /After write failure\?/);
+  assert.ok(logs.includes("Market taste verdict write failed"));
 });
 test("combined membership and judge budget leaves the second read within two seconds and acknowledges before audit", { timeout: 10_000 }, async (context) => {
   context.mock.timers.enable({ apis: ["setTimeout"] }); let advanceClock = () => {}; let ackAt: number | undefined; let auditAt: number | undefined; let ackSawAudit = false; const started = Promise.withResolvers<AbortSignal>();
