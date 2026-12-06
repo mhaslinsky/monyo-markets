@@ -1,4 +1,4 @@
-import type { types } from "@slack/bolt";
+import type { types, ViewOutput } from "@slack/bolt";
 import type { MarketView, Quote } from "../engine/index.ts";
 import { choicePriceBasisPoints, priceBasisPoints } from "@monyo-markets/contract";
 
@@ -48,16 +48,27 @@ function modal(callback_id: string, title: string, submit: string, blocks: types
   return { type: "modal", callback_id, title: plain(title), submit: plain(submit), close: plain("Cancel"), blocks };
 }
 
-export function createModal(channel: string): types.ModalView {
+export function createStatusModal(text: string): types.ModalView {
+  return { type: "modal", title: plain("Create market"), close: plain("Close"), blocks: [{ type: "section", text: plain(text) }] };
+}
+
+export function createModal(channel: string, values: ViewOutput["state"]["values"] = {}, refusal?: string): types.ModalView {
   const marketTypes = select({ binary: "YES/NO", choice: "Multiple choice" });
+  const selectedType = values.marketKind?.value?.selected_option?.value;
+  const initialType = marketTypes.options?.find(({ value }) => value === selectedType) ?? marketTypes.options?.[0];
+  const question = values.question?.value?.value ?? undefined;
+  const criteria = values.criteria?.value?.value ?? undefined;
+  const choices = values.choices?.value?.value ?? undefined;
+  const close = values.close?.value?.selected_date_time ?? undefined;
   return {
     ...modal("market_create", "Create market", "Create", [
-      input("question", "Question", textInput(250)),
-      input("criteria", "Resolution criteria", textInput(500, true)),
-      input("close", "Betting closes", { type: "datetimepicker", action_id: "value" }),
-      input("marketKind", "Market type", { ...marketTypes, initial_option: marketTypes.options?.[0] }),
-      { ...input("choices", "Choices", textInput(1000, true)), optional: true, hint: plain("One choice per line") },
-      excludedPlayersInput(),
+      ...(refusal ? [{ type: "section" as const, text: plain(refusal) }] : []),
+      input("question", "Question", { ...textInput(250), initial_value: question }),
+      input("criteria", "Resolution criteria", { ...textInput(500, true), initial_value: criteria }),
+      input("close", "Betting closes", { type: "datetimepicker", action_id: "value", initial_date_time: close }),
+      input("marketKind", "Market type", { ...marketTypes, initial_option: initialType }),
+      { ...input("choices", "Choices", { ...textInput(1000, true), initial_value: choices }), optional: true, hint: plain("One choice per line") },
+      excludedPlayersInput(values.excluded?.value?.selected_users),
     ]),
     private_metadata: channel,
   };

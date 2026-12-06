@@ -8,6 +8,7 @@ import { openEngine } from "../engine/index.ts";
 import type { EngineOptions } from "../engine/index.ts";
 import { marketHandlers } from "./slack-market.ts";
 import { tasteJudge } from "./taste-judge.ts";
+import { tasteVerdictLog } from "./taste-verdict-log.ts";
 import { isAdminId } from "@monyo-markets/contract";
 
 export function slackConfig(env: NodeJS.ProcessEnv) {
@@ -34,9 +35,9 @@ export function slackConfig(env: NodeJS.ProcessEnv) {
   return { token, appToken, marketChannel, adminIds, dataDir, liquidApiKey: env.LIQUID_API_KEY?.trim() };
 }
 
-export function openSlackMarket(options: EngineOptions, slack: Omit<Parameters<typeof marketHandlers>[0], "engine">) {
+export function openSlackMarket(options: EngineOptions, slack: Omit<Parameters<typeof marketHandlers>[0], "engine" | "recordVerdict">) {
   const engine = openEngine({ ...options, isActiveMember: (id) => handlers.isActiveMember(id) });
-  const handlers = marketHandlers({ ...slack, engine });
+  const handlers = marketHandlers({ ...slack, engine, recordVerdict: tasteVerdictLog(options.dataDir, options.now, slack.log) });
   return { engine, handlers };
 }
 
@@ -48,6 +49,7 @@ export async function startSlack(env = process.env, now = Date.now, monotonicNow
   const membershipClient = new webApi.WebClient(config.token, membershipOptions);
   const { engine, handlers } = openSlackMarket({ dataDir: config.dataDir, adminIds: config.adminIds, now }, {
     marketChannel: config.marketChannel, monotonicNow, client: app.client,
+    createViews: new webApi.WebClient(config.token, { ...membershipOptions, timeout: 5_000 }).views,
     judge: tasteJudge({ apiKey: liquidApiKey, monotonicNow }),
     membershipClient: membershipClient.conversations,
     websiteMembershipClient: (signal) => new webApi.WebClient(config.token, {
