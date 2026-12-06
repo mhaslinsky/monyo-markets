@@ -11,9 +11,9 @@ export const CREATE_TIMEOUT = {
 } as const;
 export const creationPaused = "Market creation is paused for a moment. Try again shortly.";
 const reasons = {
-  harassment: "This targets a coworker. Try rewording it.",
-  offensive: "This contains offensive content. Try rewording it.",
-  confidential: "This involves confidential company matters. Try rewording it.",
+  harassment: "Markets can't bet on a coworker's personal life, health, job or relationships. Try a question about an event instead.",
+  offensive: "Markets can't include sexual, hateful, discriminatory or graphic content. Try rewording it.",
+  confidential: "Markets can't bet on confidential company matters like layoffs, salaries or legal cases. Try another topic.",
 };
 
 function retryIn(remainingMs: number): string {
