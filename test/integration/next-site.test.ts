@@ -81,8 +81,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     SLACK_CLIENT_ID: slack.clientId, SLACK_CLIENT_SECRET: slack.clientSecret, SLACK_TEAM_ID: slack.teamId,
     SESSION_SECRET: authSecret, DATA_DIR: home, MARKET_CHANNEL_ID: "C123",
   };
-  const statePath = join(home, "state.json");
-  writeFileSync(statePath, JSON.stringify(emptyState()));
+  writeFileSync(join(home, "state.json"), JSON.stringify(emptyState()));
   const writeDirectory = (channel = "C123", updatedAt = authTime) => writeFileSync(join(home, "directory.json"), JSON.stringify({
     version: 1, updatedAt: new Date(updatedAt).toISOString(), channel, memberIds: ["U123"],
   }));
@@ -148,6 +147,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     return new Response(bodyText || null, { status: incoming.statusCode, headers: responseHeaders });
   }
 
+  const statePath = join(home, "state.json");
   await checkLeaderboard({
     context, legacy, config, home, statePath, site, requestRaw, memberCookie, nonmemberCookie, signer,
     checkHtml: (body, response) => {

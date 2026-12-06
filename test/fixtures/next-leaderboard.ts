@@ -42,8 +42,7 @@ export async function checkLeaderboard({
     rmSync(statePath);
     assert.throws(() => createSiteHandler(config), { code: "ENOENT" });
     const cold = await requestRaw(path, { cookie: memberCookie });
-    assert.equal(cold.status, 500);
-    assert.equal(await cold.text(), "");
+    assert.deepEqual([cold.status, await cold.text()], [500, ""]);
     save();
     const vectors: [string, string, string, number, string?][] = [
       [path, "GET", memberCookie, 200], [path, "GET", "", 200, "text/html"],
@@ -79,8 +78,7 @@ export async function checkLeaderboard({
     rmSync(directoryPath);
     const unavailable = await requestRaw(path, { cookie: memberCookie });
     const old = await legacy({ url: path, method: "GET", headers: { host: config.host, cookie: memberCookie } });
-    assert.deepEqual([unavailable.status, await unavailable.text()], [503, old.body]);
-    assert.equal(old.status, 503);
+    assert.deepEqual([old.status, unavailable.status, await unavailable.text()], [503, 503, old.body]);
     context.diagnostic("Missing directory.json: legacy=503 Next=503");
     restoreDirectory();
   });
