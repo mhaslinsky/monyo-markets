@@ -14,6 +14,7 @@ import { test } from "node:test";
 import { parse } from "parse5";
 import type { DefaultTreeAdapterTypes } from "parse5";
 import { emptyState } from "@monyo-markets/contract";
+import type { Market } from "@monyo-markets/contract";
 import { legacySiteHeaders, PROBE_COOKIE, SESSION_COOKIE, signedCookies, STATE_COOKIE } from "@monyo-markets/site-server";
 import { createSiteHandler, siteConfig } from "../../src/site.ts";
 import { authNonce, authOrigin, authSecret, authTime, fixtureSlackFetch, slack } from "../fixtures/slack-auth.ts";
@@ -149,14 +150,14 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     location?: string | null; cache?: string; raw?: boolean; frameworkRedirect?: boolean; headers?: Record<string, string>;
     method?: string; requestBody?: string; cookies?: string[]; allow?: string;
   }[] = [
-    { path: "/", status: 200, type: /^text\/html/, expected: /<link rel="stylesheet" href="\/site\.css"\/>[\s\S]*<p>Loading markets…<\/p>[\s\S]*<p>Markets are coming soon\.<\/p><\/main><\/div><\/div><template data-rci/ },
+    { path: "/", status: 200, type: /^text\/html/, expected: /<link rel="stylesheet" href="\/site\.css"\/>[\s\S]*<p class="board-empty">Loading markets…<\/p>[\s\S]*<p class="board-empty">No markets<\/p>[\s\S]*<template data-rci/ },
     { path: "/?private-query-marker=secret", status: legacySignIn.status, type: /^text\/html/, expected: legacySignIn.body, cookies: [], headers: { ...quotaHeaders, accept: "text/html" } },
     { path: "/site.css", status: 200, type: /^text\/css/, expected: readFileSync(join(site, "public/site.css"), "utf8") },
     { path: "/missing-page", status: 404, type: /^text\/html/, expected: /<h1>Page not found<\/h1>/ },
     { path: "/healthz", status: 200, type: /^text\/plain/, expected: "ok" },
     { path: "/robots.txt", status: 200, type: /^text\/plain/, expected: "User-agent: *\nDisallow: /\n" },
     { path: `/_next/static/chunks/${staticChunk}`, status: 200, cache: "public, max-age=31536000, immutable", headers: { cookie: "" } },
-    { path: "/", status: 200, type: /^text\/x-component/, expected: /Markets are coming soon\./, headers: { RSC: "1" } },
+    { path: "/", status: 200, type: /^text\/x-component/, expected: /No markets/, headers: { RSC: "1" } },
     { path: "/stream-error", status: 200, type: /^text\/html/, expected: /<p>Stream error fixture<\/p>[\s\S]*<template data-rxi/ },
     { path: "/server-error", status: 500 },
     { path: "/healthz/?probe=1", status: 308, location: "/healthz?probe=1" },
@@ -252,6 +253,135 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   for (const attempt of [1, 2]) assert.match(await (await requestRaw("/", { cookie: memberCookie })).text(), /data-theme="valentines"/, String(attempt));
   assert.equal(stderr.match(/state\.json reload failed/g)?.length, 1);
   context.diagnostic("warm state.json override appeared on the next request and survived two malformed reads with one log");
+  await context.test("lobby islands share one state read", async () => {
+    const reads = join(home, "state-reads");
+    writeFileSync(reads, "");
+    const document = await (await requestRaw("/", { cookie: memberCookie })).text();
+    const stateReads = readFileSync(reads, "utf8");
+    rmSync(reads);
+    assert.match(document, /class="wallet-n">1,000/);
+    assert.match(document, /class="board-empty">No markets/);
+    assert.equal(stateReads, "open\n");
+  });
+  await context.test("lobby prerender is shared and live HTML, RSC and prefetch isolate members", async () => {
+    const secondCookie = signer.sign(SESSION_COOKIE, { userId: "U789" }, 43_200).split(";")[0];
+    const memberIds = ["U123", "U789"];
+    const profiles = { U123: { name: "<Sam & Co>", image: "http://example.com/photo" }, U789: { name: "Jamie" }, U999: { name: 42, image: null }, UFAIL: { name: "Fixture render fault" } };
+    const at = (hours: number) => new Date(authTime + hours * 3_600_000).toISOString();
+    const player = (balance: number) => ({ balance, allowancePeriodStart: authTime, bankruptcyCount: 0, bankruptcyMonth: null });
+    const post = { channel: "C123", ts: "10.01" };
+    const id = "6e258f57-8cb0-46ef-a16d-fdd45a55ed2d";
+    const market = (question: string, overrides: Partial<Market> = {}): Market => ({
+      id: question, question, creatorId: "U123", excludedIds: [], criteria: "Fixture",
+      jobDeclaration: "not-about-a-job", createdAt: at(-96), closeAt: at(72), earlyClosed: false,
+      settlement: null, liquidity: 100, outstanding: { YES: 0, NO: 0 }, positions: {}, ...overrides,
+    });
+    const entries = [
+      market('<script>"&', { id, post, excludedIds: ["U123"], createdAt: at(-47), closeAt: at(71), liquidity: 50,
+        outstanding: { YES: 1, NO: 0 }, positions: { U123: { shares: { YES: 123456, NO: 0 }, netCredits: 0 },
+          U789: { shares: { YES: 0, NO: 654321 }, netCredits: 0 } } }),
+      market("exact odds", { liquidity: 1000, outstanding: { YES: 7600, NO: 0 } }),
+      market("choice", { kind: "choice", choices: ["Alpha", "Zulu"], outstanding: { Alpha: 0, Zulu: 100 }, closeAt: at(-1) }),
+      market("tied", { kind: "choice", choices: ["First", "Second"], outstanding: { First: 0, Second: 0 }, post: { ...post, ts: "bad" } }),
+      market("shares", { outstanding: { YES: 7, NO: 3, extra: 20 }, creatorId: "U999", post: { ...post, channel: "bad" } }),
+      market("zero", { liquidity: 1, outstanding: { YES: 20, NO: 0 } }),
+      market("ten", { liquidity: 1000, outstanding: { YES: 2197, NO: 0 } }),
+      market("over ten", { liquidity: 1000, outstanding: { YES: 2150, NO: 0 } }),
+      market("early", { earlyClosed: true, liquidity: 1000, outstanding: { YES: 2197, NO: 0 } }),
+      market("settled", { settlement: { status: "resolved", winner: "YES" } }),
+      market("void", { settlement: { status: "voided" } }),
+    ];
+    const trade = (marketId: string, hours: number) => ({
+      marketId, at: at(hours), userId: "U123", trade: "buy", side: "YES", shares: 1, credits: 1, prices: { YES: 5000, NO: 5000 },
+    });
+    const snapshot = { ...emptyState(), markets: Object.fromEntries(entries.map(entry => [entry.id, entry])),
+      players: { U123: player(153579), U789: player(246802) },
+      trades: [trade("ten", -1), trade("zero", -2), trade("zero", -24), trade("ten", -25), trade("ten", 1), trade("early", -1)] };
+    writeFileSync(join(home, "directory.json"), JSON.stringify({ version: 1, channel: "C123", updatedAt: at(0), memberIds, profiles }));
+    const shell = readFileSync(join(site, ".next/server/app/index.html"), "utf8");
+    assert.match(shell, /lobby-shell[\s\S]*Loading balance[\s\S]*Loading markets/);
+    assert.doesNotMatch(shell, /class="(?:nav|tab)-badge"/);
+    const pageSegment = readFileSync(join(site, ".next/server/app/index.segments/__PAGE__.segment.rsc"), "utf8");
+    const markers = [/153,579|You hold 123,456 YES/, /246,802|You hold 654,321 NO/];
+    for (const themeOverride of ["off", "auto", "valentines"]) {
+      writeFileSync(statePath, JSON.stringify({ ...snapshot, themeOverride }));
+      for (const [mode, fields] of [
+        ["HTML", {}], ["RSC", { RSC: "1" }],
+        ["route prefetch", { RSC: "1", "Next-Router-Prefetch": "1", "Next-Router-Segment-Prefetch": "/_tree" }],
+        ["page prefetch", { RSC: "1", "Next-Router-Prefetch": "1", "Next-Router-Segment-Prefetch": "/__PAGE__" }],
+      ] as const) {
+        for (const [index, cookie] of [memberCookie, secondCookie, ""].entries()) {
+          const requestHeaders = { accept: "text/html", ...fields, cookie };
+          let response = await requestRaw("/", requestHeaders);
+          if (response.status === 307) response = await requestRaw(response.headers.get("location") ?? "", requestHeaders);
+          const payload = await response.text();
+          assert.equal(response.status, cookie || mode === "HTML" ? 200 : 401, mode);
+          assert.equal(response.headers.get("cache-control"), "private, no-store", mode);
+          assert.doesNotMatch(payload, markers[index === 0 ? 1 : 0], mode);
+          if (!cookie || mode.endsWith("prefetch")) assert.doesNotMatch(payload, markers[index === 0 ? 0 : 1], mode);
+          else {
+            const [balance, holding] = markers[index].source.split("|");
+            assert.match(payload, new RegExp(balance), mode);
+            assert.match(payload, new RegExp(holding), mode);
+          }
+          if (mode === "page prefetch" && cookie) {
+            assert.match(response.headers.get("content-type") ?? "", /^text\/x-component/);
+            assert.ok(payload.includes("Loading balance") && payload.includes("Loading markets"),
+              "The prefetched page segment must include both loading placeholders");
+            assert.ok(payload === pageSegment, "Page prefetch must match the prerendered page segment");
+          }
+          if (mode !== "HTML" || !cookie) continue;
+          assert.equal(payload.slice(0, shell.length), shell);
+          const live = payload.slice(shell.length);
+          checkHtml("populated lobby", parse(payload));
+          if (themeOverride === "off") assert.doesNotMatch(payload, /data-theme=/);
+          else {
+            const theme = themeOverride === "auto" ? "christmas" : themeOverride;
+            const themedHeader = new RegExp(`data-theme="${theme}"><div class="theme-fx theme-fx-${theme}"[^>]*>[\\s\\S]*?<\/div><header class="top">`);
+            assert.ok(themedHeader.test(live), `The ${theme} wrapper must enclose the decorations and header`);
+          }
+          if (index === 1) assert.match(payload, /class="av[^"]* av-ring" aria-hidden="true">JA<\/span>/);
+          if (index !== 0 || themeOverride !== "off") continue;
+          const cards = [...payload.matchAll(/<article class="mkt is-(\w+)">[\s\S]*?<\/article>/g)].map(([markup]) => markup);
+          assert.deepEqual(cards.map(card => /class="mkt-q">(?:<a[^>]+>)?([^<]+)/.exec(card)?.[1]),
+            ["ten", "zero", "&lt;script&gt;&quot;&amp;", "exact odds", "tied", "shares", "over ten", "choice", "early"]);
+          for (const [index, pattern] of [
+            [0, /is-live[\s\S]*Longshot/], [1, /Most action[\s\S]*pays –[\s\S]*class="tile-px">0<small>%/],
+            [2, /pill-soon[\s\S]*Closing soon[\s\S]*New[\s\S]*Can&#x27;t bet: &lt;Sam &amp; Co&gt;[\s\S]*>51<small>%[\s\S]*>50<small>%[\s\S]*Open in Slack/],
+            [3, />100<small>%[\s\S]*pays 2000\.00x[\s\S]*>&lt;1<small>%/],
+            [5, /aria-hidden="true">U9<\/span><span>by U999<\/span>[\s\S]*<b>10<\/b> shares in play[\s\S]*70% on YES/],
+            [7, /is-locked[\s\S]*Awaiting result[\s\S]*>Zulu<\/span>[\s\S]*>Alpha<\/span>/], [8, /is-locked[\s\S]*Closed early/],
+          ] as const) assert.match(cards[index], pattern);
+          assert.doesNotMatch(cards[1] + cards[2], /Infinity|Bet in Slack|example\.com\/photo|<Sam|<script>/);
+          assert.doesNotMatch(cards[4] + cards[6] + cards[8], /ch-fav|Longshot/);
+          assert.deepEqual([...new Set(cards.join("").match(/href="[^"]+"/g))],
+            [`href="/markets/${id}"`, 'href="https://fixture.slack.com/archives/C123/p1001"']);
+          assert.match(payload, new RegExp(`class="clock" data-close-at="${at(71)}"`));
+          assert.equal((live.match(/<a href="\/me"/g) ?? []).length, 2);
+          assert.equal((live.match(/<a href="\/results"/g) ?? []).length, 2);
+          assert.equal((live.match(/<a href="\/leaderboard" class="(?:nav-a|tab)">/g) ?? []).length, 2);
+          assert.equal((live.match(/<a href="\/"[^>]+aria-current="page"/g) ?? []).length, 2);
+          assert.match(live, /<b class="nav-badge">7<\/b>/);
+          assert.match(live, /<b class="tab-badge">7<\/b>/);
+          assert.match(payload, /<a class="wallet" href="\/me"/);
+        }
+      }
+    }
+    const withTrade = { ...snapshot, trades: [...snapshot.trades, trade("ten", -3)],
+      markets: { ...snapshot.markets, broken: market("broken", { creatorId: "UFAIL" }) } };
+    writeFileSync(statePath, JSON.stringify(withTrade));
+    const changed = await (await requestRaw("/", { cookie: memberCookie })).text();
+    assert.match(changed, /Most action<\/span>[\s\S]*?<h3 class="mkt-q">ten<\/h3>/);
+    assert.match(changed, /1 market couldn&#x27;t be shown/);
+    assert.doesNotMatch(changed, /<h3 class="mkt-q">broken/);
+    assert.deepEqual(changed.match(/<span class="live-dot"><\/span>\d+ live · \d+ awaiting result|<b class="(?:nav|tab)-badge">\d+<\/b>/g), [
+      '<b class="nav-badge">8</b>', '<span class="live-dot"></span>8 live · 2 awaiting result', '<b class="tab-badge">8</b>',
+    ]);
+    context.diagnostic(`Static shell matched the ${Buffer.byteLength(shell)}-byte prerender for both members and all three theme settings`);
+    context.diagnostic("The live Christmas and Valentines wrappers enclosed the header and decorations.");
+    context.diagnostic("The page prefetch matched the static page segment and carried both placeholders. Neither prefetch segment nor signed-out bytes held a member's markers.");
+    writeDirectory();
+  });
   const oddTarget = await requestRaw("http://authority.example/log-probe?log-query#log-fragment");
   const authRequest = (path: string, method?: string) => requestRaw(path, quotaHeaders, method);
   for (const method of ["HEAD", "PUT"]) {
@@ -265,7 +395,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   assert.equal((await legacy({ url: "/auth/start", method: "GET", headers: quotaHeaders })).status, 302);
   for (let count = 0; count < 30; count++) assert.equal((await authRequest("/auth/start")).status, 302);
   assert.equal((await authRequest("/auth/callback")).status, 429);
-  const privateStrings = /Markets are coming soon|Loading markets|Stream error fixture/;
+  const privateStrings = /lobby-shell|Loading markets|Stream error fixture/;
   for (const path of ["/", "/me", "/leaderboard", "/results", "/markets", "/markets/unknown", "/markets/unknown/", "/players/U123",
     "/probe/balance", "/announcement/dismiss", "/auth/logout", "/refused", "/stream-error", "/server-error", "/missing-page"]) {
     for (const cookie of ["", nonmemberCookie]) {
@@ -290,6 +420,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     assert.equal((await requestRaw("/", { cookie: memberCookie })).status, 503);
   }
   rmSync(join(home, "directory.json"));
+  assert.equal((await requestRaw("/", { cookie: memberCookie })).status, 503);
   assert.equal((await requestRaw("/markets/unknown/", { cookie: memberCookie })).status, 503);
   const from = (ip: string) => requestRaw("/auth/start", { "cf-connecting-ip": ip });
   for (let count = 0; count < 30; count++) assert.equal((await from("2001:db8:abcd::1")).status, 302);
@@ -319,8 +450,8 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   const actionPort = (bot.address() as typeof address).port;
   const actionEnv = { ACTION_PORT: String(actionPort), ACTION_HOST: host, ACTION_SECRET: actionSecret };
   const enabled = await startServer(actionEnv);
-  assert.doesNotMatch(await (await requestRaw("/", { cookie: memberCookie })).text(), /Markets are coming soon/);
   writeFileSync(statePath, JSON.stringify(emptyState()));
+  assert.match(await (await requestRaw("/", { cookie: memberCookie })).text(), /class="board-empty">No markets/);
   const legacyProbe = createSiteHandler(siteConfig({ ...authEnv, ...actionEnv }), { now: () => authTime, log: () => {} });
   const legacyForm = await legacyProbe({ method: "GET", url: probe, headers: { host: config.host, cookie: memberCookie } });
   const form = await requestRaw(probe, { cookie: memberCookie });

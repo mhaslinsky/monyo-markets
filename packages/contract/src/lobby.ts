@@ -1,6 +1,7 @@
 import { getEntry } from "./state.ts";
 import type { MarketView, State, TradeRecord } from "./state.ts";
-import { markets } from "./views.ts";
+import type { SiteProfile } from "./profiles.ts";
+import { markets, positions } from "./views.ts";
 
 export const HOUR = 3_600_000;
 export const number = new Intl.NumberFormat("en-US");
@@ -123,4 +124,37 @@ export function oddsPercent(price: number) {
 
 export function payout(price: number) {
   return price > 0 ? `${(10_000 / price).toFixed(2)}x` : "–";
+}
+
+export function avatarDetails(id: string, profiles: ReadonlyMap<string, SiteProfile>, ring = false) {
+  const profile = profiles.get(id);
+  const name = profile?.name ?? id;
+  const words = name.trim().split(/\s+/);
+  const initials = (words.length > 1 ? words.slice(0, 2).map((word) => Array.from(word)[0]).join("")
+    : Array.from(words[0]).slice(0, 2).join("")).toUpperCase();
+  const color = Array.from(id).reduce((sum, letter) => (sum * 31 + letter.codePointAt(0)!) % 10, 0);
+  const classes = `av choice-${color + 1}${ring ? " av-ring" : ""}`;
+  return { image: profile?.image, initials, classes };
+}
+
+export function holdingLabel(holding: ReturnType<typeof positions>[number] | undefined) {
+  return Object.entries(holding?.shares ?? {}).filter(([, count]) => count > 0)
+    .map(([label, count]) => `${number.format(count)} ${label}`).join(", ");
+}
+
+export function marketSlackLink(entry: LobbyMarket, viewer: string, workspaceUrl: string) {
+  const { market, status } = entry;
+  if (!market.post) return undefined;
+  const { channel, ts } = market.post;
+  if (!/^[CGD][A-Z0-9]{2,}$/.test(channel) || !/^\d+\.\d+$/.test(ts)) return undefined;
+  const timestamp = ts.replace(".", "");
+  const canBet = market.status === "open" && status !== "locked" && !market.excludedIds.includes(viewer);
+  return { canBet, href: `${workspaceUrl}archives/${channel}/p${timestamp}` };
+}
+
+export function marketVolume(market: MarketView) {
+  const shares = (market.choices ?? ["YES", "NO"]).reduce((total, label) => total + market.outstanding[label], 0);
+  const split = market.choices ? `${market.choices.length} choices`
+    : shares > 0 ? `${Math.round(100 * market.outstanding.YES / shares)}% on YES` : "";
+  return { shares, split };
 }
