@@ -1,5 +1,5 @@
 import type { SiteTheme } from "@monyo-markets/contract";
-import { renderLobbyMarkets, renderMarket } from "@monyo-markets/site-server";
+import { DISMISS_ANNOUNCEMENT_PATH, renderLobbyMarkets, renderMarket } from "@monyo-markets/site-server";
 import { renderCardArt } from "./site-card-art-render.ts";
 import { document, html } from "./site-html.ts";
 import { coin, flame, icon } from "./site-lobby-icons.ts";
@@ -250,8 +250,6 @@ export function siteHeader(viewer: string, balance: number, profiles: Profiles, 
       ${ticker(entries)}
     </header>`;
 }
-
-export const DISMISS_ANNOUNCEMENT_PATH = "/announcement/dismiss";
 
 export function renderLobby(
   state: State, viewer: string, profiles: Profiles, now: number, workspaceUrl: string,

@@ -1,6 +1,6 @@
 import { activeTheme, getEntry, number, positions } from "@monyo-markets/contract";
 import type { SiteTheme } from "@monyo-markets/contract";
-import { renderLobbyMarkets } from "@monyo-markets/site-server";
+import { ANNOUNCEMENT_COOKIE, createActionForm, DISMISS_ANNOUNCEMENT_PATH, renderLobbyMarkets } from "@monyo-markets/site-server";
 import { headers } from "next/headers";
 import { Suspense } from "react";
 import type { ReactNode } from "react";
@@ -35,12 +35,13 @@ async function Balance() {
     <span className="wallet-u">credits</span>{avatar(access.userId, access.directory.profiles, true)}</a>;
 }
 
-function LobbyContent({ theme, featured, summary, children }: {
-  theme?: SiteTheme; featured?: ReactNode; summary?: ReactNode; children: ReactNode;
+function LobbyContent({ theme, announcement, featured, summary, children }: {
+  theme?: SiteTheme; announcement?: ReactNode; featured?: ReactNode; summary?: ReactNode; children: ReactNode;
 }) {
   const snow = theme?.decoration === "snow" || theme?.decoration === "light-snow";
   return <div className="p-markets" data-theme={theme?.name}>
     {theme && <div className={`theme-fx theme-fx-${theme.name}`} aria-hidden="true">{snow && <span className="snow-layer" />}</div>}
+    {announcement}
     <section className={`lobby-hero${featured ? " has-feature" : ""}`}>
       {featured}
       <div className="promos" aria-label="Credits">
@@ -80,7 +81,15 @@ async function MarketList() {
   const { cards, open, featured, notice } = renderLobbyMarkets(state, now,
     (id, error) => console.error("Lobby market render failed", id, error),
     (entry, mostActive) => marketCard(entry, viewer, mostActive), entry => featuredMarket(entry, viewer));
-  return <LobbyContent theme={activeTheme(now, state.themeOverride)} featured={featured} summary={<>
+  const { announcement } = state;
+  const banner = announcement && announcement.id !== access.cookies.get(ANNOUNCEMENT_COOKIE) &&
+    <form className="announcement" method="post" action={DISMISS_ANNOUNCEMENT_PATH}>
+      <span>{announcement.text}</span>
+      <input type="hidden" name="csrf" value={createActionForm(config).token(access.session)} />
+      <input type="hidden" name="id" value={announcement.id} />
+      <button type="submit">Dismiss</button>
+    </form>;
+  return <LobbyContent theme={activeTheme(now, state.themeOverride)} announcement={banner} featured={featured} summary={<>
     <p className="sub"><span className="live-dot" />{`${open.length} live · ${cards.length - open.length} awaiting result`}</p>
     {notice && <p className="sub">{notice}</p>}
   </>}>

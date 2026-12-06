@@ -14,8 +14,8 @@ const publicPaths = new Set(["/healthz", faviconPath, "/robots.txt", "/site.css"
 const sessionOnly = new Set(["/auth/logout", "/refused"]);
 const unauthorized: AuthResponse = { status: 401, headers: {}, body: "" };
 
-// Next buffers proxy bodies before calling route handlers, which would delay the probe's upload limits.
-export const config = { matcher: ["/((?!probe/balance$).*)"] };
+// Next buffers proxy bodies before calling route handlers, which would delay the form upload limits.
+export const config = { matcher: ["/((?!probe/balance$|announcement/dismiss$).*)"] };
 
 const errorDocument = `<!doctype html>
 <html lang="en">

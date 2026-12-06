@@ -1,7 +1,7 @@
 import { activeTheme } from "@monyo-markets/contract";
 import {
-  ANNOUNCEMENT_COOKIE, CALLBACK_PATH, callbackFailure, cookie, createActionForm, createAuthHandlers,
-  createBalanceProbe, createDirectoryMembership, getSession, isNavigation, legacySiteHeaders, membershipRefusal,
+  ANNOUNCEMENT_COOKIE, CALLBACK_PATH, callbackFailure, createActionForm, createAnnouncementDismiss, createAuthHandlers,
+  createBalanceProbe, createDirectoryMembership, DISMISS_ANNOUNCEMENT_PATH, getSession, isNavigation, legacySiteHeaders, membershipRefusal,
   parseCookies, PROBE_PATH, refused, requestUrl, SESSION_COOKIE, signInPage, siteConfig,
   snapshotReader, START_PATH,
 } from "@monyo-markets/site-server";
@@ -10,15 +10,14 @@ import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from "node:
 import { join } from "node:path";
 import { html, page } from "./site-html.ts";
 import { renderLeaderboard } from "./site-leaderboard.ts";
-import { DISMISS_ANNOUNCEMENT_PATH, renderLobby } from "./site-lobby.ts";
+import { renderLobby } from "./site-lobby.ts";
 import { renderMarketPage } from "./site-market-page.ts";
 import { STYLESHEET } from "./site-lobby-style.ts";
 import { SITE_SCRIPT } from "./site-script.ts";
 import { renderProfile } from "./site-profiles-page.ts";
 import { renderResults } from "./site-results.ts";
-import { getEntry, isAnnouncementId, parseState } from "@monyo-markets/contract";
+import { getEntry, parseState } from "@monyo-markets/contract";
 
-const ANNOUNCEMENT_COOKIE_AGE = 30 * 24 * 60 * 60;
 const PUBLIC = new Set([START_PATH, CALLBACK_PATH, "/healthz", "/favicon.ico", "/robots.txt", "/site.css", "/site.js"]);
 const SESSION_ONLY = new Set(["/auth/logout", "/refused"]);
 export { siteConfig };
@@ -56,18 +55,7 @@ export function createSiteHandler(config: ReturnType<typeof siteConfig>, {
   const balanceProbe = createBalanceProbe(config, now, log);
   const actionForm = createActionForm(config);
 
-  async function dismissAnnouncement(request: SiteRequest, session: string) {
-    if (request.method !== "POST") return reply(405, "", { Allow: "POST" });
-    const fields = await actionForm.read(actionRequest(request), session);
-    if (!(fields instanceof Map)) return fields;
-    const id = fields.get("id");
-    if (fields.size !== 2 || !isAnnouncementId(id)) return reply(400);
-    const headers: OutgoingHttpHeaders = { Location: `${config.origin}/` };
-    if (readState().announcement?.id === id) {
-      headers["Set-Cookie"] = cookie(ANNOUNCEMENT_COOKIE, id, ANNOUNCEMENT_COOKIE_AGE);
-    }
-    return reply(303, "", headers);
-  }
+  const dismissAnnouncement = createAnnouncementDismiss(config, readState);
 
   const routes = new Map<string, { method: string; handle: (input: RouteInput) => Reply | Promise<Reply> }>([
     ["/healthz", { method: "GET", handle: () => reply(200, "ok", { "Content-Type": "text/plain; charset=utf-8" }) }],
@@ -100,7 +88,7 @@ export function createSiteHandler(config: ReturnType<typeof siteConfig>, {
         const access = membership(userId);
         if (access.status !== 200) return membershipRefusal(access.status, true);
         if (path === PROBE_PATH) return balanceProbe(actionRequest(request), { cookies, userId, session });
-        if (path === DISMISS_ANNOUNCEMENT_PATH) return dismissAnnouncement(request, session);
+        if (path === DISMISS_ANNOUNCEMENT_PATH) return dismissAnnouncement(actionRequest(request), session);
         const state = readState();
         const renderedAt = now();
         const theme = activeTheme(renderedAt, state.themeOverride);
