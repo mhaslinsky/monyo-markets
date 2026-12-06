@@ -545,7 +545,7 @@ test("missing Liquid key warns once and refuses every create without fetching", 
   assert.deepEqual(logs, ["LIQUID_API_KEY is missing. Market creation is paused."]);
   assert.equal(request.mock.callCount(), 0);
 });
-test("choice labels are included with unambiguous boundaries in judge state", async (context) => {
+test("choice labels are included in the state sent to the judge", async (context) => {
   const request = context.mock.fn<typeof fetch>(async () => decision("offensive"));
   const { handlers, submission, errors, posts } = fixture(context, undefined, undefined, { apiKey: tasteKey, fetch: request });
   const submitChoices = (value: string) => handlers.submitCreate(submission("UCREATOR", location.channel, {
@@ -566,7 +566,7 @@ test("choice labels are included with unambiguous boundaries in judge state", as
 test("minimal choice verdicts allow creation without model, usage or numeric probabilities", async (context) => {
   const request = context.mock.fn<typeof fetch>(async () => Response.json({ answers: { verdict: { type: "choice", choice: "ok", probabilities: { ok: "unused" } } } })); const { create, posts } = fixture(context, undefined, undefined, { apiKey: tasteKey, fetch: request }); await create(); assert.equal(posts.length, 1);
 });
-test("combined membership and judge budget leaves the second read within 1.5 seconds and acknowledges before audit", { timeout: 10_000 }, async (context) => {
+test("combined membership and judge budget leaves the second read within two seconds and acknowledges before audit", { timeout: 10_000 }, async (context) => {
   context.mock.timers.enable({ apis: ["setTimeout"] }); let advanceClock = () => {}; let ackAt: number | undefined; let auditAt: number | undefined; let ackSawAudit = false; const started = Promise.withResolvers<AbortSignal>();
   const request = context.mock.fn<typeof fetch>(async (_url, options) => { started.resolve(options?.signal as AbortSignal); return new Promise(() => {}); }); const memberLookup = async () => { advanceClock(); return { ok: true, members: channelMembers }; };
   const { handlers, submission, engine, options, advance } = fixture(context, memberLookup, undefined, { apiKey: tasteKey, fetch: request }); advanceClock = () => advance(600); const originalAudit = engine.auditTaste;

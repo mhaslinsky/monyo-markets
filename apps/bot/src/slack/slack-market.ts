@@ -115,8 +115,9 @@ export function marketHandlers({
     actorId: string,
     reply: (content: Reply) => Promise<unknown>,
     opening = false,
+    deadlineMs?: number,
   ) {
-    const text = await membership.refusal(actorId, opening);
+    const text = await membership.refusal(actorId, opening, deadlineMs);
     if (!text) return true;
     await reply({ text });
     return false;
@@ -216,7 +217,8 @@ export function marketHandlers({
 
   async function submitCreate({ actorId, interactionId, view, ack }: Submission) {
     const deadline = monotonicNow() + CREATE_TIMEOUT.submissionBudgetMs;
-    if (!await admitted(actorId, (reply) => fieldError(ack, "question", reply.text))) return;
+    const membershipBudget = Math.max(0, deadline - monotonicNow());
+    if (!await admitted(actorId, (reply) => fieldError(ack, "question", reply.text), false, membershipBudget)) return;
     const values = view.state.values;
     const question = values.question?.value?.value ?? "";
     const criteria = values.criteria?.value?.value ?? "";
