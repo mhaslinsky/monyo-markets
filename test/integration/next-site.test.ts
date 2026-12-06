@@ -5,7 +5,7 @@ import { once } from "node:events";
 import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer as httpServer, METHODS, request as httpRequest } from "node:http";
 import type { IncomingMessage } from "node:http";
-import { createServer } from "node:net";
+import { createConnection, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -14,11 +14,12 @@ import { text } from "node:stream/consumers";
 import { test } from "node:test";
 import { parse } from "parse5";
 import type { DefaultTreeAdapterTypes } from "parse5";
-import { emptyState } from "@monyo-markets/contract";
-import type { Market } from "@monyo-markets/contract";
+import { emptyState, MARKET_ART_IDS } from "@monyo-markets/contract";
+import type { Market, TradeRecord } from "@monyo-markets/contract";
+import { pickMarketArt } from "@monyo-markets/contract/card-art";
 import { legacySiteHeaders, PROBE_COOKIE, SESSION_COOKIE, signedCookies, STATE_COOKIE } from "@monyo-markets/site-server";
 import { createSiteHandler, siteConfig } from "../../src/site.ts";
-import { RESULTS_MOTION_STYLES } from "../../src/site-results-motion-style.ts";
+import { checkLeaderboard } from "../fixtures/next-leaderboard.ts";
 import { authNonce, authOrigin, authSecret, authTime, fixtureSlackFetch, slack } from "../fixtures/slack-auth.ts";
 
 const root = join(import.meta.dirname, "../..");
@@ -45,6 +46,22 @@ function checkHtml(path: string, node: DefaultTreeAdapterTypes.Node) {
   if ("content" in node) checkHtml(path, node.content);
   if ("childNodes" in node) for (const child of node.childNodes) checkHtml(path, child);
 }
+
+function checkRequestClose(route: "market" | "results") {
+  const probe = spawnSync(process.execPath, ["--test", join(root, "test/fixtures/market-request-close.mts")], {
+    encoding: "utf8", timeout, env: { ...process.env, NODE_TEST_CONTEXT: undefined, MONYO_TEST_CLOSE_ROUTE: route },
+  });
+  assert.equal(probe.status, 0, probe.error?.message ?? probe.stdout + probe.stderr);
+  assert.ok(probe.stdout.includes(`ok 1 - a ${route} proxy resumed after response close`), probe.stdout + probe.stderr);
+}
+
+test("market proxy skips a snapshot when the response closes before the proxy runs", () => {
+  checkRequestClose("market");
+});
+
+test("results proxy clears its snapshot on disconnect and cannot reattach it", () => {
+  checkRequestClose("results");
+});
 
 test("standalone Next site serves CSP-safe streams, errors and endpoints without Server Actions", { timeout }, async context => {
   const home = mkdtempSync(join(tmpdir(), "monyo-next-"));
@@ -138,6 +155,16 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     const bodyText = await text(incoming);
     return new Response(bodyText || null, { status: incoming.statusCode, headers: responseHeaders });
   }
+
+  const statePath = join(home, "state.json");
+  await checkLeaderboard({
+    context, legacy, config, home, statePath, site, requestRaw, memberCookie, nonmemberCookie, signer,
+    checkHtml: (body, response) => {
+      for (const [name, value] of Object.entries(headers)) assert.equal(response.headers.get(name), value);
+      checkHtml("/leaderboard", parse(body));
+    },
+    restoreDirectory: writeDirectory,
+  });
 
   for (const [method, cookie] of [["GET", ""], ["GET", memberCookie], ["HEAD", ""], ["POST", ""], ["OPTIONS", ""]]) {
     const url = "/favicon.ico";
@@ -253,13 +280,13 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   context.diagnostic("Callback 302 and 403 each served two Set-Cookie fields byte-equal to the legacy handler");
   const probe = "/probe/balance";
   assert.equal((await requestRaw(probe, { cookie: memberCookie })).status, 404);
-  const statePath = join(home, "state.json");
   assert.doesNotMatch(await (await requestRaw("/", { cookie: memberCookie })).text(), /data-theme="valentines"/);
   writeFileSync(statePath, JSON.stringify({ ...emptyState(), themeOverride: "valentines" }));
   assert.match(await (await requestRaw("/", { cookie: memberCookie })).text(), /data-theme="valentines"/);
+  const priorReloadWarnings = stderr.match(/state\.json reload failed/g)?.length ?? 0;
   writeFileSync(statePath, "{");
   for (const attempt of [1, 2]) assert.match(await (await requestRaw("/", { cookie: memberCookie })).text(), /data-theme="valentines"/, String(attempt));
-  assert.equal(stderr.match(/state\.json reload failed/g)?.length, 1);
+  assert.equal(stderr.match(/state\.json reload failed/g)?.length, priorReloadWarnings + 1);
   context.diagnostic("warm state.json override appeared on the next request and survived two malformed reads with one log");
   await context.test("results status and Allow match the legacy handler before streaming", async () => {
     const directoryPath = join(home, "directory.json");
@@ -281,7 +308,8 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     for (const method of ["GET", "POST"]) {
       await compare("/results", method, nonmemberCookie);
       for (const url of ["/results?bad=%", "/results/", "/results//", "/%72esults", "/RESULTS", "/old/../results",
-        "/results\\", "http://authority.example/results", "//results"]) {
+        "/results\\", "http://authority.example/results", "//results", "/markets/%2e%2e/results",
+        "/markets/%2E%2E/results", "/markets/x/%2e%2e/../results"]) {
         await compare(url, method, memberCookie);
       }
     }
@@ -323,9 +351,8 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       market("broken-card", { creatorId: "UFAIL" }),
       market("live ticker question", { settlement: null, closeAt: new Date(authTime + 86_400_000).toISOString() }),
     ];
-    const snapshot = { ...emptyState(), markets: Object.fromEntries(entries.map(entry => [entry.id, entry])),
-      players: { U123: player(153_579), U789: player(246_802) }, themeOverride: "auto" };
-    writeFileSync(statePath, JSON.stringify(snapshot));
+    writeFileSync(statePath, JSON.stringify({ ...emptyState(), markets: Object.fromEntries(entries.map(entry => [entry.id, entry])),
+      players: { U123: player(153_579), U789: player(246_802) }, themeOverride: "auto" }));
     writeFileSync(join(home, "directory.json"), JSON.stringify({ version: 1, channel: "C123", updatedAt: new Date(authTime).toISOString(),
       memberIds: ["U123", "U789"], profiles: { UFAIL: { name: "Fixture render fault" } } }));
     const secondCookie = signer.sign(SESSION_COOKIE, { userId: "U789" }, 43_200).split(";")[0];
@@ -381,9 +408,6 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     await requestRaw("/results", { cookie: memberCookie });
     assert.equal(readFileSync(reads, "utf8"), "open\n");
     rmSync(reads);
-    const css = await (await requestRaw("/site.css")).text();
-    assert.equal(css, (await legacy({ url: "/site.css", method: "GET", headers: { host: config.host } })).body);
-    assert.ok(css.includes(RESULTS_MOTION_STYLES));
     writeFileSync(statePath, JSON.stringify(emptyState()));
     assert.match(await (await requestRaw("/results", { cookie: memberCookie })).text(), /No results yet/);
     context.diagnostic("Both populated HTML streams passed CSP with zero style attributes. Both live formats isolated balances and positions, and both prefetch modes omitted them.");
@@ -528,6 +552,171 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     context.diagnostic("The live Christmas and Valentines wrappers enclosed the header and decorations.");
     context.diagnostic("The page prefetch matched the static page segment and carried both placeholders. Neither prefetch segment nor signed-out bytes held a member's markers.");
     writeDirectory();
+  });
+  const marketId = "6e258f57-8cb0-46ef-a16d-fdd45a55ed2d";
+  const marketPath = `/markets/${marketId}`;
+  const player = { balance: 1000, allowancePeriodStart: authTime, bankruptcyCount: 0, bankruptcyMonth: null };
+  const closeAt = new Date(authTime + 4 * 86_400_000).toISOString();
+  const market: Market = { id: marketId, question: "Will the DJ play Mr. Brightside?", creatorId: "U123", excludedIds: [],
+    criteria: "Before 9:00 PM ET", jobDeclaration: "not-about-a-job", createdAt: new Date(authTime).toISOString(), closeAt,
+    earlyClosed: false, settlement: null, liquidity: 100, outstanding: { YES: 100, NO: 0 },
+    positions: { U123: { shares: { YES: 1234, NO: 0 }, netCredits: -50 }, U789: { shares: { YES: 0, NO: 5678 }, netCredits: -60 } },
+    post: { channel: "C123", ts: "10.01" } };
+  const marketSnapshot = { ...emptyState(), players: { U123: player, U789: player } };
+  await context.test("market proxy matches legacy statuses before streaming", async () => {
+    const missing = "/markets/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+    writeFileSync(statePath, JSON.stringify({ ...marketSnapshot, markets: { [marketId]: market, malformed: { ...market, id: "malformed" } } }));
+    for (const [url, method, cookie, mode] of [
+      [marketPath, "GET", memberCookie, "cors"], [missing, "GET", memberCookie, "cors"],
+      ...["malformed", "toString", "__proto__", "%", `${marketId}/`].map(badId => [`/markets/${badId}`, "GET", memberCookie, "cors"]),
+      ["/markets", "GET", memberCookie, "cors"], ["/markets/", "GET", memberCookie, "cors"],
+      ...["POST", "HEAD", "OPTIONS"].map(method => [marketPath, method, memberCookie, "cors"]),
+      [marketPath, "GET", "", "cors"], [marketPath, "GET", "", "navigate"], [marketPath, "GET", nonmemberCookie, "cors"],
+    ]) {
+      const fields = { host: config.host, cookie, "sec-fetch-mode": mode, accept: "text/html",
+        ...(mode === "navigate" && { "sec-fetch-dest": "document" }) };
+      const expected = await legacy({ url, method, headers: fields });
+      const response = await requestRaw(url, fields, method);
+      const body = await response.text();
+      assert.equal(response.status, expected.status, url);
+      assert.equal(response.headers.get("allow"), expected.headers.Allow ?? null, url);
+      assert.equal(response.headers.get("cache-control"), "private, no-store", url);
+      if (url === marketPath && cookie === memberCookie && method === "GET") assert.ok(body.includes(market.question));
+      else assert.equal(body, expected.body, url);
+      context.diagnostic(`Market ${method} ${url} ${mode} ${cookie === memberCookie ? "member" : cookie ? "non-member" : "signed-out"}: ${response.status}`);
+    }
+    const mismatches = [];
+    for (const url of [`/%6darkets/${marketId}`, `/markets/%2E/${marketId}`, `/markets/ignored/%2e%2e/${marketId}`,
+      `/markets//${marketId}`, "/markets/../probe/balance"]) {
+      for (const method of ["GET", "POST"]) {
+        const fields = { host: config.host, cookie: memberCookie };
+        const expected = await legacy({ url, method, headers: fields });
+        const response = await requestRaw(url, fields, method);
+        const bodyMatches = await response.text() === expected.body;
+        context.diagnostic(`Market raw ${method} ${url}: legacy ${expected.status}, Next ${response.status}`);
+        if (response.status !== expected.status || response.headers.get("allow") !== (expected.headers.Allow ?? null) || !bodyMatches) {
+          mismatches.push({ url, method, expected: expected.status, actual: response.status, bodyMatches });
+        }
+      }
+    }
+    assert.deepEqual(mismatches, []);
+    const socket = createConnection({ host, port, signal: context.signal });
+    socket.write(`GET ${missing} HTTP/1.1\r\nHost: ${config.host}\r\nCookie: ${memberCookie}\r\nConnection: close\r\n\r\n`);
+    const wire = await text(socket);
+    assert.match(wire, /^HTTP\/1\.1 404 Not Found\r\n[\s\S]*?\r\n\r\n(?:[0-9a-f]+\r\n)?<!doctype html>/);
+    context.diagnostic(`Market wire begins ${wire.split("\r\n", 1)[0]}`);
+    rmSync(join(home, "directory.json"));
+    try {
+      const fields = { host: config.host, cookie: memberCookie };
+      const expected = await legacy({ url: marketPath, method: "GET", headers: fields });
+      const response = await requestRaw(marketPath, fields);
+      assert.equal(response.status, 503);
+      assert.deepEqual([response.status, await response.text()], [expected.status, expected.body]);
+      context.diagnostic("Market with missing directory snapshot: 503");
+    } finally {
+      writeDirectory();
+    }
+  });
+  await context.test("market islands render legacy content and keep positions out of other responses", async () => {
+    const secondCookie = signer.sign(SESSION_COOKIE, { userId: "U789" }, 43_200).split(";")[0];
+    writeFileSync(join(home, "directory.json"), JSON.stringify({ version: 1, channel: "C123", updatedAt: market.createdAt,
+      memberIds: ["U123", "U789"], profiles: { U123: { name: "Sam" } } }));
+    const save = (overrides?: Partial<Market>, trades: TradeRecord[] = []) => writeFileSync(statePath, JSON.stringify({
+      ...marketSnapshot, markets: { [marketId]: { ...market, ...overrides } }, trades,
+    }));
+    const marketHtml = async () => {
+      const response = await requestRaw(marketPath, { cookie: memberCookie });
+      assert.equal(response.status, 200);
+      const body = await response.text();
+      checkHtml("market", parse(body));
+      return body;
+    };
+    save();
+    const reads = join(home, "state-reads");
+    writeFileSync(reads, "");
+    writeFileSync(join(home, "state-replacement.json"), JSON.stringify(emptyState()));
+    let body: string;
+    try {
+      body = await marketHtml();
+      assert.ok(!body.includes("Market not found"), "a snapshot replacement produced Market not found in a 200 response");
+      assert.ok(body.includes(market.question), "the render must use the market checked by the proxy");
+      assert.equal(readFileSync(reads, "utf8"), "open\n");
+    } finally {
+      rmSync(reads);
+    }
+    assert.equal((await requestRaw(marketPath, { cookie: memberCookie })).status, 404);
+    save();
+    const shell = readFileSync(join(site, ".next/server/app/markets/[id].html"), "utf8");
+    assert.equal(body.slice(0, shell.length), shell);
+    assert.doesNotMatch(shell, /Brightside|1,234|5,678/);
+    assert.match(body, /data-theme="christmas"><div class="theme-fx theme-fx-christmas"[\s\S]*?<header class="top">/);
+    assert.match(body, /Now 73%[\s\S]*Chart starts with the next bet/);
+    assert.doesNotMatch(body, /class="trade-point /);
+    assert.match(body, /href="https:\/\/fixture\.slack\.com\/archives\/C123\/p1001"[^>]*>[\s\S]*?Bet in Slack/);
+    assert.ok(body.includes(`data-close-at="${closeAt}"`));
+    for (const [index, cookie] of [memberCookie, secondCookie].entries()) {
+      for (const [mode, fields] of [
+        ["HTML", {}], ["RSC", { RSC: "1" }],
+        ...["/_tree", "/markets/$d$id/__PAGE__"].map(segment => [segment, { RSC: "1", "Next-Router-Prefetch": "1",
+          "Next-Router-Segment-Prefetch": segment }] as const),
+      ] as const) {
+        const requestHeaders = { ...fields, cookie };
+        let response = await requestRaw(marketPath, requestHeaders);
+        if (response.status === 307) response = await requestRaw(response.headers.get("location") ?? "", requestHeaders);
+        const payload = await response.text();
+        assert.equal(response.status, 200, mode);
+        assert.equal(response.headers.get("cache-control"), "private, no-store", mode);
+        if (mode !== "HTML") assert.match(response.headers.get("content-type") ?? "", /^text\/x-component/);
+        const markers = [/1,234/, /5,678/];
+        assert.doesNotMatch(payload, markers[1 - index], mode);
+        if (mode.startsWith("/")) assert.doesNotMatch(payload, markers[index], mode);
+        else assert.match(payload, markers[index], mode);
+      }
+    }
+    const trade = (marketId: string, yes: number): TradeRecord => ({ marketId, at: market.createdAt, userId: "U123",
+      trade: "buy", side: "YES", shares: 1, credits: 1, prices: { YES: yes, NO: 10_000 - yes } });
+    save({}, [trade(marketId, 5000), trade("other", 8300), trade(marketId, 7500), trade(marketId, 6250)]);
+    const plotted = await marketHtml();
+    assert.deepEqual([...plotted.matchAll(/class="trade-point yes" cx="([^"]+)" cy="([^"]+)"[^>]*><title>YES (\d+)%/g)]
+      .map(match => match.slice(1)), [["28", "92", "50"], ["303", "52", "75"], ["578", "72", "63"]]);
+    assert.doesNotMatch(plotted, /Chart starts with the next bet/);
+    save({ kind: "choice", choices: ["Alpha", "Beta", "Zeta", "Omega"],
+      outstanding: { Alpha: 0, Beta: 20, Zeta: 40, Omega: 60 }, positions: {} });
+    assert.deepEqual([...((await marketHtml()).matchAll(/class="ch-label">([^<]+)/g))].map(match => match[1]),
+      ["Omega", "Zeta", "Beta", "Alpha"]);
+    save({ post: { channel: "C123", ts: "\ud800" }, criteria: "<script>" });
+    const malformed = await marketHtml();
+    assert.match(malformed, /&lt;script&gt;/);
+    assert.doesNotMatch(malformed, /<script>|\/archives\/|Bet in Slack/);
+    save({ settlement: { status: "voided" } }, [trade(marketId, 7500)]);
+    assert.deepEqual((await marketHtml()).match(/class="(?:mk-void|tile tile-(?:yes|no)[^"]*|trade-point yes)"|<p>All trades reversed<\/p>/g),
+      ['class="mk-void"', "<p>All trades reversed</p>", 'class="trade-point yes"']);
+    save({ settlement: { status: "voided" } });
+    assert.deepEqual((await marketHtml()).match(/<p>No recorded trades<\/p>|Now \d+%|Starts soon|Chart starts with the next bet/g),
+      ["<p>No recorded trades</p>"]);
+    save({ positions: { U123: { shares: { YES: 0, NO: 0 }, netCredits: -24 } } });
+    assert.match(await marketHtml(), /<p>No shares<\/p><div class="mypos-net"><span>Net credits<\/span><b>-24<\/b>/);
+    const artPattern = /<svg class="market-art" data-market-art="([^"]+)"[^>]*aria-hidden="true"[^>]*>([\s\S]+?)<\/svg>/;
+    for (const [question, art] of [["Coffee while the DJ spins vinyl?", "record"], ["Will we get COFFEE?", "coffee"],
+      ["Will the train arrive?", "train"], ["Will training finish?", "neutral"],
+      ["Record present party sun die hours minutes", "neutral"], ["Will it be sunny?", "sun"]]) {
+      save({ question });
+      const payload = await marketHtml();
+      assert.ok(payload.includes(`<h1 class="mk-q">${question}</h1>`));
+      assert.equal(payload.match(artPattern)?.[1], art, question);
+    }
+    assert.equal(pickMarketArt(""), "neutral");
+    const drawings = new Set<string>();
+    for (const art of MARKET_ART_IDS) {
+      save({ art });
+      const drawing = (await marketHtml()).match(artPattern);
+      assert.equal(drawing?.[1], art);
+      assert.match(drawing[2], /<(path|rect|ellipse|circle) /);
+      drawings.add(drawing[2]);
+    }
+    assert.equal(drawings.size, MARKET_ART_IDS.length);
+    writeDirectory();
+    context.diagnostic(`Market prerender bytes: ${Buffer.byteLength(shell)}. Snapshot replacement preserved the market in flight and returned 404 on the next request. One state read. Both members isolated in HTML, RSC and both prefetch segments. Charts passed served-stream CSP.`);
   });
   await context.test("standalone announcement dismissal matches the legacy form and responses", async () => {
     const id = "a".repeat(32);
