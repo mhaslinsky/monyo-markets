@@ -1,18 +1,21 @@
 import {
-  CALLBACK_PATH, callbackFailure, getSession, legacySiteHeaders, START_PATH,
+  CALLBACK_PATH, callbackFailure, getSession, html, legacySiteHeaders, page, START_PATH,
 } from "@monyo-markets/site-server";
 import type { AuthResponse } from "@monyo-markets/site-server";
+import { findMarket } from "@monyo-markets/contract";
 import { NextResponse } from "next/server.js";
 import type { NextRequest } from "next/server.js";
 import { authResponse, isBackgroundRequest, navigationRefusal, protectedRefusal } from "./auth.ts";
 import { readSiteConfig } from "./config.ts";
 import { callbackSecurityHeaders, privateCacheHeaders, securityHeaders } from "./response-headers.ts";
+import { readStateSnapshot } from "./snapshots.ts";
 import { decodeLocalPath, trailingSlashLocationHeader, trailingSlashRoute } from "./trailing-slash.ts";
 
 const faviconPath = "/favicon.ico";
 const publicPaths = new Set(["/healthz", faviconPath, "/robots.txt", "/site.css", START_PATH, CALLBACK_PATH, trailingSlashRoute]);
 const sessionOnly = new Set(["/auth/logout", "/refused"]);
 const unauthorized: AuthResponse = { status: 401, headers: {}, body: "" };
+const marketNotFound = page("Monyo Markets", html`<h1>Market not found</h1><a href="/">Markets</a>`);
 
 // Next buffers proxy bodies before calling route handlers, which would delay the form upload limits.
 export const config = { matcher: ["/((?!probe/balance$|announcement/dismiss$).*)"] };
@@ -37,6 +40,7 @@ function accessRefusal(request: NextRequest, path: string, config: ReturnType<ty
 export function proxy(request: NextRequest) {
   const headers = new Headers(securityHeaders);
   const { pathname, search } = request.nextUrl;
+  const marketPath = pathname === "/markets" || pathname.startsWith("/markets/");
   const redirecting = pathname.length > 1 && pathname.endsWith("/");
   const canonicalPath = redirecting ? pathname.replace(/\/+$/, "") : pathname;
   if (!pathname.startsWith("/_next/static/")) {
@@ -47,7 +51,7 @@ export function proxy(request: NextRequest) {
   if (callback) headers.set("Referrer-Policy", callbackSecurityHeaders["Referrer-Policy"]);
   const reject = (status: number, headers: Record<string, string> = {}) =>
     authResponse(callback ? callbackFailure(status, headers) : { status, headers, body: "" }, callback);
-  const decoded = decodeLocalPath(pathname);
+  const decoded = marketPath ? pathname : decodeLocalPath(pathname);
   if (decoded === null) return reject(400);
   try {
     decodeURI(search);
@@ -62,6 +66,13 @@ export function proxy(request: NextRequest) {
 
   const refusal = accessRefusal(request, canonicalPath, config);
   if (refusal) return authResponse(refusal);
+  if (marketPath) {
+    if (request.method !== "GET") return reject(405, { Allow: "GET" });
+    if (!findMarket(readStateSnapshot(), pathname.slice("/markets/".length))) {
+      headers.set("Content-Type", "text/html; charset=utf-8");
+      return new NextResponse(marketNotFound, { status: 404, headers });
+    }
+  }
   if (pathname === faviconPath) {
     if (request.method === "GET") return new NextResponse(null, { status: 204, headers: legacySiteHeaders });
     return new NextResponse(null, {
