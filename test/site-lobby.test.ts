@@ -28,14 +28,18 @@ test("ticker fills both halves and exposes each question once", () => {
   }
 });
 
-test("Most action ignores trades on closed markets", () => {
-  const entries = lobbyMarkets({ ...emptyState(), markets: { open: market("open"), closed: market("closed", hours(0)) } }, now);
+test("Most action ignores closed markets and breaks ties by latest trade", () => {
+  const markets = { open: market("open"), later: market("later"), closed: market("closed", hours(0)) };
+  const entries = lobbyMarkets({ ...emptyState(), markets }, now);
   const trades = [-1, -2, -3].map((offset): TradeRecord => ({
     marketId: "closed", at: hours(offset), userId: "U02", trade: "buy", side: "YES",
     shares: 1, credits: 1, prices: { YES: 5000, NO: 5000 },
   }));
   assert.equal(mostActiveMarket(entries, trades, now), undefined);
-  assert.equal(mostActiveMarket(entries, [...trades, { ...trades[0], marketId: "open" }], now), "open");
+  const openTrade = { ...trades[0], marketId: "open", at: hours(-3) };
+  assert.equal(mostActiveMarket(entries, [...trades, openTrade], now), "open");
+  const laterTrade = { ...openTrade, marketId: "later", at: hours(-1) };
+  assert.equal(mostActiveMarket(entries, [openTrade, laterTrade], now), "later");
 });
 
 test("missing and malformed profiles preserve channel membership", () => {

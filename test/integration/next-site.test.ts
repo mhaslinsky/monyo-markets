@@ -232,6 +232,8 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     { path: "/refused", status: 302, location: "/", headers: { host: config.host, cookie: memberCookie } },
     { path: "/auth/logout", status: 405, headers: { host: config.host, cookie: memberCookie } },
     { path: "/auth/logout", method: "POST", status: 403, cookies: [],
+      headers: { host: config.host, cookie: memberCookie } },
+    { path: "/auth/logout", method: "POST", status: 403, cookies: [],
       headers: { host: config.host, cookie: memberCookie, origin: "https://other.example" } },
     { path: "/auth/logout", method: "POST", status: 400, requestBody: "body", cookies: [],
       headers: { host: config.host, cookie: memberCookie, origin: authOrigin, "transfer-encoding": "chunked" } },
@@ -983,7 +985,11 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   assert.equal(form.status, 200);
   const csrf = /name="csrf" value="([\da-f]{64})"/.exec(html)?.[1];
   assert.ok(csrf && html.includes('<!doctype html>') && html.includes(`<form method="post" action="${probe}">`));
-  for (const [name, value] of Object.entries(legacySiteHeaders)) assert.equal(form.headers.get(name), value, name);
+  for (const [name, value] of Object.entries({
+    "content-security-policy": "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' https://*.slack-edge.com https://secure.gravatar.com; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+    "x-content-type-options": "nosniff", "strict-transport-security": "max-age=31536000",
+    "referrer-policy": "same-origin", "x-robots-tag": "noindex", "cache-control": "private, no-store",
+  })) assert.equal(form.headers.get(name), value, name);
   const body = `csrf=${csrf}`;
   const formHeaders = { cookie: memberCookie, origin: authOrigin, "content-type": "application/x-www-form-urlencoded" };
   for (const [method, target, requestHeaders, requestBody, status] of [
