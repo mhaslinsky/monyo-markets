@@ -97,6 +97,7 @@ test("state and session cookie signatures cannot be replayed across purposes", (
 
 test("shared Slack auth caps concurrent exchanges and frees an aborted slot", async context => {
   const deadlines: AbortController[] = [];
+  const suppliedSignals: (AbortSignal | null | undefined)[] = [];
   context.after(() => deadlines.forEach(deadline => deadline.abort()));
   context.mock.method(AbortSignal, "timeout", (duration: number) => {
     assert.equal(duration, 10_000);
@@ -106,8 +107,8 @@ test("shared Slack auth caps concurrent exchanges and frees an aborted slot", as
   });
   const auth = createAuthHandlers({ now: () => authTime, fetchToken: (_url, options) => new Promise((_resolve, reject) => {
     const signal = options?.signal;
-    assert.ok(signal);
-    signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    suppliedSignals.push(signal);
+    signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
   }) });
   const config = { origin: authOrigin, secret: authSecret, slack };
   const state = signedCookies(authSecret, () => authTime).sign(STATE_COOKIE, { state: "fixture-state", nonce: authNonce }, 600);
@@ -116,9 +117,14 @@ test("shared Slack auth caps concurrent exchanges and frees an aborted slot", as
   const active = Array.from({ length: 4 }, callback);
   assert.equal((await callback()).status, 429);
   assert.equal(deadlines.length, 4);
+  assert.equal(suppliedSignals.length, 4);
+  for (const [index, deadline] of deadlines.entries()) {
+    assert.equal(suppliedSignals[index], deadline.signal, `fetchToken signal for exchange ${index + 1}`);
+  }
   deadlines[0].abort();
   assert.equal((await active[0]).status, 502);
   const resumed = callback();
+  assert.equal(suppliedSignals[4], deadlines[4].signal, "fetchToken signal for the resumed exchange");
   deadlines[4].abort();
   assert.equal((await resumed).status, 502);
   deadlines.forEach(deadline => deadline.abort());
