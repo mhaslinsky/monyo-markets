@@ -1,17 +1,18 @@
 import {
   activeTheme, eastern, getEntry, leadingOutcomes, lobbyMarkets, marketPageEntry, marketSlackLink,
-  number, oddsPercent, outcomes, payout, ranked, relativeTime, remainingParts,
+  number, oddsPercent, outcomes, payout, ranked, relativeTime,
 } from "@monyo-markets/contract";
 import type { LobbyMarket } from "@monyo-markets/contract";
 import { cardArtDrawing } from "@monyo-markets/site-server/lobby-card-art";
 import { headers } from "next/headers";
 import Link from "next/link";
 import { connection } from "next/server.js";
-import { cache, Fragment, Suspense } from "react";
+import { cache, Suspense } from "react";
 import { protectedSession } from "../../../auth.ts";
 import { readSiteConfig } from "../../../config.ts";
 import { currentSiteRequest } from "../../../instrumentation-node.ts";
 import { avatar, Coin, Icon } from "../../lobby-cards.tsx";
+import { LobbyCountdown } from "../../lobby-countdown.tsx";
 import { MarketRules, MarketStats, PositionCard } from "./market-cards.tsx";
 import { Flame, MarketShell } from "./market-shell.tsx";
 import { OddsChart } from "./odds-chart.tsx";
@@ -45,15 +46,10 @@ function Countdown({ entry }: { entry: LobbyMarket }) {
     return <span className="mk-closed"><Icon name="lock" />{label}</span>;
   }
   if (!Number.isFinite(close)) return null;
-  const { days, hours, minutes } = remainingParts(remaining);
-  const cells = [[days, "days"], [hours, "hrs"], [minutes, "min"]] as const;
-  return <div className={`clock ${status === "live" ? "clock-calm" : ""}`} data-close-at={new Date(close).toISOString()}>
-    <span className="clock-lead">Closes in</span>
-    {cells.map(([value, label], index) => <Fragment key={label}>
-      {index > 0 && <i aria-hidden="true">:</i>}
-      <span className="clock-cell"><b>{String(value).padStart(2, "0")}</b><small>{label}</small></span>
-    </Fragment>)}
-    <span className="clock-when">{eastern.format(close)} ET</span>
+  const closeAt = new Date(close).toISOString();
+  return <div className={status === "live" ? "clock-calm" : undefined}>
+    <LobbyCountdown key={closeAt} closeAt={closeAt} remaining={remaining} label={relativeTime(entry)}
+      date={`${eastern.format(close)} ET`} />
   </div>;
 }
 

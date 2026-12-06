@@ -46,6 +46,13 @@ function checkHtml(path: string, node: DefaultTreeAdapterTypes.Node) {
   if ("childNodes" in node) for (const child of node.childNodes) checkHtml(path, child);
 }
 
+test("market proxy skips a snapshot when the response closes before the proxy runs", () => {
+  const probe = spawnSync(process.execPath, ["--test", join(root, "test/fixtures/market-request-close.mts")], {
+    encoding: "utf8", timeout,
+  });
+  assert.equal(probe.status, 0, probe.error?.message ?? probe.stdout + probe.stderr);
+});
+
 test("standalone Next site serves CSP-safe streams, errors and endpoints without Server Actions", { timeout }, async context => {
   const home = mkdtempSync(join(tmpdir(), "monyo-next-"));
   context.after(() => rmSync(home, { recursive: true, force: true }));

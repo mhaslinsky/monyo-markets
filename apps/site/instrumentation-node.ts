@@ -6,7 +6,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { DISMISS_ANNOUNCEMENT_PATH, PROBE_PATH } from "../../packages/site-server/src/site-config.ts";
 import { readSiteConfig } from "./config.ts";
 
-type RequestContext = { target: string; market?: { state: State; stored: Market } };
+type RequestContext = { target: string; closed: boolean; market?: { state: State; stored: Market } };
 const processState = globalThis as typeof globalThis & {
   monyoServerRegistered?: boolean;
   monyoRequestTargets?: WeakMap<IncomingMessage, string>;
@@ -45,9 +45,12 @@ export function registerNodeServer() {
     if (target === undefined) return;
     targets.set(request, target);
     // Node publishes this before dispatching the request to Next.
-    const context: RequestContext = { target };
+    const context: RequestContext = { target, closed: false };
     requestContext.enterWith(context);
-    response.once("close", () => { delete context.market; });
+    response.once("close", () => {
+      context.closed = true;
+      delete context.market;
+    });
     const rawPath = target.split("?", 1)[0];
     // A multi-segment market ID must reach the proxy before Next redirects or resolves it.
     if (rawPath.startsWith("/markets/") && /[/\\]/.test(rawPath.slice("/markets/".length))) request.url = "/markets";

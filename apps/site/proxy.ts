@@ -86,13 +86,14 @@ export function proxy(request: NextRequest) {
   if (legacyMarketPath !== undefined) {
     if (!isMarketPath(legacyMarketPath)) return reject(404);
     if (request.method !== "GET") return reject(405, { Allow: "GET" });
+    if (!siteRequest) throw new Error("Missing site request context");
+    if (siteRequest.closed) return reject(204);
     const state = readStateSnapshot();
     const stored = findMarket(state, legacyMarketPath.slice("/markets/".length));
     if (!stored) {
       headers.set("Content-Type", "text/html; charset=utf-8");
       return new NextResponse(marketNotFound, { status: 404, headers });
     }
-    if (!siteRequest) throw new Error("Missing site request context");
     siteRequest.market = { state, stored };
   }
   if (pathname === faviconPath) {
