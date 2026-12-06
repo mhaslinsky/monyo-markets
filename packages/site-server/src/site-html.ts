@@ -16,6 +16,10 @@ export function html(parts: TemplateStringsArray, ...values: (SafeHtml | string 
   };
 }
 
+export function htmlString(markup: SafeHtml): string {
+  return markup[safe];
+}
+
 export function document(
   title: string, content: SafeHtml, bodyClass = "", theme?: Pick<SiteTheme, "name"> & Partial<Pick<SiteTheme, "decoration">>,
 ): string {
