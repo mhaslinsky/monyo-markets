@@ -7,7 +7,7 @@ import { NextResponse } from "next/server.js";
 import type { NextRequest } from "next/server.js";
 import { authResponse, isBackgroundRequest, navigationRefusal, protectedRefusal } from "./auth.ts";
 import { readSiteConfig } from "./config.ts";
-import { currentSiteRequest, leaderboardPath } from "./instrumentation-node.ts";
+import { currentSiteRequest, leaderboardPath, marketPathPrefix, resultsPath } from "./instrumentation-node.ts";
 import { callbackSecurityHeaders, privateCacheHeaders, securityHeaders } from "./response-headers.ts";
 import { readStateSnapshot } from "./snapshots.ts";
 import { decodeLocalPath, trailingSlashLocationHeader, trailingSlashRoute } from "./trailing-slash.ts";
@@ -39,7 +39,7 @@ function accessRefusal(request: NextRequest, path: string, config: ReturnType<ty
 }
 
 function isMarketPath(path: string | null) {
-  return path === "/markets" || path?.startsWith("/markets/") === true;
+  return path === "/markets" || path?.startsWith(marketPathPrefix) === true;
 }
 
 export function proxy(request: NextRequest) {
@@ -48,9 +48,11 @@ export function proxy(request: NextRequest) {
   const siteRequest = currentSiteRequest();
   const target = siteRequest?.target ?? pathname + search;
   const rawPath = target.split("?", 1)[0];
+  const rawMarket = rawPath.startsWith(marketPathPrefix);
   const decoded = decodeLocalPath(pathname);
-  const marketRequest = isMarketPath(rawPath) || isMarketPath(pathname) || isMarketPath(decoded);
+  const marketRequest = rawMarket || rawPath === "/markets" || isMarketPath(pathname) || isMarketPath(decoded);
   const leaderboardRequest = !marketRequest && pathname === leaderboardPath;
+  const resultsRequest = !marketRequest && pathname === resultsPath;
   const redirecting = pathname.length > 1 && pathname.endsWith("/");
   const canonicalPath = redirecting ? pathname.replace(/\/+$/, "") : pathname;
   if (!pathname.startsWith("/_next/static/")) {
@@ -65,9 +67,8 @@ export function proxy(request: NextRequest) {
   const config = readSiteConfig();
   let legacyPath: string | undefined;
   try {
-    if (marketRequest || leaderboardRequest) {
+    if (marketRequest || leaderboardRequest || resultsRequest) {
       const url = requestUrl(target, config.origin);
-      const rawMarket = rawPath.startsWith("/markets/");
       decodeURI(rawMarket ? url.search : target);
       legacyPath = rawMarket ? rawPath : url.pathname;
     } else {
@@ -90,22 +91,23 @@ export function proxy(request: NextRequest) {
     if (!siteRequest) throw new Error("Missing site request context");
     if (siteRequest.closed) return reject(204);
     const state = readStateSnapshot();
-    const stored = findMarket(state, legacyPath.slice("/markets/".length));
+    const stored = findMarket(state, legacyPath.slice(marketPathPrefix.length));
     if (!stored) {
       headers.set("Content-Type", "text/html; charset=utf-8");
       return new NextResponse(marketNotFound, { status: 404, headers });
     }
     siteRequest.market = { state, stored };
-  }
-  if (leaderboardRequest) {
+  } else if (leaderboardRequest || resultsRequest) {
     if (!siteRequest) return reject(500);
-    if (legacyPath !== leaderboardPath) return reject(404);
+    if (legacyPath !== pathname) return reject(404);
     if (siteRequest.method !== "GET") return reject(405, { Allow: "GET" });
     if (siteRequest.closed) return reject(204);
     try {
-      siteRequest.leaderboard = readStateSnapshot();
+      const state = readStateSnapshot();
+      if (resultsRequest) siteRequest.results = state;
+      else siteRequest.leaderboard = state;
     } catch (error) {
-      console.error("Leaderboard snapshot unavailable", error);
+      console.error(resultsRequest ? "Results snapshot unavailable" : "Leaderboard snapshot unavailable", error);
       return reject(500);
     }
   }

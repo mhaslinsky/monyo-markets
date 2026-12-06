@@ -7,12 +7,15 @@ import { DISMISS_ANNOUNCEMENT_PATH, PROBE_PATH } from "../../packages/site-serve
 import { readSiteConfig } from "./config.ts";
 
 export const leaderboardPath = "/leaderboard";
+export const resultsPath = "/results";
+export const marketPathPrefix = "/markets/";
 type RequestContext = {
   target: string;
   method: string | undefined;
   closed: boolean;
   market?: { state: State; stored: Market };
   leaderboard?: State;
+  results?: State;
 };
 const processState = globalThis as typeof globalThis & {
   monyoServerRegistered?: boolean;
@@ -41,6 +44,17 @@ function prepareLeaderboardRequest(request: IncomingMessage, target: string) {
   request.url = leaderboardPath + (query < 0 ? "" : target.slice(query));
   // Fetch's Request rejects TRACE before the proxy can see it.
   if (request.method === "TRACE") request.method = "POST";
+}
+
+function isResultsRequest(rawPath: string) {
+  const alias = /^\/+results\/*$/i;
+  if (alias.test(rawPath.replaceAll("\\", "/"))) return true;
+  const pathname = URL.parse(rawPath, "http://localhost")?.pathname;
+  try {
+    return pathname !== undefined && alias.test(decodeURIComponent(pathname));
+  } catch {
+    return false;
+  }
 }
 
 function requestPath(target: string | undefined) {
@@ -72,11 +86,17 @@ export function registerNodeServer() {
       context.closed = true;
       delete context.market;
       delete context.leaderboard;
+      delete context.results;
     });
     const rawPath = target.split("?", 1)[0];
-    // A multi-segment market ID must reach the proxy before Next redirects or resolves it.
-    if (rawPath.startsWith("/markets/") && /[/\\]/.test(rawPath.slice("/markets/".length))) request.url = "/markets";
-    else prepareLeaderboardRequest(request, target);
+    if (rawPath.startsWith(marketPathPrefix)) {
+      // A multi-segment market ID must reach the proxy before Next redirects or resolves it.
+      const marketId = rawPath.slice(marketPathPrefix.length);
+      if (/[/\\]/.test(marketId)) request.url = "/markets";
+    } else if (isResultsRequest(rawPath)) {
+      if (rawPath !== resultsPath) request.url = resultsPath + target.slice(rawPath.length);
+      if (request.method === "TRACE") request.method = "POST";
+    } else prepareLeaderboardRequest(request, target);
     // Next redirects absolute-form targets before routing. Form handlers reject the original target.
     if (!target.startsWith("/")) {
       const path = URL.parse(target)?.pathname;

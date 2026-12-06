@@ -33,3 +33,17 @@ fs.openSync = (path, flags, mode) => {
   return descriptor;
 };
 syncBuiltinESMExports();
+
+const parseJson = JSON.parse;
+JSON.parse = (text, reviver) => {
+  const value = parseJson(text, reviver);
+  const market = value?.markets?.["fixture-results-invalid-market"];
+  if (market?.question !== "Fixture render fault") return value;
+  let validated = false;
+  Object.defineProperty(market, "question", { enumerable: true, get() {
+    if (validated) throw new Error("Fixture results market fault");
+    validated = true;
+    return "Fixture render fault";
+  } });
+  return value;
+};

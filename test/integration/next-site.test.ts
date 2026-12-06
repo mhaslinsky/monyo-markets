@@ -3,7 +3,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { createHmac, hkdfSync } from "node:crypto";
 import { once } from "node:events";
 import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createServer as httpServer, request as httpRequest } from "node:http";
+import { createServer as httpServer, METHODS, request as httpRequest } from "node:http";
 import type { IncomingMessage } from "node:http";
 import { createConnection, createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -47,11 +47,20 @@ function checkHtml(path: string, node: DefaultTreeAdapterTypes.Node) {
   if ("childNodes" in node) for (const child of node.childNodes) checkHtml(path, child);
 }
 
-test("market proxy skips a snapshot when the response closes before the proxy runs", () => {
-  const probe = spawnSync(process.execPath, ["--test", join(root, "test/fixtures/market-request-close.mts")], {
-    encoding: "utf8", timeout,
+function checkRequestClose(route: "market" | "results") {
+  const probe = spawnSync(process.execPath, ["--test", "--test-reporter=tap", join(root, "test/fixtures/market-request-close.mts")], {
+    encoding: "utf8", timeout, env: { ...process.env, NODE_TEST_CONTEXT: undefined, MONYO_TEST_CLOSE_ROUTE: route },
   });
   assert.equal(probe.status, 0, probe.error?.message ?? probe.stdout + probe.stderr);
+  assert.ok(probe.stdout.includes(`ok 1 - a ${route} proxy resumed after response close`), probe.stdout + probe.stderr);
+}
+
+test("market proxy skips a snapshot when the response closes before the proxy runs", () => {
+  checkRequestClose("market");
+});
+
+test("results proxy clears its snapshot on disconnect and cannot reattach it", () => {
+  checkRequestClose("results");
 });
 
 test("standalone Next site serves CSP-safe streams, errors and endpoints without Server Actions", { timeout }, async context => {
@@ -279,6 +288,133 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   for (const attempt of [1, 2]) assert.match(await (await requestRaw("/", { cookie: memberCookie })).text(), /data-theme="valentines"/, String(attempt));
   assert.equal(stderr.match(/state\.json reload failed/g)?.length, priorReloadWarnings + 1);
   context.diagnostic("warm state.json override appeared on the next request and survived two malformed reads with one log");
+  await context.test("results status and Allow match the legacy handler before streaming", async () => {
+    const directoryPath = join(home, "directory.json");
+    const compare = async (url: string, method: string, cookie: string, accept = "*/*") => {
+      const requestHeaders = { host: config.host, cookie, accept };
+      const expected = await legacy({ url, method, headers: requestHeaders });
+      const actual = await requestRaw(url, requestHeaders, method);
+      const body = await actual.text();
+      assert.deepEqual([actual.status, actual.headers.get("allow"), actual.headers.get("location")],
+        [expected.status, expected.headers.Allow ?? null, null], `${method} ${url}`);
+      assert.equal(actual.headers.get("cache-control"), "private, no-store");
+      if (expected.status !== 200 || !cookie) assert.equal(body, expected.body, `${method} ${url}`);
+      else assert.match(body, /<h1 class="h1" id="results-heading">Results<\/h1>/);
+      context.diagnostic(`${method} ${url} ${cookie === memberCookie ? "member" : cookie ? "non-member" : accept} => ${actual.status}${expected.headers.Allow ? " Allow GET" : ""}`);
+    };
+    for (const method of METHODS.filter(method => method !== "CONNECT")) await compare("/results", method, memberCookie);
+    await compare("/results", "GET", "", "text/html");
+    await compare("/results", "GET", "");
+    await compare("/results", "POST", "", "text/html");
+    for (const method of ["GET", "POST"]) {
+      await compare("/results", method, nonmemberCookie);
+      for (const url of ["/results?bad=%", "/results/", "/results//", "/%72esults", "/RESULTS", "/old/../results",
+        "/results\\", "http://authority.example/results", "//results", "/markets/%2e%2e/results",
+        "/markets/%2E%2E/results", "/markets/x/%2e%2e/../results", "/markets/../results", "/markets/.%2e/results",
+        "/markets/%2e./results", "/markets/a/../../results", "/markets/%2e%2e/results/", "/markets/%ZZ/../results",
+        "/markets/%2e%2e/results?x=1"]) {
+        await compare(url, method, memberCookie);
+      }
+    }
+    rmSync(directoryPath);
+    try { await compare("/results", "GET", memberCookie); await compare("/results", "POST", memberCookie); }
+    finally { writeDirectory(); }
+    writeFileSync(statePath, JSON.stringify(emptyState()));
+    await compare("/results", "GET", memberCookie);
+    rmSync(statePath);
+    try { await compare("/results", "GET", memberCookie); }
+    finally { writeFileSync(statePath, JSON.stringify(emptyState())); }
+  });
+  await context.test("populated results preserve legacy cards and isolate HTML, RSC and prefetch", async resultsCase => {
+    resultsCase.after(() => { writeDirectory(); writeFileSync(statePath, JSON.stringify(emptyState())); });
+    const at = (day: number) => new Date(Date.UTC(2026, 10, day)).toISOString();
+    const market = (id: string, overrides: Partial<Market> = {}): Market => ({
+      id, creatorId: "U123", question: id, criteria: "Fixture", excludedIds: [], jobDeclaration: "not-about-a-job",
+      createdAt: at(1), closeAt: at(10), earlyClosed: false, settlement: { status: "resolved", winner: "YES", settledAt: at(12) },
+      liquidity: 100, outstanding: { YES: 0, NO: 0 }, positions: {}, ...overrides,
+    });
+    const choice = (id: string, winner: string, outstanding: Record<string, number>, liquidity = 100) =>
+      market(id, { kind: "choice", choices: ["Alpha", "Beta", "Gamma"], outstanding, liquidity, settlement: { status: "resolved", winner } });
+    const position = (netCredits: number, yes = 0) => ({ netCredits, shares: { YES: yes, NO: 0 } });
+    const player = (balance: number) => ({ balance, allowancePeriodStart: authTime, bankruptcyCount: 0, bankruptcyMonth: null });
+    const voided = { status: "voided" } as const;
+    const titles = ["settled-first", "upset", "favorite", "legacy-new", "binary tie", "choice tie", "rounding tie", "tied leaders", "&lt;script&gt; &amp;", "legacy-old"];
+    const entries = [
+      market("legacy-old", { settlement: voided, createdAt: at(0) }),
+      market("settled-first", { settlement: { ...voided, settledAt: at(14) }, positions: { U123: position(0) } }),
+      market("upset", { outstanding: { YES: 42, NO: 80 }, positions: { U123: position(83_761, 30), U789: position(-91_624) } }),
+      market("favorite", { outstanding: { YES: 12, NO: 70 }, settlement: { status: "resolved", winner: "NO", settledAt: at(11) } }),
+      market("legacy-new", { settlement: voided, createdAt: at(4) }),
+      market("binary tie", { settlement: { status: "resolved", winner: "YES" } }),
+      choice("choice tie", "Alpha", { Alpha: 0, Beta: 0, Gamma: 0 }),
+      choice("rounding tie", "Beta", { Alpha: 0, Beta: 2, Gamma: 2 }, 100_000),
+      choice("tied leaders", "Gamma", { Alpha: 101, Beta: 101, Gamma: 1 }),
+      market("escaped", { question: "<script> &", settlement: { status: "resolved", winner: "YES" } }),
+      market("fixture-results-invalid-market", { question: "Fixture render fault" }),
+      market("broken-card", { creatorId: "UFAIL" }),
+      market("live ticker question", { settlement: null, closeAt: new Date(authTime + 86_400_000).toISOString() }),
+    ];
+    writeFileSync(statePath, JSON.stringify({ ...emptyState(), markets: Object.fromEntries(entries.map(entry => [entry.id, entry])),
+      players: { U123: player(153_579), U789: player(246_802) }, themeOverride: "auto" }));
+    writeFileSync(join(home, "directory.json"), JSON.stringify({ version: 1, channel: "C123", updatedAt: new Date(authTime).toISOString(),
+      memberIds: ["U123", "U789"], profiles: { UFAIL: { name: "Fixture render fault" } } }));
+    const secondCookie = signer.sign(SESSION_COOKIE, { userId: "U789" }, 43_200).split(";")[0];
+    const markers = [/153,579|83,761/, /246,802|91,624/];
+    const shell = readFileSync(join(site, ".next/server/app/results.html"), "utf8");
+    const pageSegment = readFileSync(join(site, ".next/server/app/results.segments/results/__PAGE__.segment.rsc"), "utf8");
+    assert.match(shell, /Loading balance[\s\S]*Loading results/);
+    for (const [mode, fields] of [
+      ["HTML", {}], ["RSC", { RSC: "1" }],
+      ["tree prefetch", { RSC: "1", "Next-Router-Prefetch": "1", "Next-Router-Segment-Prefetch": "/_tree" }],
+      ["page prefetch", { RSC: "1", "Next-Router-Prefetch": "1", "Next-Router-Segment-Prefetch": "/results/__PAGE__" }],
+    ] as const) {
+      const replies = await Promise.all([memberCookie, secondCookie, ""].map(async cookie => {
+        const requestHeaders = { cookie, accept: "text/html", ...fields };
+        let response = await requestRaw("/results", requestHeaders);
+        if (response.status === 307) response = await requestRaw(response.headers.get("location") ?? "", requestHeaders);
+        return { cookie, response, body: await response.text() };
+      }));
+      for (const [index, { cookie, response, body }] of replies.entries()) {
+        assert.equal(response.status, cookie || mode === "HTML" ? 200 : 401, mode);
+        assert.equal(response.headers.get("cache-control"), "private, no-store", mode);
+        assert.doesNotMatch(body, markers[index === 0 ? 1 : 0], mode);
+        const privateContent = cookie && !mode.endsWith("prefetch");
+        if (privateContent) for (const marker of markers[index].source.split("|")) assert.ok(body.includes(marker), mode);
+        else assert.doesNotMatch(body, markers[index === 0 ? 0 : 1], mode);
+        if (mode === "page prefetch" && cookie) assert.equal(body, pageSegment);
+        if (mode !== "HTML" || !cookie) continue;
+        assert.ok(body.startsWith(shell));
+        checkHtml("populated results", parse(body));
+        const live = body.slice(shell.length);
+        assert.match(live, /data-theme="christmas"><div class="theme-fx theme-fx-christmas"[^>]*><span class="snow-layer"><\/span><\/div><header class="top">/);
+        assert.equal(live.match(/href="\/results" class="(?:nav-a|tab) is-on" aria-current="page"/g)?.length, 2);
+        assert.match(live, /class="tk-q">live ticker question<\/span>/);
+        const cards = [...live.matchAll(/<article class="res [\s\S]*?<\/article>/g)].map(([card]) => card);
+        assert.deepEqual(cards.map(card => /class="res-q">([^<]+)/.exec(card)?.[1]), titles);
+        assert.deepEqual(cards.map(card => /class="pill pill-(upset|fav)"/.exec(card)?.[1]),
+          [undefined, "upset", "fav", undefined, undefined, undefined, undefined, "upset", undefined, undefined]);
+        assert.match(cards[1], /class="res-tile res-win res-yes"[\s\S]*class="res-side">YES<\/span><span class="res-px">41<small>%/);
+        assert.match(cards[1], /Paid out <b>42<\/b> credits to YES holders/);
+        assert.match(cards[1], index === 0 ? /You won<\/span><b>\+83,761/ : /You lost<\/span><b>91,624/);
+        assert.match(cards[0], /class="void-stamp">VOID<\/span>[\s\S]*All trades reversed/);
+        if (index === 0) assert.match(cards[0], /Your trades were reversed/);
+        assert.match(live, /Some results couldn&#x27;t be shown/);
+        assert.match(live, /id="result-all"[^>]*checked=""/);
+        assert.deepEqual([...live.matchAll(/id="result-(\w+)"[^>]*>[^<]+ <b>(\d+)<\/b>/g)].map(([, kind, count]) => [kind, count]),
+          [["all", "10"], ["bin", "4"], ["choice", "3"], ["void", "3"]]);
+      }
+    }
+    assert.match(stderr, /Result render failed fixture-results-invalid-market Error: Fixture results market fault/);
+    assert.match(stderr, /Result render failed broken-card Error: Creator profile lookup failed/);
+    const reads = join(home, "state-reads");
+    writeFileSync(reads, "");
+    await requestRaw("/results", { cookie: memberCookie });
+    assert.equal(readFileSync(reads, "utf8"), "open\n");
+    rmSync(reads);
+    writeFileSync(statePath, JSON.stringify(emptyState()));
+    assert.match(await (await requestRaw("/results", { cookie: memberCookie })).text(), /No results yet/);
+    context.diagnostic("Both populated HTML streams passed CSP with zero style attributes. Both live formats isolated balances and positions, and both prefetch modes omitted them.");
+  });
   await context.test("lobby islands share one state read", async () => {
     const reads = join(home, "state-reads");
     writeFileSync(reads, "");
@@ -683,6 +819,16 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   assert.doesNotMatch(stdout + stderr, /private-query-marker|code=member|state=fixture-state|authority\.example|log-query|log-fragment/);
   await disabled.stop();
   writeDirectory();
+
+  await context.test("results with no initial state snapshot sends 500 before the shell", async () => {
+    rmSync(statePath);
+    assert.throws(() => createSiteHandler(config), { code: "ENOENT" });
+    const cold = await startServer();
+    try {
+      const response = await requestRaw("/results", { cookie: memberCookie });
+      assert.deepEqual([response.status, response.headers.get("cache-control"), await response.text()], [500, "private, no-store", ""]);
+    } finally { await cold.stop(); }
+  });
 
   const actionSecret = "fixture action secret".repeat(2);
   const key = hkdfSync("sha256", actionSecret, "", "monyo action channel v1", 32);
