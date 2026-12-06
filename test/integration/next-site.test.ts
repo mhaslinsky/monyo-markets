@@ -19,6 +19,7 @@ import type { Market, TradeRecord } from "@monyo-markets/contract";
 import { pickMarketArt } from "@monyo-markets/contract/card-art";
 import { legacySiteHeaders, PROBE_COOKIE, SESSION_COOKIE, signedCookies, STATE_COOKIE } from "@monyo-markets/site-server";
 import { createSiteHandler, siteConfig } from "../../src/site.ts";
+import { checkLeaderboard } from "../fixtures/next-leaderboard.ts";
 import { authNonce, authOrigin, authSecret, authTime, fixtureSlackFetch, slack } from "../fixtures/slack-auth.ts";
 
 const root = join(import.meta.dirname, "../..");
@@ -48,9 +49,10 @@ function checkHtml(path: string, node: DefaultTreeAdapterTypes.Node) {
 
 test("market proxy skips a snapshot when the response closes before the proxy runs", () => {
   const probe = spawnSync(process.execPath, ["--test", join(root, "test/fixtures/market-request-close.mts")], {
-    encoding: "utf8", timeout,
+    encoding: "utf8", timeout, env: { ...process.env, NODE_TEST_CONTEXT: undefined },
   });
   assert.equal(probe.status, 0, probe.error?.message ?? probe.stdout + probe.stderr);
+  assert.match(probe.stdout, /ok 2 - profile snapshot clears on disconnect and cannot be restored/);
 });
 
 test("standalone Next site serves CSP-safe streams, errors and endpoints without Server Actions", { timeout }, async context => {
@@ -155,6 +157,15 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   checkHtml("/me cold snapshot", parse(coldBody));
   assert.doesNotMatch(coldBody, /Loading profile/);
   writeFileSync(statePath, JSON.stringify(emptyState()));
+
+  await checkLeaderboard({
+    context, legacy, config, home, statePath, site, requestRaw, memberCookie, nonmemberCookie, signer,
+    checkHtml: (body, response) => {
+      for (const [name, value] of Object.entries(headers)) assert.equal(response.headers.get(name), value);
+      checkHtml("/leaderboard", parse(body));
+    },
+    restoreDirectory: writeDirectory,
+  });
 
   for (const [method, cookie] of [["GET", ""], ["GET", memberCookie], ["HEAD", ""], ["POST", ""], ["OPTIONS", ""]]) {
     const url = "/favicon.ico";
@@ -273,9 +284,10 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   assert.doesNotMatch(await (await requestRaw("/", { cookie: memberCookie })).text(), /data-theme="valentines"/);
   writeFileSync(statePath, JSON.stringify({ ...emptyState(), themeOverride: "valentines" }));
   assert.match(await (await requestRaw("/", { cookie: memberCookie })).text(), /data-theme="valentines"/);
+  const priorReloadWarnings = stderr.match(/state\.json reload failed/g)?.length ?? 0;
   writeFileSync(statePath, "{");
   for (const attempt of [1, 2]) assert.match(await (await requestRaw("/", { cookie: memberCookie })).text(), /data-theme="valentines"/, String(attempt));
-  assert.equal(stderr.match(/state\.json reload failed/g)?.length, 1);
+  assert.equal(stderr.match(/state\.json reload failed/g)?.length, priorReloadWarnings + 1);
   context.diagnostic("warm state.json override appeared on the next request and survived two malformed reads with one log");
   await context.test("lobby islands share one state read", async () => {
     const reads = join(home, "state-reads");
@@ -656,7 +668,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       },
     };
     writeFileSync(statePath, JSON.stringify(snapshot));
-    const get = async (path: string, cookie = memberCookie, headers = {}) => (await requestRaw(path, { cookie, ...headers })).text();
+    const get = async (path: string, cookie = memberCookie) => (await requestRaw(path, { cookie })).text();
     async function parity(method: string, url: string, cookie: string, status: number, accept = "*/*") {
       const headers = { host: config.host, cookie, accept };
       const old = await legacy({ url, method, headers });
@@ -664,8 +676,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       assert.deepEqual([old.status, next.status, next.headers.get("allow"), next.headers.get("location")],
         [status, status, old.headers.Allow ?? null, null], `${method} ${url}`);
       assert.equal(next.headers.get("cache-control"), "private, no-store");
-      const body = await next.text();
-      if (status !== 200 || !cookie) assert.equal(body, old.body);
+      if (status !== 200 || !cookie) assert.equal(await next.text(), old.body);
       test.diagnostic(`${method} ${url} ${cookie === "" ? "signed-out" : cookie === nonmemberCookie ? "non-member" : "member"}: ${status}`);
     }
     for (const [path, status] of [
@@ -725,7 +736,6 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     rmSync(statePath);
     await parity("GET", "/me", memberCookie, 200);
     await parity("GET", "/players/U123", otherCookie, 200);
-    writeFileSync(statePath, JSON.stringify(snapshot));
     snapshot.players.U123.balance = Number.MAX_SAFE_INTEGER;
     snapshot.markets.open.positions.U123.shares.NO = 1;
     writeFileSync(statePath, JSON.stringify(snapshot));

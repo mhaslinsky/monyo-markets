@@ -3,16 +3,12 @@ import { document, html } from "./site-html.ts";
 import { avatar, siteHeader, siteMarketSummary, nav, sitePlayerName } from "./site-lobby.ts";
 import { coin, flame } from "./site-lobby-icons.ts";
 import type { SiteProfile } from "@monyo-markets/contract";
-import type { LeaderboardRow, State } from "@monyo-markets/contract";
-import { leaderboard } from "@monyo-markets/contract";
+import type { State } from "@monyo-markets/contract";
+import { bustLine, courtResets, leaderboardStandings, podiumGap, rankingCaption, resetLabel, underLine } from "@monyo-markets/contract/leaderboard";
+import type { LogError, PlayerBalance, PlayerStanding } from "@monyo-markets/contract/leaderboard";
 
 type Profiles = ReadonlyMap<string, SiteProfile>;
 type Markup = ReturnType<typeof html>;
-type LogError = (id: string, error: unknown) => void;
-type PlayerStanding = LeaderboardRow & { name: string; balance: number; rank: number };
-type PlayerBalance = Pick<PlayerStanding, "userId" | "name" | "balance" | "bankruptcyCount">;
-
-const bustLine = 50;
 const number = new Intl.NumberFormat("en-US");
 const empty = html``;
 const join = (items: Markup[]) => items.reduce((before, after) => html`${before}${after}`, empty);
@@ -28,45 +24,20 @@ const skull = html`<svg class="i i-skull" viewBox="0 0 24 24" fill="currentColor
   <path fill-rule="evenodd" d="M12 2.5c-4.7 0-8 3.2-8 7.7 0 2.5 1.1 4.3 2.8 5.3v2.6c0 .8.7 1.5 1.5 1.5h.9v1.4h1.6v-1.4h2.4v1.4h1.6v-1.4h.9c.8 0 1.5-.7 1.5-1.5v-2.6c1.7-1 2.8-2.8 2.8-5.3 0-4.5-3.3-7.7-8-7.7zM6.9 11.2a2.1 2.1 0 1 0 4.2 0 2.1 2.1 0 1 0-4.2 0zm6 0a2.1 2.1 0 1 0 4.2 0 2.1 2.1 0 1 0-4.2 0zM12 13.8l-1.2 2.1h2.4z"/>
 </svg>`;
 
-function standings(state: State, logError: LogError): LeaderboardRow[] {
-  try {
-    return leaderboard(state);
-  } catch {
-    return Object.entries(state.players).flatMap(([userId, player]) => {
-      try {
-        return leaderboard({ ...state, players: { [userId]: player } });
-      } catch (error) {
-        logError(userId, error);
-        return [];
-      }
-    }).sort((left, right) => right.equity - left.equity || (left.userId < right.userId ? -1 : 1));
-  }
-}
-
 function resetChip(count: number) {
   if (!count) return empty;
-  const label = count === 1 ? "Busted" : count === 2 ? "Repeat offender" : "Frequent filer";
+  const label = resetLabel(count);
   return html`<span class="bust-chip"><span class="lb-skulls">${join(Array.from({ length: Math.min(count, 3) }, () => skull))}</span>
     ×${number.format(count)}<em>${label}</em></span>`;
-}
-
-function underLine(player: PlayerBalance) {
-  return player.balance < bustLine;
 }
 
 function bustFlag(player: PlayerBalance) {
   return underLine(player) ? html`<span class="pill lb-bust-flag">${flame}Under ${bustLine}</span>` : empty;
 }
 
-function equityGap(higher: PlayerStanding, lower: PlayerStanding) {
-  return number.format(BigInt(higher.equity) - BigInt(lower.equity));
-}
-
 function podium(player: PlayerStanding, rows: PlayerStanding[], viewer: string, profiles: Profiles) {
-  const neighbor = player.rank === 1 ? rows[1] : rows[player.rank - 2];
   const self = player.userId === viewer;
-  const gap = neighbor && (player.equity === neighbor.equity ? "Tied" : player.rank === 1
-    ? `Leads by ${equityGap(player, neighbor)}` : `${equityGap(neighbor, player)} back`);
+  const gap = podiumGap(player, rows);
   return html`<div class="pod pod-${player.rank}${self ? " is-me" : ""}" role="listitem">
     ${player.rank === 1 ? html`<span class="pod-crown">${crown}</span>` : empty}
     <span class="pod-av">${avatar(player.userId, profiles)}</span>
@@ -80,10 +51,7 @@ function podium(player: PlayerStanding, rows: PlayerStanding[], viewer: string, 
 
 function rankingRow(player: PlayerStanding, previous: PlayerStanding, viewer: string, profiles: Profiles) {
   const self = player.userId === viewer;
-  const gap = equityGap(previous, player);
-  const firstName = previous.name.trim().split(/\s+/)[0];
-  const caption = previous.equity === player.equity ? "Tied"
-    : self ? `${gap} to tie ${firstName}` : `${gap} back`;
+  const caption = rankingCaption(player, previous, self);
   return html`<div class="lrow${self ? " is-me" : ""}" role="listitem">
     <span class="lrow-rank">${player.rank}</span>
     ${avatar(player.userId, profiles)}
@@ -98,9 +66,7 @@ function rankingRow(player: PlayerStanding, previous: PlayerStanding, viewer: st
 }
 
 function court(players: PlayerBalance[], profiles: Profiles) {
-  const resetters = players.filter((player) => player.bankruptcyCount > 0).sort((left, right) =>
-    right.bankruptcyCount - left.bankruptcyCount || left.userId.localeCompare(right.userId));
-  const resets = resetters.reduce((total, player) => total + BigInt(player.bankruptcyCount), 0n);
+  const { resetters, resets } = courtResets(players);
   return html`<aside class="lb-rail">
     <section class="court" aria-labelledby="court-h">
       <div class="court-top">
@@ -124,12 +90,7 @@ export function renderLeaderboard(
   logError: LogError = (id, error) => console.error("Leaderboard render failed", id, error),
   theme?: SiteTheme,
 ): string {
-  const players = new Map(Object.entries(state.players).map(([userId, { balance, bankruptcyCount }]) =>
-    [userId, { userId, name: profiles.get(userId)?.name ?? userId, balance, bankruptcyCount }]));
-  const rows = standings(state, logError).map((row, index): PlayerStanding => ({
-    ...players.get(row.userId)!, ...row, rank: index + 1,
-  }));
-  const unranked = players.size - rows.length;
+  const { players, rows, unranked } = leaderboardStandings(state, profiles, logError);
   const markets = siteMarketSummary(state, now, logError);
   const openCount = markets.filter(({ status }) => status !== "locked").length;
   const ranked = rows.slice(3);

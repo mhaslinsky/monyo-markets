@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { emptyState } from "@monyo-markets/contract";
 import type { Market } from "@monyo-markets/contract";
 import { SESSION_COOKIE, signedCookies } from "@monyo-markets/site-server";
@@ -30,16 +30,25 @@ test("a market proxy resumed after response close cannot retain its snapshot", {
     SLACK_CLIENT_ID: slack.clientId, SLACK_CLIENT_SECRET: slack.clientSecret, SLACK_TEAM_ID: slack.teamId,
     SESSION_SECRET: authSecret, DATA_DIR: directory, MARKET_CHANNEL_ID: "C123" });
   registerNodeServer();
+  await context.test("market request closes before the proxy runs", test => disconnect(test, path));
+  await context.test("profile snapshot clears on disconnect and cannot be restored", test => disconnect(test, "/me"));
+});
+
+async function disconnect(context: TestContext, path: string) {
   const host = new URL(authOrigin).host;
   const cookie = signedCookies(authSecret, Date.now).sign(SESSION_COOKIE, { userId: "U123" }, 43_200).split(";")[0];
   const started = Promise.withResolvers<{ finished: Promise<void> }>();
   const server = createServer((_request, response) => {
     const requestContext = currentSiteRequest();
+    const input = new NextRequest(authOrigin + path, { headers: { host, cookie } });
+    assert.ok(requestContext);
+    if (path === "/me")
+      assert.deepEqual([proxy(input).status, requestContext.profile?.viewer], [200, "U123"]);
     const finished = once(response, "close").then(() => {
-      assert.ok(requestContext);
-      const result = proxy(new NextRequest(authOrigin + path, { headers: { host, cookie } }));
-      assert.equal(requestContext.market, undefined, "the proxy stored a market snapshot after response close");
-      assert.equal(result.status, 204);
+      assert.equal(requestContext.profile, undefined, "response close retained the profile snapshot");
+      assert.equal(proxy(input).status, 204);
+      assert.equal(requestContext.market, undefined, "proxy stored a market snapshot after response close");
+      assert.equal(requestContext.profile, undefined, "proxy stored a profile snapshot after response close");
     });
     started.resolve({ finished });
   }).listen(0, "127.0.0.1");
@@ -53,4 +62,4 @@ test("a market proxy resumed after response close cannot retain its snapshot", {
   const { finished } = await started.promise;
   socket.destroy();
   await finished;
-});
+}

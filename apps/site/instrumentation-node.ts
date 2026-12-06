@@ -6,10 +6,13 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { DISMISS_ANNOUNCEMENT_PATH, PROBE_PATH } from "../../packages/site-server/src/site-config.ts";
 import { readSiteConfig } from "./config.ts";
 
+export const leaderboardPath = "/leaderboard";
 type RequestContext = {
   target: string;
+  method: string | undefined;
   closed: boolean;
   market?: { state: State; stored: Market };
+  leaderboard?: State;
   profilePath?: string;
   profile?: { state: State; viewer: string; subject: string };
 };
@@ -24,19 +27,33 @@ export function currentSiteRequest() {
   return requestContext.getStore();
 }
 
-function profileTargetPath(target: string) {
+export function originalRequestTarget(request: IncomingMessage) {
+  return processState.monyoRequestTargets?.get(request) ?? request.url;
+}
+
+function prepareLeaderboardRequest(request: IncomingMessage, target: string) {
+  try {
+    const path = URL.parse(target, "http://localhost")?.pathname;
+    if (!path || decodeURIComponent(path).replace(/\/+$/, "").toLowerCase() !== leaderboardPath) return;
+  } catch {
+    return;
+  }
+  // Let the proxy decide status before Next redirects or decodes the path.
+  const query = target.indexOf("?");
+  request.url = leaderboardPath + (query < 0 ? "" : target.slice(query));
+  // Fetch's Request rejects TRACE before the proxy can see it.
+  if (request.method === "TRACE") request.method = "POST";
+}
+
+function profileTargetPath(target: string, rawPath: string) {
   const isProfile = (path: string) => path === "/me" || path.startsWith("/me/") ||
     path === "/players" || path.startsWith("/players/");
   const path = URL.parse(target, "http://localhost")?.pathname;
   if (path && isProfile(path)) return path;
-  if (/^\/[\\/]/.test(target)) {
-    const rawPath = target.split("?", 1)[0].replace(/^[\\/]+/, "/");
-    if (isProfile(rawPath)) return rawPath;
+  if (/^\/[\\/]/.test(rawPath)) {
+    const collapsed = rawPath.replace(/^[\\/]+/, "/");
+    if (isProfile(collapsed)) return collapsed;
   }
-}
-
-export function originalRequestTarget(request: IncomingMessage) {
-  return processState.monyoRequestTargets?.get(request) ?? request.url;
 }
 
 function requestPath(target: string | undefined) {
@@ -55,7 +72,6 @@ export function registerNodeServer() {
     process.exit(1);
   }
   const targets = processState.monyoRequestTargets ??= new WeakMap();
-  const profileTraceRequests = new WeakSet<IncomingMessage>();
   // Capture the path before Next rewrites it and the status after it sends the response.
   subscribe("http.server.request.start", message => {
     const { request, response } = message as { request: IncomingMessage; response: ServerResponse };
@@ -63,25 +79,24 @@ export function registerNodeServer() {
     if (target === undefined) return;
     targets.set(request, target);
     const rawPath = target.split("?", 1)[0];
-    const profilePath = rawPath.startsWith("/markets/") ? undefined : profileTargetPath(target);
+    const rawMarket = rawPath.startsWith("/markets/");
+    const profilePath = rawMarket ? undefined : profileTargetPath(target, rawPath);
     // Node publishes this before dispatching the request to Next.
-    const context: RequestContext = { target, closed: false, profilePath };
+    const context: RequestContext = { target, method: request.method, closed: false, profilePath };
     requestContext.enterWith(context);
     response.once("close", () => {
       context.closed = true;
       delete context.market;
+      delete context.leaderboard;
       delete context.profile;
     });
-    // Repeated slashes must reach the profile gate before Next redirects.
-    if (profilePath) request.url = profilePath.includes("//")
-      ? "/players" : profilePath + target.slice(rawPath.length);
-    // Fetch rejects TRACE before the profile gate can return 405.
-    if (profilePath && request.method === "TRACE") {
-      profileTraceRequests.add(request);
-      request.method = "POST";
-    }
     // A multi-segment market ID must reach the proxy before Next redirects or resolves it.
-    if (rawPath.startsWith("/markets/") && /[/\\]/.test(rawPath.slice("/markets/".length))) request.url = "/markets";
+    if (rawMarket && /[/\\]/.test(rawPath.slice("/markets/".length))) request.url = "/markets";
+    else if (profilePath) {
+      // The proxy needs to see repeated slashes and TRACE before Next rejects or rewrites them.
+      request.url = profilePath.includes("//") ? "/players" : profilePath + target.slice(rawPath.length);
+      if (request.method === "TRACE") request.method = "POST";
+    } else prepareLeaderboardRequest(request, target);
     // Next redirects absolute-form targets before routing. Form handlers reject the original target.
     if (!target.startsWith("/")) {
       const path = URL.parse(target)?.pathname;
@@ -90,8 +105,8 @@ export function registerNodeServer() {
   });
   subscribe("http.server.response.finish", message => {
     const { request, response } = message as { request: IncomingMessage; response: ServerResponse };
-    const method = profileTraceRequests.has(request) ? "TRACE" : request.method ?? "-";
-    console.log(`${method} ${requestPath(originalRequestTarget(request))} ${response.statusCode}`);
+    const method = currentSiteRequest()?.method ?? request.method;
+    console.log(`${method ?? "-"} ${requestPath(originalRequestTarget(request))} ${response.statusCode}`);
   });
   processState.monyoServerRegistered = true;
 }
