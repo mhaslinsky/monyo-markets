@@ -16,7 +16,9 @@ type Client = {
 };
 
 type Options = {
-  engine: Pick<ReturnType<typeof openEngine>, "act" | "auditTaste" | "checkCreate" | "readCreateOutcome" | "recordCreateRefusal" | "readMarket" | "adminIds" | "themeStatus">;
+  engine: Pick<ReturnType<typeof openEngine>,
+    "act" | "auditTaste" | "checkCreate" | "readCreateOutcome" | "recordCreateRefusal" | "readMarket" | "adminIds" | "themeStatus"
+  >;
   judge: ReturnType<typeof tasteJudge>;
   recordVerdict: ReturnType<typeof tasteVerdictLog>;
   client: Client;
@@ -243,6 +245,8 @@ export function marketHandlers({
 
   async function submitCreate({ actorId, interactionId, view, ack }: Submission) {
     const channel = view.private_metadata;
+    const announce = (marketId: string) => syncPost(actorId, marketId, channel)
+      .catch((error: unknown) => log("Market announcement failed", error));
     // Slack keeps the view ID when it restores the form, and gives the form a new hash.
     const refusalId = `${interactionId}:${view.hash}`;
     const values = view.state.values;
@@ -267,6 +271,7 @@ export function marketHandlers({
       }
       if (prior !== undefined) {
         await sendReply(() => ack({ response_action: "update", view: outcomeView(prior) }));
+        if (typeof prior !== "string") await announce(prior.id);
         return;
       }
       const active = inFlightCreates.get(actorId);
@@ -293,8 +298,7 @@ export function marketHandlers({
     } finally {
       inFlightCreates.delete(actorId);
     }
-    const announcement = typeof result === "string" ? undefined : syncPost(actorId, result.id, channel)
-      .catch((error: unknown) => log("Market announcement failed", error));
+    const announcement = typeof result === "string" ? undefined : announce(result.id);
     try {
       await createViews.update({ view_id: view.id, view: outcomeView(result) });
     } catch (error) {

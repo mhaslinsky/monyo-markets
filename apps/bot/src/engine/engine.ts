@@ -594,6 +594,25 @@ function applyAction(context: ActionContext, action: Exclude<Action, AdminAction
 }
 
 const reads = new Set<Action["kind"]>(["balance", "market", "markets", "positions", "leaderboard"]);
+const createRefusalLimit = 200;
+
+function pruneCreateRefusals(interactions: State["interactions"], committedViewId?: string): void {
+  const committedPrefix = committedViewId === undefined ? undefined : `${committedViewId}:`;
+  const refusalIds: string[] = [];
+  // Refusal keys include a hash, so the object keeps them in insertion order.
+  for (const [id, interaction] of Object.entries(interactions)) {
+    if (interaction.action !== "createRefusal") continue;
+    if (committedPrefix !== undefined && id.startsWith(committedPrefix)) {
+      delete interactions[id];
+    } else {
+      refusalIds.push(id);
+    }
+  }
+  const overflow = refusalIds.length - createRefusalLimit;
+  if (overflow > 0) {
+    for (const id of refusalIds.slice(0, overflow)) delete interactions[id];
+  }
+}
 
 export function openEngine(options: EngineOptions) {
   const config = settings(options);
@@ -634,13 +653,16 @@ export function openEngine(options: EngineOptions) {
     adminIds,
     readCreateOutcome(actorId: string, interactionId: string, refusalId: string): MarketView | string | undefined {
       store.assertAvailable();
-      return structuredClone(getReplay(actorId, "createRefusal", refusalId)?.result
-        ?? getReplay(actorId, "create", interactionId)?.result) as MarketView | string | undefined;
+      // Older state can still hold refusals from before a corrected submission committed.
+      return structuredClone(getReplay(actorId, "create", interactionId)?.result
+        ?? getReplay(actorId, "createRefusal", refusalId)?.result) as MarketView | string | undefined;
     },
     recordCreateRefusal(actorId: string, refusalId: string, refusal: string): void {
       store.assertAvailable();
+      if (getReplay(actorId, "createRefusal", refusalId)) return;
       const state = { ...current, interactions: { ...current.interactions } };
       putEntry(state.interactions, refusalId, { actorId, action: "createRefusal", result: refusal });
+      pruneCreateRefusals(state.interactions);
       save(state);
     },
     checkCreate(actorId: string, input: Creation, interactionId: string): void {
@@ -720,6 +742,7 @@ export function openEngine(options: EngineOptions) {
       }
       if (recordInteraction) {
         putEntry(state.interactions, interactionId, { actorId, action: actionKind, result: structuredClone(result) });
+        if (actionKind === "create") pruneCreateRefusals(state.interactions, interactionId);
       }
       if (changed || recordInteraction || !reads.has(actionKind)) {
         save(state);

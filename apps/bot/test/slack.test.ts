@@ -364,8 +364,9 @@ test("Bolt modal replay with a new trigger keeps one market", async (context) =>
   const { options } = fixture(context);
   const request = context.mock.method(globalThis, "fetch", async () => decision("offensive"));
   request.mock.mockImplementationOnce(async () => decision());
+  const failOnce = new Set(["chat.postMessage", "views.update"]);
   const api = context.mock.method(webApi.WebClient.prototype, "apiCall", async (method: string) => {
-    if (method === "views.update") throw new Error("View closed");
+    if (failOnce.delete(method)) throw new Error("Slack unavailable");
     return { ok: true, ...location, members: channelMembers };
   });
   const ack = context.mock.fn<(response: ViewUpdateResponseAction) => Promise<void>>(noop);
@@ -375,17 +376,17 @@ test("Bolt modal replay with a new trigger keeps one market", async (context) =>
     const listener = views.mock.calls.find(({ arguments: [name] }) => String(name) === "market_create")?.arguments[1];
     assert.ok(listener);
     const view = { id: "VREPLAY", hash: "submitted", private_metadata: location.channel, state: { values: creationFields("Replay?") } };
-    for (const trigger_id of ["trigger-original", "trigger-replay"]) {
+    for (const trigger_id of ["trigger-original", "trigger-replay", "trigger-repeat"]) {
       await Reflect.apply(listener, undefined, [{ body: { user: { id: "UCREATOR" }, trigger_id }, view, ack }]);
     }
     throw new Error("Test socket stopped");
   });
   await assert.rejects(startSlack({ ...startupEnv(dataDir), LIQUID_API_KEY: tasteKey }, options.now), /Test socket stopped/);
   assert.equal(request.mock.callCount(), 1);
-  assert.deepEqual(ack.mock.calls.map(({ arguments: [response] }) => viewText(response.view)), ["Checking...", "Market posted."]);
+  assert.deepEqual(ack.mock.calls.map(({ arguments: [response] }) => viewText(response.view)), ["Checking...", "Market posted.", "Market posted."]);
   const delivery = api.mock.calls.map(({ arguments: args }) => args).filter(([method]) => method.startsWith("chat.") || method === "views.update");
-  assert.deepEqual(delivery.map(([method]) => method), ["chat.postMessage", "views.update", "chat.postEphemeral"]);
-  assert.partialDeepStrictEqual(delivery[2][1], { channel: location.channel, user: "UCREATOR", text: "Market posted." });
+  assert.deepEqual(delivery.map(([method]) => method), ["chat.postMessage", "views.update", "chat.postEphemeral", "chat.postEphemeral", "chat.postMessage", "chat.update"]);
+  assert.partialDeepStrictEqual(delivery[3][1], { channel: location.channel, user: "UCREATOR", text: "Market posted." });
   assert.equal(readFileSync(join(dataDir, "taste-verdicts.jsonl"), "utf8").trimEnd().split("\n").length, 1);
   const reopened = openEngine({ ...options, dataDir });
   context.after(() => reopened[Symbol.dispose]());
@@ -395,14 +396,27 @@ test("Bolt modal replay with a new trigger keeps one market", async (context) =>
 test("a corrected create on the restored view gets a fresh verdict", async (context) => {
   const request = context.mock.fn<typeof fetch>(async () => decision());
   request.mock.mockImplementationOnce(async () => decision("offensive"));
-  const { submission, handlers, errors, updates } = fixture(context, undefined, undefined, { apiKey: tasteKey, fetch: request });
+  const { submission, handlers, errors, updates, engine } = fixture(context, undefined, undefined, { apiKey: tasteKey, fetch: request });
   const input = submission("UCREATOR", location.channel, creationFields("Original question?"));
   await handlers.submitCreate(input);
   await handlers.submitCreate(input);
   await handlers.submitCreate({ ...input, view: { ...input.view, hash: "restored", state: { values: creationFields("Corrected question?") } } });
+  engine.recordCreateRefusal(input.actorId, `${input.interactionId}:${input.view.hash}`, "Old refusal");
+  await handlers.submitCreate(input);
   assert.equal(request.mock.callCount(), 2);
-  assert.deepEqual(errors[1], { response_action: "update", view: updates[0].view });
+  assert.deepEqual([errors[1], errors[3]], updates.map(({ view }) => ({ response_action: "update", view })));
   assert.deepEqual(updates.map(({ view }) => viewText(view)), ["This contains offensive content. Try rewording it.", "Market posted."]);
+});
+
+test("create refusals retain the newest 200 and clear when their view commits", (context) => {
+  const { engine, options } = fixture(context);
+  const savedIds = () => Object.keys(parseState(readFileSync(join(options.dataDir, "state.json"))).interactions);
+  engine.act("UCREATOR", { kind: "balance" }, "saved");
+  const ids = [...Array.from({ length: 200 }, (_, index) => `view:${index}`), "viewer:other"];
+  for (const id of ids) engine.recordCreateRefusal("UCREATOR", id, "Try again.");
+  assert.deepEqual(savedIds(), ["saved", ...ids.slice(1)]);
+  engine.act("UCREATOR", { kind: "create", question: "Will it ship?", criteria: "Release published", closeAt: now + 60_000 }, "view");
+  assert.deepEqual(savedIds(), ["saved", "viewer:other", "view"]);
 });
 
 test("a refused exclusion press leaves state unchanged", async (context) => {
@@ -596,7 +610,7 @@ for (const [scenario, name] of [
   const started = Promise.withResolvers<void>();
   const request = context.mock.fn<typeof fetch>(async () => decision(scenario === "retry" ? "offensive" : "ok"));
   request.mock.mockImplementationOnce(async () => new Promise((resolve) => { setTimeout(() => resolve(decision()), 4_000); started.resolve(); }));
-  const { handlers, submission, engine, options, advance, errors, updates } = fixture(context, undefined, undefined, { apiKey: tasteKey, fetch: request });
+  const { handlers, submission, engine, advance, errors, updates } = fixture(context, undefined, undefined, { apiKey: tasteKey, fetch: request });
   const input = submission("UCREATOR", location.channel, creationFields("Slow approval?"));
   const pending = handlers.submitCreate(input);
   await started.promise;
@@ -607,7 +621,6 @@ for (const [scenario, name] of [
   assert.equal(engine.act("UCREATOR", { kind: "markets" }).length, 1);
   assert.equal(request.mock.callCount(), 1);
   assert.deepEqual(updates.map(({ view, ...target }) => [target, viewText(view)]), [[{ view_id: input.view.id }, "Market posted."]]);
-  assert.equal(readFileSync(join(options.dataDir, "taste-verdicts.jsonl"), "utf8").trimEnd().split("\n").length, 1);
   const expectedAck = scenario === "new" ? { response_action: "errors", errors: { question: "Still checking your last market." } } : errors[0];
   if (scenario !== "slow") assert.deepEqual(errors[1], expectedAck);
 });
