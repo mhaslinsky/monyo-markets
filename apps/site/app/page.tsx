@@ -83,7 +83,7 @@ async function MarketList() {
     id: access.userId, profiles: access.directory.profiles, workspaceUrl: config.slackWorkspaceUrl, now,
     holdings: new Map(positions(state, access.userId, now).map(holding => [holding.marketId, holding])),
   };
-  const { cards, open, featured, notice } = renderLobbyMarkets(state, now,
+  const { candidates, cards, featured, notice } = renderLobbyMarkets(state, now,
     (id, error) => console.error("Lobby market render failed", id, error),
     (entry, mostActive) => marketCard(entry, viewer, mostActive), entry => featuredMarket(entry, viewer));
   const { announcement } = state;
@@ -94,10 +94,11 @@ async function MarketList() {
       <input type="hidden" name="id" value={announcement.id} />
       <button type="submit">Dismiss</button>
     </form>;
-  return <LobbyShell theme={activeTheme(now, state.themeOverride)} openCount={open.length}
+  const openCount = candidates.filter(({ status }) => status !== "locked").length;
+  return <LobbyShell theme={activeTheme(now, state.themeOverride)} openCount={openCount}
     balance={<Suspense fallback={loadingBalance}><Balance /></Suspense>}>
     <LobbyContent announcement={banner} featured={featured} summary={<>
-      <p className="sub"><span className="live-dot" />{`${open.length} live · ${cards.length - open.length} awaiting result`}</p>
+      <p className="sub"><span className="live-dot" />{`${openCount} live · ${candidates.length - openCount} awaiting result`}</p>
       {notice && <p className="sub">{notice}</p>}
     </>}>
       {cards.length ? cards.map(({ markup }) => markup) : <p className="board-empty">No markets</p>}
