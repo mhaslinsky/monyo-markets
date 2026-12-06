@@ -4,7 +4,7 @@ import { headers } from "next/headers";
 import { connection } from "next/server.js";
 import { cache, Suspense } from "react";
 import { protectedSession } from "../../auth.ts";
-import { currentLeaderboardRequest } from "../../instrumentation-node.ts";
+import { currentSiteRequest } from "../../instrumentation-node.ts";
 import { avatar, Coin } from "../lobby-cards.tsx";
 import { LeaderboardShell, loadingBalance } from "./shell.tsx";
 import { Court, LeaderboardHeading, Rankings } from "./standings.tsx";
@@ -16,7 +16,7 @@ const readLeaderboard = cache(async () => {
   const access = protectedSession(await headers());
   if (access.refusal) return null;
   await connection();
-  const state = currentLeaderboardRequest()?.state;
+  const state = currentSiteRequest()?.leaderboard;
   if (!state) throw new Error("Missing leaderboard snapshot checked by proxy");
   return { state, now: Date.now(), viewer: access.userId, profiles: access.directory.profiles };
 });

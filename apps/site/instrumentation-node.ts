@@ -1,4 +1,4 @@
-import type { State } from "@monyo-markets/contract";
+import type { Market, State } from "@monyo-markets/contract";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { subscribe } from "node:diagnostics_channel";
 import { writeSync } from "node:fs";
@@ -7,39 +7,40 @@ import { DISMISS_ANNOUNCEMENT_PATH, PROBE_PATH } from "../../packages/site-serve
 import { readSiteConfig } from "./config.ts";
 
 export const leaderboardPath = "/leaderboard";
-type LeaderboardRequest = { target: string; method: string | undefined; state?: State };
+type RequestContext = {
+  target: string;
+  method: string | undefined;
+  closed: boolean;
+  market?: { state: State; stored: Market };
+  leaderboard?: State;
+};
 const processState = globalThis as typeof globalThis & {
   monyoServerRegistered?: boolean;
   monyoRequestTargets?: WeakMap<IncomingMessage, string>;
-  monyoLeaderboardRequest?: AsyncLocalStorage<LeaderboardRequest | undefined>;
+  monyoRequestContext?: AsyncLocalStorage<RequestContext>;
 };
-const leaderboardRequests = processState.monyoLeaderboardRequest ??= new AsyncLocalStorage<LeaderboardRequest | undefined>();
+const requestContext = processState.monyoRequestContext ??= new AsyncLocalStorage<RequestContext>();
 
-export function currentLeaderboardRequest() {
-  return leaderboardRequests.getStore();
+export function currentSiteRequest() {
+  return requestContext.getStore();
 }
 
-function prepareLeaderboardRequest(request: IncomingMessage, response: ServerResponse, target: string) {
-  leaderboardRequests.enterWith(undefined);
+export function originalRequestTarget(request: IncomingMessage) {
+  return processState.monyoRequestTargets?.get(request) ?? request.url;
+}
+
+function prepareLeaderboardRequest(request: IncomingMessage, target: string) {
   try {
     const path = URL.parse(target, "http://localhost")?.pathname;
     if (!path || decodeURIComponent(path).replace(/\/+$/, "").toLowerCase() !== leaderboardPath) return;
   } catch {
     return;
   }
-  const context: LeaderboardRequest = { target, method: request.method };
-  leaderboardRequests.enterWith(context);
-  response.once("close", () => { delete context.state; });
-
   // Let the proxy decide status before Next redirects or decodes the path.
   const query = target.indexOf("?");
   request.url = leaderboardPath + (query < 0 ? "" : target.slice(query));
   // Fetch's Request rejects TRACE before the proxy can see it.
   if (request.method === "TRACE") request.method = "POST";
-}
-
-export function originalRequestTarget(request: IncomingMessage) {
-  return processState.monyoRequestTargets?.get(request) ?? request.url;
 }
 
 function requestPath(target: string | undefined) {
@@ -64,7 +65,18 @@ export function registerNodeServer() {
     const target = request.url;
     if (target === undefined) return;
     targets.set(request, target);
-    prepareLeaderboardRequest(request, response, target);
+    // Node publishes this before dispatching the request to Next.
+    const context: RequestContext = { target, method: request.method, closed: false };
+    requestContext.enterWith(context);
+    response.once("close", () => {
+      context.closed = true;
+      delete context.market;
+      delete context.leaderboard;
+    });
+    const rawPath = target.split("?", 1)[0];
+    // A multi-segment market ID must reach the proxy before Next redirects or resolves it.
+    if (rawPath.startsWith("/markets/") && /[/\\]/.test(rawPath.slice("/markets/".length))) request.url = "/markets";
+    else prepareLeaderboardRequest(request, target);
     // Next redirects absolute-form targets before routing. Form handlers reject the original target.
     if (!target.startsWith("/")) {
       const path = URL.parse(target)?.pathname;
@@ -73,7 +85,7 @@ export function registerNodeServer() {
   });
   subscribe("http.server.response.finish", message => {
     const { request, response } = message as { request: IncomingMessage; response: ServerResponse };
-    const method = currentLeaderboardRequest()?.method ?? request.method;
+    const method = currentSiteRequest()?.method ?? request.method;
     console.log(`${method ?? "-"} ${requestPath(originalRequestTarget(request))} ${response.statusCode}`);
   });
   processState.monyoServerRegistered = true;
