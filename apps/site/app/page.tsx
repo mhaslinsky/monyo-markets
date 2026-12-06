@@ -1,6 +1,6 @@
 import { activeTheme, getEntry, number, positions } from "@monyo-markets/contract";
 import type { SiteTheme } from "@monyo-markets/contract";
-import { renderLobbyMarkets } from "@monyo-markets/site-server";
+import { ANNOUNCEMENT_COOKIE, createActionForm, DISMISS_ANNOUNCEMENT_PATH, renderLobbyMarkets } from "@monyo-markets/site-server";
 import { headers } from "next/headers";
 import { cache, Suspense } from "react";
 import type { ReactNode } from "react";
@@ -43,10 +43,11 @@ async function Balance() {
     <span className="wallet-u">credits</span>{avatar(access.userId, access.directory.profiles, true)}</a>;
 }
 
-function LobbyContent({ featured, summary, children }: {
-  featured?: ReactNode; summary?: ReactNode; children: ReactNode;
+function LobbyContent({ announcement, featured, summary, children }: {
+  announcement?: ReactNode; featured?: ReactNode; summary?: ReactNode; children: ReactNode;
 }) {
   return <>
+    {announcement}
     <section className={`lobby-hero${featured ? " has-feature" : ""}`}>
       {featured}
       <div className="promos" aria-label="Credits">
@@ -85,10 +86,18 @@ async function MarketList() {
   const { candidates, cards, featured, notice } = renderLobbyMarkets(state, now,
     (id, error) => console.error("Lobby market render failed", id, error),
     (entry, mostActive) => marketCard(entry, viewer, mostActive), entry => featuredMarket(entry, viewer));
+  const { announcement } = state;
+  const banner = announcement && announcement.id !== access.cookies.get(ANNOUNCEMENT_COOKIE) &&
+    <form className="announcement" method="post" action={DISMISS_ANNOUNCEMENT_PATH}>
+      <span>{announcement.text}</span>
+      <input type="hidden" name="csrf" value={createActionForm(config).token(access.session)} />
+      <input type="hidden" name="id" value={announcement.id} />
+      <button type="submit">Dismiss</button>
+    </form>;
   const openCount = candidates.filter(({ status }) => status !== "locked").length;
   return <LobbyShell theme={activeTheme(now, state.themeOverride)} openCount={openCount}
     balance={<Suspense fallback={loadingBalance}><Balance /></Suspense>}>
-    <LobbyContent featured={featured} summary={<>
+    <LobbyContent announcement={banner} featured={featured} summary={<>
       <p className="sub"><span className="live-dot" />{`${openCount} live · ${candidates.length - openCount} awaiting result`}</p>
       {notice && <p className="sub">{notice}</p>}
     </>}>

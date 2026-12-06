@@ -9,6 +9,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
+import { Readable } from "node:stream";
 import { text } from "node:stream/consumers";
 import { test } from "node:test";
 import { parse } from "parse5";
@@ -381,6 +382,56 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     context.diagnostic("The live Christmas and Valentines wrappers enclosed the header and decorations.");
     context.diagnostic("The page prefetch matched the static page segment and carried both placeholders. Neither prefetch segment nor signed-out bytes held a member's markers.");
     writeDirectory();
+  });
+  await context.test("standalone announcement dismissal matches the legacy form and responses", async () => {
+    const id = "a".repeat(32);
+    const announcement = { id, text: '<news "here">', setAt: new Date(authTime).toISOString(), setBy: "U123" };
+    const save = (value: typeof announcement | undefined) => writeFileSync(statePath, JSON.stringify({ ...emptyState(), announcement: value }));
+    const lobby = async (cookie = memberCookie) => (await requestRaw("/", { cookie })).text();
+    save(announcement);
+    const before = await lobby();
+    assert.match(before, /<form class="announcement" action="\/announcement\/dismiss" method="post"><span>&lt;news &quot;here&quot;&gt;<\/span>/);
+    const csrf = /name="csrf" value="([\da-f]{64})"/.exec(before)?.[1];
+    assert.ok(csrf && before.includes(`name="id" value="${id}"`));
+    const body = `csrf=${csrf}&id=${id}`;
+    const form = { cookie: memberCookie, origin: authOrigin, "content-type": "application/x-www-form-urlencoded" };
+    const path = "/announcement/dismiss?return=https://elsewhere.example";
+    async function vector(expected: number, value: string, overrides = {}, method = "POST", target = path, expectedCookie?: string) {
+      const headers = { host: config.host, ...form, ...overrides };
+      const input = Object.assign(Readable.from([Buffer.from(value)]), { headers }) as IncomingMessage;
+      const old = await legacy({ url: target, method, headers, body: input });
+      const next = await requestRaw(target, headers, method, method === "POST" ? value : undefined);
+      assert.deepEqual([next.status, old.status, await next.text()], [expected, expected, old.body]);
+      for (const [name, value] of Object.entries(old.headers)) assert.equal(next.headers.get(name), value, name);
+      assert.deepEqual(next.headers.getSetCookie(), expectedCookie ? [expectedCookie] : []);
+      assert.equal(next.headers.get("location"), expected === 303 ? authOrigin + "/" : null);
+      assert.equal(next.headers.get("allow"), expected === 405 ? "POST" : null);
+    }
+    for (const [status, value, override] of [
+      [403, body, { origin: "https://elsewhere.example" }], [403, body, { origin: "" }],
+      [403, body, { "sec-fetch-site": "same-site" }], [403, `csrf=bad&id=${id}`, {}],
+      [400, "", {}], [400, "csrf=%FF", {}], [400, `${body}&id=${id}`, {}],
+      [400, `csrf=${csrf}`, {}], [400, `csrf=${csrf}&id=bad`, {}], [400, `${body}&extra=yes`, {}],
+      [415, body, { "content-type": "text/plain" }], [413, "z".repeat(2049), { "transfer-encoding": "chunked" }],
+      [401, body, { cookie: "" }], [403, body, { cookie: nonmemberCookie }],
+    ] as const) await vector(status, value, override);
+    await vector(400, body, {}, "POST", "http://authority.example/announcement/dismiss");
+    await vector(400, body, {}, "POST", "/announcement/dismiss?x=%FF");
+    await vector(405, "", {}, "OPTIONS");
+    for (const [partial, status] of [[body, 408], ["z".repeat(2049), 413]] as const) {
+      const open = await requestRaw(path, { ...form, "transfer-encoding": "chunked" }, "POST", partial, false);
+      assert.deepEqual([open.status, open.headers.get("connection")], [status, "close"]);
+    }
+    const cookie = `__Host-monyo-announcement=${id}; Max-Age=2592000; Path=/; Secure; HttpOnly; SameSite=Lax`;
+    await vector(303, body, { "sec-fetch-site": "same-origin" }, "POST", path, cookie);
+    const dismissed = `${memberCookie}; ${cookie.split(";")[0]}`;
+    assert.doesNotMatch(await lobby(dismissed), /class="announcement"/);
+    save({ ...announcement, id: "b".repeat(32), text: "Replacement announcement" });
+    assert.match(await lobby(dismissed), /<span>Replacement announcement<\/span>[\s\S]*name="id" value="b{32}"/);
+    await vector(303, body);
+    save({ ...announcement, id: "malformed" });
+    assert.doesNotMatch(await lobby(), /class="announcement"/);
+    save(undefined);
   });
   const oddTarget = await requestRaw("http://authority.example/log-probe?log-query#log-fragment");
   const authRequest = (path: string, method?: string) => requestRaw(path, quotaHeaders, method);

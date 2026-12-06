@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import { CALLBACK_PATH, PROBE_PATH } from "@monyo-markets/site-server";
+import { CALLBACK_PATH, DISMISS_ANNOUNCEMENT_PATH, PROBE_PATH } from "@monyo-markets/site-server";
 import type { NextConfig } from "next";
 import { callbackSecurityHeaders, privateCacheHeaders, securityHeaders } from "./response-headers.ts";
 import { trailingSlashRoute } from "./trailing-slash.ts";
@@ -33,6 +33,7 @@ export default function config(): NextConfig {
         beforeFiles: [
           { source: "/:path+/", destination: trailingSlashRoute },
           { source: PROBE_PATH, destination: "/api" + PROBE_PATH },
+          { source: DISMISS_ANNOUNCEMENT_PATH, destination: "/api" + DISMISS_ANNOUNCEMENT_PATH },
         ],
         afterFiles: [],
         fallback: [],

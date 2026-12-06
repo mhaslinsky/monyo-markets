@@ -1,7 +1,7 @@
 import { subscribe } from "node:diagnostics_channel";
 import { writeSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { PROBE_PATH } from "../../packages/site-server/src/site-config.ts";
+import { DISMISS_ANNOUNCEMENT_PATH, PROBE_PATH } from "../../packages/site-server/src/site-config.ts";
 import { readSiteConfig } from "./config.ts";
 
 const processState = globalThis as typeof globalThis & {
@@ -35,8 +35,11 @@ export function registerNodeServer() {
     const target = request.url;
     if (target === undefined) return;
     targets.set(request, target);
-    // Next redirects absolute-form targets before routing. Let the probe reject the original target.
-    if (!target.startsWith("/") && URL.parse(target)?.pathname === PROBE_PATH) request.url = PROBE_PATH;
+    // Next redirects absolute-form targets before routing. Form handlers reject the original target.
+    if (!target.startsWith("/")) {
+      const path = URL.parse(target)?.pathname;
+      if (path === PROBE_PATH || path === DISMISS_ANNOUNCEMENT_PATH) request.url = path;
+    }
   });
   subscribe("http.server.response.finish", message => {
     const { request, response } = message as { request: IncomingMessage; response: ServerResponse };
