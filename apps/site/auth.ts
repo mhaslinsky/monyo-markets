@@ -31,7 +31,7 @@ export function protectedRefusal(headers: Pick<Headers, "get">, config = readSit
   return protectedSession(headers, config).refusal ?? null;
 }
 
-export function navigationRefusal(request: Request, refusal: AuthResponse) {
+export function navigationRefusal(request: Pick<Request, "headers" | "method">, refusal: AuthResponse) {
   const { headers, method } = request;
   if (refusal.status === 401 && method === "GET" && !isBackgroundRequest(headers) &&
       isNavigation(headers.get("sec-fetch-mode"), headers.get("sec-fetch-dest"), headers.get("accept"))) {

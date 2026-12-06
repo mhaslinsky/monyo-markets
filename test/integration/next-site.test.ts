@@ -317,16 +317,25 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   context.after(() => { bot.close(); });
   await once(bot, "listening");
   const actionPort = (bot.address() as typeof address).port;
-  const enabled = await startServer({ ACTION_PORT: String(actionPort), ACTION_HOST: host, ACTION_SECRET: actionSecret });
+  const actionEnv = { ACTION_PORT: String(actionPort), ACTION_HOST: host, ACTION_SECRET: actionSecret };
+  const enabled = await startServer(actionEnv);
   assert.doesNotMatch(await (await requestRaw("/", { cookie: memberCookie })).text(), /Markets are coming soon/);
+  writeFileSync(statePath, JSON.stringify(emptyState()));
+  const legacyProbe = createSiteHandler(siteConfig({ ...authEnv, ...actionEnv }), { now: () => authTime, log: () => {} });
+  const legacyForm = await legacyProbe({ method: "GET", url: probe, headers: { host: config.host, cookie: memberCookie } });
   const form = await requestRaw(probe, { cookie: memberCookie });
   const html = await form.text();
+  assert.ok(form.status === legacyForm.status && html === legacyForm.body, "probe GET matches legacy document");
   const csrf = /name="csrf" value="([\da-f]{64})"/.exec(html)?.[1];
   assert.ok(csrf && html.includes('<!doctype html>') && html.includes(`<form method="post" action="${probe}">`));
   for (const [name, value] of Object.entries(legacySiteHeaders)) assert.equal(form.headers.get(name), value, name);
   const body = `csrf=${csrf}`;
   const formHeaders = { cookie: memberCookie, origin: authOrigin, "content-type": "application/x-www-form-urlencoded" };
   const post = (value = body, headers = {}) => requestRaw(probe, { ...formHeaders, ...headers }, "POST", value);
+  const { origin: _origin, ...withoutOrigin } = formHeaders;
+  assert.equal((await requestRaw(probe, withoutOrigin, "POST", body)).status, 403);
+  assert.equal((await requestRaw(probe + "?x=%FF", { cookie: memberCookie })).status, 400);
+  assert.equal((await requestRaw("/api" + probe, { cookie: memberCookie })).status, 404);
   for (const [expected, value, overrides, close] of [
     [403, body, { origin: "" }, true], [403, body, { origin: "https://wrong.example" }, true],
     [403, body, { "sec-fetch-site": "same-site" }, true], [415, body, { "content-type": "text/plain", "content-length": "4096" }, true],
@@ -347,15 +356,21 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   if (before !== undefined && after !== undefined) assert.ok(after - before < 16 * 1024, `VmHWM grew from ${before} to ${after} KiB`);
   context.diagnostic(`32 MiB chunked POST returned 413; standalone Linux VmHWM ${before} -> ${after} KiB`);
   for (const [partial, expected] of [[body, 408], ["x".repeat(2049), 413]] as const) {
+    const start = performance.now();
     const response = await requestRaw(probe, { ...formHeaders, "transfer-encoding": "chunked" }, "POST", partial, false);
     assert.deepEqual([response.status, response.headers.get("connection")], [expected, "close"]);
+    context.diagnostic(`Open upload returned ${response.status} after ${Math.round(performance.now() - start)} ms`);
   }
   assert.equal(calls, 0);
-  const method = await requestRaw(probe, { cookie: memberCookie }, "OPTIONS");
-  assert.deepEqual([method.status, method.headers.get("allow")], [405, "GET, POST"]);
+  for (const method of ["HEAD", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE", "PROPFIND"]) {
+    const response = await requestRaw(probe, { cookie: memberCookie }, method);
+    assert.deepEqual([response.status, response.headers.get("allow")], [405, "GET, POST"], method);
+  }
   const sent = await post(body, { "sec-fetch-site": "same-origin" });
   assert.equal(sent.status, 303);
-  assert.match(sent.headers.getSetCookie().join(), /^__Host-monyo_probe=[^;]+; Max-Age=15; Path=\/; Secure; HttpOnly; SameSite=Lax$/);
+  assert.ok(/^__Host-monyo_probe=[^;]+; Max-Age=15; Path=\/; Secure; HttpOnly; SameSite=Lax$/.test(
+    sent.headers.getSetCookie().join(),
+  ), "signed flash cookie attributes");
   const location = new URL(sent.headers.get("location") ?? "");
   assert.equal(location.href, authOrigin + probe);
   const withFlash = { cookie: `${memberCookie}; ${sent.headers.getSetCookie()[0].split(";")[0]}` };
