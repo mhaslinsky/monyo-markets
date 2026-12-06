@@ -18,10 +18,18 @@ Map.prototype.get = function (key) {
 
 const statePath = join(process.env.DATA_DIR ?? "", "state.json");
 const readsPath = join(process.env.DATA_DIR ?? "", "state-reads");
+const replacementPath = join(process.env.DATA_DIR ?? "", "state-replacement.json");
+const directoryPath = join(process.env.DATA_DIR ?? "", "directory.json");
+let replaceOnDirectoryRead = false;
 const openFile = fs.openSync;
 fs.openSync = (path, flags, mode) => {
+  if (path === directoryPath && replaceOnDirectoryRead) {
+    fs.renameSync(replacementPath, statePath);
+    replaceOnDirectoryRead = false;
+  }
   const descriptor = openFile(path, flags, mode);
   if (path === statePath && fs.existsSync(readsPath)) fs.appendFileSync(readsPath, "open\n");
+  if (path === statePath && fs.existsSync(replacementPath)) replaceOnDirectoryRead = true;
   return descriptor;
 };
 syncBuiltinESMExports();

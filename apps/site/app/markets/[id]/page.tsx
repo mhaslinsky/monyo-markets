@@ -1,15 +1,16 @@
 import {
-  activeTheme, eastern, findMarket, getEntry, leadingOutcomes, lobbyMarkets, marketPageEntry, marketSlackLink,
+  activeTheme, eastern, getEntry, leadingOutcomes, lobbyMarkets, marketPageEntry, marketSlackLink,
   number, oddsPercent, outcomes, payout, ranked, relativeTime, remainingParts,
 } from "@monyo-markets/contract";
 import type { LobbyMarket } from "@monyo-markets/contract";
 import { cardArtDrawing } from "@monyo-markets/site-server/lobby-card-art";
 import { headers } from "next/headers";
 import Link from "next/link";
+import { connection } from "next/server.js";
 import { cache, Fragment, Suspense } from "react";
 import { protectedSession } from "../../../auth.ts";
 import { readSiteConfig } from "../../../config.ts";
-import { readState } from "../../../snapshots.ts";
+import { currentSiteRequest } from "../../../instrumentation-node.ts";
 import { avatar, Coin, Icon } from "../../lobby-cards.tsx";
 import { MarketRules, MarketStats, PositionCard } from "./market-cards.tsx";
 import { Flame, MarketShell } from "./market-shell.tsx";
@@ -22,9 +23,10 @@ const readMarketRender = cache(async (id: string) => {
   const config = readSiteConfig();
   const access = protectedSession(await headers(), config);
   if (access.refusal) return undefined;
-  const state = await readState();
-  const stored = findMarket(state, id);
-  if (!stored) return undefined;
+  await connection();
+  const checked = currentSiteRequest()?.market;
+  if (checked?.stored.id !== id) throw new Error("Missing market snapshot checked by proxy");
+  const { state, stored } = checked;
   const now = Date.now();
   return { access, state, stored, now, entry: marketPageEntry(stored, now), workspaceUrl: config.slackWorkspaceUrl };
 });
@@ -121,7 +123,7 @@ const back = <Link className="mk-back" href="/">‹ Markets</Link>;
 async function MarketContent({ params }: RouteProps) {
   const { id } = await params;
   const snapshot = await readMarketRender(id);
-  if (!snapshot) return <main><h1>Market not found</h1><Link href="/">Markets</Link></main>;
+  if (!snapshot) return null;
   const { state, now, entry, access } = snapshot;
   const { market } = entry;
   const { userId, directory: { profiles } } = access;

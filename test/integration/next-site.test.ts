@@ -416,6 +416,21 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       else assert.equal(body, expected.body, url);
       context.diagnostic(`Market ${method} ${url} ${mode} ${cookie === memberCookie ? "member" : cookie ? "non-member" : "signed-out"}: ${response.status}`);
     }
+    const mismatches = [];
+    for (const url of [`/%6darkets/${marketId}`, `/markets/%2E/${marketId}`, `/markets/ignored/%2e%2e/${marketId}`,
+      `/markets//${marketId}`, "/markets/../probe/balance"]) {
+      for (const method of ["GET", "POST"]) {
+        const fields = { host: config.host, cookie: memberCookie };
+        const expected = await legacy({ url, method, headers: fields });
+        const response = await requestRaw(url, fields, method);
+        const bodyMatches = await response.text() === expected.body;
+        context.diagnostic(`Market raw ${method} ${url}: legacy ${expected.status}, Next ${response.status}`);
+        if (response.status !== expected.status || response.headers.get("allow") !== (expected.headers.Allow ?? null) || !bodyMatches) {
+          mismatches.push({ url, method, expected: expected.status, actual: response.status, bodyMatches });
+        }
+      }
+    }
+    assert.deepEqual(mismatches, []);
     const socket = createConnection({ host, port, signal: context.signal });
     socket.write(`GET ${missing} HTTP/1.1\r\nHost: ${config.host}\r\nCookie: ${memberCookie}\r\nConnection: close\r\n\r\n`);
     const wire = await text(socket);
@@ -450,13 +465,18 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     save();
     const reads = join(home, "state-reads");
     writeFileSync(reads, "");
+    writeFileSync(join(home, "state-replacement.json"), JSON.stringify(emptyState()));
     let body: string;
     try {
       body = await marketHtml();
-      assert.equal(readFileSync(reads, "utf8"), "open\nopen\n");
+      assert.ok(!body.includes("Market not found"), "a snapshot replacement produced Market not found in a 200 response");
+      assert.ok(body.includes(market.question), "the render must use the market checked by the proxy");
+      assert.equal(readFileSync(reads, "utf8"), "open\n");
     } finally {
       rmSync(reads);
     }
+    assert.equal((await requestRaw(marketPath, { cookie: memberCookie })).status, 404);
+    save();
     const shell = readFileSync(join(site, ".next/server/app/markets/[id].html"), "utf8");
     assert.equal(body.slice(0, shell.length), shell);
     assert.doesNotMatch(shell, /Brightside|1,234|5,678/);
@@ -527,7 +547,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     }
     assert.equal(drawings.size, MARKET_ART_IDS.length);
     writeDirectory();
-    context.diagnostic(`Market prerender bytes: ${Buffer.byteLength(shell)}. One state read for proxy and one for render. Both members isolated in HTML, RSC and both prefetch segments. Charts passed served-stream CSP.`);
+    context.diagnostic(`Market prerender bytes: ${Buffer.byteLength(shell)}. Snapshot replacement preserved the market in flight and returned 404 on the next request. One state read. Both members isolated in HTML, RSC and both prefetch segments. Charts passed served-stream CSP.`);
   });
   await context.test("standalone announcement dismissal matches the legacy form and responses", async () => {
     const id = "a".repeat(32);
