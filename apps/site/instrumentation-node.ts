@@ -7,12 +7,15 @@ import { DISMISS_ANNOUNCEMENT_PATH, PROBE_PATH } from "../../packages/site-serve
 import { readSiteConfig } from "./config.ts";
 
 export const leaderboardPath = "/leaderboard";
+export const resultsPath = "/results";
+export const marketPathPrefix = "/markets/";
 type RequestContext = {
   target: string;
   method: string | undefined;
   closed: boolean;
   market?: { state: State; stored: Market };
   leaderboard?: State;
+  results?: State;
   profilePath?: string;
   profile?: { state: State; viewer: string; subject: string };
 };
@@ -67,6 +70,17 @@ function profileTargetPath(target: string, rawPath: string) {
   }
 }
 
+function isResultsRequest(rawPath: string) {
+  const alias = /^\/+results\/*$/i;
+  if (alias.test(rawPath.replaceAll("\\", "/"))) return true;
+  const pathname = URL.parse(rawPath, "http://localhost")?.pathname;
+  try {
+    return pathname !== undefined && alias.test(decodeURIComponent(pathname));
+  } catch {
+    return false;
+  }
+}
+
 function requestPath(target: string | undefined) {
   if (!target) return "-";
   const path = URL.parse(target, "http://localhost")?.pathname;
@@ -90,7 +104,7 @@ export function registerNodeServer() {
     if (target === undefined) return;
     targets.set(request, target);
     const rawPath = target.split("?", 1)[0];
-    const rawMarket = rawPath.startsWith("/markets/");
+    const rawMarket = rawPath.startsWith(marketPathPrefix);
     const profilePath = rawMarket ? undefined : profileTargetPath(target, rawPath);
     // Node publishes this before dispatching the request to Next.
     const context: RequestContext = { target, method: request.method, closed: false, profilePath };
@@ -99,11 +113,17 @@ export function registerNodeServer() {
       context.closed = true;
       delete context.market;
       delete context.leaderboard;
+      delete context.results;
       delete context.profile;
     });
-    // A multi-segment market ID must reach the proxy before Next redirects or resolves it.
-    if (rawMarket && /[/\\]/.test(rawPath.slice("/markets/".length))) request.url = "/markets";
-    else if (profilePath) {
+    if (rawMarket) {
+      // A multi-segment market ID must reach the proxy before Next redirects or resolves it.
+      const marketId = rawPath.slice(marketPathPrefix.length);
+      if (/[/\\]/.test(marketId)) request.url = "/markets";
+    } else if (isResultsRequest(rawPath)) {
+      if (rawPath !== resultsPath) request.url = resultsPath + target.slice(rawPath.length);
+      if (request.method === "TRACE") request.method = "POST";
+    } else if (profilePath) {
       // The proxy needs to see repeated slashes and TRACE before Next rejects or rewrites them.
       request.url = profilePath.includes("//") ? "/players" : profilePath + target.slice(rawPath.length);
       if (request.method === "TRACE") request.method = "POST";
