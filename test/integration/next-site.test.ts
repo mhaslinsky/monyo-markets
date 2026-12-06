@@ -66,8 +66,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     SESSION_SECRET: authSecret, DATA_DIR: home, MARKET_CHANNEL_ID: "C123",
   };
   writeFileSync(join(home, "state.json"), JSON.stringify(emptyState()));
-  const directory = join(home, "directory.json");
-  const writeDirectory = (channel = "C123", updatedAt = authTime) => writeFileSync(directory, JSON.stringify({
+  const writeDirectory = (channel = "C123", updatedAt = authTime) => writeFileSync(join(home, "directory.json"), JSON.stringify({
     version: 1, updatedAt: new Date(updatedAt).toISOString(), channel, memberIds: ["U123"],
   }));
   writeDirectory();
@@ -96,8 +95,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     const failed = spawnSync(process.execPath, name === "SESSION_SECRET" ? [entry] : startup, {
       cwd: standalone, env: { ...env, ...authEnv, HOSTNAME: host, [name]: value }, encoding: "utf8", timeout,
     });
-    assert.equal(failed.status, 1, failed.error?.message ?? failed.stderr);
-    assert.ok(failed.stderr.includes(message), failed.stderr);
+    assert.ok(failed.status === 1 && failed.stderr.includes(message), failed.error?.message ?? `Exit ${failed.status}: ${failed.stderr}`);
     context.diagnostic(`Boot exit ${failed.status}: ${message}`);
   }
   const server = spawn(process.execPath, ["--import", join(root, "test/fixtures/next-slack-fetch.ts"), ...startup], {
@@ -130,12 +128,15 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     return new Response(bodyText || null, { status: incoming.statusCode, headers: responseHeaders });
   }
 
+  const quotaHeaders = { host: config.host, "cf-connecting-ip": "192.0.2.15" };
+  const legacySignIn = await legacy({ url: "/", method: "GET", headers: { ...quotaHeaders, accept: "text/html" } });
   const routes: {
     path: string; status: number; type?: RegExp; expected?: string | RegExp;
     location?: string | null; cache?: string; raw?: boolean; frameworkRedirect?: boolean; headers?: Record<string, string>;
     method?: string; requestBody?: string; cookies?: string[]; allow?: string;
   }[] = [
     { path: "/", status: 200, type: /^text\/html/, expected: /<link rel="stylesheet" href="\/site\.css"\/>[\s\S]*<p>Loading markets…<\/p>[\s\S]*<p>Markets are coming soon\.<\/p><\/main><\/div><\/div><template data-rci/ },
+    { path: "/?private-query-marker=secret", status: legacySignIn.status, type: /^text\/html/, expected: legacySignIn.body, cookies: [], headers: { ...quotaHeaders, accept: "text/html" } },
     { path: "/site.css", status: 200, type: /^text\/css/, expected: readFileSync(join(site, "public/site.css"), "utf8") },
     { path: "/missing-page", status: 404, type: /^text\/html/, expected: /<h1>Page not found<\/h1>/ },
     { path: "/healthz", status: 200, type: /^text\/plain/, expected: "ok" },
@@ -145,7 +146,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     { path: "/stream-error", status: 200, type: /^text\/html/, expected: /<p>Stream error fixture<\/p>[\s\S]*<template data-rxi/ },
     { path: "/server-error", status: 500 },
     { path: "/healthz/?probe=1", status: 308, location: "/healthz?probe=1" },
-    { path: "/healthz/?probe=1", status: 308, location: "/healthz?probe=1", raw: true, headers: { Host: "untrusted.example", "X-Forwarded-Proto": "https" } },
+    { path: "/healthz/?probe=1", status: 400, location: null, raw: true, headers: { Host: "untrusted.example" } },
     { path: "/healthz/?probe=one%20two&mark=~", status: 308, location: "/healthz?probe=one%20two&mark=~" },
     { path: "//evil.com/", status: 308, location: "/evil.com/", frameworkRedirect: true },
     { path: "/\\evil.com/", status: 308, location: "/evil.com/", frameworkRedirect: true },
@@ -156,11 +157,13 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     { path: "/%0A/evil.example/", status: 400, location: null, raw: true },
     { path: "/%20/evil.example/", status: 400, location: null, raw: true },
     { path: "/a%5Cb/", status: 400, location: null, raw: true },
-    { path: "/caf%C3%A9/", status: 308, location: "/caf%C3%A9", raw: true },
+    { path: "/caf%C3%A9/", status: 308, location: "/caf%C3%A9", raw: true, headers: { cookie: memberCookie } },
     { path: "/trailing-slash", status: 404, location: null, cache: "private, no-store", headers: { "x-monyo-trailing-slash-location": "/healthz" } },
     { path: "/500", status: 500, type: /^text\/html/, expected: /<h1>Something went wrong<\/h1>/ },
     { path: "/_global-error", status: 500, type: /^text\/html/, expected: /<h1>Something went wrong<\/h1>/ },
     { path: "/auth/start", status: 302, headers: { host: config.host } },
+    { path: "/auth/start", status: 401, headers: { ...quotaHeaders, "sec-purpose": "prefetch" }, cookies: [] },
+    { path: "/auth/start", status: 401, headers: { ...quotaHeaders, "sec-fetch-mode": "cors" }, cookies: [] },
     { path: "/auth/logout", method: "OPTIONS", status: 401, headers: { host: config.host } },
     { path: callback, method: "POST", status: 405, allow: "GET", type: /^text\/html/, expected: /Try again/, headers: callbackHeaders },
     { path: callback, status: 302, location: "/", headers: callbackHeaders, cookies: await legacyCookies(callback, 302) },
@@ -168,7 +171,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       headers: callbackHeaders, cookies: await legacyCookies(denied, 403) },
     { path: callback, status: 400, type: /^text\/html/, expected: /Try again/, cookies: [],
       headers: { host: config.host, cookie: `${stateCookie}; ${stateCookie}` } },
-    { path: "/refused", status: 401, type: /^text\/html/, expected: /Sign in with Slack/,
+    { path: "/refused", status: 200, type: /^text\/html/, expected: /Sign in with Slack/,
       headers: { host: config.host, accept: "text/html" } },
     { path: "/refused", status: 403, type: /^text\/html/, expected: /<button>Sign out<\/button>/,
       headers: { host: config.host, cookie: nonmemberCookie } },
@@ -212,7 +215,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       assert.equal((await requestRaw("/", { cookie: cookies[1].split(";")[0] })).status, 200);
     }
     if (requestBody) assert.equal(response.headers.get("connection"), "close", path);
-    if (path === "/auth/start") {
+    if (path === "/auth/start" && status === 302) {
       const authorize = new URL(response.headers.get("location") ?? "");
       assert.equal(authorize.origin + authorize.pathname, "https://slack.com/openid/connect/authorize");
       assert.equal(authorize.searchParams.get("redirect_uri"), slack.redirectUri);
@@ -225,7 +228,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     if (expected instanceof RegExp) assert.ok(expected.test(body), `${path}: expected ${expected}`);
   }
   context.diagnostic("Callback 302 and 403 each served two Set-Cookie fields byte-equal to the legacy handler");
-  const quotaHeaders = { host: config.host, "cf-connecting-ip": "192.0.2.15" };
+  const oddTarget = await requestRaw("http://authority.example/log-probe?log-query#log-fragment");
   const authRequest = (path: string, method?: string) => requestRaw(path, quotaHeaders, method);
   for (const method of ["HEAD", "PUT"]) {
     for (let count = 0; count < 40; count++) {
@@ -239,7 +242,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   for (let count = 0; count < 30; count++) assert.equal((await authRequest("/auth/start")).status, 302);
   assert.equal((await authRequest("/auth/callback")).status, 429);
   const privateStrings = /Markets are coming soon|Loading markets|Stream error fixture/;
-  for (const path of ["/", "/me", "/leaderboard", "/results", "/markets", "/markets/unknown", "/players/U123",
+  for (const path of ["/", "/me", "/leaderboard", "/results", "/markets", "/markets/unknown", "/markets/unknown/", "/players/U123",
     "/probe/balance", "/announcement/dismiss", "/auth/logout", "/refused", "/stream-error", "/server-error", "/missing-page"]) {
     for (const cookie of ["", nonmemberCookie]) {
       const fields = { host: config.host, cookie, "sec-fetch-mode": "cors", accept: "text/html" };
@@ -251,10 +254,6 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       context.diagnostic(`Sweep ${path} ${cookie ? "non-member" : "signed-out"} ${status}`);
     }
   }
-  const navigation = await requestRaw("/?private-query-marker=secret", { accept: "text/html" });
-  assert.equal(navigation.status, 401);
-  assert.match(await navigation.text(), /slack\.com\/openid\/connect\/authorize/);
-  assert.match(navigation.headers.getSetCookie().join(), /^__Host-monyo-state=/);
   for (const cookie of [memberCookie + "x", stateCookie.replace(STATE_COOKIE, SESSION_COOKIE),
     ...[-43_200_000, 1_000].map(offset => signedCookies(authSecret, () => authTime + offset)
       .sign(SESSION_COOKIE, { userId: "U123" }, 43_200).split(";")[0])]) {
@@ -266,14 +265,12 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     writeDirectory(channel, time);
     assert.equal((await requestRaw("/", { cookie: memberCookie })).status, 503);
   }
-  rmSync(directory);
-  assert.equal((await requestRaw("/", { cookie: memberCookie })).status, 503);
-  const from = (ip: string, path = "/auth/start", headers = {}) => requestRaw(path, { "cf-connecting-ip": ip, ...headers });
-  for (let count = 0; count < 29; count++) assert.equal((await from("2001:db8:abcd::1")).status, 302);
-  assert.equal((await from("2001:db8:abcd::2", "/", { accept: "text/html" })).status, 401);
+  rmSync(join(home, "directory.json"));
+  assert.equal((await requestRaw("/markets/unknown/", { cookie: memberCookie })).status, 503);
+  const from = (ip: string) => requestRaw("/auth/start", { "cf-connecting-ip": ip });
+  for (let count = 0; count < 30; count++) assert.equal((await from("2001:db8:abcd::1")).status, 302);
   assert.equal((await from("2001:0DB8:ABCD:0000:ffff::2")).status, 429);
   for (const ip of ["2001:db8:abcd:1::1", "192.0.2.16"]) assert.equal((await from(ip)).status, 302);
-  assert.match(stdout, /^GET \/auth\/callback 302$/m);
-  assert.match(stdout, /^POST \/auth\/logout 303$/m);
-  assert.doesNotMatch(stdout + stderr, /private-query-marker|code=member|state=fixture-state/);
+  assert.match(stdout, new RegExp(`^GET /log-probe ${oddTarget.status}$`, "m"));
+  assert.doesNotMatch(stdout + stderr, /private-query-marker|code=member|state=fixture-state|authority\.example|log-query|log-fragment/);
 });

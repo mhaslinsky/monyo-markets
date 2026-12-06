@@ -24,6 +24,14 @@ export function protectedRefusal(headers: Pick<Headers, "get">, config = readSit
   return status === 200 ? null : membershipRefusal(status, true);
 }
 
+export function isBackgroundRequest(headers: Headers) {
+  const mode = headers.get("sec-fetch-mode");
+  if (mode !== null && mode !== "navigate") return true;
+  if (headers.has("rsc") || headers.has("next-router-prefetch")) return true;
+  return ["sec-purpose", "purpose"].some(name =>
+    headers.get(name)?.split(/[;,]/).some(value => value.trim().toLowerCase() === "prefetch"));
+}
+
 export function authResponse({ status, headers, body }: AuthResponse, callback = false) {
   const responseHeaders = new Headers({
     ...securityHeaders, ...privateCacheHeaders, "X-Robots-Tag": "noindex",
@@ -62,6 +70,7 @@ export function authRoute(route: "start" | "callback" | "logout" | "refused") {
     const userId = getSession(cookies, config.secret);
     if (sessionOnly && !userId) return reject(401);
     if (request.method !== method) return reject(405, { Allow: method });
+    if (route === "start" && isBackgroundRequest(headers)) return reject(401);
     const auth = siteAuth();
     if (!sessionOnly && !auth.allowAuth(headers.get("cf-connecting-ip"))) return reject(429);
 

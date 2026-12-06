@@ -2,7 +2,6 @@ import { isIP } from "node:net";
 import { join } from "node:path";
 import { exchangeSlackCode, siteCookies, slackUser, STATE_COOKIE } from "./site-auth.ts";
 import type { parseCookies } from "./site-auth.ts";
-import { START_PATH } from "./site-config.ts";
 import type { siteConfig } from "./site-config.ts";
 import { html, page } from "./site-html.ts";
 import { parseDirectory, snapshotReader } from "./site-snapshots.ts";
@@ -37,8 +36,8 @@ export function callbackFailure(status: number, headers: AuthResponse["headers"]
   return { ...failure, headers: { ...failure.headers, ...headers } };
 }
 
-export function signInPage(url = START_PATH, status = 200) {
-  return view(status, html`<a href="${url}">Sign in with Slack</a>`);
+export function signInPage() {
+  return view(200, html`<a href="/auth/start">Sign in with Slack</a>`);
 }
 
 export function isNavigation(mode: unknown, dest: unknown, accept: string | null | undefined) {
@@ -110,13 +109,6 @@ export function createAuthHandlers({ now = Date.now, fetchToken = fetch } = {}) 
     return reply(302, "", { Location: url, "Set-Cookie": cookie });
   }
 
-  function signIn(config: AuthConfig) {
-    const { url, cookie } = siteCookies(config.secret, now).start(config.slack);
-    const response = signInPage(url, 401);
-    response.headers["Set-Cookie"] = cookie;
-    return response;
-  }
-
   async function callback(
     config: AuthConfig, query: URLSearchParams, cookies: ReturnType<typeof parseCookies>,
     membership: (userId: string) => { status: MembershipStatus }, sessionUser?: string,
@@ -161,7 +153,7 @@ export function createAuthHandlers({ now = Date.now, fetchToken = fetch } = {}) 
     return reply(303, "", { Location: "/", "Set-Cookie": siteCookies(config.secret, now).clearSession() });
   }
 
-  return { allowAuth, start, signIn, callback, logout };
+  return { allowAuth, start, callback, logout };
 }
 
 export function refused(status: MembershipStatus) {

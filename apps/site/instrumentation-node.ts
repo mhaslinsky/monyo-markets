@@ -6,7 +6,9 @@ import { readSiteConfig } from "./config.ts";
 const processState = globalThis as typeof globalThis & { monyoServerRegistered?: boolean };
 
 function requestPath(request: IncomingMessage) {
-  return request.url?.split("?", 1)[0] || "-";
+  if (!request.url) return "-";
+  const path = URL.parse(request.url, "http://localhost")?.pathname;
+  return path?.startsWith("/") ? path : "-";
 }
 
 export function registerNodeServer() {
