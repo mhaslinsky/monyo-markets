@@ -492,7 +492,11 @@ function applyAdminMarket(state: State, action: AdminMarketAction, entry: AuditD
     }
     const after = fields();
     if (isDeepStrictEqual(before, after)) throw new Error("Market is unchanged");
-    if (action.kind === "editMarket") {
+    const invalidatesQuotes = before.question !== after.question
+      || before.criteria !== after.criteria
+      || before.closeAt !== after.closeAt
+      || before.earlyClosed !== after.earlyClosed;
+    if (action.kind === "editMarket" && invalidatesQuotes) {
       for (const [quoteId, pending] of Object.entries(state.quotes)) {
         if (pending.quote.marketId === market.id) delete state.quotes[quoteId];
       }

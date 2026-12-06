@@ -948,7 +948,9 @@ test("admin edit and close require valid input, and reset keeps positions and dr
   assert.deepEqual(state.interactions, {});
   assert.deepEqual(state.auditLog?.map(({ requestId, reason }) => [requestId, reason]),
     [["reset", "Correction"], ["edit", "Correction"], ["close", "Correction"]]);
+  const decisionQuote = game.quote("ALICE", id, 5, "Rain");
   assert.equal(game.act("UADMIN", { ...edit, decideAt: start + 3 * day }, "decision-only").decideAt, new Date(start + 3 * day).toISOString());
+  assert.equal(game.confirm("ALICE", decisionQuote.id).kind, "filled");
   game.close(id);
   game.resolve(id, "Rain");
   assert.throws(() => game.act("UADMIN", { ...edit, question: "Settled" }, "settled"), /already settled/);
