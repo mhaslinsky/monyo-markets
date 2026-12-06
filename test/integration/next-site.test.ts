@@ -17,7 +17,7 @@ import { emptyState, MARKET_ART_IDS } from "@monyo-markets/contract";
 import type { Market, TradeRecord } from "@monyo-markets/contract";
 import { pickMarketArt } from "@monyo-markets/contract/card-art";
 import { SITE_SCRIPT } from "@monyo-markets/contract/site-countdown";
-import { legacySiteHeaders, PROBE_COOKIE, SESSION_COOKIE, siteConfig, signedCookies, STATE_COOKIE } from "@monyo-markets/site-server";
+import { actionCsrf, legacySiteHeaders, PROBE_COOKIE, SESSION_COOKIE, siteConfig, signedCookies, STATE_COOKIE } from "@monyo-markets/site-server";
 import { checkLeaderboard } from "../fixtures/next-leaderboard.ts";
 import { authNonce, authOrigin, authSecret, authTime, slack } from "../fixtures/slack-auth.ts";
 
@@ -95,8 +95,8 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   };
   const statePath = join(home, "state.json");
   writeFileSync(statePath, JSON.stringify(emptyState()));
-  const writeDirectory = (channel = "C123", updatedAt = authTime) => writeFileSync(join(home, "directory.json"), JSON.stringify({
-    version: 1, updatedAt: new Date(updatedAt).toISOString(), channel, memberIds: ["U123"],
+  const writeDirectory = (channel = "C123", updatedAt = authTime, memberIds = ["U123"]) => writeFileSync(join(home, "directory.json"), JSON.stringify({
+    version: 1, updatedAt: new Date(updatedAt).toISOString(), channel, memberIds,
   }));
   writeDirectory();
   const config = siteConfig(authEnv);
@@ -181,6 +181,8 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   }
 
   const quotaHeaders = { host: config.host, "cf-connecting-ip": "192.0.2.15" };
+  assert.equal((await requestRaw("/", { cookie: `junk; ${memberCookie}; other=one; other=bad value` })).status, 200, "ignore unrelated cookies");
+  assert.equal((await requestRaw("/", { cookie: `${memberCookie}; ${memberCookie}` })).status, 401, "reject duplicate session cookies");
   const routes: {
     path: string; status: number; type?: RegExp; expected?: string | RegExp;
     location?: string | null; cache?: string; raw?: boolean; frameworkRedirect?: boolean; headers?: Record<string, string>;
@@ -947,6 +949,11 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   let calls = 0;
   const revision = 3;
   const balance = 14 * revision;
+  const probeReplies = [
+    { status: 403, reply: { kind: "refused", text: "<Join>", internal: "private" }, message: /&lt;Join&gt;/ },
+    { status: 503, reply: { kind: "outcome-unknown" }, message: /Balance unavailable\./ },
+    { status: 200, reply: { kind: "ok", revision, player: null }, message: /No player yet/ },
+  ];
   const bot = httpServer(async (request, response) => {
     const body = await text(request);
     const signature = createHmac("sha256", Buffer.from(key)).update("v1\nPOST\n/action\n").update(body).digest("hex");
@@ -956,6 +963,8 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     assert.ok(request.headers["x-action-signature"] === signature, "fixture action signature");
     assert.deepEqual([request.method, request.url, action.kind, action.actorId], ["POST", "/action", "balance", "U123"]);
     if (++calls === 2) return response.writeHead(429, { "Retry-After": "17" }).end('{"kind":"refused","text":"Try again shortly."}');
+    const fixture = probeReplies[calls - 3];
+    if (fixture) return response.writeHead(fixture.status).end(JSON.stringify(fixture.reply));
     response.end(JSON.stringify({ kind: "ok", revision, player: { balance } }));
   }).listen(0, host);
   context.after(() => { bot.close(); });
@@ -983,6 +992,13 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     assert.equal(nextResponse.status, status, `${method} ${target}`);
   }
   const post = (value = body, headers = {}) => requestRaw(probe, { ...formHeaders, ...headers }, "POST", value);
+  const olderSession = signedCookies(authSecret, () => authTime - 1000)
+    .sign(SESSION_COOKIE, { userId: "U123" }, 43_200).split(";")[0];
+  const tokenFor = (cookie: string) => actionCsrf(config.secret).token(cookie.slice(SESSION_COOKIE.length + 1));
+  const otherToken = tokenFor(olderSession);
+  assert.match(otherToken, /^[0-9a-f]{64}$/);
+  assert.notEqual(otherToken, csrf);
+  assert.equal((await post(`csrf=${otherToken}`)).status, 403, "CSRF token belongs to a different session");
   const { origin: _origin, ...withoutOrigin } = formHeaders;
   assert.equal((await requestRaw(probe, withoutOrigin, "POST", body)).status, 403);
   assert.equal((await requestRaw(probe + "?x=%FF", { cookie: memberCookie })).status, 400);
@@ -992,7 +1008,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     [403, body, { "sec-fetch-site": "same-site" }, true], [415, body, { "content-type": "text/plain", "content-length": "4096" }, true],
     [413, body, { "content-length": "4096" }, true], [400, "csrf=%FF", {}, true], [400, `${body}&${body}`, {}, true],
     [403, "csrf=bad", {}, false], [400, `${body}&actorId=U456`, {}, false],
-    [401, body, { cookie: "" }, false], [403, body, { cookie: nonmemberCookie }, false],
+    [401, body, { cookie: "" }, false], [403, `csrf=${tokenFor(nonmemberCookie)}`, { cookie: nonmemberCookie }, false],
   ] as const) {
     const response = await post(value, overrides);
     assert.equal(response.status, expected, `form vector ${expected}`);
@@ -1024,7 +1040,8 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   ), "signed flash cookie attributes");
   const location = new URL(sent.headers.get("location") ?? "");
   assert.equal(location.href, authOrigin + probe);
-  const withFlash = { cookie: `${memberCookie}; ${sent.headers.getSetCookie()[0].split(";")[0]}` };
+  const flash = sent.headers.getSetCookie()[0].split(";")[0];
+  const withFlash = { cookie: `${memberCookie}; ${flash}` };
   const background = await requestRaw(location.pathname, { ...withFlash, "sec-purpose": "prefetch" });
   assert.deepEqual(background.headers.getSetCookie(), []);
   assert.doesNotMatch(await background.text(), /Balance:/);
@@ -1032,10 +1049,23 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   assert.match(await receipt.text(), new RegExp(`Balance: ${balance}`));
   assert.deepEqual(receipt.headers.getSetCookie(), [signer.clear(PROBE_COOKIE)]);
   assert.doesNotMatch(await (await requestRaw(location.pathname, { cookie: memberCookie })).text(), /Balance:/);
+  writeDirectory("C123", authTime, ["U123", "U456"]);
+  const replay = await requestRaw(location.pathname, { cookie: `${nonmemberCookie}; ${flash}`, "sec-fetch-mode": "navigate" });
+  assert.equal(replay.status, 200);
+  assert.doesNotMatch(await replay.text(), new RegExp(`Balance: ${balance}`));
   context.diagnostic(`HTTP form POST followed its 303 as a document GET; fixture revision ${revision} yielded Balance: ${balance} once`);
   const botLimited = await post();
   assert.deepEqual([botLimited.status, botLimited.headers.get("retry-after")], [429, "17"]);
-  for (let attempt = 2; attempt < 8; attempt++) assert.equal((await post()).status, 303);
+  for (const { message } of probeReplies) {
+    const reply = await post();
+    assert.equal(reply.status, 303);
+    const cookie = reply.headers.getSetCookie()[0].split(";")[0];
+    const page = await requestRaw(location.pathname, { cookie: `${memberCookie}; ${cookie}`, "sec-fetch-mode": "navigate" });
+    const markup = await page.text();
+    assert.match(markup, message);
+    assert.doesNotMatch(markup, /private/);
+  }
+  for (let attempt = 2 + probeReplies.length; attempt < 8; attempt++) assert.equal((await post()).status, 303);
   const limited = await post();
   assert.deepEqual([limited.status, limited.headers.get("retry-after")], [429, "60"]);
   assert.equal(calls, 8);

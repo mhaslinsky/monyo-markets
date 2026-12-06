@@ -34,6 +34,17 @@ test("theme definitions reject non-accent tokens in either scheme", async () => 
   assert.throws(() => defineThemes([{ ...christmas, dark: { "--yes-fill": "#000000" } }]), /cannot override --yes-fill/);
 });
 
+test("theme definitions reject unsafe colors and names", async () => {
+  const { defineThemes } = await import("@monyo-markets/contract");
+  const [christmas] = themes;
+  for (const value of ["#fff;--yes-fill:#000", "rgb(0,0,0)}body{color:red", "rgb(1,2)", "rgba(1,2,3,var(--alpha))", "#abcd"]) {
+    assert.throws(() => defineThemes([{ ...christmas, light: { "--live": value } }]), /invalid color/i);
+  }
+  for (const name of ['winter"]', "off", "auto"]) {
+    assert.throws(() => defineThemes([{ ...christmas, name }]), /invalid theme name/i);
+  }
+});
+
 test("Eastern daylight time, year wrap, and holiday priority use the same picker", async () => {
   const { themes, defineThemes, pickTheme } = await import("@monyo-markets/contract");
   const [christmas] = themes;

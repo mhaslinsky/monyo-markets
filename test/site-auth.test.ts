@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createAuthHandlers, getSession, parseCookies, SESSION_COOKIE, signedCookies, siteCookies, STATE_COOKIE } from "@monyo-markets/site-server";
+import { createAuthHandlers, document, getSession, html, page, parseCookies, SESSION_COOKIE, signedCookies, siteCookies, STATE_COOKIE } from "@monyo-markets/site-server";
 import { authNonce, authOrigin, authSecret, authTime, slack, slackToken } from "./fixtures/slack-auth.ts";
 
 for (const failure of ["missing state", "tampered state", "expired state", "wrong state", "duplicate cookie",
@@ -41,6 +41,38 @@ for (const failure of ["missing state", "tampered state", "expired state", "wron
       ? [signer.clearState(), signer.session("U123")] : reachedSlack ? signer.clearState() : undefined);
   });
 }
+
+test("invalid Slack callback inputs return a retry page without contacting Slack", async () => {
+  const config = { origin: authOrigin, secret: authSecret, slack };
+  const signer = signedCookies(authSecret, () => authTime);
+  let exchanges = 0;
+  const auth = createAuthHandlers({ now: () => authTime, async fetchToken() {
+    exchanges++;
+    return slackToken(authNonce);
+  } });
+  for (const [code, state, error] of [
+    ["", "fixture-state"], [" ", "fixture-state"], ["x".repeat(2049), "fixture-state"],
+    ["fixture-code", ""], ["fixture-code", " "], ["fixture-code", "x".repeat(129)],
+    ["fixture-code", "fixture-state", "access_denied"],
+  ]) {
+    const query = new URLSearchParams({ code, state });
+    if (error) query.set("error", error);
+    const cookie = signer.sign(STATE_COOKIE, { state, nonce: authNonce }, 600).split(";")[0];
+    const response = await auth.callback(config, query, parseCookies(cookie), () => ({ status: 200 }));
+    assert.equal(exchanges, 0, "invalid callback contacted Slack");
+    assert.equal(response.status, 400);
+    assert.match(response.body, /<a href="\/auth\/start">Try again<\/a>/);
+  }
+});
+
+test("shared HTML escapes text in the title and nested body", () => {
+  const text = '<script>& "quoted" \'text\'</script>';
+  const content = html`<p>${text}</p>`;
+  for (const output of [page(text, content), document(text, content)]) {
+    assert.match(output, /<title>&lt;script&gt;&amp; &quot;quoted&quot; &#39;text&#39;&lt;\/script&gt;<\/title>/);
+    assert.match(output, /<p>&lt;script&gt;&amp; &quot;quoted&quot; &#39;text&#39;&lt;\/script&gt;<\/p>/);
+  }
+});
 
 test("shared Slack auth resets the IP limit at the next minute", () => {
   let now = authTime;
