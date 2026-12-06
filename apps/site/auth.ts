@@ -1,5 +1,6 @@
 import {
-  callbackFailure, createAuthHandlers, createDirectoryMembership, getSession, membershipRefusal, parseCookies, refused,
+  callbackFailure, createAuthHandlers, createDirectoryMembership, getSession, isNavigation, membershipRefusal,
+  parseCookies, refused, SESSION_COOKIE, signInPage,
 } from "@monyo-markets/site-server";
 import type { AuthResponse } from "@monyo-markets/site-server";
 import { readSiteConfig } from "./config.ts";
@@ -17,11 +18,26 @@ function directoryMembership(config: ReturnType<typeof readSiteConfig>) {
   return membership ??= createDirectoryMembership(config.dataDir, config.marketChannel, Date.now);
 }
 
-export function protectedRefusal(headers: Pick<Headers, "get">, config = readSiteConfig()) {
-  const userId = getSession(headers.get("cookie"), config.secret);
-  if (!userId) return { status: 401, headers: {}, body: "" };
+export function protectedSession(headers: Pick<Headers, "get">, config = readSiteConfig()) {
+  const cookies = parseCookies(headers.get("cookie") ?? undefined);
+  const session = cookies.get(SESSION_COOKIE);
+  const userId = getSession(cookies, config.secret);
+  if (!session || !userId) return { refusal: { status: 401, headers: {}, body: "" } };
   const { status } = directoryMembership(config)(userId);
-  return status === 200 ? null : membershipRefusal(status, true);
+  return status === 200 ? { cookies, session, userId } : { refusal: membershipRefusal(status, true) };
+}
+
+export function protectedRefusal(headers: Pick<Headers, "get">, config = readSiteConfig()) {
+  return protectedSession(headers, config).refusal ?? null;
+}
+
+export function navigationRefusal(request: Pick<Request, "headers" | "method">, refusal: AuthResponse) {
+  const { headers, method } = request;
+  if (refusal.status === 401 && method === "GET" && !isBackgroundRequest(headers) &&
+      isNavigation(headers.get("sec-fetch-mode"), headers.get("sec-fetch-dest"), headers.get("accept"))) {
+    return signInPage();
+  }
+  return refusal;
 }
 
 export function isBackgroundRequest(headers: Headers) {

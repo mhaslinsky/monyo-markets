@@ -20,7 +20,7 @@ test("source imports respect repository boundaries", () => {
   assert.equal(summary.error, 0, JSON.stringify(summary.violations, null, 2));
 });
 
-test("source files use named re-exports", () => {
+test("source files use named re-exports", async context => {
   const extensions = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"];
   function sourceFiles(directory: string): string[] {
     return readdirSync(directory, { withFileTypes: true }).flatMap(entry => {
@@ -42,4 +42,19 @@ test("source files use named re-exports", () => {
       ts.forEachChild(node, visit);
     });
   }
+  await context.test("Next site source keeps snapshots outside framework caches", () => {
+    for (const file of sourceFiles(join(root, "apps/site"))) {
+      const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
+      ts.forEachChild(source, function visit(node: ts.Node) {
+        if (ts.isStringLiteralLike(node)) {
+          const rule = ts.isExpressionStatement(node.parent) ? /^use cache\b/ : /^(next\/cache(?:\.js)?|force-cache)$/;
+          assert.doesNotMatch(node.text, rule, relative(root, file));
+        }
+        if (ts.isPropertyAssignment(node) || ts.isVariableDeclaration(node)) {
+          assert.doesNotMatch(node.name.getText(source).replace(/[\x22\x27]/g, ""), /^(revalidate|fetchCache)$/, relative(root, file));
+        }
+        ts.forEachChild(node, visit);
+      });
+    }
+  });
 });

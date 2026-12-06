@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
+import { createHmac, hkdfSync } from "node:crypto";
 import { once } from "node:events";
 import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { request as httpRequest } from "node:http";
+import { createServer as httpServer, request as httpRequest } from "node:http";
 import type { IncomingMessage } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -13,7 +14,7 @@ import { test } from "node:test";
 import { parse } from "parse5";
 import type { DefaultTreeAdapterTypes } from "parse5";
 import { emptyState } from "@monyo-markets/contract";
-import { SESSION_COOKIE, signedCookies, STATE_COOKIE } from "@monyo-markets/site-server";
+import { legacySiteHeaders, PROBE_COOKIE, SESSION_COOKIE, signedCookies, STATE_COOKIE } from "@monyo-markets/site-server";
 import { createSiteHandler, siteConfig } from "../../src/site.ts";
 import { authNonce, authOrigin, authSecret, authTime, fixtureSlackFetch, slack } from "../fixtures/slack-auth.ts";
 
@@ -98,27 +99,30 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     assert.ok(failed.status === 1 && failed.stderr.includes(message), failed.error?.message ?? `Exit ${failed.status}: ${failed.stderr}`);
     context.diagnostic(`Boot exit ${failed.status}: ${message}`);
   }
-  const server = spawn(process.execPath, ["--import", join(root, "test/fixtures/next-slack-fetch.ts"), ...startup], {
-    cwd: standalone, env: { ...env, ...authEnv, HOSTNAME: host }, stdio: ["ignore", "pipe", "pipe"],
-  });
-  const closed = once(server, "close");
-  context.after(async () => { server.kill("SIGKILL"); await closed; });
+  async function startServer(extraEnv = {}) {
+    const server = spawn(process.execPath, ["--import", join(root, "test/fixtures/next-slack-fetch.ts"), ...startup], {
+      cwd: standalone, env: { ...env, ...authEnv, ...extraEnv, HOSTNAME: host }, stdio: ["ignore", "pipe", "pipe"],
+    });
+    const closed = once(server, "close");
+    const stop = async () => { server.kill("SIGKILL"); await closed; };
+    context.after(stop);
+    server.stderr.setEncoding("utf8").on("data", chunk => { stderr += chunk; });
+    server.stdout.setEncoding("utf8").on("data", chunk => { stdout += chunk; });
+    const output = createInterface({ input: server.stdout });
+    for await (const line of output) {
+      if (line.includes("Ready in")) { server.stdout.resume(); return { stop, pid: server.pid }; }
+    }
+    assert.fail(stderr);
+  }
   let stderr = "";
   let stdout = "";
-  server.stderr.setEncoding("utf8").on("data", chunk => { stderr += chunk; });
-  server.stdout.setEncoding("utf8").on("data", chunk => { stdout += chunk; });
-  const output = createInterface({ input: server.stdout });
-  let ready = false;
-  for await (const line of output) {
-    if (line.includes("Ready in")) { ready = true; break; }
-  }
-  server.stdout.resume();
-  assert.ok(ready, stderr);
+  const disabled = await startServer();
   const staticChunk = readdirSync(join(site, ".next/static/chunks")).find(name => name.endsWith(".js"));
 
-  async function requestRaw(path: string, headers?: Record<string, string>, method?: string, body?: string) {
+  async function requestRaw(path: string, headers?: Record<string, string>, method?: string, body?: string, finish = true) {
     const request = httpRequest({ host, port, path, headers: { host: config.host, ...headers }, method, signal: context.signal });
-    request.end(body);
+    if (finish) request.end(body);
+    else request.write(body ?? "");
     const [incoming] = await once(request, "response") as [IncomingMessage];
     const responseHeaders = new Headers();
     for (const [name, values] of Object.entries(incoming.headersDistinct)) {
@@ -238,6 +242,16 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     if (expected instanceof RegExp) assert.ok(expected.test(body), `${path}: expected ${expected}`);
   }
   context.diagnostic("Callback 302 and 403 each served two Set-Cookie fields byte-equal to the legacy handler");
+  const probe = "/probe/balance";
+  assert.equal((await requestRaw(probe, { cookie: memberCookie })).status, 404);
+  const statePath = join(home, "state.json");
+  assert.doesNotMatch(await (await requestRaw("/", { cookie: memberCookie })).text(), /data-theme="valentines"/);
+  writeFileSync(statePath, JSON.stringify({ ...emptyState(), themeOverride: "valentines" }));
+  assert.match(await (await requestRaw("/", { cookie: memberCookie })).text(), /data-theme="valentines"/);
+  writeFileSync(statePath, "{");
+  for (const attempt of [1, 2]) assert.match(await (await requestRaw("/", { cookie: memberCookie })).text(), /data-theme="valentines"/, String(attempt));
+  assert.equal(stderr.match(/state\.json reload failed/g)?.length, 1);
+  context.diagnostic("warm state.json override appeared on the next request and survived two malformed reads with one log");
   const oddTarget = await requestRaw("http://authority.example/log-probe?log-query#log-fragment");
   const authRequest = (path: string, method?: string) => requestRaw(path, quotaHeaders, method);
   for (const method of ["HEAD", "PUT"]) {
@@ -283,4 +297,109 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   for (const ip of ["2001:db8:abcd:1::1", "192.0.2.16"]) assert.equal((await from(ip)).status, 302);
   assert.match(stdout, new RegExp(`^GET /log-probe ${oddTarget.status}$`, "m"));
   assert.doesNotMatch(stdout + stderr, /private-query-marker|code=member|state=fixture-state|authority\.example|log-query|log-fragment/);
+  await disabled.stop();
+  writeDirectory();
+
+  const actionSecret = "fixture action secret".repeat(2);
+  const key = hkdfSync("sha256", actionSecret, "", "monyo action channel v1", 32);
+  let calls = 0;
+  const revision = 3;
+  const balance = 14 * revision;
+  const bot = httpServer(async (request, response) => {
+    const body = await text(request);
+    const signature = createHmac("sha256", Buffer.from(key)).update("v1\nPOST\n/action\n").update(body).digest("hex");
+    const action = JSON.parse(body);
+    assert.ok(request.headers["x-action-signature"] === signature, "fixture action signature");
+    assert.deepEqual([request.method, request.url, action.kind, action.actorId], ["POST", "/action", "balance", "U123"]);
+    if (++calls === 2) return response.writeHead(429, { "Retry-After": "17" }).end('{"kind":"refused","text":"Try again shortly."}');
+    response.end(JSON.stringify({ kind: "ok", revision, player: { balance } }));
+  }).listen(0, host);
+  context.after(() => { bot.close(); });
+  await once(bot, "listening");
+  const actionPort = (bot.address() as typeof address).port;
+  const actionEnv = { ACTION_PORT: String(actionPort), ACTION_HOST: host, ACTION_SECRET: actionSecret };
+  const enabled = await startServer(actionEnv);
+  assert.doesNotMatch(await (await requestRaw("/", { cookie: memberCookie })).text(), /Markets are coming soon/);
+  writeFileSync(statePath, JSON.stringify(emptyState()));
+  const legacyProbe = createSiteHandler(siteConfig({ ...authEnv, ...actionEnv }), { now: () => authTime, log: () => {} });
+  const legacyForm = await legacyProbe({ method: "GET", url: probe, headers: { host: config.host, cookie: memberCookie } });
+  const form = await requestRaw(probe, { cookie: memberCookie });
+  const html = await form.text();
+  assert.ok(form.status === legacyForm.status && html === legacyForm.body, "probe GET matches legacy document");
+  const csrf = /name="csrf" value="([\da-f]{64})"/.exec(html)?.[1];
+  assert.ok(csrf && html.includes('<!doctype html>') && html.includes(`<form method="post" action="${probe}">`));
+  for (const [name, value] of Object.entries(legacySiteHeaders)) assert.equal(form.headers.get(name), value, name);
+  const body = `csrf=${csrf}`;
+  const formHeaders = { cookie: memberCookie, origin: authOrigin, "content-type": "application/x-www-form-urlencoded" };
+  const targetStatuses: number[][] = [];
+  for (const [method, target, requestHeaders, requestBody] of [
+    ["GET", "http://authority.example" + probe, { cookie: memberCookie }, undefined],
+    ["GET", probe + "?check=yes#fragment", { cookie: memberCookie }, undefined],
+    ["POST", probe + "?check=yes#fragment", formHeaders, body],
+    ["GET", "/api" + probe, undefined, undefined],
+  ] as const) {
+    const legacyResponse = await legacyProbe({ method, url: target, headers: { host: config.host, ...requestHeaders } });
+    const nextResponse = await requestRaw(target, requestHeaders, method, requestBody);
+    assert.equal(legacyResponse.headers.Connection, undefined);
+    context.diagnostic(`${method} ${target}: legacy ${legacyResponse.status}, Next ${nextResponse.status}, bot calls ${calls}`);
+    targetStatuses.push([legacyResponse.status, nextResponse.status]);
+  }
+  assert.deepEqual([targetStatuses, calls], [[[400, 400], [400, 400], [400, 400], [401, 401]], 0]);
+  const post = (value = body, headers = {}) => requestRaw(probe, { ...formHeaders, ...headers }, "POST", value);
+  const { origin: _origin, ...withoutOrigin } = formHeaders;
+  assert.equal((await requestRaw(probe, withoutOrigin, "POST", body)).status, 403);
+  assert.equal((await requestRaw(probe + "?x=%FF", { cookie: memberCookie })).status, 400);
+  assert.equal((await requestRaw("/api" + probe, { cookie: memberCookie })).status, 404);
+  for (const [expected, value, overrides, close] of [
+    [403, body, { origin: "" }, true], [403, body, { origin: "https://wrong.example" }, true],
+    [403, body, { "sec-fetch-site": "same-site" }, true], [415, body, { "content-type": "text/plain", "content-length": "4096" }, true],
+    [413, body, { "content-length": "4096" }, true], [400, "csrf=%FF", {}, true], [400, `${body}&${body}`, {}, true],
+    [403, "csrf=bad", {}, false], [400, `${body}&actorId=U456`, {}, false],
+    [401, body, { cookie: "" }, false], [403, body, { cookie: nonmemberCookie }, false],
+  ] as const) {
+    const response = await post(value, overrides);
+    assert.equal(response.status, expected, `form vector ${expected}`);
+    if (close) assert.equal(response.headers.get("connection"), "close");
+  }
+  const peakRss = () => process.platform === "linux"
+    ? Number(/^VmHWM:\s+(\d+)/m.exec(readFileSync(`/proc/${enabled.pid}/status`, "utf8"))?.[1]) : undefined;
+  const before = peakRss();
+  const large = await post("x".repeat(32 * 1024 * 1024), { "transfer-encoding": "chunked" });
+  assert.equal(large.status, 413);
+  const after = peakRss();
+  if (before !== undefined && after !== undefined) assert.ok(after - before < 16 * 1024, `VmHWM grew from ${before} to ${after} KiB`);
+  context.diagnostic(`32 MiB chunked POST returned 413; standalone Linux VmHWM ${before} -> ${after} KiB`);
+  for (const [partial, expected] of [[body, 408], ["x".repeat(2049), 413]] as const) {
+    const start = performance.now();
+    const response = await requestRaw(probe, { ...formHeaders, "transfer-encoding": "chunked" }, "POST", partial, false);
+    assert.deepEqual([response.status, response.headers.get("connection")], [expected, "close"]);
+    context.diagnostic(`Open upload returned ${response.status} after ${Math.round(performance.now() - start)} ms`);
+  }
+  assert.equal(calls, 0);
+  for (const method of ["HEAD", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE", "PROPFIND"]) {
+    const response = await requestRaw(probe, { cookie: memberCookie }, method);
+    assert.deepEqual([response.status, response.headers.get("allow")], [405, "GET, POST"], method);
+  }
+  const sent = await post(body, { "sec-fetch-site": "same-origin" });
+  assert.equal(sent.status, 303);
+  assert.ok(/^__Host-monyo_probe=[^;]+; Max-Age=15; Path=\/; Secure; HttpOnly; SameSite=Lax$/.test(
+    sent.headers.getSetCookie().join(),
+  ), "signed flash cookie attributes");
+  const location = new URL(sent.headers.get("location") ?? "");
+  assert.equal(location.href, authOrigin + probe);
+  const withFlash = { cookie: `${memberCookie}; ${sent.headers.getSetCookie()[0].split(";")[0]}` };
+  const background = await requestRaw(location.pathname, { ...withFlash, "sec-purpose": "prefetch" });
+  assert.deepEqual(background.headers.getSetCookie(), []);
+  assert.doesNotMatch(await background.text(), /Balance:/);
+  const receipt = await requestRaw(location.pathname, { ...withFlash, "sec-fetch-mode": "navigate", "sec-fetch-dest": "document" });
+  assert.match(await receipt.text(), new RegExp(`Balance: ${balance}`));
+  assert.deepEqual(receipt.headers.getSetCookie(), [signer.clear(PROBE_COOKIE)]);
+  assert.doesNotMatch(await (await requestRaw(location.pathname, { cookie: memberCookie })).text(), /Balance:/);
+  context.diagnostic(`HTTP form POST followed its 303 as a document GET; fixture revision ${revision} yielded Balance: ${balance} once`);
+  const botLimited = await post();
+  assert.deepEqual([botLimited.status, botLimited.headers.get("retry-after")], [429, "17"]);
+  for (let attempt = 2; attempt < 8; attempt++) assert.equal((await post()).status, 303);
+  const limited = await post();
+  assert.deepEqual([limited.status, limited.headers.get("retry-after")], [429, "60"]);
+  assert.equal(calls, 8);
 });

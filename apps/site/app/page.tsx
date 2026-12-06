@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import { Suspense } from "react";
 import type { ReactNode } from "react";
 import { protectedRefusal } from "../auth.ts";
+import { readState } from "../snapshots.ts";
 import styles from "./market-shell.module.css";
 
 function MarketShell({ children, theme }: { children: ReactNode; theme?: SiteTheme }) {
@@ -25,8 +26,10 @@ function MarketShell({ children, theme }: { children: ReactNode; theme?: SiteThe
 
 async function MarketStatus() {
   if (protectedRefusal(await headers())) return null;
+  const state = await readState();
+  const renderedAt = Date.now();
   return (
-    <MarketShell theme={activeTheme(Date.now())}>
+    <MarketShell theme={activeTheme(renderedAt, state.themeOverride)}>
       <p>Markets are coming soon.</p>
     </MarketShell>
   );

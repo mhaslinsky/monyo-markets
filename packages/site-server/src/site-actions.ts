@@ -86,11 +86,43 @@ export function actionCsrf(secret: string) {
   };
 }
 
-export function readActionForm(request: IncomingMessage): Promise<Map<string, string> | 400 | 408 | 413 | 415> {
-  if (!/^application\/x-www-form-urlencoded(?:\s*;\s*charset=utf-8)?$/i.test(request.headers["content-type"] ?? "")) {
-    return Promise.resolve(415);
+type FormResult = Map<string, string> | 400 | 408 | 413 | 415;
+
+function formHeaderError(contentType: string | null | undefined, contentLength: unknown) {
+  if (!/^application\/x-www-form-urlencoded(?:\s*;\s*charset=utf-8)?$/i.test(contentType ?? "")) return 415;
+  if (Number(contentLength) > FORM_LIMIT) return 413;
+}
+
+function formFields(bytes: Uint8Array): Map<string, string> | 400 {
+  const fields = new Map<string, string>();
+  try {
+    const body = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    for (const field of body.split("&")) {
+      const separator = field.indexOf("=");
+      if (separator < 1) return 400;
+      const name = decodeURIComponent(field.slice(0, separator).replaceAll("+", " "));
+      const value = decodeURIComponent(field.slice(separator + 1).replaceAll("+", " "));
+      if (fields.has(name)) return 400;
+      fields.set(name, value);
+    }
+    return fields;
+  } catch {
+    return 400;
   }
-  if (Number(request.headers["content-length"]) > FORM_LIMIT) return Promise.resolve(413);
+}
+
+export function readActionForm(request: IncomingMessage | Request): Promise<FormResult> {
+  if (request instanceof Request) {
+    const invalid = formHeaderError(request.headers.get("content-type"), request.headers.get("content-length"));
+    if (invalid) return Promise.resolve(invalid);
+    return readWebForm(request.body);
+  }
+  const invalid = formHeaderError(request.headers["content-type"], request.headers["content-length"]);
+  if (invalid) return Promise.resolve(invalid);
+  return readNodeForm(request);
+}
+
+function readNodeForm(request: IncomingMessage): Promise<FormResult> {
   return new Promise((resolve) => {
     const chunks: Buffer[] = [];
     let size = 0;
@@ -116,25 +148,43 @@ export function readActionForm(request: IncomingMessage): Promise<Map<string, st
     }
 
     function parse() {
-      const fields = new Map<string, string>();
-      try {
-        const body = new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks));
-        for (const field of body.split("&")) {
-          const separator = field.indexOf("=");
-          if (separator < 1) return finish(400);
-          const name = decodeURIComponent(field.slice(0, separator).replaceAll("+", " "));
-          const value = decodeURIComponent(field.slice(separator + 1).replaceAll("+", " "));
-          if (fields.has(name)) return finish(400);
-          fields.set(name, value);
-        }
-        finish(fields);
-      } catch {
-        finish(400);
-      }
+      finish(formFields(Buffer.concat(chunks)));
     }
 
     request.on("data", collect).once("end", parse).once("close", abort);
   });
+}
+
+async function readWebForm(body: ReadableStream<Uint8Array> | null): Promise<FormResult> {
+  if (!body) return 400;
+  const reader = body.getReader();
+  const bytes = new Uint8Array(FORM_LIMIT);
+  let size = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  async function collect(): Promise<FormResult> {
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) return formFields(bytes.subarray(0, size));
+        if (size + value.length > FORM_LIMIT) return 413;
+        bytes.set(value, size);
+        size += value.length;
+      }
+    } catch {
+      return 400;
+    }
+  }
+
+  try {
+    return await Promise.race([
+      collect(),
+      new Promise<408>(resolve => { timer = setTimeout(() => resolve(408), FORM_TIMEOUT); }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+    reader.releaseLock();
+  }
 }
 
 export function actionThrottle(now: () => number) {

@@ -1,8 +1,8 @@
 import { activeTheme } from "@monyo-markets/contract";
 import {
-  actionCsrf, actionThrottle, ANNOUNCEMENT_COOKIE, balanceClient, CALLBACK_PATH, callbackFailure, cookie,
-  createAuthHandlers, createDirectoryMembership, getSession, isNavigation, legacySiteHeaders, membershipRefusal,
-  parseCookies, PROBE_COOKIE, readActionForm, refused, SESSION_COOKIE, signedCookies, signInPage, siteConfig,
+  ANNOUNCEMENT_COOKIE, CALLBACK_PATH, callbackFailure, cookie, createActionForm, createAuthHandlers,
+  createBalanceProbe, createDirectoryMembership, getSession, isNavigation, legacySiteHeaders, membershipRefusal,
+  parseCookies, PROBE_PATH, refused, requestUrl, SESSION_COOKIE, signInPage, siteConfig,
   snapshotReader, START_PATH,
 } from "@monyo-markets/site-server";
 import { createServer } from "node:http";
@@ -18,8 +18,6 @@ import { renderProfile } from "./site-profiles-page.ts";
 import { renderResults } from "./site-results.ts";
 import { getEntry, isAnnouncementId, parseState } from "@monyo-markets/contract";
 
-const PROBE_PATH = "/probe/balance";
-const PROBE_COOKIE_AGE = 15;
 const ANNOUNCEMENT_COOKIE_AGE = 30 * 24 * 60 * 60;
 const PUBLIC = new Set([START_PATH, CALLBACK_PATH, "/healthz", "/favicon.ico", "/robots.txt", "/site.css", "/site.js"]);
 const SESSION_ONLY = new Set(["/auth/logout", "/refused"]);
@@ -42,11 +40,8 @@ function view(status: number, content: ReturnType<typeof html>) {
   return reply(status, page("Monyo Markets", content), { "Content-Type": "text/html; charset=utf-8" });
 }
 
-function requestUrl(target: string | undefined, origin: string) {
-  if (!target || !target.startsWith("/") || /^\/[\\/]/.test(target) || /[\x00-\x20\x7f#]/.test(target)) {
-    throw new Error("Malformed request URL");
-  }
-  return new URL(target, origin);
+function actionRequest({ method, headers, body }: SiteRequest) {
+  return { method, body, origin: headers.origin, fetchSite: headers["sec-fetch-site"] };
 }
 
 export function createSiteHandler(config: ReturnType<typeof siteConfig>, {
@@ -58,27 +53,12 @@ export function createSiteHandler(config: ReturnType<typeof siteConfig>, {
   readState();
   const membership = createDirectoryMembership(config.dataDir, config.marketChannel, now);
   const authHandlers = createAuthHandlers({ now, fetchToken });
-  const probe = config.action && balanceClient(config.action, now, log);
-  const allowAction = actionThrottle(now);
-  const csrf = actionCsrf(config.secret);
-  const flash = signedCookies(config.secret, now);
-
-  async function actionForm(request: SiteRequest, session: string) {
-    const { origin, "sec-fetch-site": fetchSite } = request.headers;
-    const close = { Connection: "close" };
-    if (origin !== config.origin || (fetchSite !== undefined && fetchSite !== "same-origin")) {
-      return reply(403, "", close);
-    }
-    if (!request.body) return reply(400, "", close);
-    const fields = await readActionForm(request.body);
-    if (typeof fields === "number") return reply(fields, "", close);
-    if (!csrf.valid(session, fields.get("csrf"))) return reply(403);
-    return fields;
-  }
+  const balanceProbe = createBalanceProbe(config, now, log);
+  const actionForm = createActionForm(config);
 
   async function dismissAnnouncement(request: SiteRequest, session: string) {
     if (request.method !== "POST") return reply(405, "", { Allow: "POST" });
-    const fields = await actionForm(request, session);
+    const fields = await actionForm.read(actionRequest(request), session);
     if (!(fields instanceof Map)) return fields;
     const id = fields.get("id");
     if (fields.size !== 2 || !isAnnouncementId(id)) return reply(400);
@@ -87,38 +67,6 @@ export function createSiteHandler(config: ReturnType<typeof siteConfig>, {
       headers["Set-Cookie"] = cookie(ANNOUNCEMENT_COOKIE, id, ANNOUNCEMENT_COOKIE_AGE);
     }
     return reply(303, "", headers);
-  }
-
-  async function balanceProbe(request: SiteRequest, cookies: RouteInput["cookies"], userId: string, session: string) {
-    if (!probe) return reply(404);
-    if (request.method === "GET") {
-      const result = flash.verify(PROBE_COOKIE, cookies.get(PROBE_COOKIE), PROBE_COOKIE_AGE);
-      let message = "";
-      if (result?.userId === userId) {
-        if (result.balance === null) message = "No player yet";
-        if (typeof result.balance === "number") message = `Balance: ${result.balance}`;
-        if (typeof result.notice === "string") message = result.notice;
-      }
-      const page = view(200, html`${message ? html`<p>${message}</p>` : ""}<form method="post" action="${PROBE_PATH}">
-        <input type="hidden" name="csrf" value="${csrf.token(session)}"><button>Check balance</button></form>`);
-      if (cookies.has(PROBE_COOKIE)) page.headers["Set-Cookie"] = flash.clear(PROBE_COOKIE);
-      return page;
-    }
-    if (request.method !== "POST") return reply(405, "", { Allow: "GET, POST" });
-    const fields = await actionForm(request, session);
-    if (!(fields instanceof Map)) return fields;
-    if (fields.size !== 1) return reply(400);
-    const retryAfter = allowAction(userId);
-    if (retryAfter) return reply(429, "", { "Retry-After": retryAfter });
-    const result = await probe(userId);
-    if (result.kind === "refused" && result.status === 429) {
-      return reply(429, "", { "Retry-After": result.retryAfter });
-    }
-    const payload = result.kind === "ok" ? { balance: result.balance }
-      : { notice: result.kind === "refused" ? result.text : "Balance unavailable." };
-    return reply(303, "", {
-      Location: PROBE_PATH, "Set-Cookie": flash.sign(PROBE_COOKIE, { userId, ...payload }, PROBE_COOKIE_AGE),
-    });
   }
 
   const routes = new Map<string, { method: string; handle: (input: RouteInput) => Reply | Promise<Reply> }>([
@@ -151,7 +99,7 @@ export function createSiteHandler(config: ReturnType<typeof siteConfig>, {
       if (!SESSION_ONLY.has(path)) {
         const access = membership(userId);
         if (access.status !== 200) return membershipRefusal(access.status, true);
-        if (path === PROBE_PATH) return balanceProbe(request, cookies, userId, session);
+        if (path === PROBE_PATH) return balanceProbe(actionRequest(request), { cookies, userId, session });
         if (path === DISMISS_ANNOUNCEMENT_PATH) return dismissAnnouncement(request, session);
         const state = readState();
         const renderedAt = now();
@@ -178,7 +126,7 @@ export function createSiteHandler(config: ReturnType<typeof siteConfig>, {
         if (path === "/") {
           if (request.method !== "GET") return reply(405, "", { Allow: "GET" });
           const announcementForm = state.announcement && {
-            csrf: csrf.token(session), dismissedId: cookies.get(ANNOUNCEMENT_COOKIE),
+            csrf: actionForm.token(session), dismissedId: cookies.get(ANNOUNCEMENT_COOKIE),
           };
           const lobby = renderLobby(state, userId, access.directory.profiles, renderedAt,
             config.slackWorkspaceUrl, logMarketError, theme, announcementForm);

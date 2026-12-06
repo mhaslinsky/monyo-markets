@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import { CALLBACK_PATH } from "@monyo-markets/site-server";
+import { CALLBACK_PATH, PROBE_PATH } from "@monyo-markets/site-server";
 import type { NextConfig } from "next";
 import { callbackSecurityHeaders, privateCacheHeaders, securityHeaders } from "./response-headers.ts";
 import { trailingSlashRoute } from "./trailing-slash.ts";
@@ -30,7 +30,10 @@ export default function config(): NextConfig {
     async rewrites() {
       // The proxy adapter requires absolute redirect URLs. Route handlers can send relative ones.
       return {
-        beforeFiles: [{ source: "/:path+/", destination: trailingSlashRoute }],
+        beforeFiles: [
+          { source: "/:path+/", destination: trailingSlashRoute },
+          { source: PROBE_PATH, destination: "/api" + PROBE_PATH },
+        ],
         afterFiles: [],
         fallback: [],
       };
