@@ -52,6 +52,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   assert.deepEqual(manifest.node, {});
   assert.deepEqual(manifest.edge, {});
   cpSync(join(site, ".next/static"), join(standalone, ".next/static"), { recursive: true });
+  cpSync(join(site, "public"), join(standalone, "public"), { recursive: true });
 
   const reservation = createServer().listen(0, host);
   await once(reservation, "listening");
@@ -116,7 +117,8 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     location?: string | null; cache?: string; raw?: boolean; frameworkRedirect?: boolean; headers?: Record<string, string>;
     method?: string; requestBody?: string; cookies?: string[]; allow?: string;
   }[] = [
-    { path: "/", status: 200, type: /^text\/html/, expected: /<p>Loading markets…<\/p>[\s\S]*<p>Markets are coming soon\.<\/p><\/div><template data-rci/ },
+    { path: "/", status: 200, type: /^text\/html/, expected: /<link rel="stylesheet" href="\/site\.css"\/>[\s\S]*<p>Loading markets…<\/p>[\s\S]*<p>Markets are coming soon\.<\/p><\/main><\/div><\/div><template data-rci/ },
+    { path: "/site.css", status: 200, type: /^text\/css/, expected: readFileSync(join(site, "public/site.css"), "utf8") },
     { path: "/missing-page", status: 404, type: /^text\/html/, expected: /<h1>Page not found<\/h1>/ },
     { path: "/healthz", status: 200, type: /^text\/plain/, expected: "ok" },
     { path: "/robots.txt", status: 200, type: /^text\/plain/, expected: "User-agent: *\nDisallow: /\n" },

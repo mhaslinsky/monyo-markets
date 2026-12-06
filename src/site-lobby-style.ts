@@ -9,7 +9,7 @@ import { pageBackground, THEME_STYLES } from "./site-theme-style.ts";
 
 export const STYLESHEET = `
 body:not(.p-markets,.p-profile){font:1rem/1.5 system-ui,sans-serif;margin:0}
-body:not(.p-markets,.p-profile) main{max-width:42rem;margin:3rem auto;padding:0 1rem}
+body:not(.p-markets,.p-profile) > main{max-width:42rem;margin:3rem auto;padding:0 1rem}
 button{font:inherit}
 :is(.p-markets,.p-profile){
   color-scheme:light dark;
