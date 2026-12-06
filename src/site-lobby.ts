@@ -1,4 +1,5 @@
 import type { SiteTheme } from "@monyo-markets/contract";
+import { filters, tickerContents } from "@monyo-markets/contract/lobby-display";
 import { DISMISS_ANNOUNCEMENT_PATH, renderLobbyMarkets, renderMarket } from "@monyo-markets/site-server";
 import { renderCardArt } from "./site-card-art-render.ts";
 import { document, html } from "./site-html.ts";
@@ -19,9 +20,6 @@ const tabs = [
   ["leaderboard", "Leaderboard", "/leaderboard"], ["me", "Me", "/me"],
 ] as const;
 const enabledTabs: ReadonlySet<(typeof tabs)[number][0]> = new Set(["markets", "results", "leaderboard", "me"]);
-const filters = [
-  ["all", "All"], ["live", "Live"], ["soon", "Closing soon"], ["locked", "Awaiting result"],
-] as const;
 
 type Markup = ReturnType<typeof html>;
 type MarketErrorLogger = (marketId: string, error: unknown) => void;
@@ -170,26 +168,13 @@ export function nav(mobile: boolean, openCount: number, active: (typeof tabs)[nu
 }
 
 function ticker(entries: LobbyMarket[]) {
-  // Use a conservative text width and the smallest fixed item width to fill a 2560 px screen.
-  const minimumHalfWidth = 2800;
-  const characterWidth = 6;
-  const fixedItemWidth = 58;
-  const rendered = entries.map(({ market, status }) => {
-    const odds = market.choices ? ranked(market).slice(0, 3) : outcomes(market);
-    const prices = odds.map(({ label, price, color }) => ({ text: `${label} ${oddsPercent(price)}%`, color }));
-    const textLength = prices.reduce((length, price) => length + price.text.length, market.question.length);
-    const estimatedWidth = fixedItemWidth + characterWidth * textLength;
-    const markup = html`<span class="tk">
+  const { items: contents, repeatCount } = tickerContents(entries);
+  const items = append(contents.map(({ status, question, prices }) => html`<span class="tk">
       ${status === "locked" ? html`<span class="tk-lock">${icon("lock")}</span>` :
         status === "soon" ? html`<span class="tk-soon">${flame}</span>` : html`<i class="tk-dot"></i>`}
-      <span class="tk-q">${market.question}</span>
+      <span class="tk-q">${question}</span>
       ${append(prices.map(({ text, color }) => html`<b class="tk-price ${color}">${text}</b>`))}
-    </span>`;
-    return { markup, estimatedWidth };
-  });
-  const items = append(rendered.map(({ markup }) => markup));
-  const setWidth = rendered.reduce((width, item) => width + item.estimatedWidth, 0);
-  const repeatCount = setWidth ? Math.ceil(minimumHalfWidth / setWidth) - 1 : 0;
+    </span>`));
   const repeatedItems = append(Array.from({ length: repeatCount }, () => items));
   const half = html`${items}
     ${repeatCount ? html`<span aria-hidden="true" class="ticker-repeat">${repeatedItems}</span>` : empty}`;
