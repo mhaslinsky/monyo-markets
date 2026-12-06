@@ -1,6 +1,6 @@
 import {
   activeTheme, eastern, findMarket, getEntry, leadingOutcomes, lobbyMarkets, marketPageEntry, marketSlackLink,
-  number, oddsPercent, outcomes, payout, positions, ranked, relativeTime, remainingParts,
+  number, oddsPercent, outcomes, payout, ranked, relativeTime, remainingParts,
 } from "@monyo-markets/contract";
 import type { LobbyMarket } from "@monyo-markets/contract";
 import { cardArtDrawing } from "@monyo-markets/site-server/lobby-card-art";
@@ -96,8 +96,7 @@ async function MarketOdds({ id }: MarketProps) {
 
 async function SlackAction({ id }: MarketProps) {
   const snapshot = await readMarketRender(id);
-  if (!snapshot) return null;
-  const link = marketSlackLink(snapshot.entry, snapshot.access.userId, snapshot.workspaceUrl);
+  const link = snapshot && marketSlackLink(snapshot.entry, snapshot.access.userId, snapshot.workspaceUrl);
   return link && <div className="mk-action">
     <a className={`btn ${link.canBet ? "btn-slack" : "btn-ghost"} btn-xl`} href={link.href}>
       <Icon name="slack" />{link.canBet ? "Bet in Slack" : "Open in Slack"}
@@ -108,9 +107,8 @@ async function SlackAction({ id }: MarketProps) {
 async function ViewerPositions({ id }: MarketProps) {
   const snapshot = await readMarketRender(id);
   if (!snapshot) return null;
-  const { state, access, now, stored, entry } = snapshot;
-  const holding = positions({ ...state, markets: { [id]: stored } }, access.userId, now)[0];
-  return <PositionCard market={entry.market} holding={holding} />;
+  const { access, stored, entry } = snapshot;
+  return <PositionCard market={entry.market} holding={getEntry(stored.positions, access.userId)} />;
 }
 
 async function OddsHistory({ id }: MarketProps) {

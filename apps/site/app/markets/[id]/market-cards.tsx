@@ -1,5 +1,5 @@
 import { eastern, number, outcomes } from "@monyo-markets/contract";
-import type { MarketView, PositionView, SiteProfile } from "@monyo-markets/contract";
+import type { MarketView, Position, SiteProfile } from "@monyo-markets/contract";
 import { avatar, Coin, Icon } from "../../lobby-cards.tsx";
 
 export function MarketRules({ market, name, profiles }: {
@@ -20,7 +20,7 @@ export function MarketRules({ market, name, profiles }: {
   </section>;
 }
 
-export function PositionCard({ market, holding }: { market: MarketView; holding: PositionView | undefined }) {
+export function PositionCard({ market, holding }: { market: MarketView; holding: Position | undefined }) {
   const held = outcomes(market).flatMap(({ label, color }) => {
     const shares = holding?.shares[label] ?? 0;
     return shares > 0 ? [{ label, color, shares }] : [];

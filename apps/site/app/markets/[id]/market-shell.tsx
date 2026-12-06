@@ -36,7 +36,7 @@ function Ticker({ entries }: { entries?: LobbyMarket[] }) {
     {prices.map(({ color, text }) => <b key={color} className={`tk-price ${color}`}>{text}</b>)}
   </span>);
   const half = <>{row}{repeatCount > 0 && <span aria-hidden="true" className="ticker-repeat">
-    {Array.from({ length: repeatCount }, (_, index) => <Fragment key={index}>{row}</Fragment>)}
+    {Array.from({ length: repeatCount }, (_item, index) => <Fragment key={index}>{row}</Fragment>)}
   </span>}</>;
   return <div className="ticker" aria-label="Current odds">
     <span className="ticker-label"><span className="dot" />Odds</span>
