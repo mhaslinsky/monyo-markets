@@ -534,6 +534,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
           assert.deepEqual(filterCounts(live), [["all", "9"], ["live", "7"], ["soon", "1"], ["locked", "2"]]);
           assert.match(live, /class="ticker-viewport" tabindex="0"><div class="ticker-track">/);
           assert.match(live, /<b class="tk-price no">NO 50%<\/b>/);
+          assert.match(live, /<span aria-hidden="true" class="ticker-repeat">/);
           assert.match(live, /<span aria-hidden="true" class="ticker-dup">/);
           assert.equal((live.match(/<a href="\/me"/g) ?? []).length, 2);
           assert.equal((live.match(/<a href="\/results"/g) ?? []).length, 2);
@@ -926,6 +927,9 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   rmSync(join(home, "directory.json"));
   assert.equal((await requestRaw("/", { cookie: memberCookie })).status, 503);
   assert.equal((await requestRaw("/markets/unknown/", { cookie: memberCookie })).status, 503);
+  const logout = await requestRaw("/auth/logout", { cookie: memberCookie, origin: authOrigin }, "POST");
+  assert.equal(logout.status, 303, "logout works without the directory");
+  assert.deepEqual(logout.headers.getSetCookie(), [signer.clear(SESSION_COOKIE)]);
   const from = (ip: string) => requestRaw("/auth/start", { "cf-connecting-ip": ip });
   for (let count = 0; count < 30; count++) assert.equal((await from("2001:db8:abcd::1")).status, 302);
   assert.equal((await from("2001:0DB8:ABCD:0000:ffff::2")).status, 429);
@@ -994,10 +998,11 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   const post = (value = body, headers = {}) => requestRaw(probe, { ...formHeaders, ...headers }, "POST", value);
   const olderSession = signedCookies(authSecret, () => authTime - 1000)
     .sign(SESSION_COOKIE, { userId: "U123" }, 43_200).split(";")[0];
-  const tokenFor = (cookie: string) => actionCsrf(config.secret).token(cookie.slice(SESSION_COOKIE.length + 1));
-  const otherToken = tokenFor(olderSession);
-  assert.match(otherToken, /^[0-9a-f]{64}$/);
-  assert.notEqual(otherToken, csrf);
+  const olderForm = await requestRaw(probe, { cookie: olderSession });
+  assert.equal(olderForm.status, 200);
+  const otherToken = /name="csrf" value="([\da-f]{64})"/.exec(await olderForm.text())?.[1];
+  assert.ok(otherToken);
+  assert.notEqual(otherToken, csrf, "rendered CSRF tokens differ between sessions of the same user");
   assert.equal((await post(`csrf=${otherToken}`)).status, 403, "CSRF token belongs to a different session");
   const { origin: _origin, ...withoutOrigin } = formHeaders;
   assert.equal((await requestRaw(probe, withoutOrigin, "POST", body)).status, 403);
@@ -1008,7 +1013,8 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     [403, body, { "sec-fetch-site": "same-site" }, true], [415, body, { "content-type": "text/plain", "content-length": "4096" }, true],
     [413, body, { "content-length": "4096" }, true], [400, "csrf=%FF", {}, true], [400, `${body}&${body}`, {}, true],
     [403, "csrf=bad", {}, false], [400, `${body}&actorId=U456`, {}, false],
-    [401, body, { cookie: "" }, false], [403, `csrf=${tokenFor(nonmemberCookie)}`, { cookie: nonmemberCookie }, false],
+    [401, body, { cookie: "" }, false],
+    [403, `csrf=${actionCsrf(config.secret).token(nonmemberCookie.slice(SESSION_COOKIE.length + 1))}`, { cookie: nonmemberCookie }, false],
   ] as const) {
     const response = await post(value, overrides);
     assert.equal(response.status, expected, `form vector ${expected}`);

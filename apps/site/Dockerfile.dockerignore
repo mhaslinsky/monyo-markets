@@ -18,6 +18,8 @@
 !apps/site/*.ts
 !apps/site/app/
 !apps/site/app/**
+!apps/site/pages/
+!apps/site/pages/**
 !apps/site/public/
 !apps/site/public/**
 **/node_modules/

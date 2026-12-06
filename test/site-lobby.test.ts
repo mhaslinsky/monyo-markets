@@ -1,10 +1,42 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { remainingParts } from "@monyo-markets/contract";
+import { emptyState, lobbyMarkets, mostActiveMarket, remainingParts } from "@monyo-markets/contract";
+import type { Market, TradeRecord } from "@monyo-markets/contract";
+import { tickerContents } from "@monyo-markets/contract/lobby-display";
 import { parseDirectory } from "@monyo-markets/site-server";
 
 const now = Date.parse("2026-12-03T18:00:00Z");
 const hours = (value: number) => new Date(now + value * 3_600_000).toISOString();
+
+function market(id: string, closeAt = hours(72)): Market {
+  return {
+    id, question: id, creatorId: "U01", excludedIds: [], criteria: "Criteria",
+    jobDeclaration: "not-about-a-job", createdAt: hours(-96), closeAt,
+    earlyClosed: false, settlement: null, liquidity: 100, outstanding: { YES: 0, NO: 0 }, positions: {},
+  };
+}
+
+test("ticker fills both halves and exposes each question once", () => {
+  const shortQuestions = Array.from({ length: 10 }, (_, index) => `Win ${index}?`);
+  for (const questions of [shortQuestions.slice(0, 1), shortQuestions]) {
+    const markets = Object.fromEntries(questions.map(question => [question, market(question)]));
+    const { items, repeatCount } = tickerContents(lobbyMarkets({ ...emptyState(), markets }, now));
+    assert.deepEqual(items.map(item => item.question), questions);
+    const setWidth = items.reduce((width, item) => width + 58 + 6 * (item.question.length + "YES 50%NO 50%".length), 0);
+    assert.ok(setWidth * (repeatCount + 1) >= 2800, "each half fills the ticker");
+    assert.ok(setWidth * repeatCount < 2800, "repeat only enough to fill each half");
+  }
+});
+
+test("Most action ignores trades on closed markets", () => {
+  const entries = lobbyMarkets({ ...emptyState(), markets: { open: market("open"), closed: market("closed", hours(0)) } }, now);
+  const trades = [-1, -2, -3].map((offset): TradeRecord => ({
+    marketId: "closed", at: hours(offset), userId: "U02", trade: "buy", side: "YES",
+    shares: 1, credits: 1, prices: { YES: 5000, NO: 5000 },
+  }));
+  assert.equal(mostActiveMarket(entries, trades, now), undefined);
+  assert.equal(mostActiveMarket(entries, [...trades, { ...trades[0], marketId: "open" }], now), "open");
+});
 
 test("missing and malformed profiles preserve channel membership", () => {
   for (const profiles of [undefined, [], { U01: { name: 42, image: null } }]) {

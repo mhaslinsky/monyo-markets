@@ -51,11 +51,12 @@ test("invalid Slack callback inputs return a retry page without contacting Slack
     return slackToken(authNonce);
   } });
   for (const [code, state, error] of [
-    ["", "fixture-state"], [" ", "fixture-state"], ["x".repeat(2049), "fixture-state"],
+    [undefined, "fixture-state"], ["", "fixture-state"], [" ", "fixture-state"], ["x".repeat(2049), "fixture-state"],
     ["fixture-code", ""], ["fixture-code", " "], ["fixture-code", "x".repeat(129)],
-    ["fixture-code", "fixture-state", "access_denied"],
-  ]) {
-    const query = new URLSearchParams({ code, state });
+    ["fixture-code", "fixture-state", "access_denied"], ["fixture-code", "fixture-state", "denied"],
+  ] as const) {
+    const query = new URLSearchParams({ state });
+    if (code !== undefined) query.set("code", code);
     if (error) query.set("error", error);
     const cookie = signer.sign(STATE_COOKIE, { state, nonce: authNonce }, 600).split(";")[0];
     const response = await auth.callback(config, query, parseCookies(cookie), () => ({ status: 200 }));
