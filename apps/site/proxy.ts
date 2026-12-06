@@ -1,12 +1,14 @@
 import {
-  CALLBACK_PATH, callbackFailure, getSession, legacySiteHeaders, START_PATH,
+  CALLBACK_PATH, callbackFailure, getSession, legacySiteHeaders, requestUrl, START_PATH,
 } from "@monyo-markets/site-server";
 import type { AuthResponse } from "@monyo-markets/site-server";
 import { NextResponse } from "next/server.js";
 import type { NextRequest } from "next/server.js";
 import { authResponse, isBackgroundRequest, navigationRefusal, protectedRefusal } from "./auth.ts";
 import { readSiteConfig } from "./config.ts";
+import { currentSiteRequest } from "./instrumentation-node.ts";
 import { callbackSecurityHeaders, privateCacheHeaders, securityHeaders } from "./response-headers.ts";
+import { readStateSnapshot } from "./snapshots.ts";
 import { decodeLocalPath, trailingSlashLocationHeader, trailingSlashRoute } from "./trailing-slash.ts";
 
 const faviconPath = "/favicon.ico";
@@ -49,19 +51,36 @@ export function proxy(request: NextRequest) {
     authResponse(callback ? callbackFailure(status, headers) : { status, headers, body: "" }, callback);
   const decoded = decodeLocalPath(pathname);
   if (decoded === null) return reject(400);
+  const config = readSiteConfig();
+  const siteRequest = pathname === "/results" ? currentSiteRequest() : undefined;
+  let legacyResultsPath: string | undefined;
   try {
-    decodeURI(search);
+    if (pathname === "/results") {
+      const target = siteRequest?.target ?? pathname + search;
+      legacyResultsPath = requestUrl(target, config.origin).pathname;
+      decodeURI(target);
+    } else decodeURI(search);
   } catch {
     return reject(400);
   }
 
-  const config = readSiteConfig();
   const incoming = request.headers;
   if (pathname !== "/healthz" && incoming.get("host")?.toLowerCase() !== config.host.toLowerCase()) return reject(400);
   if (incoming.has("expect")) return reject(417, { Connection: "close" });
 
   const refusal = accessRefusal(request, canonicalPath, config);
   if (refusal) return authResponse(refusal);
+  if (legacyResultsPath !== undefined) {
+    if (legacyResultsPath !== "/results") return reject(404);
+    if ((siteRequest?.resultsMethod ?? request.method) !== "GET") return reject(405, { Allow: "GET" });
+    try {
+      if (!siteRequest) throw new Error("Missing results request context");
+      siteRequest.results = readStateSnapshot();
+    } catch (error) {
+      console.error("Results snapshot unavailable", error);
+      return reject(500);
+    }
+  }
   if (pathname === faviconPath) {
     if (request.method === "GET") return new NextResponse(null, { status: 204, headers: legacySiteHeaders });
     return new NextResponse(null, {
