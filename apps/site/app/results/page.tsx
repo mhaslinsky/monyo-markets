@@ -14,8 +14,7 @@ import { LoadingBalance, ResultsShell } from "./results-shell.tsx";
 
 export const metadata = { title: "Results · Monyo Markets" };
 
-const readResultsSnapshot = cache(async () => {
-  await connection();
+const readResultsSnapshot = cache(() => {
   const state = currentSiteRequest()?.results;
   if (!state) throw new Error("Missing results snapshot checked by proxy");
   return { state, now: Date.now() };
@@ -46,18 +45,20 @@ function Recap({ results }: { results: Result[] }) {
 }
 
 async function Balance() {
+  await connection();
   const access = protectedSession(await headers());
   if (access.refusal) return null;
-  const { state } = await readResultsSnapshot();
+  const { state } = readResultsSnapshot();
   const balance = getEntry(state.players, access.userId)?.balance ?? 1000;
   return <a className="wallet" href="/me"><Coin /><span className="wallet-n">{number.format(balance)}</span>
     <span className="wallet-u">credits</span>{avatar(access.userId, access.directory.profiles, true)}</a>;
 }
 
 async function Results() {
+  await connection();
   const access = protectedSession(await headers());
   if (access.refusal) return null;
-  const { state, now } = await readResultsSnapshot();
+  const { state, now } = readResultsSnapshot();
   const { userId, directory: { profiles } } = access;
   const logError = (id: string, error: unknown) => console.error("Result render failed", id, error);
   const { views, results, dropped } = settledResults(state, userId, now, logError);

@@ -338,11 +338,13 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       ["tree prefetch", { RSC: "1", "Next-Router-Prefetch": "1", "Next-Router-Segment-Prefetch": "/_tree" }],
       ["page prefetch", { RSC: "1", "Next-Router-Prefetch": "1", "Next-Router-Segment-Prefetch": "/results/__PAGE__" }],
     ] as const) {
-      for (const [index, cookie] of [memberCookie, secondCookie, ""].entries()) {
+      const replies = await Promise.all([memberCookie, secondCookie, ""].map(async cookie => {
         const requestHeaders = { cookie, accept: "text/html", ...fields };
         let response = await requestRaw("/results", requestHeaders);
         if (response.status === 307) response = await requestRaw(response.headers.get("location") ?? "", requestHeaders);
-        const body = await response.text();
+        return { cookie, response, body: await response.text() };
+      }));
+      for (const [index, { cookie, response, body }] of replies.entries()) {
         assert.equal(response.status, cookie || mode === "HTML" ? 200 : 401, mode);
         assert.equal(response.headers.get("cache-control"), "private, no-store", mode);
         assert.doesNotMatch(body, markers[index === 0 ? 1 : 0], mode);
@@ -377,7 +379,8 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     assert.equal(readFileSync(reads, "utf8"), "open\n");
     rmSync(reads);
     const css = await (await requestRaw("/site.css")).text();
-    assert.ok(css.includes(RESULTS_MOTION_STYLES) && css.includes(".res-win{"));
+    assert.equal(css, (await legacy({ url: "/site.css", method: "GET", headers: { host: config.host } })).body);
+    assert.ok(css.includes(RESULTS_MOTION_STYLES));
     writeFileSync(statePath, JSON.stringify(emptyState()));
     assert.match(await (await requestRaw("/results", { cookie: memberCookie })).text(), /No results yet/);
     context.diagnostic("Both populated HTML streams passed CSP with zero style attributes. Both live formats isolated balances and positions, and both prefetch modes omitted them.");

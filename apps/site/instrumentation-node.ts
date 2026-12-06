@@ -29,6 +29,7 @@ function requestPath(target: string | undefined) {
 }
 
 function isResultsRequest(rawPath: string) {
+  if (rawPath.startsWith("/markets/")) return false;
   const resultsPath = /^\/+results\/*$/i;
   if (resultsPath.test(rawPath.replaceAll("\\", "/"))) return true;
   const pathname = URL.parse(rawPath, "http://localhost")?.pathname;
