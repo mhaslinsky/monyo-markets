@@ -1,6 +1,6 @@
 import { activeTheme, getEntry, number } from "@monyo-markets/contract";
 import type { LobbyMarket, SiteTheme } from "@monyo-markets/contract";
-import { openPositionRows, playerCardValues, profileView, startingBalance } from "@monyo-markets/contract/profile-view";
+import { htmlString, renderProfileContent, startingBalance } from "@monyo-markets/site-server/profile-content";
 import { headers } from "next/headers";
 import { connection } from "next/server.js";
 import { cache, Suspense } from "react";
@@ -10,7 +10,6 @@ import { currentSiteRequest } from "../../instrumentation-node.ts";
 import { avatar, Coin, Icon } from "../lobby-cards.tsx";
 import { OddsTicker } from "../lobby-controls.tsx";
 import styles from "../market-shell.module.css";
-import { History, OpenPositions, PlayerCard } from "./profile-content.tsx";
 
 const tabs = [
   ["markets", "Markets", "/"], ["results", "Results", "/results"],
@@ -46,8 +45,8 @@ function Navigation({ mobile = false, own, openCount }: { mobile?: boolean; own:
   </nav>;
 }
 
-function ProfileShell({ own, theme, entries, wallet, children }: {
-  own: boolean; theme?: SiteTheme; entries?: LobbyMarket[]; wallet?: ReactNode; children: ReactNode;
+function ProfileShell({ own, theme, entries, wallet, content }: {
+  own: boolean; theme?: SiteTheme; entries?: LobbyMarket[]; wallet?: ReactNode; content?: ReturnType<typeof renderProfileContent>["content"];
 }) {
   const openCount = entries?.filter(entry => entry.status !== "locked").length ?? 0;
   const snow = theme?.decoration === "snow" || theme?.decoration === "light-snow";
@@ -64,7 +63,10 @@ function ProfileShell({ own, theme, entries, wallet, children }: {
       </div>
       <OddsTicker entries={entries} />
     </header>
-    <main className="wrap main"><div className="pf-layout">{children}</div></main>
+    <main className="wrap main">
+      {content ? <div className="pf-layout" dangerouslySetInnerHTML={{ __html: htmlString(content) }} />
+        : <div className="pf-layout"><p className="pf-muted">Loading profile…</p></div>}
+    </main>
     <Navigation mobile own={own} openCount={openCount} />
   </div>;
 }
@@ -74,24 +76,15 @@ async function ProfileIsland() {
   if (!profile) return null;
   const { state, viewer, subject, profiles, now } = profile;
   const own = viewer === subject;
-  const { entries, byMarket, history, settled, board } = profileView(state, subject, own, now,
-    (id, error) => console.error("Profile data unavailable", id, error));
-  const card = playerCardValues(state, viewer, subject, profiles, board);
+  const { entries, content } = renderProfileContent(state, viewer, subject, profiles, now);
   const balance = getEntry(state.players, viewer)?.balance ?? startingBalance;
   return <ProfileShell own={own} theme={activeTheme(now, state.themeOverride)} entries={entries}
     wallet={<a className="wallet" href="/me"><Coin /><span className="wallet-n">{number.format(balance)}</span>
-      <span className="wallet-u">credits</span>{avatar(viewer, profiles, true)}</a>}>
-    <div className="pf-side"><PlayerCard card={card} subject={subject} profiles={profiles}
-      history={history} settled={settled} equity={board && (card.row?.equity ?? startingBalance)} /></div>
-    <div className="pf-main">
-      {own && <OpenPositions rows={openPositionRows(entries, byMarket)} />}
-      <History history={history} settled={settled} />
-    </div>
-  </ProfileShell>;
+      <span className="wallet-u">credits</span>{avatar(viewer, profiles, true)}</a>} content={content} />;
 }
 
 export function ProfilePage({ own = false }: { own?: boolean }) {
-  return <Suspense fallback={<ProfileShell own={own}><p className="pf-muted">Loading profile…</p></ProfileShell>}>
+  return <Suspense fallback={<ProfileShell own={own} />}>
     <ProfileIsland />
   </Suspense>;
 }

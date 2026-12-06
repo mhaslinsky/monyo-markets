@@ -1,21 +1,57 @@
-import type { SiteTheme } from "@monyo-markets/contract";
-import { document, html } from "./site-html.ts";
-import { coin } from "./site-lobby-icons.ts";
-import { avatar, marketTitle, nav, relativeTime, siteHeader, statusPill } from "./site-lobby.ts";
-import { getEntry } from "@monyo-markets/contract";
-import type { LeaderboardRow, MarketView, State } from "@monyo-markets/contract";
 import {
-  bustMeterValues, credits, easternDate, holdings, netClass, openPositionRows, playerCardValues, profileView,
-  results, signedCredits, startingBalance,
-} from "@monyo-markets/contract/profile-view";
-import type { Holding, LogError, OpenMarket, Profiles, Settled } from "@monyo-markets/contract/profile-view";
+  avatarDetails, DEFAULT_BANKRUPTCY_THRESHOLD, getEntry, isMarketId, leaderboard, lobbyMarkets, relativeTime, view,
+} from "@monyo-markets/contract";
+import type { LeaderboardRow, LobbyMarket, MarketView, State } from "@monyo-markets/contract";
+import { credits, equityGap, holdings, results, settledPositions } from "@monyo-markets/contract/profile-view";
+import type { Holding, Profiles, Settled } from "@monyo-markets/contract/profile-view";
+import { html } from "./site-html.ts";
 
+export { htmlString } from "./site-html.ts";
+
+const flame = html`<svg class="i" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+  <path d="M12.6 2.2c.5 3 2.4 4.4 3.9 6.2 1.4 1.6 2.3 3.4 2.3 5.5a6.8 6.8 0 0 1-13.6 0c0-2.9 1.5-4.9 3-6.2.1 1.8.8 3 2.1 3.7-.4-3.6.5-6.7 2.3-9.2z"/>
+</svg>`;
+
+const coin = html`<svg class="i i-coin" viewBox="0 0 24 24" aria-hidden="true">
+  <circle cx="12" cy="12" r="10.5" fill="#ffc83d" stroke="#c98a00" stroke-width="1.4"/>
+  <circle cx="12" cy="12" r="7.4" fill="none" stroke="#d89a00" stroke-width="1.2"/>
+  <path d="M8.2 15.6V8.6l3.8 4.3 3.8-4.3v7" fill="none" stroke="#6b4600" stroke-width="2"
+    stroke-linecap="round" stroke-linejoin="round"/>
+</svg>`;
+
+const lock = html`<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>`;
+
+function marketTitle({ id, question }: MarketView) {
+  return isMarketId(id) ? html`<a href="/markets/${id}">${question}</a>` : html`${question}`;
+}
+
+function statusPill(status: LobbyMarket["status"]) {
+  if (status === "locked") return html`<span class="pill pill-locked">${lock}Awaiting result</span>`;
+  if (status === "soon") return html`<span class="pill pill-soon">${flame}Closing soon</span>`;
+  return html`<span class="pill pill-live"><span class="dot"></span>Live</span>`;
+}
+
+function avatar(id: string, profiles: Profiles, ring = false) {
+  const { image, initials, classes } = avatarDetails(id, profiles, ring);
+  return image
+    ? html`<img class="${classes}" src="${image}" alt="" referrerpolicy="no-referrer">`
+    : html`<span class="${classes}" aria-hidden="true">${initials}</span>`;
+}
+
+const signedCredits = new Intl.NumberFormat("en-US", { signDisplay: "exceptZero" });
+const easternDate = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", month: "short", day: "numeric" });
+export const startingBalance = 1000;
 const empty = html``;
 const skull = html`<svg class="i" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
   <path fill-rule="evenodd" d="M12 2.5c-4.7 0-8 3.2-8 7.7 0 2.5 1.1 4.3 2.8 5.3v2.6c0 .8.7 1.5 1.5 1.5h.9v1.4h1.6v-1.4h2.4v1.4h1.6v-1.4h.9c.8 0 1.5-.7 1.5-1.5v-2.6c1.7-1 2.8-2.8 2.8-5.3 0-4.5-3.3-7.7-8-7.7zM6.9 11.2a2.1 2.1 0 1 0 4.2 0 2.1 2.1 0 1 0-4.2 0zm6 0a2.1 2.1 0 1 0 4.2 0 2.1 2.1 0 1 0-4.2 0zM12 13.8l-1.2 2.1h2.4z"/>
 </svg>`;
 type Markup = ReturnType<typeof html>;
+type LogError = (id: string, error: unknown) => void;
+type OpenMarket = ReturnType<typeof lobbyMarkets>[number];
+
 const append = (items: Markup[]) => items.reduce((before, next) => html`${before}${next}`, empty);
+const netClass = (net: number | bigint) => net > 0 ? "pf-pos" : net < 0 ? "pf-neg" : "";
 
 function shareList(shares: ReturnType<typeof holdings>) {
   return append(shares.map(({ label, count, color }, index) =>
@@ -36,7 +72,11 @@ function formGuide(history: Settled[]) {
 }
 
 function bustMeter(balance: number) {
-  const { bustLine, max, fill, mark, gap } = bustMeterValues(balance);
+  const bustLine = DEFAULT_BANKRUPTCY_THRESHOLD;
+  const max = Math.max(startingBalance, balance);
+  const fill = Math.max(0, balance) / max * 1000;
+  const mark = bustLine / max * 1000;
+  const gap = BigInt(balance) - BigInt(bustLine);
   return html`<div class="bust">
     <div class="bust-top"><span>${skull}Bust line ${bustLine}</span>
       <b class="${netClass(gap)}">${gap < 0 ? `${credits.format(-gap)} below` : `${credits.format(gap)} clear`}</b></div>
@@ -54,7 +94,19 @@ function bustMeter(balance: number) {
 
 function playerCard(state: State, viewer: string, subject: string, profiles: Profiles, board: LeaderboardRow[] | undefined,
   history: Settled[], settled: bigint) {
-  const { own, balance, name, rankIndex, row, gap, rank, bankruptcies } = playerCardValues(state, viewer, subject, profiles, board);
+  const own = viewer === subject;
+  const player = getEntry(state.players, subject);
+  const balance = player?.balance ?? startingBalance;
+  const name = profiles.get(subject)?.name ?? subject;
+  const rankIndex = board?.findIndex((entry) => entry.userId === subject) ?? -1;
+  const row = board?.[rankIndex];
+  const ahead = board?.[rankIndex - 1];
+  const viewerRow = board?.find((entry) => entry.userId === viewer);
+  const comparison = own ? ahead : viewerRow ?? (board && { userId: viewer, equity: startingBalance, bankruptcyCount: 0 });
+  const gap = row && comparison ? equityGap(row, comparison,
+    own ? profiles.get(comparison.userId)?.name ?? comparison.userId : null) : "";
+  const rank = row ? `Rank ${rankIndex + 1} of ${board?.length}` : board ? "Unranked" : "Rank unavailable";
+  const bankruptcies = player?.bankruptcyCount ?? 0;
   return html`<section class="pcard">
     <div class="pcard-id"><span class="pcard-av">${avatar(subject, profiles, own)}
       ${row ? html`<b class="rank-badge">#${rankIndex + 1}</b>` : empty}</span>
@@ -94,7 +146,13 @@ function openRow(entry: OpenMarket, position: Holding, shares: ReturnType<typeof
 }
 
 function openPositions(entries: OpenMarket[], byMarket: ReadonlyMap<MarketView, Holding>) {
-  const rows = openPositionRows(entries, byMarket).map(({ entry, position, shares }) => openRow(entry, position, shares));
+  const rows = [...entries].sort((left, right) => Number(left.status === "locked") - Number(right.status === "locked") ||
+    left.remaining - right.remaining).flatMap((entry) => {
+    const position = byMarket.get(entry.market);
+    if (!position) return [];
+    const shares = holdings(position);
+    return shares.length ? [openRow(entry, position, shares)] : [];
+  });
   return html`<section aria-labelledby="profile-open">
     <div class="pf-heading"><h2 id="profile-open">Open positions <span class="pf-count">${rows.length}</span></h2></div>
     ${rows.length ? html`<div class="plist">${append(rows)}</div>` : html`<p class="pf-muted">No open positions</p>`}
@@ -113,18 +171,34 @@ function historyRow({ market, position, result, date }: Settled) {
   </article>`;
 }
 
-export function renderProfile(state: State, viewer: string, subject: string, profiles: Profiles, now: number,
+export function renderProfileContent(state: State, viewer: string, subject: string, profiles: Profiles, now: number,
   logError: LogError = (id, error) => console.error("Profile data unavailable", id, error),
-  theme?: SiteTheme,
-): string {
+) {
   const own = viewer === subject;
-  const active = own ? "me" : null;
-  const { byMarket, entries, history, settled, board } = profileView(state, subject, own, now, logError);
-  const name = profiles.get(subject)?.name ?? subject;
-  return document(`${own ? "Me" : name} · Monyo Markets`, html`
-    ${siteHeader(viewer, getEntry(state.players, viewer)?.balance ?? startingBalance, profiles, entries, active)}
-    <main class="wrap main">
-      <div class="pf-layout">
+  const byMarket = new Map<MarketView, Holding>();
+  const summaries = Object.values(state.markets).flatMap((market) => {
+    try {
+      const summary = view(market, now);
+      if (own || market.settlement) {
+        const position = getEntry(market.positions, subject);
+        if (position) byMarket.set(summary, { ...position, choices: summary.choices });
+      }
+      return [summary];
+    } catch (error) {
+      logError(market.id, error);
+      return [];
+    }
+  });
+  const entries = lobbyMarkets(state, now, summaries);
+  const history = settledPositions(summaries, byMarket);
+  const settled = history.reduce((net, { position }) => net + BigInt(position.netCredits), 0n);
+  let board: LeaderboardRow[] | undefined;
+  try {
+    board = leaderboard(state);
+  } catch (error) {
+    logError("leaderboard", error);
+  }
+  const content = html`
         <div class="pf-side">${playerCard(state, viewer, subject, profiles, board, history, settled)}</div>
         <div class="pf-main">
           ${own ? openPositions(entries, byMarket) : empty}
@@ -134,8 +208,6 @@ export function renderProfile(state: State, viewer: string, subject: string, pro
             ${history.length ? html`<div class="hlist">${append(history.map(historyRow))}</div>`
               : html`<p class="pf-muted">No settled markets</p>`}
           </section>
-        </div>
-      </div>
-    </main>
-    ${nav(true, entries.filter((entry) => entry.status !== "locked").length, active)}`, "p-profile", theme);
+        </div>`;
+  return { entries, content };
 }

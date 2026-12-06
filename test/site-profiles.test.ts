@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { siteCookies } from "@monyo-markets/site-server";
 import { createSiteHandler, siteConfig } from "../src/site.ts";
-import { renderProfile } from "../src/site-profiles-page.ts";
+import { renderProfile } from "../src/site-profile.ts";
 import { emptyState, parseState } from "@monyo-markets/contract";
 import type { Market } from "@monyo-markets/contract";
 
