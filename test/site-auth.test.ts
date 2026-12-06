@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createAuthHandlers, parseCookies, siteCookies } from "@monyo-markets/site-server";
-import { authOrigin, authSecret, authTime, slack, slackToken } from "./fixtures/slack-auth.ts";
+import { createAuthHandlers, getSession, parseCookies, SESSION_COOKIE, signedCookies, siteCookies, STATE_COOKIE } from "@monyo-markets/site-server";
+import { authNonce, authOrigin, authSecret, authTime, slack, slackToken } from "./fixtures/slack-auth.ts";
 
 for (const failure of ["missing state", "tampered state", "expired state", "wrong state", "duplicate cookie",
   "duplicate code", "duplicate state", "nonce", "expiry", "team", "exchange", "none"]) {
@@ -49,4 +49,55 @@ test("shared Slack auth resets the IP limit at the next minute", () => {
   assert.equal(allowAuth("192.0.2.1"), false);
   now += 60_000;
   assert.equal(allowAuth("192.0.2.1"), true);
+});
+
+test("state and session cookie signatures cannot be replayed across purposes", () => {
+  const signer = signedCookies(authSecret, () => authTime);
+  const payload = { state: "fixture-state", nonce: authNonce, userId: "U123" };
+  const state = signer.sign(STATE_COOKIE, payload, 600).split(";")[0];
+  const session = signer.sign(SESSION_COOKIE, payload, 600).split(";")[0];
+  const auth = siteCookies(authSecret, () => authTime);
+  assert.equal(auth.nonce(parseCookies(state).get(STATE_COOKIE), payload.state), authNonce);
+  assert.equal(getSession(state.replace(STATE_COOKIE, SESSION_COOKIE), authSecret, () => authTime), null);
+  assert.equal(auth.nonce(parseCookies(session.replace(SESSION_COOKIE, STATE_COOKIE)).get(STATE_COOKIE), payload.state), undefined);
+});
+
+test("shared Slack auth caps concurrent exchanges and frees an aborted slot", async context => {
+  const deadlines: AbortController[] = [];
+  context.after(() => deadlines.forEach(deadline => deadline.abort()));
+  context.mock.method(AbortSignal, "timeout", (duration: number) => {
+    assert.equal(duration, 10_000);
+    const deadline = new AbortController();
+    deadlines.push(deadline);
+    return deadline.signal;
+  });
+  const auth = createAuthHandlers({ now: () => authTime, fetchToken: (_url, options) => new Promise((_resolve, reject) => {
+    const signal = options?.signal;
+    assert.ok(signal);
+    signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+  }) });
+  const config = { origin: authOrigin, secret: authSecret, slack };
+  const state = signedCookies(authSecret, () => authTime).sign(STATE_COOKIE, { state: "fixture-state", nonce: authNonce }, 600);
+  const query = new URLSearchParams({ code: "fixture-code", state: "fixture-state" });
+  const callback = () => auth.callback(config, query, parseCookies(state.split(";")[0]), () => ({ status: 200 }));
+  const active = Array.from({ length: 4 }, callback);
+  assert.equal((await callback()).status, 429);
+  assert.equal(deadlines.length, 4);
+  deadlines[0].abort();
+  assert.equal((await active[0]).status, 502);
+  const resumed = callback();
+  deadlines[4].abort();
+  assert.equal((await resumed).status, 502);
+  deadlines.forEach(deadline => deadline.abort());
+  await Promise.all(active);
+});
+
+test("auth shares IPv6 /64 buckets and evicts the oldest bucket when full", () => {
+  const { allowAuth } = createAuthHandlers({ now: () => authTime });
+  const oldest = "2001:db8:abcd::1";
+  for (let count = 0; count < 30; count++) assert.equal(allowAuth(oldest), true);
+  assert.equal(allowAuth("2001:0DB8:ABCD:0000:ffff::2"), false);
+  for (let index = 0; index < 4095; index++) assert.equal(allowAuth(`10.20.${Math.floor(index / 256)}.${index % 256}`), true);
+  assert.equal(allowAuth("192.0.2.1"), true);
+  assert.equal(allowAuth(oldest), true);
 });

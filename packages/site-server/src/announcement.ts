@@ -4,7 +4,7 @@ import { createActionForm } from "./balance-probe.ts";
 import type { AuthResponse } from "./site-auth-routes.ts";
 import { ANNOUNCEMENT_COOKIE } from "./site-auth.ts";
 import { cookie } from "./site-cookies.ts";
-import type { siteConfig } from "./site-config.ts";
+import type { siteConfig } from "./config.ts";
 
 const cookieAge = 30 * 24 * 60 * 60;
 type DismissRequest = Parameters<ReturnType<typeof createActionForm>["read"]>[0] & { method?: string };

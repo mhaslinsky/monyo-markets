@@ -30,33 +30,22 @@ module.exports = {
       },
     },
     {
-      name: "no-bot-imports-from-site",
-      severity: "error",
-      from: {
-        path: botPath,
-        pathNot: testPaths,
-      },
-      to: {
-        path: "^src/",
-      },
-    },
-    {
       name: "no-bot-imports-from-next-site",
       severity: "error",
       from: { path: botPath },
       to: { path: nextSitePath },
     },
     {
-      name: "no-next-site-imports-from-other-apps-or-legacy-site",
+      name: "no-next-site-imports-from-other-apps",
       severity: "error",
       from: { path: nextSitePath },
-      to: { path: "^(apps/(?!site/)|src/)" },
+      to: { path: "^apps/(?!site/)" },
     },
     {
-      name: "no-site-imports-from-apps",
+      name: "no-package-imports-from-apps",
       severity: "error",
       from: {
-        path: "^src/",
+        path: "^packages/",
         pathNot: testPaths,
       },
       to: {
@@ -64,21 +53,10 @@ module.exports = {
       },
     },
     {
-      name: "no-package-imports-from-apps-or-site",
-      severity: "error",
-      from: {
-        path: "^packages/",
-        pathNot: testPaths,
-      },
-      to: {
-        path: "^(apps|src)/",
-      },
-    },
-    {
       name: "no-source-imports-from-tests",
       severity: "error",
       from: {
-        path: "^(apps|packages|src)/",
+        path: "^(apps|packages)/",
         pathNot: testPaths,
       },
       to: {

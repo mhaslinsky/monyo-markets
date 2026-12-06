@@ -14,7 +14,6 @@ RUN npm ci --omit=dev --include-workspace-root \
 COPY packages/contract/src/ ./packages/contract/src/
 COPY packages/site-server/src/ ./packages/site-server/src/
 COPY apps/bot/src/ ./apps/bot/src/
-COPY src/ ./src/
 
 USER node
 VOLUME ["/data"]

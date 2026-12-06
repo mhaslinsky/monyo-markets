@@ -2,7 +2,7 @@ import { isIP } from "node:net";
 import { join } from "node:path";
 import { exchangeSlackCode, siteCookies, slackUser, STATE_COOKIE } from "./site-auth.ts";
 import type { parseCookies } from "./site-auth.ts";
-import type { siteConfig } from "./site-config.ts";
+import type { siteConfig } from "./config.ts";
 import { html, page } from "./site-html.ts";
 import { parseDirectory, snapshotReader } from "./site-snapshots.ts";
 

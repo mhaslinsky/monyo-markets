@@ -1,4 +1,4 @@
-import { siteActionConfig } from "./site-actions.ts";
+import { siteActionConfig } from "./actions.ts";
 
 export const START_PATH = "/auth/start";
 export const CALLBACK_PATH = "/auth/callback";

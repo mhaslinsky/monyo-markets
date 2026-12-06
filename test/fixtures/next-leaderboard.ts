@@ -6,9 +6,6 @@ import { emptyState } from "@monyo-markets/contract";
 import type { Market, State } from "@monyo-markets/contract";
 import { SESSION_COOKIE } from "@monyo-markets/site-server";
 import type { signedCookies } from "@monyo-markets/site-server";
-import { LEADERBOARD_MOTION_STYLES } from "../../src/site-leaderboard-motion-style.ts";
-import { createSiteHandler } from "../../src/site.ts";
-import type { siteConfig } from "../../src/site.ts";
 import { authOrigin, authTime } from "./slack-auth.ts";
 
 const path = "/leaderboard";
@@ -22,10 +19,10 @@ const market: Market = {
 };
 
 export async function checkLeaderboard({
-  context, legacy, config, home, statePath, site, requestRaw, memberCookie, nonmemberCookie, signer,
+  context, home, statePath, site, requestRaw, memberCookie, nonmemberCookie, signer,
   checkHtml, restoreDirectory,
 }: {
-  context: TestContext; legacy: ReturnType<typeof createSiteHandler>; config: ReturnType<typeof siteConfig>;
+  context: TestContext;
   home: string; statePath: string; site: string; memberCookie: string; nonmemberCookie: string;
   requestRaw: (url: string, headers: Record<string, string>, method?: string) => Promise<Response>;
   signer: ReturnType<typeof signedCookies>; checkHtml: (body: string, response: Response) => void; restoreDirectory: () => void;
@@ -38,9 +35,8 @@ export async function checkLeaderboard({
     assert.equal(response.status, 200);
     return response.text();
   };
-  await context.test("leaderboard decides legacy statuses from the original target before streaming", async () => {
+  await context.test("leaderboard sets status from the original target before streaming", async () => {
     rmSync(statePath);
-    assert.throws(() => createSiteHandler(config), { code: "ENOENT" });
     const cold = await requestRaw(path, { cookie: memberCookie });
     assert.deepEqual([cold.status, await cold.text()], [500, ""]);
     save();
@@ -59,31 +55,28 @@ export async function checkLeaderboard({
       [path + "?q=%FF", "GET", memberCookie, 400], [authOrigin + path, "GET", memberCookie, 400],
     ];
     for (const [url, method, cookie, expected, accept = "*/*"] of vectors) {
-      const fields = { host: config.host, cookie, accept };
-      const old = await legacy({ url, method, headers: fields });
-      const response = await requestRaw(url, fields, method);
+      const response = await requestRaw(url, { cookie, accept }, method);
       const body = await response.text();
-      assert.deepEqual([old.status, response.status, response.headers.get("allow")],
-        [expected, expected, old.headers.Allow ?? null], `${method} ${url} ${expected}`);
-      if (expected !== 200 || !cookie) assert.equal(body, old.body, `${method} ${url}`);
-      if (expected === 200 && cookie) assert.match(body, /No players yet/);
-      context.diagnostic(`${method} ${url} legacy=${old.status} Next=${response.status} Allow=${response.headers.get("allow") ?? "-"}`);
+      assert.deepEqual([response.status, response.headers.get("allow")],
+        [expected, expected === 405 ? "GET" : null], `${method} ${url} ${expected}`);
+      if (expected === 200) assert.match(body, cookie ? /No players yet/ : /Sign in with Slack/);
+      else if (expected === 403) assert.match(body, /You need to be in #monyo-markets/);
+      else if (expected === 404 && url.startsWith("/markets/")) assert.match(body, /Market not found/);
+      else assert.equal(body, "");
     }
     rmSync(statePath);
     const warm = await requestRaw(path, { cookie: memberCookie });
-    assert.equal(warm.status, (await legacy({ url: path, method: "GET", headers: { host: config.host, cookie: memberCookie } })).status);
+    assert.equal(warm.status, 200);
     assert.match(await warm.text(), /No players yet/);
-    context.diagnostic("Missing state.json: cold legacy startup throws ENOENT, cold Next returns 500, both warmed handlers return 200.");
     save();
     rmSync(directoryPath);
     const unavailable = await requestRaw(path, { cookie: memberCookie });
-    const old = await legacy({ url: path, method: "GET", headers: { host: config.host, cookie: memberCookie } });
-    assert.deepEqual([old.status, unavailable.status, await unavailable.text()], [503, 503, old.body]);
-    context.diagnostic("Missing directory.json: legacy=503 Next=503");
+    assert.equal(unavailable.status, 503);
+    assert.match(await unavailable.text(), /check channel membership/);
     restoreDirectory();
   });
 
-  await context.test("served leaderboard maps legacy standings, Bankruptcy Court and motion", async () => {
+  await context.test("served leaderboard shows standings, Bankruptcy Court and reduced motion", async () => {
     writeFileSync(directoryPath, JSON.stringify({ version: 1, channel: "C123", updatedAt: new Date(authTime).toISOString(),
       memberIds: ["U123", "U789"], profiles: { U123: { name: "<A & B>" } } }));
     const markets = { fixture: market };
@@ -108,9 +101,8 @@ export async function checkLeaderboard({
     assert.deepEqual((await load({ players: { U102: player(300), U123: player(200), U103: player(100) } }))
       .match(/class="pod pod-[123] is-me"/g), ['class="pod pod-2 is-me"']);
     const css = await (await requestRaw("/site.css", {})).text();
-    assert.ok(css.includes(LEADERBOARD_MOTION_STYLES));
-    const animated = [...LEADERBOARD_MOTION_STYLES.matchAll(/^([^{}]+)\{[^{}]*animation:\s*lb-/gm)].map(([, selector]) => selector.trim());
-    const reduced = /@media \(prefers-reduced-motion:reduce\)\s*\{([^{}]+)\{animation:none\}/.exec(LEADERBOARD_MOTION_STYLES);
+    const animated = [...css.matchAll(/^(:where\(\.p-leaderboard\)[^{}\n]+)\{[^{}]*animation:\s*lb-/gm)].map(([, selector]) => selector.trim());
+    const reduced = /@media \(prefers-reduced-motion:reduce\)\s*\{\s*(:where\(\.p-leaderboard\)[^{}]+)\{animation:none\}/.exec(css);
     assert.ok(reduced && animated.length > 0);
     assert.deepEqual(new Set(reduced[1].split(",").map(selector => selector.trim())), new Set(animated));
   });
