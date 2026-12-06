@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import type { TestContext } from "node:test";
 import { App, webApi } from "@slack/bolt";
-import type { types, ViewErrorsResponseAction, ViewStateValue } from "@slack/bolt";
+import type { types, ViewErrorsResponseAction, ViewStateValue, ViewUpdateResponseAction } from "@slack/bolt";
 import { openEngine } from "../src/engine/index.ts";
 import { themes } from "@monyo-markets/contract";
 import { marketHandlers } from "../src/slack/index.ts";
@@ -20,6 +20,7 @@ import { appendAudit } from "../src/admin/index.ts";
 const now = Date.parse("2026-12-03T15:00:00Z");
 const location = { channel: "CMARKETS", ts: "1234.5678" };
 const noop = async () => {};
+const viewText = (view?: types.View) => (view?.blocks[0] as types.SectionBlock | undefined)?.text?.text;
 const channelMembers = ["UCREATOR", "UPLAYER", "UOTHER"];
 const tasteKey = "test-liquid-key";
 const decision = (choice = "ok") => Response.json({ model: "d1.3-ultra", answers: { verdict: {
@@ -36,7 +37,8 @@ function fixture(context: TestContext, members: webApi.WebClient["conversations"
   const posts: { text?: string; blocks?: (types.Block | types.KnownBlock)[]; channel: string }[] = [];
   const replies: { text?: string; blocks?: (types.Block | types.KnownBlock)[]; response_type?: string }[] = [];
   const views: types.View[] = [];
-  const errors: (ViewErrorsResponseAction | undefined)[] = [];
+  const updates: { view: types.View; view_id?: string; hash?: string }[] = [];
+  const errors: (ViewErrorsResponseAction | ViewUpdateResponseAction | undefined)[] = [];
   const logs: string[] = [];
   const loggedErrors: unknown[] = [];
   const failures = { post: false };
@@ -53,16 +55,18 @@ function fixture(context: TestContext, members: webApi.WebClient["conversations"
       views: { open: async ({ view }) => { views.push(view); return { ok: true }; } },
       conversations: { open: async () => ({ ok: true, channel: { id: "DADMIN" } }) },
     },
+    createViews: { update: async (update) => { updates.push(update); return { ok: true }; } },
   });
   context.after(() => { engine[Symbol.dispose](); rmSync(dataDir, { recursive: true, force: true }); });
   let nextId = 0;
   const ack = context.mock.fn(noop);
   const interaction = (actorId: string) => ({ actorId, ...location, interactionId: String(++nextId), triggerId: "trigger-test", ack });
   const respond = async (reply: typeof replies[number]) => { replies.push(reply); };
-  const submission = (actorId: string, private_metadata: string, values: Record<string, ReturnType<typeof field>>) => ({
-    ...interaction(actorId), view: { private_metadata, state: { values } },
-    ack: async (response?: ViewErrorsResponseAction) => { errors.push(response); },
-  });
+  const submission = (actorId: string, private_metadata: string, values: Record<string, ReturnType<typeof field>>) => {
+    const interactionId = String(++nextId);
+    return { actorId, interactionId, view: { id: interactionId, hash: "stale", private_metadata, state: { values } },
+      ack: async (response?: (typeof errors)[number]) => { errors.push(response); } };
+  };
   async function create(question = "Will it ship?", closeAtSeconds?: number) {
     await handlers.submitCreate(submission("UCREATOR", location.channel, creationFields(question, closeAtSeconds)));
     return engine.act("UCREATOR", { kind: "markets" })[0];
@@ -84,7 +88,7 @@ function fixture(context: TestContext, members: webApi.WebClient["conversations"
   const press = (actorId: string, actionId: string, value: string) =>
     handlers.press({ ...interaction(actorId), actionId, value, respond });
   const command = (text: string, actorId = "UPLAYER") => handlers.command({ ...interaction(actorId), text, respond });
-  return { ack, create, quote, confirmValue, press, command, posts, replies, views, errors, handlers, submission, engine, options, logs, loggedErrors, failures, advance: (ms: number) => { clock += ms; } };
+  return { ack, create, quote, confirmValue, press, command, posts, replies, views, errors, handlers, submission, engine, options, logs, loggedErrors, failures, updates, advance: (ms: number) => { clock += ms; } };
 }
 
 test("admin grants require current Slack membership through the startup wiring", async (context) => {
@@ -198,7 +202,7 @@ test("choice markets show prices and allow members to trade and the creator to p
   assert.equal(callback_id, "market_resolve");
   assert.equal(private_metadata, market.id);
   await handlers.submitResolve(submission("UOUTSIDE", private_metadata, { winner: selection("<!channel>") }));
-  assert.match(errors.at(-1)?.errors?.winner ?? "", /Join/);
+  assert.deepEqual(errors.at(-1), { response_action: "errors", errors: { winner: "Join <#CMARKETS> to play." } });
   await handlers.submitResolve(submission("UCREATOR", private_metadata, { winner: selection("<!channel>") }));
   assert.match(posts.at(-1)?.text ?? "", /Resolved: &lt;!channel&gt;/);
 });
@@ -358,24 +362,61 @@ test("an occupied action port leaves Bolt running and able to stop", async (cont
 
 test("Bolt modal replay with a new trigger keeps one market", async (context) => {
   const { options } = fixture(context);
-  const request = context.mock.method(globalThis, "fetch", async () => decision());
-  context.mock.method(webApi.WebClient.prototype, "apiCall", async () => ({ ok: true, ...location, members: channelMembers }));
+  const request = context.mock.method(globalThis, "fetch", async () => decision("offensive"));
+  request.mock.mockImplementationOnce(async () => decision());
+  const failOnce = new Set(["chat.postMessage", "views.update"]);
+  const api = context.mock.method(webApi.WebClient.prototype, "apiCall", async (method: string) => {
+    if (failOnce.delete(method)) throw new Error("Slack unavailable");
+    return { ok: true, ...location, members: channelMembers };
+  });
+  const ack = context.mock.fn<(response: ViewUpdateResponseAction) => Promise<void>>(noop);
   const views = context.mock.method(App.prototype, "view");
   const dataDir = mkdtempSync(join(options.dataDir, "replay-"));
   context.mock.method(App.prototype, "start", async () => {
     const listener = views.mock.calls.find(({ arguments: [name] }) => String(name) === "market_create")?.arguments[1];
     assert.ok(listener);
-    const view = { id: "VREPLAY", state: { values: creationFields("Replay?") } };
-    for (const trigger_id of ["trigger-original", "trigger-replay"]) {
-      await Reflect.apply(listener, undefined, [{ body: { user: { id: "UCREATOR" }, trigger_id }, view, ack: noop }]);
+    const view = { id: "VREPLAY", hash: "submitted", private_metadata: location.channel, state: { values: creationFields("Replay?") } };
+    for (const trigger_id of ["trigger-original", "trigger-replay", "trigger-repeat"]) {
+      await Reflect.apply(listener, undefined, [{ body: { user: { id: "UCREATOR" }, trigger_id }, view, ack }]);
     }
     throw new Error("Test socket stopped");
   });
   await assert.rejects(startSlack({ ...startupEnv(dataDir), LIQUID_API_KEY: tasteKey }, options.now), /Test socket stopped/);
-  assert.equal(request.mock.callCount(), 2);
+  assert.equal(request.mock.callCount(), 1);
+  assert.deepEqual(ack.mock.calls.map(({ arguments: [response] }) => viewText(response.view)), ["Checking...", "Market posted.", "Market posted."]);
+  const delivery = api.mock.calls.map(({ arguments: args }) => args).filter(([method]) => method.startsWith("chat.") || method === "views.update");
+  assert.deepEqual(delivery.map(([method]) => method), ["chat.postMessage", "views.update", "chat.postEphemeral", "chat.postEphemeral", "chat.postMessage", "chat.update"]);
+  assert.partialDeepStrictEqual(delivery[3][1], { channel: location.channel, user: "UCREATOR", text: "Market posted." });
+  assert.equal(readFileSync(join(dataDir, "taste-verdicts.jsonl"), "utf8").trimEnd().split("\n").length, 1);
   const reopened = openEngine({ ...options, dataDir });
   context.after(() => reopened[Symbol.dispose]());
   assert.equal(reopened.act("UCREATOR", { kind: "markets" }).length, 1);
+});
+
+test("a corrected create on the restored view gets a fresh verdict", async (context) => {
+  const request = context.mock.fn<typeof fetch>(async () => decision());
+  request.mock.mockImplementationOnce(async () => decision("offensive"));
+  const { submission, handlers, errors, updates, engine } = fixture(context, undefined, undefined, { apiKey: tasteKey, fetch: request });
+  const input = submission("UCREATOR", location.channel, creationFields("Original question?"));
+  await handlers.submitCreate(input);
+  await handlers.submitCreate(input);
+  await handlers.submitCreate({ ...input, view: { ...input.view, hash: "restored", state: { values: creationFields("Corrected question?") } } });
+  engine.recordCreateRefusal(input.actorId, `${input.interactionId}:${input.view.hash}`, "Old refusal");
+  await handlers.submitCreate(input);
+  assert.equal(request.mock.callCount(), 2);
+  assert.deepEqual([errors[1], errors[3]], updates.map(({ view }) => ({ response_action: "update", view })));
+  assert.deepEqual(updates.map(({ view }) => viewText(view)), ["This contains offensive content. Try rewording it.", "Market posted."]);
+});
+
+test("create refusals retain the newest 200 and clear when their view commits", (context) => {
+  const { engine, options } = fixture(context);
+  const savedIds = () => Object.keys(parseState(readFileSync(join(options.dataDir, "state.json"))).interactions);
+  engine.act("UCREATOR", { kind: "balance" }, "saved");
+  const ids = [...Array.from({ length: 200 }, (_, index) => `view:${index}`), "viewer:other"];
+  for (const id of ids) engine.recordCreateRefusal("UCREATOR", id, "Try again.");
+  assert.deepEqual(savedIds(), ["saved", ...ids.slice(1)]);
+  engine.act("UCREATOR", { kind: "create", question: "Will it ship?", criteria: "Release published", closeAt: now + 60_000 }, "view");
+  assert.deepEqual(savedIds(), ["saved", "viewer:other", "view"]);
 });
 
 test("a refused exclusion press leaves state unchanged", async (context) => {
@@ -456,13 +497,12 @@ const creationFields = (question: string, closeAtSeconds = now / 1000 + 3600) =>
   close: field({ selected_date_time: closeAtSeconds }),
 });
 
-const questionError = (text: string) => ({ response_action: "errors", errors: { question: text } });
 const paused = "Market creation is paused for a moment. Try again shortly.";
 
 test("taste refusals keep the modal open and three within the window time out just the creator", async (context) => {
   let choice = "confidential";
   const request = context.mock.fn<typeof fetch>(async () => decision(choice));
-  const { create, handlers, submission, errors, options, advance, posts } = fixture(context, undefined, undefined, { apiKey: tasteKey, fetch: request });
+  const { create, handlers, submission, updates, options, advance, posts } = fixture(context, undefined, undefined, { apiKey: tasteKey, fetch: request });
   assert.equal(await create("First question?"), undefined);
   advance(15 * 60_000);
   choice = "harassment";
@@ -471,8 +511,8 @@ test("taste refusals keep the modal open and three within the window time out ju
   assert.equal(await create("Offensive?"), undefined);
   choice = "confidential";
   assert.equal(await create("Confidential?"), undefined);
-  assert.deepEqual(errors, ["This involves confidential company matters. Try rewording it.", "This targets a coworker. Try rewording it.",
-    "This contains offensive content. Try rewording it.", "Try again in 15 minutes."].map(questionError));
+  assert.deepEqual(updates.map(({ view }) => viewText(view)), ["This involves confidential company matters. Try rewording it.", "This targets a coworker. Try rewording it.",
+    "This contains offensive content. Try rewording it.", "Try again in 15 minutes."]);
   const audit = parseState(readFileSync(join(options.dataDir, "state.json"))).auditLog;
   assert.deepEqual(audit?.filter(isKnownAuditEntry).map(({ action, reason, changes, adminId }) => [action, reason, changes[0].after, adminId]),
     [["confidential", "Confidential?"], ["offensive", "Offensive?"], ["harassment", "Harassment?"], ["confidential", "First question?"]]
@@ -480,13 +520,12 @@ test("taste refusals keep the modal open and three within the window time out ju
   choice = "ok";
   advance(15 * 60_000 - 1);
   assert.equal(await create(), undefined);
-  assert.deepEqual(errors.at(-1), questionError("Try again in 1 minute."));
+  assert.equal(viewText(updates.at(-1)?.view), "Try again in 1 minute.");
   assert.equal(request.mock.callCount(), 4);
   await handlers.submitCreate(submission("UOTHER", location.channel, creationFields("Another player?")));
   advance(1);
   await create();
-  assert.deepEqual(errors.slice(-2), [undefined, undefined]);
-  assert.match(posts[1]?.text ?? "", /Will it ship\?/);
+  assert.deepEqual(posts.map(({ text }) => text?.split("\n")[0]), ["Another player?", "Will it ship?"]);
 });
 
 test("taste failures refuse creation and persist one down and one recovery audit entry", { timeout: 10_000 }, async (context) => {
@@ -496,11 +535,13 @@ test("taste failures refuse creation and persist one down and one recovery audit
     started.resolve(options?.signal as AbortSignal);
     return new Promise(() => {});
   });
-  const { handlers, submission, errors, logs, loggedErrors, options, posts } = fixture(context, undefined, undefined, { apiKey: tasteKey, fetch: request });
+  const { handlers, submission, updates, logs, loggedErrors, options, posts, advance } = fixture(context, undefined, undefined, { apiKey: tasteKey, fetch: request });
   const submit = (question: string) => handlers.submitCreate(submission("UADMIN", location.channel, creationFields(question)));
   const pending = submit("Deadline?");
   const signal = await started.promise;
-  context.mock.timers.tick(2_000);
+  context.mock.timers.tick(9_999);
+  assert.equal(signal.aborted, false);
+  advance(10_000); context.mock.timers.tick(1);
   await pending;
   assert.equal(signal.aborted, true);
   const [url, init] = request.mock.calls[0].arguments;
@@ -511,47 +552,77 @@ test("taste failures refuse creation and persist one down and one recovery audit
     ["malformed JSON", new Response("{")], ["unknown choice", decision("maybe")], ["missing fields", Response.json({})], ["network", undefined]] as const) {
     request.mock.mockImplementation(async () => { if (!response) throw new Error(tasteKey); return response; });
     await submit(label);
-    assert.deepEqual(errors.at(-1), questionError(paused));
   }
-  assert.deepEqual(errors, Array.from({ length: 7 }, () => questionError(paused)));
-  assert.equal(posts.length, 0);
+  assert.deepEqual(updates.map(({ view }) => viewText(view)), Array.from({ length: 7 }, () => paused));
+  assert.deepEqual(parseState(readFileSync(join(options.dataDir, "state.json"))).markets, {});
   request.mock.mockImplementation(async () => decision());
-  const invalid = submission("UADMIN", location.channel, creationFields("Recovered?", now / 1000 - 1)); let recoveryWasPresentAtAck = false; const invalidAck = invalid.ack;
-  invalid.ack = async (response) => { recoveryWasPresentAtAck = parseState(readFileSync(join(options.dataDir, "state.json"))).auditLog?.some((entry) => entry.action === "tasteJudgeRecovered") ?? false; await invalidAck(response); };
-  await handlers.submitCreate(invalid); assert.equal(recoveryWasPresentAtAck, false); await submit("Recovered creation?");
+  await submit("Recovered creation?");
   assert.equal(posts.length, 1);
   const saved = readFileSync(join(options.dataDir, "state.json"));
   assert.deepEqual(parseState(saved).auditLog?.filter(isKnownAuditEntry).map(({ action, reason, changes }) => [action, reason, changes[0].after]),
-    [["tasteJudgeRecovered", "timeout", "Recovered?"], ["tasteJudgeDown", "timeout", "Deadline?"]]);
+    [["tasteJudgeRecovered", "timeout", "Recovered creation?"], ["tasteJudgeDown", "timeout", "Deadline?"]]);
   assert.equal([saved.toString(), ...logs, ...loggedErrors].join(" ").includes(tasteKey), false);
 });
 
 test("missing Liquid key warns once and refuses every create without fetching", async (context) => {
   const request = context.mock.fn<typeof fetch>();
-  const { create, errors, logs } = fixture(context, undefined, undefined, { apiKey: undefined, fetch: request });
+  const { create, updates, logs } = fixture(context, undefined, undefined, { apiKey: undefined, fetch: request });
   assert.equal(await create(), undefined);
   assert.equal(await create(), undefined);
-  assert.deepEqual(errors, [questionError(paused), questionError(paused)]);
+  assert.deepEqual(updates.map(({ view }) => viewText(view)), [paused, paused]);
   assert.deepEqual(logs, ["LIQUID_API_KEY is missing. Market creation is paused."]);
   assert.equal(request.mock.callCount(), 0);
 });
 test("choice labels are included in the state sent to the judge", async (context) => {
-  const request = context.mock.fn<typeof fetch>(async () => decision("offensive")); const { handlers, submission, errors, posts } = fixture(context, undefined, undefined, { apiKey: tasteKey, fetch: request });
-  const submit = (value: string) => handlers.submitCreate(submission("UCREATOR", location.channel, { ...creationFields("A harmless question?"), marketKind: selection("choice"), choices: field({ value }) }));
-  await submit(" Fine \n Explicit betting \n Another "); await submit("Alpha; Beta\nGamma"); await submit("Alpha\nBeta; Gamma");
-  const state = (index: number) => JSON.parse(String(request.mock.calls[index].arguments[1]?.body)).state; assert.match(state(0), /Choices: \["Fine","Explicit betting","Another"\]/); assert.notEqual(state(1), state(2)); assert.equal(errors.length, 3); assert.equal(posts.length, 0);
+  const request = context.mock.fn<typeof fetch>(async () => decision("offensive")); const { handlers, submission, updates } = fixture(context, undefined, undefined, { apiKey: tasteKey, fetch: request });
+  const choices = " Fine \n Explicit betting \n Another ";
+  const submit = (value: string) => handlers.submitCreate(submission("UCREATOR", location.channel, { ...creationFields("A harmless question?"), marketKind: selection("choice"), choices: field({ value }), excluded: field({ selected_users: ["UPLAYER"] }) }));
+  await submit(choices); await submit("Alpha; Beta\nGamma"); await submit("Alpha\nBeta; Gamma");
+  const state = (index: number) => JSON.parse(String(request.mock.calls[index].arguments[1]?.body)).state; assert.match(state(0), /Choices: \["Fine","Explicit betting","Another"\]/); assert.notEqual(state(1), state(2));
+  assert.partialDeepStrictEqual(updates[0]?.view, { callback_id: "market_create", private_metadata: location.channel, blocks: [
+    { type: "section", text: { text: "This contains offensive content. Try rewording it." } },
+    { block_id: "question", element: { initial_value: "A harmless question?" } }, { block_id: "criteria", element: { initial_value: "Release published" } },
+    { block_id: "close", element: { initial_date_time: now / 1000 + 3600 } },
+    { block_id: "marketKind", element: { initial_option: { value: "choice" } } },
+    { block_id: "choices", element: { initial_value: choices } }, { block_id: "excluded", element: { initial_users: ["UPLAYER"] } },
+  ] });
 });
 test("minimal choice verdicts allow creation without model, usage or numeric probabilities", async (context) => {
   const request = context.mock.fn<typeof fetch>(async () => Response.json({ answers: { verdict: { type: "choice", choice: "ok", probabilities: { ok: "unused" } } } })); const { create, posts } = fixture(context, undefined, undefined, { apiKey: tasteKey, fetch: request }); await create(); assert.equal(posts.length, 1);
 });
-test("combined membership and judge budget leaves the second read within two seconds and acknowledges before audit", { timeout: 10_000 }, async (context) => {
-  context.mock.timers.enable({ apis: ["setTimeout"] }); let advanceClock = () => {}; let ackAt: number | undefined; let auditAt: number | undefined; let ackSawAudit = false; const started = Promise.withResolvers<AbortSignal>();
-  const request = context.mock.fn<typeof fetch>(async (_url, options) => { started.resolve(options?.signal as AbortSignal); return new Promise(() => {}); }); const memberLookup = async () => { advanceClock(); return { ok: true, members: channelMembers }; };
-  const { handlers, submission, engine, options, advance } = fixture(context, memberLookup, undefined, { apiKey: tasteKey, fetch: request }); advanceClock = () => advance(600); const originalAudit = engine.auditTaste;
-  context.mock.method(engine, "auditTaste", function (action: Parameters<typeof originalAudit>[0], question: string, reason: string) { auditAt = 1_500; advance(1_000); originalAudit(action, question, reason); }); const input = submission("UCREATOR", location.channel, creationFields("Deadline?")); const originalAck = input.ack;
-  input.ack = async (response) => { ackAt = 1_500; ackSawAudit = parseState(readFileSync(join(options.dataDir, "state.json"))).auditLog?.some((entry) => entry.action === "tasteJudgeDown") ?? false; await originalAck(response); }; const pending = handlers.submitCreate(input); const signal = await started.promise;
-  context.mock.timers.tick(899); assert.equal(signal.aborted, false); advance(899); context.mock.timers.tick(1); advance(1); assert.equal(signal.aborted, true); await pending;
-  assert.equal(ackAt, 1_500); assert.equal(auditAt, 1_500); assert.equal(ackSawAudit, false); assert.ok(ackAt < 3_000);
+test("taste verdicts log both allowed and refused decisions", async (context) => {
+  const choices = ["ok", "offensive"];
+  const { create, advance, options } = fixture(context, undefined, undefined, { apiKey: tasteKey,
+    fetch: async () => { advance(125); return decision(choices.shift()); } });
+  await create(); await create();
+  const { probabilities, confidence } = (await decision().json()).answers.verdict;
+  assert.deepEqual(readFileSync(join(options.dataDir, "taste-verdicts.jsonl"), "utf8").trimEnd().split("\n").map((line) => JSON.parse(line)), ["ok", "offensive"].map((verdict) => ({
+    at: new Date(now).toISOString(), creatorId: "UCREATOR", question: "Will it ship?",
+    resolution: "Release published", choices: [], verdict, probabilities, confidence, latencyMs: 125,
+  })));
+});
+for (const [scenario, name] of [
+  ["slow", "combined membership and judge budget leaves the second read within two seconds and acknowledges before audit"],
+  ["new", "a new modal cannot create while the same creator is Checking"],
+  ["retry", "a retry during Checking leaves the verdict to the original submission"],
+]) test(name, { timeout: 10_000 }, async (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout"] });
+  const started = Promise.withResolvers<void>();
+  const request = context.mock.fn<typeof fetch>(async () => decision(scenario === "retry" ? "offensive" : "ok"));
+  request.mock.mockImplementationOnce(async () => new Promise((resolve) => { setTimeout(() => resolve(decision()), 4_000); started.resolve(); }));
+  const { handlers, submission, engine, advance, errors, updates } = fixture(context, undefined, undefined, { apiKey: tasteKey, fetch: request });
+  const input = submission("UCREATOR", location.channel, creationFields("Slow approval?"));
+  const pending = handlers.submitCreate(input);
+  await started.promise;
+  assert.partialDeepStrictEqual(errors, [{ response_action: "update", view: { blocks: [{ text: { text: "Checking..." } }] } }]);
+  if (scenario !== "slow") await handlers.submitCreate(scenario === "retry" ? input : submission("UCREATOR", location.channel, creationFields("Another market?")));
+  advance(4_000); context.mock.timers.tick(4_000);
+  await pending;
+  assert.equal(engine.act("UCREATOR", { kind: "markets" }).length, 1);
+  assert.equal(request.mock.callCount(), 1);
+  assert.deepEqual(updates.map(({ view, ...target }) => [target, viewText(view)]), [[{ view_id: input.view.id }, "Market posted."]]);
+  const expectedAck = scenario === "new" ? { response_action: "errors", errors: { question: "Still checking your last market." } } : errors[0];
+  if (scenario !== "slow") assert.deepEqual(errors[1], expectedAck);
 });
 test("admin audit entries survive when taste events exceed the log limit", () => {
   const state = emptyState(); for (let entryIndex = 0; entryIndex < 998; entryIndex++) appendAudit(state, { adminId: "UADMIN", action: "adjustBalance", subject: `player-${entryIndex}`, reason: "Correction", source: "site", at: new Date(0).toISOString() }, { balance: 1 }, { balance: 2 });

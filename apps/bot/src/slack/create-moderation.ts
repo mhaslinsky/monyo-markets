@@ -1,13 +1,13 @@
 import type { TasteAuditAction } from "@monyo-markets/contract";
 import type { tasteJudge } from "./taste-judge.ts";
+import type { tasteVerdictLog } from "./taste-verdict-log.ts";
 
 const minuteMs = 60_000;
 export const CREATE_TIMEOUT = {
   refusals: 3,
   windowMinutes: 15,
   timeoutMinutes: 15,
-  submissionBudgetMs: 1_500,
-  judgeTimeoutMs: 1_000,
+  judgeTimeoutMs: 10_000,
 } as const;
 export const creationPaused = "Market creation is paused for a moment. Try again shortly.";
 const reasons = {
@@ -26,16 +26,19 @@ type Moderation = { refusal?: string; record?: () => void };
 export function createModeration(
   judge: ReturnType<typeof tasteJudge>, now: () => number,
   audit: (action: TasteAuditAction, question: string, reason: string) => void,
+  recordVerdict: ReturnType<typeof tasteVerdictLog>,
 ) {
   const attempts = new Map<string, { refusals: number[]; expiresAt: number; blocked: boolean }>();
   let outage: string | undefined;
 
-  return async (actorId: string, question: string, criteria: string, remainingMs: number, choices?: string[]): Promise<Moderation> => {
+  return async (actorId: string, question: string, criteria: string, choices?: string[]): Promise<Moderation> => {
     const prior = attempts.get(actorId);
     const startedAt = now();
     if (prior?.blocked && prior.expiresAt > startedAt) return { refusal: retryIn(prior.expiresAt - startedAt) };
 
-    const verdict = await judge(question, criteria, remainingMs, choices);
+    const verdict = await judge(question, criteria, choices);
+    const finishedAt = now();
+    recordVerdict(actorId, question, criteria, choices ?? [], verdict, finishedAt - startedAt);
     if (verdict.kind === "unreachable") {
       if (!outage) {
         outage = verdict.error;
@@ -50,7 +53,6 @@ export function createModeration(
       outage = undefined;
     }
 
-    const finishedAt = now();
     const active = attempts.get(actorId);
     if (verdict.kind === "refused") {
       const previousRecord = record;
