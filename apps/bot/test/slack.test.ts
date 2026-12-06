@@ -405,7 +405,7 @@ test("a corrected create on the restored view gets a fresh verdict", async (cont
   await handlers.submitCreate(input);
   assert.equal(request.mock.callCount(), 2);
   assert.deepEqual([errors[1], errors[3]], updates.map(({ view }) => ({ response_action: "update", view })));
-  assert.deepEqual(updates.map(({ view }) => viewText(view)), ["This contains offensive content. Try rewording it.", "Market posted."]);
+  assert.deepEqual(updates.map(({ view }) => viewText(view)), ["Markets can't include sexual, hateful, discriminatory or graphic content. Try rewording it.", "Market posted."]);
 });
 
 test("create refusals retain the newest 200 and clear when their view commits", (context) => {
@@ -511,8 +511,8 @@ test("taste refusals keep the modal open and three within the window time out ju
   assert.equal(await create("Offensive?"), undefined);
   choice = "confidential";
   assert.equal(await create("Confidential?"), undefined);
-  assert.deepEqual(updates.map(({ view }) => viewText(view)), ["This involves confidential company matters. Try rewording it.", "This targets a coworker. Try rewording it.",
-    "This contains offensive content. Try rewording it.", "Try again in 15 minutes."]);
+  assert.deepEqual(updates.map(({ view }) => viewText(view)), ["Markets can't bet on confidential company matters like layoffs, salaries or legal cases. Try another topic.", "Markets can't bet on a coworker's personal life, health, job or relationships. Try a question about an event instead.",
+    "Markets can't include sexual, hateful, discriminatory or graphic content. Try rewording it.", "Try again in 15 minutes."]);
   const audit = parseState(readFileSync(join(options.dataDir, "state.json"))).auditLog;
   assert.deepEqual(audit?.filter(isKnownAuditEntry).map(({ action, reason, changes, adminId }) => [action, reason, changes[0].after, adminId]),
     [["confidential", "Confidential?"], ["offensive", "Offensive?"], ["harassment", "Harassment?"], ["confidential", "First question?"]]
@@ -580,7 +580,7 @@ test("choice labels are included in the state sent to the judge", async (context
   await submit(choices); await submit("Alpha; Beta\nGamma"); await submit("Alpha\nBeta; Gamma");
   const state = (index: number) => JSON.parse(String(request.mock.calls[index].arguments[1]?.body)).state; assert.match(state(0), /Choices: \["Fine","Explicit betting","Another"\]/); assert.notEqual(state(1), state(2));
   assert.partialDeepStrictEqual(updates[0]?.view, { callback_id: "market_create", private_metadata: location.channel, blocks: [
-    { type: "section", text: { text: "This contains offensive content. Try rewording it." } },
+    { type: "section", text: { text: "Markets can't include sexual, hateful, discriminatory or graphic content. Try rewording it." } },
     { block_id: "question", element: { initial_value: "A harmless question?" } }, { block_id: "criteria", element: { initial_value: "Release published" } },
     { block_id: "close", element: { initial_date_time: now / 1000 + 3600 } },
     { block_id: "marketKind", element: { initial_option: { value: "choice" } } },
