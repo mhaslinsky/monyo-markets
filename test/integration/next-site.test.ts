@@ -429,7 +429,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     const document = await (await requestRaw("/", { cookie: memberCookie })).text();
     const stateReads = readFileSync(reads, "utf8");
     rmSync(reads);
-    assert.match(document, /class="wallet-n [^"]*">1,000/);
+    assert.match(document, /class="wallet-n [^"]*">1,000<\/span><span class="[^"]*\bmax-\[412px\]:sr-only">credits</, "narrow phones still read the unit");
     assert.match(document, /class="board-empty [^"]*">No markets/);
     assert.equal(document.match(/<span class="[^"]*">No markets<\/span>/g)?.length, 1);
     assert.doesNotMatch(document, /ticker-scroll|motion-reduce:hidden/);
