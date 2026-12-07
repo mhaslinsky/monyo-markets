@@ -460,7 +460,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     const document = await (await requestRaw("/", { cookie: memberCookie })).text();
     const stateReads = readFileSync(reads, "utf8");
     rmSync(reads);
-    assert.match(document, /class="wallet-n [^"]*">1,000<\/span><span class="[^"]*\bmax-\[412px\]:sr-only">credits</, "narrow phones still read the unit");
+    assert.match(document, /class="wallet-n [^"]*">1,000<\/span><span class="[^"]*\bmax-\[413px\]:sr-only">credits</, "narrow phones still read the unit");
     assert.match(document, /class="board-empty [^"]*">No markets/);
     assert.equal(document.match(/<span class="[^"]*">No markets<\/span>/g)?.length, 1);
     assert.match(document, /class="ticker-scroll /);
@@ -1151,7 +1151,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       return html;
     };
     const lobby = await (await requestRaw("/", { cookie: memberCookie })).text();
-    assert.match(lobby, /class="bonyo-perch"/, "the signed-in lobby has Bonyo");
+    assert.match(lobby, /class="[^"]*\bbonyo-perch\b/, "the signed-in lobby has Bonyo");
     assert.equal(lobby.match(new RegExp(`href="${marketPath}#trade"[^>]*>Bet</a>`, "g"))?.length, 2, "the card and the featured card bet on the market page");
     const open = await marketPage(marketPath);
     assert.match(open, new RegExp(`<form class="[^"]*" action="${tradeRoute}" method="post">`));

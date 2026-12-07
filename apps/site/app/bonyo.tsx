@@ -1,11 +1,10 @@
 import { CoinMark } from "./site-icons.tsx";
-import "./bonyo.css";
 
-export function Bonyo({ shades = false, face = false }: { shades?: boolean; face?: boolean }) {
-  const drawing = <span className="bonyo" aria-hidden="true">
-    <span className="bonyo-art">
-      <img src="/bonyo.webp" alt="" width={304} height={380} decoding="async" draggable={false} />
-      <svg viewBox="0 0 384 480" className="bonyo-overlay" focusable="false">
+export function Bonyo({ shades = false, face = false, className = "" }: { shades?: boolean; face?: boolean; className?: string }) {
+  const drawing = <span className={`bonyo relative block aspect-[4/5] h-[var(--bonyo-height,100px)] shrink-0 ${className}`} aria-hidden="true">
+    <span className={`absolute inset-0 origin-[50%_97%] select-none ${face ? "" : "animate-bonyo-sway"}`}>
+      <img className="absolute inset-0 size-full" src="/bonyo.webp" alt="" width={304} height={380} decoding="async" draggable={false} />
+      <svg viewBox="0 0 384 480" className="pointer-events-none absolute inset-0 size-full overflow-visible" focusable="false">
         <g transform="translate(327 153.5) scale(2.6) translate(-12 -12)">
           <CoinMark />
         </g>
@@ -33,5 +32,5 @@ export function Bonyo({ shades = false, face = false }: { shades?: boolean; face
       </svg>
     </span>
   </span>;
-  return face ? <span className="bonyo-face">{drawing}</span> : drawing;
+  return face ? <span className="relative block size-[46px] shrink-0 overflow-hidden rounded-full bg-[radial-gradient(circle_at_50%_35%,color-mix(in_srgb,var(--hype)_20%,var(--surface)),var(--surface-2)_75%)] shadow-[inset_0_0_0_1.5px_color-mix(in_srgb,var(--hype)_40%,var(--line))] [&>.bonyo]:absolute [&>.bonyo]:top-[-16px] [&>.bonyo]:left-[-51px] [&>.bonyo]:[--bonyo-height:158px]">{drawing}</span> : drawing;
 }

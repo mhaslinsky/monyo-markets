@@ -34,13 +34,13 @@ function Navigation({ mobile = false, current, openCount }: { mobile?: boolean; 
   </nav>;
 }
 
-const wallet = "wallet ml-auto inline-flex min-h-11 items-center gap-[7px] rounded-[999px] border border-gold-line bg-surface py-[5px] pr-[5px] pl-2.5 no-underline [box-shadow:0_0_0_3px_var(--gold-tint),0_0_22px_color-mix(in_srgb,var(--gold-fill)_16%,transparent)] [&_.i-coin]:size-[21px]";
+const wallet = "wallet ml-auto inline-flex min-h-11 min-w-11 shrink-0 items-center gap-[7px] max-[390px]:gap-1 max-[390px]:pl-1.5 max-[390px]:pr-1 rounded-[999px] border border-gold-line bg-surface py-[5px] pr-[5px] pl-2.5 no-underline [box-shadow:0_0_0_3px_var(--gold-tint),0_0_22px_color-mix(in_srgb,var(--gold-fill)_16%,transparent)] [&_.i-coin]:size-[21px]";
 const walletUnit = "mr-[2px] text-[10.5px] font-extrabold tracking-[.08em] text-text-2 uppercase";
 
 function Wallet({ balance, avatar: { image, initials, classes } }: { balance: string; avatar: AvatarDisplay }) {
   return <Link className={wallet} href="/me"><Coin />
-    <span className="wallet-n font-mono text-[16.5px] font-extrabold tracking-[-.02em] max-[360px]:text-[14.5px]">{balance}</span>
-    <span className={`wallet-unit ${walletUnit} max-[412px]:sr-only`}>credits</span>{image
+    <span className="wallet-n whitespace-nowrap font-mono text-[16.5px] font-extrabold tracking-[-.02em] max-[390px]:text-[14.5px]">{balance}</span>
+    <span className={`${walletUnit} max-[413px]:sr-only`}>credits</span>{image
       ? <img className={classes} src={image} alt="" referrerPolicy="no-referrer" />
       : <span className={classes} aria-hidden="true">{initials}</span>}</Link>;
 }
@@ -58,7 +58,7 @@ function priceColor(color: string) {
 const tickerItem = "inline-flex items-center gap-2 border-r border-[rgba(255,255,255,.1)] pr-5 pl-3.5";
 const tickerHalf = "inline-flex flex-[1_0_auto]";
 
-function OddsTicker({ ticker }: { ticker?: TickerDisplay }) {
+function OddsTicker({ ticker, className = "" }: { ticker?: TickerDisplay; className?: string }) {
   const { items, repeatCount } = ticker ?? { items: [], repeatCount: 0 };
   const markets = items.map(({ id, question, status, prices }) => <span key={id} className={tickerItem}>
     {status === "locked" ? <span className="inline-flex text-[#8a97ae] [&_.i]:size-[13px]"><Icon name="lock" /></span>
@@ -73,7 +73,7 @@ function OddsTicker({ ticker }: { ticker?: TickerDisplay }) {
       {Array.from({ length: repeatCount }, (_, index) => <Fragment key={index}>{markets}</Fragment>)}
     </span>}
   </>;
-  return <div className="flex h-[34px] items-center overflow-hidden border-t border-[rgba(255,255,255,.06)] bg-[#090c14] text-[12.5px] text-[#dde4f0]" aria-label="Current odds">
+  return <div className={`flex h-[34px] items-center overflow-hidden border-t border-[rgba(255,255,255,.06)] bg-[#090c14] text-[12.5px] text-[#dde4f0] ${className}`} aria-label="Current odds">
     <span className="inline-flex h-full flex-none items-center gap-[7px] bg-live pr-[22px] pl-3.5 text-[11px] font-black tracking-[.14em] text-white uppercase [clip-path:polygon(0_0,100%_0,calc(100%-10px)_100%,0_100%)]">
       <span className="dot" />Odds
     </span>
@@ -88,6 +88,8 @@ function OddsTicker({ ticker }: { ticker?: TickerDisplay }) {
 }
 
 const width = "mx-auto max-w-[1240px] px-4 wide:px-6";
+const mascotSpace = "[--bonyo-height:94px] [--bonyo-right:4px] max-[390px]:[--bonyo-height:80px] wide:[--bonyo-height:100px] wide:[--bonyo-right:24px] [--bonyo-space:calc(var(--bonyo-height)*0.8+var(--bonyo-right)+10px)]";
+const mascotTicker = "mr-[calc(max(0px,(100%_-_1240px)/2)+var(--bonyo-space)-4px)] [clip-path:polygon(0_0,100%_0,calc(100%-12px)_100%,0_100%)]";
 
 export function SiteChrome({ page, current, display, bonyoShades, children }: {
   page: string; current?: SiteTab; display?: ShellDisplay; bonyoShades?: boolean; children?: ReactNode;
@@ -98,8 +100,8 @@ export function SiteChrome({ page, current, display, bonyoShades, children }: {
     <div className={theme ? `theme-fx theme-fx-${theme.name}` : "theme-fx"} hidden={!theme} aria-hidden="true">
       <span className="snow-layer" hidden={!snow} />
     </div>
-    <header className={`sticky top-0 z-30 border-b border-line bg-header-bg [backdrop-filter:saturate(1.4)_blur(14px)]${viewerId ? " bonyo-header" : ""}`}>
-      <div className={`${width} bonyo-top flex h-[60px] items-center gap-3 max-[412px]:gap-2 wide:h-16`}>
+    <header className={`sticky top-0 z-30 border-b border-line bg-header-bg [backdrop-filter:saturate(1.4)_blur(14px)] ${viewerId ? mascotSpace : ""}`}>
+      <div className={`${width} flex h-[60px] items-center gap-3 max-[413px]:gap-2 max-[390px]:gap-1.5 max-[390px]:pl-3 wide:h-16 ${viewerId ? "pr-[var(--bonyo-space)] wide:pr-[var(--bonyo-space)]" : ""}`}>
         <Link className="inline-flex min-h-11 flex-none items-center gap-2.5 text-text no-underline" href="/" aria-label="Monyo Markets home">
           <span className="grid size-9 place-items-center rounded-[10px] bg-[linear-gradient(135deg,var(--hype),var(--hype-2))] [box-shadow:0_0_0_1px_rgba(255,255,255,.2)_inset,0_6px_18px_rgba(138,92,255,.45)] [transform:skewX(-9deg)]" aria-hidden="true">
             <b className="text-[20px] font-black text-white italic [transform:skewX(9deg)]">M</b>
@@ -112,9 +114,11 @@ export function SiteChrome({ page, current, display, bonyoShades, children }: {
         <Navigation current={current} openCount={openCount} />
         {wallet ? <Wallet {...wallet} /> : <LoadingWallet />}
       </div>
-      <OddsTicker ticker={ticker} />
-      {viewerId && <div className="bonyo-perch" aria-hidden="true">
-        <div className="bonyo-perch-inner"><Bonyo shades={bonyoShades} /></div>
+      <OddsTicker ticker={ticker} className={viewerId ? mascotTicker : undefined} />
+      {viewerId && <div className="pointer-events-none absolute inset-0 overflow-clip" aria-hidden="true">
+        <div className="relative mx-auto h-full max-w-[1240px]">
+          <Bonyo shades={bonyoShades} className="bonyo-perch absolute! right-[var(--bonyo-right)] top-px isolate max-[390px]:top-[14px] before:absolute before:inset-x-[-22%] before:bottom-[-8px] before:-z-10 before:h-[62%] before:rounded-full before:bg-[radial-gradient(closest-side,color-mix(in_srgb,var(--hype)_24%,transparent),transparent)]" />
+        </div>
       </div>}
     </header>
     {children}

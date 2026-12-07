@@ -2,6 +2,7 @@
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" layer(utilities) source(none);
 @source "./site-chrome.tsx";
+@source "./bonyo.tsx";
 @source "./(site)/**/*.tsx";
 @source "../../../packages/site-server/src/profile-content.ts";
 
@@ -1459,6 +1460,31 @@ button {
 }
 
 /* Seasonal effects and market art. Reduced motion hides every .theme-fx decoration. */
+.bonyo-snowcap,
+.bonyo-santa-hat,
+.bonyo-petals,
+.bonyo-leaves {
+  display: none;
+}
+
+[data-theme="winter"] .bonyo-snowcap,
+[data-theme="christmas"] .bonyo-santa-hat,
+[data-theme="spring"] .bonyo-petals,
+[data-theme="fall"] .bonyo-leaves {
+  display: inline;
+}
+
+@keyframes bonyo-sway {
+  0%, 100% { transform: rotate(-1.6deg); }
+  50% { transform: rotate(1.6deg); }
+}
+
+@utility animate-bonyo-sway {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: bonyo-sway 6s ease-in-out infinite;
+  }
+}
+
 body[data-theme] {
   isolation: isolate;
 }
