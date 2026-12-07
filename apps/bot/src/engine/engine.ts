@@ -87,7 +87,7 @@ type SiteRecord = SiteReply & { actorId: string; digest: string; at: string };
 type SiteState = State & { siteRequests?: Record<string, SiteRecord> };
 
 const ADMIN_BALANCE_LIMIT = 1_000_000_000;
-// Well past the site's 30-second signature window, so only abandoned records are dropped.
+// Far past the 30-second signature window, so pruning never drops a record a valid retry could reach.
 const siteRequestHorizonMs = 15 * 60 * 1000;
 
 const weekMs = 7 * 24 * 60 * 60 * 1000;
