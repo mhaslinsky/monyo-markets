@@ -4,7 +4,7 @@ import { tickerContents } from "@monyo-markets/contract/lobby-display";
 import Link from "next/link.js";
 import { Fragment } from "react";
 import type { ReactNode } from "react";
-import { Coin, Flame, Icon } from "./lobby-cards.tsx";
+import { Coin, Flame, Icon } from "./site-icons.tsx";
 import { RefreshOnShow } from "./refresh-on-show.tsx";
 
 const tabs = [
