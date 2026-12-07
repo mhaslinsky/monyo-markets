@@ -6,6 +6,9 @@
 @source "./page.tsx";
 @source "./lobby-cards.tsx";
 @source "./markets/*/*.tsx";
+@source "./results/*.tsx";
+@source "./players/*.tsx";
+@source "../../../packages/site-server/src/profile-content.ts";
 
 @custom-variant hover (&:hover);
 
@@ -509,6 +512,124 @@
   }
 }
 
+/* Result winner colours use the --win tokens, which seasonal themes cannot override. */
+@utility bg-res-win {
+  background: linear-gradient(150deg, color-mix(in srgb, var(--win-fill) 24%, transparent), color-mix(in srgb, var(--win-fill) 5%, transparent));
+}
+
+@utility bg-stamp {
+  background: linear-gradient(90deg, var(--win-fill), #ffe490);
+}
+
+@utility bg-recap {
+  background: linear-gradient(120deg, var(--gold-tint), transparent 70%), var(--surface);
+}
+
+@utility bg-void-box {
+  background: repeating-linear-gradient(135deg, var(--surface-2) 0 12px, var(--surface-3) 12px 24px);
+}
+
+@utility bg-you-win {
+  background: linear-gradient(90deg, var(--yes-fill), #8dffc8);
+}
+
+@keyframes results-confetti-fall {
+  to {
+    background-position: 10px 82px, 40px 126px, 70px 94px, 25px 172px;
+  }
+}
+
+@keyframes results-confetti-burst {
+  from {
+    transform: scale(.2);
+    opacity: .35;
+  }
+  68% {
+    transform: scale(1.04);
+  }
+  to {
+    transform: scale(1);
+    opacity: .85;
+  }
+}
+
+@utility results-confetti {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: .85;
+  background-image:
+    radial-gradient(circle, var(--win-fill) 2.2px, transparent 2.8px),
+    radial-gradient(circle, var(--yes-fill) 1.8px, transparent 2.3px),
+    radial-gradient(circle, var(--hype-2) 1.8px, transparent 2.3px),
+    radial-gradient(circle, #5b8cff 1.6px, transparent 2.1px);
+  background-size: 92px 74px, 70px 96px, 112px 82px, 64px 112px;
+  background-position: 10px 8px, 40px 30px, 70px 12px, 25px 60px;
+  mask-image: linear-gradient(180deg, #000, transparent 60%);
+  transform-origin: center top;
+  animation: results-confetti-burst .5s ease-out, results-confetti-fall 7s linear .5s infinite;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+@keyframes results-stamp-slam {
+  from {
+    transform: rotate(-12deg) scale(2.2);
+    opacity: .35;
+  }
+  62% {
+    transform: rotate(1deg) scale(.94);
+    opacity: 1;
+  }
+  80% {
+    transform: rotate(-3deg) scale(1.04);
+  }
+  to {
+    transform: rotate(-2deg) scale(1);
+  }
+}
+
+@utility animate-stamp-slam {
+  animation: results-stamp-slam .5s ease-out;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+@keyframes results-upset-shake {
+  from, to {
+    translate: 0;
+  }
+  25% {
+    translate: 3px;
+  }
+  50% {
+    translate: -3px;
+  }
+  75% {
+    translate: 2px;
+  }
+}
+
+@utility animate-upset-shake {
+  animation: results-upset-shake .34s ease-in-out .5s;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+@utility bg-player-card {
+  background: linear-gradient(160deg, color-mix(in srgb, var(--hype) 18%, var(--surface)), var(--surface) 55%);
+}
+
+@utility bg-history-won {
+  background: linear-gradient(90deg, var(--yes-tint), transparent 55%), var(--surface);
+}
+
 /* Lobby changes to components site.css still styles for other pages. Unlayered like site.css, so specificity decides. */
 .chips .chip-soon b {
   color: var(--soon);
@@ -627,5 +748,39 @@
 
   .bigodds .tile-side {
     font-size: 16px;
+  }
+}
+
+/* Results and profile changes to components site.css still styles for other pages. */
+.chips.chips-res {
+  margin-top: 14px;
+  margin-bottom: 14px;
+}
+
+.res-by .av {
+  --av-size: 20px;
+}
+
+.pcard-av .av {
+  --av-size: 76px;
+}
+
+.pcard-av .av-ring {
+  box-shadow: 0 0 0 3px var(--surface), 0 0 0 5.5px var(--gold-fill), 0 0 30px color-mix(in srgb, var(--gold-fill) 35%, transparent);
+}
+
+.p-profile .main {
+  padding-top: 16px;
+}
+
+@media (min-width: 960px) {
+  .chips.chips-res {
+    margin-top: 20px;
+  }
+}
+
+@media (min-width: 1000px) {
+  .p-profile .main {
+    padding-top: 22px;
   }
 }
