@@ -1,0 +1,15 @@
+body {
+  --font: system-ui, sans-serif;
+  font: 1rem/1.5 var(--font);
+  margin: 0;
+}
+
+main {
+  max-width: 42rem;
+  margin: 3rem auto;
+  padding: 0 1rem;
+}
+
+button {
+  font: inherit;
+}

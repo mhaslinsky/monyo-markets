@@ -100,7 +100,7 @@ export async function checkLeaderboard({
     assert.deepEqual(ties.match(/class="lrow-eq [^"]*">100<\/b><small class="[^"]*">Tied/g)?.length, 2);
     assert.deepEqual((await load({ players: { U102: player(300), U123: player(200), U103: player(100) } }))
       .match(/class="pod pod-[123] [^"]*\bis-me animate-row-glow\b/g)?.map(match => match.slice(11, 16)), ["pod-2"]);
-    const css = await (await requestRaw("/site.css", {})).text();
+    const css = await (await requestRaw("/plain.css", {})).text();
     assert.doesNotMatch(css, /lb-|p-leaderboard/);
     const sheet = /<link rel="stylesheet" href="(\/_next\/static\/[^"]+\.css)"/.exec(ties)?.[1];
     assert.ok(sheet, "Missing Tailwind stylesheet");

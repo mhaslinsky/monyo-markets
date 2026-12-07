@@ -189,9 +189,9 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     location?: string | null; cache?: string; raw?: boolean; frameworkRedirect?: boolean; headers?: Record<string, string>;
     method?: string; requestBody?: string; cookies?: string[]; allow?: string;
   }[] = [
-    { path: "/", status: 200, type: /^text\/html/, expected: /<link rel="stylesheet" href="\/site\.css"\/>[\s\S]*<p class="board-empty [^"]*">Loading markets…<\/p>[\s\S]*<p class="board-empty [^"]*">No markets<\/p>[\s\S]*<template data-rci/ },
+    { path: "/", status: 200, type: /^text\/html/, expected: /<link rel="stylesheet" href="\/_next\/static\/[^"]+\.css"[^>]*>[\s\S]*<p class="board-empty [^"]*">Loading markets…<\/p>[\s\S]*<p class="board-empty [^"]*">No markets<\/p>[\s\S]*<template data-rci/ },
     { path: "/?private-query-marker=secret", status: 200, type: /^text\/html/, expected: /<a href="\/auth\/start">Sign in with Slack<\/a>/, cookies: [], headers: { ...quotaHeaders, accept: "text/html" } },
-    { path: "/site.css", status: 200, type: /^text\/css/, expected: readFileSync(join(site, "public/site.css"), "utf8") },
+    { path: "/plain.css", status: 200, type: /^text\/css/, expected: readFileSync(join(site, "public/plain.css"), "utf8") },
     { path: "/site.js", status: 200, type: /^text\/javascript; charset=utf-8$/, expected: SITE_SCRIPT },
     { path: "/missing-page", status: 404, type: /^text\/html/, expected: /<h1>Page not found<\/h1>/ },
     { path: "/healthz", status: 200, type: /^text\/plain/, expected: "ok" },
@@ -263,6 +263,10 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       assert.equal(response.headers.get("cache-control"), expectedCache, `${path}: Cache-Control`);
     }
     if (authPath) assert.equal(response.headers.get("x-robots-tag"), "noindex", path);
+    if ((authPath || path === "/?private-query-marker=secret") && type?.source === "^text\/html") {
+      assert.match(body, /<link rel="stylesheet" href="\/plain\.css">/, path);
+      assert.doesNotMatch(body, /<(?:style|script)\b|\sstyle=/, path);
+    }
     if (location !== undefined) assert.equal(response.headers.get("location"), location, path);
     if (allow) assert.equal(response.headers.get("allow"), allow, path);
     if (cookies) assert.deepEqual(response.headers.getSetCookie(), cookies, path);
@@ -739,7 +743,9 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     save(announcement);
     const before = await lobby();
     assert.match(before, /<form class="announcement [^"]*" action="\/announcement\/dismiss" method="post"><span>&lt;news &quot;here&quot;&gt;<\/span>/);
-    const csrf = /name="csrf" value="([\da-f]{64})"/.exec(before)?.[1];
+    assert.match(html, /<link rel="stylesheet" href="\/plain\.css">/);
+  assert.doesNotMatch(html, /<(?:style|script)\b|\sstyle=/);
+  const csrf = /name="csrf" value="([\da-f]{64})"/.exec(before)?.[1];
     assert.ok(csrf && before.includes(`name="id" value="${id}"`));
     const body = `csrf=${csrf}&id=${id}`;
     const form = { cookie: memberCookie, origin: authOrigin, "content-type": "application/x-www-form-urlencoded" };

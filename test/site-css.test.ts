@@ -7,7 +7,6 @@ import tailwindPostcss from "@tailwindcss/postcss";
 import postcss from "postcss";
 import type { AcceptedPlugin, AtRule, Node, Rule } from "postcss";
 
-const css = postcss.parse(readFileSync(new URL("../apps/site/public/site.css", import.meta.url), "utf8"));
 const tailwindEntry = fileURLToPath(new URL("../apps/site/app/globals.css", import.meta.url));
 
 function reducedMotion(rule: Rule) {
@@ -15,24 +14,6 @@ function reducedMotion(rule: Rule) {
   return scope?.type === "atrule" && scope.parent?.type === "root" &&
     scope.name === "media" && /^\(prefers-reduced-motion:\s*reduce\)$/.test(scope.params);
 }
-
-test("reduced motion disables every lobby animation", () => {
-  const disabled = new Set<string>();
-  const animated = new Map<string, string>();
-  css.walkDecls("animation", declaration => {
-    const rule = declaration.parent;
-    if (rule?.type !== "rule") return;
-    const scope = rule.parent;
-    if (scope?.type === "root" && /^(?:lobby-|ping\b)/.test(declaration.value)) {
-      for (const selector of rule.selectors) animated.set(selector, declaration.value);
-    }
-    if (reducedMotion(rule) && declaration.value === "none") {
-      for (const selector of rule.selectors) disabled.add(selector);
-    }
-  });
-  assert.ok(animated.size > 0, "Missing lobby animation rules");
-  for (const selector of animated.keys()) assert.ok(disabled.has(selector), selector);
-});
 
 test("reduced motion disables every animation in the compiled Tailwind CSS", async () => {
   // The plugin is typed against its own nested copy of postcss, which differs only in patch version.
@@ -44,28 +25,33 @@ test("reduced motion disables every animation in the compiled Tailwind CSS", asy
   };
   const disabled = new Set<string>();
   const animated = new Set<string>();
+  const unguarded = new Set<string>();
   root.walkDecls("animation", declaration => {
     const chain = ancestors(declaration);
     const rule = chain.find(scope => scope.type === "rule") as Rule | undefined;
     assert.ok(rule, `${declaration} has no selector`);
-    const reduced = chain.some(scope => scope.type === "atrule" && (scope as AtRule).name === "media" &&
-      /^\(prefers-reduced-motion:\s*reduce\)$/.test((scope as AtRule).params));
-    if (reduced && declaration.value === "none") disabled.add(rule.selector);
-    else if (!reduced && declaration.value !== "none") animated.add(rule.selector);
+    const motion = chain.find(scope => scope.type === "atrule" && scope.name === "media" &&
+      /^\(prefers-reduced-motion:\s*(?:reduce|no-preference)\)$/.test(scope.params)) as AtRule | undefined;
+    if (declaration.value === "none") {
+      if (motion?.params.endsWith("reduce)")) disabled.add(rule.selector);
+      return;
+    }
+    animated.add(rule.selector);
+    if (!motion?.params.endsWith("no-preference)")) unguarded.add(rule.selector);
   });
   const hidden = new Set<string>();
   root.walkDecls("display", declaration => {
     const rule = declaration.parent;
     if (rule?.type === "rule" && reducedMotion(rule) && declaration.value === "none") hidden.add(rule.selector);
   });
-  for (const name of ["ticker-scroll", "animate-tag-wiggle", "animate-closing-throb", "animate-locked-stripes",
+  for (const name of [".dot::after", ".clock[data-close-at].is-final .clock-cell b", "ticker-scroll", "animate-tag-wiggle", "animate-closing-throb", "animate-locked-stripes",
     "animate-live-pulse", "odds-shine", "animate-step-rise", "animate-crown-bob", "animate-row-glow", "animate-gavel-strike",
     "animate-court-shake", "results-confetti", "animate-stamp-slam", "animate-upset-shake", ...themes.map(({ name }) => `theme-fx-${name}`)]) {
     assert.ok([...animated].some(selector => selector.includes(name)), `Missing animated rule: ${name}`);
   }
   // Seasonal decorations are hidden as a whole, so their animations need no rule of their own.
   const decoration = /\.theme-fx-[\w-]+/;
-  for (const selector of animated) assert.ok(disabled.has(selector) || (decoration.test(selector) && hidden.has(".theme-fx")), selector);
+  for (const selector of unguarded) assert.ok(disabled.has(selector) || (decoration.test(selector) && hidden.has(".theme-fx")), selector);
 });
 
 test("result and winner colors use tokens themes cannot override", () => {
