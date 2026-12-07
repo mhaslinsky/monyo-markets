@@ -5,6 +5,7 @@ import Link from "next/link.js";
 import { Fragment } from "react";
 import type { ReactNode } from "react";
 import { Coin, Flame, Icon } from "./lobby-cards.tsx";
+import { RefreshOnShow } from "./refresh-on-show.tsx";
 
 const tabs = [
   ["markets", "Markets", "/"], ["results", "Results", "/results"],
@@ -112,5 +113,6 @@ export function SiteShell({ page, id, theme, current, openCount, wallet: balance
     </header>
     <main className={`main ${width} pt-4 pb-[104px] wide:pt-6 wide:pb-14 ${main}`}>{children}</main>
     <Navigation mobile current={current} openCount={openCount} />
+    <RefreshOnShow />
   </div>;
 }
