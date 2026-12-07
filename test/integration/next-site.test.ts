@@ -179,7 +179,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     for (const [route, loading] of [
       ["index", "markets"], ["results", "results"], ["leaderboard", "standings"],
       ["me", "profile"], ["players/[id]", "profile"], ["markets/[id]", "market"], ["faq", null],
-    ]) {
+    ] as const) {
       const artifact = join(site, ".next/server/app", route);
       const shell = readFileSync(artifact + ".html", "utf8");
       assert.match(shell, /Loading balance/, route);
