@@ -46,6 +46,13 @@ function checkHtml(path: string, node: DefaultTreeAdapterTypes.Node) {
   if ("childNodes" in node) for (const child of node.childNodes) checkHtml(path, child);
 }
 
+function countImages(node: DefaultTreeAdapterTypes.Node, src: string): number {
+  if ("tagName" in node && node.tagName === "img" && node.attrs.some(attr => attr.name === "src" && attr.value === src)) return 1;
+  if ("content" in node) return countImages(node.content, src);
+  if ("childNodes" in node) return node.childNodes.reduce((count, child) => count + countImages(child, src), 0);
+  return 0;
+}
+
 function checkPopovers(markup: string, expected: readonly string[]) {
   const buttons = new Map<string, string>();
   const panels: string[] = [];
@@ -329,7 +336,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     if (type) assert.match(contentType, type, path);
     if (contentType.startsWith("text/html")) checkHtml(path, parse(body));
     if (path === "/refused" && status === 200) {
-      assert.doesNotMatch(body, /src="\/bonyo\.webp"/, "the signed-out page has no Bonyo");
+      assert.equal(countImages(parse(body), "/bonyo-idle-still.webp"), 0, "the signed-out page has no Bonyo");
     }
     if (typeof expected === "string") assert.equal(body, expected, path);
     if (expected instanceof RegExp) assert.ok(expected.test(body), `${path}: expected ${expected}`);
@@ -1232,10 +1239,10 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     assert.deepEqual(trades.map(({ kind, marketId: id, side, amount }) => [kind, id, side, amount]), [["quote", marketId, "NO", 50]]);
     const review = await marketPage(marketPath, `${memberCookie}; ${tradeCookie.split(";")[0]}`);
     assert.match(review, /Your quote[\s\S]*>50<[\s\S]*>66<[\s\S]*Confirm (?:<!-- -->)?buy/);
-    const shades = /class="bonyo-shades"/g;
+    const shades = (html: string) => countImages(parse(html), "/bonyo-shades.webp");
     const quip = /I taught you that\./;
     assert.doesNotMatch(review, quip);
-    assert.doesNotMatch(review, shades);
+    assert.equal(shades(review), 0);
     const filledPage = (trade: "buy" | "sell") => {
       const cookie = tradeForms(authSecret, () => authTime).save("U123", marketId, {
         kind: "filled", balance: 1020, quote: { id: "quote-1", actorId: "U123", marketId, trade, side: "NO",
@@ -1246,11 +1253,11 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     const filled = await filledPage("buy");
     assert.match(filled, /70 YES \+ 70 NO cancel for 70 credits back[\s\S]*Net: \+20 credits/);
     assert.match(filled, /66 NO\. I taught you that\./);
-    assert.equal(filled.match(shades)?.length, 2, "the header and filled buy receipt wear shades");
+    assert.equal(shades(filled), 2, "the header and filled buy receipt wear shades");
     const sold = await filledPage("sell");
     assert.match(sold, /Sold/);
     assert.doesNotMatch(sold, quip);
-    assert.doesNotMatch(sold, shades);
+    assert.equal(shades(sold), 0);
     const refusal = tradeForms(authSecret, () => authTime).save("U123", closedId, { kind: "notice", text: "Market is not open" });
     const closed = await marketPage(`/markets/${closedId}`, `${memberCookie}; ${refusal.split(";")[0]}`);
     assert.match(closed, /Market is not open/);
