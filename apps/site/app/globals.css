@@ -4,8 +4,11 @@
 @import "tailwindcss/utilities.css" layer(utilities) source(none);
 @source "./site-chrome.tsx";
 
+@custom-variant hover (&:hover);
+
 @theme {
   --breakpoint-wide: 960px;
+  --spacing: 4px;
 }
 
 @theme inline {
