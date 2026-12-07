@@ -45,7 +45,7 @@ function setup(context: TestContext, config: Partial<EngineOptions> = {}, initia
     rmSync(dataDir, { recursive: true, force: true });
   });
   return {
-    act, create, createChoice, quote, confirm, trade, dataDir, options,
+    act, create, createChoice, siteTrade: ((...args) => engine.siteTrade(...args)) as typeof engine.siteTrade, quote, confirm, trade, dataDir, options,
     path: join(dataDir, "state.json"),
     balance: (actor: string) => act(actor, { kind: "balance" }).balance,
     market: (marketId: string) => act("OWNER", { kind: "market", marketId }),
@@ -978,4 +978,12 @@ test("reopen lists an earlier bankruptcy still in effect after a later undo", (c
   assert.ok(reopenAudit && isKnownAuditEntry(reopenAudit));
   assert.deepEqual(reopenAudit.bankruptPlayers, ["ALICE"]);
   assert.equal(saved.players.ALICE.bankruptcyCount, 1);
+});
+
+test("stored website results drop the oldest past the cap and any past 15 minutes", (context) => {
+  const game = setup(context, { siteRequestLimit: 3 });
+  const store = (at: number, ...requestIds: string[]) => [game.setTime(at), ...requestIds.map((requestId) => game.siteTrade("UPLAYER",
+    requestId, "0".repeat(64), { kind: "confirm", quoteId: "missing" }))] && Object.keys(JSON.parse(readFileSync(game.path, "utf8")).siteRequests);
+  assert.deepEqual([store(start, "first", "second", "third", "fourth"), store(start + 15 * 60_000, "fifth"), store(start + 15 * 60_000 + 1, "sixth")],
+    [["second", "third", "fourth"], ["third", "fourth", "fifth"], ["fifth", "sixth"]]);
 });

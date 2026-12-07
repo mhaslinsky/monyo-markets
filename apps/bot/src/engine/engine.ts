@@ -31,6 +31,7 @@ export type EngineOptions = {
   bankruptcyThreshold?: number;
   bankruptcyReset?: number;
   quoteLifetimeMs?: number;
+  siteRequestLimit?: number;
   writeState?: StateWriter;
 };
 
@@ -86,7 +87,8 @@ type SiteRecord = SiteReply & { actorId: string; digest: string; at: string };
 type SiteState = State & { siteRequests?: Record<string, SiteRecord> };
 
 const ADMIN_BALANCE_LIMIT = 1_000_000_000;
-const siteRequestHorizonMs = 24 * 60 * 60 * 1000;
+// Well past the site's 30-second signature window, so only abandoned records are dropped.
+const siteRequestHorizonMs = 15 * 60 * 1000;
 
 const weekMs = 7 * 24 * 60 * 60 * 1000;
 const easternMonth = new Intl.DateTimeFormat("en-US", {
@@ -151,6 +153,7 @@ function settings(options: EngineOptions) {
     bankruptcyThreshold: integer(options.bankruptcyThreshold ?? DEFAULT_BANKRUPTCY_THRESHOLD, "Bankruptcy threshold", 0),
     bankruptcyReset: integer(options.bankruptcyReset ?? 500, "Bankruptcy reset", 0),
     quoteLifetimeMs: integer(options.quoteLifetimeMs ?? 60_000, "Quote lifetime", 1),
+    siteRequestLimit: integer(options.siteRequestLimit ?? 5_000, "Site request limit", 1),
   };
 }
 
@@ -778,8 +781,10 @@ export function openEngine(options: EngineOptions) {
         reply = { status: 422, body: { kind: "refused", text: error.message.slice(0, 256) } };
       }
       const horizon = now - siteRequestHorizonMs;
-      state.siteRequests = Object.fromEntries(Object.entries(state.siteRequests ?? {})
-        .filter(([, record]) => Date.parse(record.at) >= horizon));
+      const kept = Object.entries(state.siteRequests ?? {})
+        .filter(([, record]) => Date.parse(record.at) >= horizon)
+        .sort(([, left], [, right]) => Date.parse(left.at) - Date.parse(right.at));
+      state.siteRequests = Object.fromEntries(kept.slice(Math.max(0, kept.length - config.siteRequestLimit + 1)));
       putEntry(state.siteRequests, requestId, { ...reply, actorId, digest, at });
       save(state);
       return { ...structuredClone(reply), replayed: false };
