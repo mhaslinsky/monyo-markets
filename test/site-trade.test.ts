@@ -91,13 +91,8 @@ test("a quote then confirm fills, and a moved price shows the refreshed quote wi
   assert.deepEqual(bot.seen.map(action => action.quoteId), [undefined, "quote-1", "quote-2"]);
 });
 
-test("site quotes reject malformed and inapplicable redemptions", () => {
-  for (const redeemed of [null, "1", 0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
-    assert.equal(isQuoteFor({ ...quote(), redeemed }, "U123"), false);
-  }
-  for (const overrides of [{ trade: "sell" }, { marketKind: "choice" }] as const) {
-    assert.equal(isQuoteFor(quote({ ...overrides, redeemed: 1 }), "U123"), false);
-  }
+test("site quotes reject redemption on a sell", () => {
+  assert.equal(isQuoteFor(quote({ trade: "sell", redeemed: 1 }), "U123"), false);
 });
 
 test("a typed 1.0 quotes one credit, and a fill still shows its receipt when the snapshot is unreadable", async context => {

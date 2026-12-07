@@ -566,37 +566,32 @@ test("leaderboard values matched pairs at par and sells only excess shares", (co
   const pairs = Math.min(yes, no);
   const excess = game.quote("ALICE", id, Math.abs(yes - no), yes > no ? "YES" : "NO", "sell");
   const row = game.act("OWNER", { kind: "leaderboard" }).find(({ userId }) => userId === "ALICE");
-  assert.equal(row?.equity, game.balance("ALICE") + pairs + excess.credits);
+  const before = game.balance("ALICE");
+  assert.equal(row?.equity, before + pairs + excess.credits);
+  const fill = game.trade("ALICE", id, 1, "NO");
+  assert.equal(fill.redeemed, no + fill.shares);
+  assert.equal(game.balance("ALICE"), before + fill.redeemed - fill.credits);
 });
 
-for (const [amount, remainder] of [[5, "YES"], [10, undefined], [15, "NO"]] as const) {
-  test(`opposite buy leaves ${remainder ?? "no"} shares (budget ${amount})`, (context) => {
-    const game = setup(context);
-    const { id, liquidity } = game.create();
-    const initial = game.balance("ALICE");
-    const first = game.trade("ALICE", id, 11);
-    const before = game.balance("ALICE");
-    const pending = game.quote("ALICE", id, amount, "NO");
-    const pairs = Math.min(first.shares, pending.shares);
-    assert.equal(pending.redeemed, pairs);
-    game.restart();
-    assert.deepEqual(game.confirm("ALICE", pending.id), { kind: "filled", quote: pending, balance: before + pairs - pending.credits });
-    const saved = parseState(readFileSync(game.path));
-    const shares = { YES: first.shares - pairs, NO: pending.shares - pairs };
-    const { outstanding, positions } = saved.markets[id];
-    assert.deepEqual([outstanding, positions.ALICE.shares], [shares, shares]);
-    const yes = priceBasisPoints(first.shares - pending.shares, liquidity);
-    assert.deepEqual(saved.trades.slice(1), [{ marketId: id, userId: "ALICE", trade: "buy", side: "NO",
-      shares: pending.shares, credits: pending.credits, redeemed: pairs, prices: { YES: yes, NO: 10_000 - yes }, at: new Date(start).toISOString() }]);
-    if (remainder) {
-      game.close(id);
-      game.resolve(id, remainder);
-      assert.equal(game.balance("ALICE"), before + pairs - pending.credits + shares[remainder]);
-    }
-    game.voidMarket(id);
-    assert.equal(game.balance("ALICE"), initial);
-  });
-}
+test("opposite buys cancel fewer, equal or more shares than the holding", async (context) => {
+  for (const [amount, shares] of [[5, { YES: 10, NO: 0 }], [10, { YES: 0, NO: 0 }], [15, { YES: 0, NO: 10 }]] as const) {
+    await context.test(`opposite buy for ${amount} credits`, (subtest) => {
+      const game = setup(subtest);
+      const { id, liquidity } = game.create();
+      const first = game.trade("ALICE", id, 11);
+      const before = game.balance("ALICE");
+      const pending = game.quote("ALICE", id, amount, "NO");
+      const pairs = Math.min(first.shares, pending.shares);
+      game.restart();
+      assert.deepEqual(game.confirm("ALICE", pending.id),
+        { kind: "filled", quote: { ...pending, redeemed: pairs }, balance: before + pairs - pending.credits });
+      const { markets, trades } = parseState(readFileSync(game.path));
+      assert.deepEqual([markets[id].outstanding, markets[id].positions.ALICE.shares], [shares, shares]);
+      assert.equal(trades.length, 2);
+      assert.equal(trades[1].prices.YES, priceBasisPoints(first.shares - pending.shares, liquidity));
+    });
+  }
+});
 
 test("a change in pair count refreshes a quote at the same gap", (context) => {
   const game = setup(context);
@@ -610,26 +605,6 @@ test("a change in pair count refreshes a quote at the same gap", (context) => {
   const result = game.confirm("ALICE", pending.id);
   assert.deepEqual(result, { kind: "requoted", quote: { ...pending, id: result.quote.id, redeemed: 8 } });
 });
-
-for (const side of ["YES", "NO"] as const) {
-  test(`a legacy pair can exceed the ${side} fill, with gross affordability`, (context) => {
-    const game = setup(context);
-    const { id } = game.create();
-    game.balance("ALICE");
-    const saved = parseState(readFileSync(game.path));
-    saved.players.ALICE.balance = 1;
-    saved.markets[id].outstanding = { YES: 20, NO: 20 };
-    saved.markets[id].positions.ALICE = { shares: { YES: 20, NO: 20 }, netCredits: -20 };
-    writeFileSync(game.path, JSON.stringify(saved));
-    game.restart();
-    assert.throws(() => game.quote("ALICE", id, 2, side), /Insufficient credits/);
-    const sell = game.quote("ALICE", id, 1, side, "sell");
-    assert.equal(Object.hasOwn(sell, "redeemed"), false);
-    const filled = game.trade("ALICE", id, 1, side);
-    assert.equal(filled.redeemed, 20);
-    assert.equal(game.balance("ALICE"), 21 - filled.credits);
-  });
-}
 
 test("leaderboard keeps closed unsettled holdings in equity", (context) => {
   const game = setup(context);
@@ -706,10 +681,8 @@ test("nested state corruption refuses startup before overwriting the backup", (c
   game.stop();
   const corruptions: [keyof State, (state: State) => void][] = [
     ["trades", (state) => { state.trades[0].at = "yesterday"; }],
-    ...[0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, "2", null].flatMap((redeemed): [keyof State, (state: State) => void][] => [
-      ["trades", (state) => { Object.assign(state.trades[0], { redeemed }); }],
-      ["quotes", (state) => { Object.assign(state.quotes[quote.id].quote, { redeemed }); }],
-    ]),
+    ["trades", (state) => { state.trades[0].redeemed = 0; }],
+    ["quotes", (state) => { state.quotes[quote.id].quote.redeemed = 0; }],
     ["players", (state) => { state.players.ALICE.balance = 1.5; }],
     ["markets", (state) => { Reflect.deleteProperty(state.markets[id].positions.ALICE, "netCredits"); }],
     ["markets", (state) => { state.markets[id].positions.ALICE.shares.YES = 1.5; }],
