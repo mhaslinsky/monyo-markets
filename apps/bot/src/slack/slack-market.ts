@@ -1,5 +1,5 @@
 import type { AckFn, types, ViewErrorsResponseAction, ViewOutput, ViewUpdateResponseAction, webApi } from "@slack/bolt";
-import type { Action, MarketView, openEngine } from "../engine/index.ts";
+import type { Action, MarketView, openEngine, SiteTrade } from "../engine/index.ts";
 import { assertCanEditExclusions } from "../engine/index.ts";
 import { channelMembership } from "../membership/index.ts";
 import { themeOptions } from "@monyo-markets/contract";
@@ -17,7 +17,7 @@ type Client = {
 
 type Options = {
   engine: Pick<ReturnType<typeof openEngine>,
-    "act" | "auditTaste" | "checkCreate" | "readCreateOutcome" | "recordCreateRefusal" | "readMarket" | "adminIds" | "themeStatus"
+    "act" | "siteTrade" | "auditTaste" | "checkCreate" | "readCreateOutcome" | "recordCreateRefusal" | "readMarket" | "adminIds" | "themeStatus"
   >;
   judge: ReturnType<typeof tasteJudge>;
   recordVerdict: ReturnType<typeof tasteVerdictLog>;
@@ -447,6 +447,14 @@ export function marketHandlers({
     }
   }
 
-  return { command, submitCreate, submitExclude, submitTrade, submitResolve, press, syncPost,
+  function siteTrade(actorId: string, requestId: string, digest: string, action: SiteTrade) {
+    const outcome = engine.siteTrade(actorId, requestId, digest, action);
+    if (outcome.status === 200 && !outcome.replayed && outcome.body.kind === "filled") {
+      syncPost(actorId, outcome.body.quote.marketId).catch((error: unknown) => log("Market post update failed", error));
+    }
+    return outcome;
+  }
+
+  return { command, siteTrade, submitCreate, submitExclude, submitTrade, submitResolve, press, syncPost,
     checkMember: membership.checkMember, verifyMembership: membership.verify, isActiveMember: membership.isActiveMember };
 }

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
@@ -9,7 +10,9 @@ import type { TestContext } from "node:test";
 import { App, webApi } from "@slack/bolt";
 import type { types, ViewErrorsResponseAction, ViewStateValue, ViewUpdateResponseAction } from "@slack/bolt";
 import { openEngine } from "../src/engine/index.ts";
+import type { Quote, SiteTrade } from "../src/engine/index.ts";
 import { themes } from "@monyo-markets/contract";
+import { requestDigest } from "../src/actions/index.ts";
 import { marketHandlers } from "../src/slack/index.ts";
 import { marketList, marketPost } from "../src/slack/index.ts";
 import { openSlackMarket, slackConfig, startSlack } from "../src/slack/index.ts";
@@ -229,6 +232,30 @@ test("confirming a fresh quote fills and the post shows the new price", async (c
   const yes = engine.act("UPLAYER", { kind: "market", marketId: market.id }).priceBasisPoints.YES / 100;
   assert.ok(posts.at(-1)?.text?.includes(`YES ${yes}%`));
   assert.match(posts.at(-1)?.text ?? "", /Betting closes .* ET/);
+});
+
+test("website trades fill like Slack trades and replay stored results", async (context) => {
+  const { create, engine, handlers, options, posts, press, quote } = fixture(context);
+  const send = (action: SiteTrade, actorId = "UPLAYER", requestId = randomUUID()) => handlers.siteTrade(actorId, requestId,
+    requestDigest(actorId, action), action) as { status: number; body?: { kind: string; text: string; balance: number; quote: Quote } };
+  const buy = { kind: "quote", marketId: (await create()).id, trade: "buy", side: "YES", amount: 100 } as const;
+  const quoted = send(buy).body;
+  await press("UOTHER", "market_confirm", await quote("UOTHER", buy.marketId));
+  const requoted = send({ kind: "confirm", quoteId: quoted?.quote.id ?? "" }).body;
+  const [fill, fillId, postCount, path] = [{ kind: "confirm", quoteId: requoted?.quote.id ?? "" } as const, randomUUID(), posts.length, join(options.dataDir, "state.json")];
+  const filled = send(fill, "UPLAYER", fillId);
+  assert.deepEqual([quoted?.kind, requoted?.kind, filled.status, filled.body?.kind, filled.body?.balance], ["quoted", "requoted", 200, "filled", 900]);
+  await handlers.syncPost("UPLAYER", buy.marketId);
+  const saved = readFileSync(path);
+  assert.equal(parseState(saved).markets[buy.marketId].positions.UPLAYER.shares.YES, filled.body?.quote.shares);
+  assert.deepEqual([send(fill, "UPLAYER", fillId), readFileSync(path), await handlers.syncPost("UPLAYER", buy.marketId), posts.length], [{ ...filled, replayed: true }, saved, undefined, postCount + 3]);
+  engine.act("UCREATOR", { kind: "exclude", marketId: buy.marketId, excludedIds: ["UOTHER"] });
+  const refusals = [send({ ...fill, quoteId: randomUUID() }, "UPLAYER", fillId),
+    send({ ...buy, trade: "sell", amount: (filled.body?.quote.shares ?? 0) + 1 }), send(buy, "UOTHER")];
+  engine.act("UCREATOR", { kind: "close", marketId: buy.marketId });
+  assert.deepEqual([...refusals, send(buy)].map(({ status, body }) => body ? `${status} ${body.text}` : status), [409,
+    "422 Sell requires a positive share count you hold", "422 You can't bet on this market.", "422 Market is not open"]);
+  assert.throws(() => engine.siteTrade("UPLAYER", randomUUID(), "0".repeat(64), null as never), TypeError);
 });
 
 test("moved price offers a fresh quote that can be confirmed", async (context) => {

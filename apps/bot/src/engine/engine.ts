@@ -31,6 +31,7 @@ export type EngineOptions = {
   bankruptcyThreshold?: number;
   bankruptcyReset?: number;
   quoteLifetimeMs?: number;
+  siteRequestLimit?: number;
   writeState?: StateWriter;
 };
 
@@ -78,7 +79,16 @@ export type Action =
   | { kind: "bankrupt" | "balance" | "positions" | "markets" | "leaderboard" }
   | AdminAction;
 
+export type SiteTrade = ({ kind: "quote" } & Trade) | { kind: "confirm"; quoteId: string };
+export type SiteReply =
+  | { status: 200; body: { kind: "quoted"; quote: Quote; revision: number } | (Results["confirm"] & { revision: number }) }
+  | { status: 422; body: { kind: "refused"; text: string } };
+type SiteRecord = SiteReply & { actorId: string; digest: string; at: string };
+type SiteState = State & { siteRequests?: Record<string, SiteRecord> };
+
 const ADMIN_BALANCE_LIMIT = 1_000_000_000;
+// Far past the 30-second signature window, so pruning never drops a record a valid retry could reach.
+const siteRequestHorizonMs = 15 * 60 * 1000;
 
 const weekMs = 7 * 24 * 60 * 60 * 1000;
 const easternMonth = new Intl.DateTimeFormat("en-US", {
@@ -143,6 +153,7 @@ function settings(options: EngineOptions) {
     bankruptcyThreshold: integer(options.bankruptcyThreshold ?? DEFAULT_BANKRUPTCY_THRESHOLD, "Bankruptcy threshold", 0),
     bankruptcyReset: integer(options.bankruptcyReset ?? 500, "Bankruptcy reset", 0),
     quoteLifetimeMs: integer(options.quoteLifetimeMs ?? 60_000, "Quote lifetime", 1),
+    siteRequestLimit: integer(options.siteRequestLimit ?? 5_000, "Site request limit", 1),
   };
 }
 
@@ -660,7 +671,7 @@ function pruneCreateRefusals(interactions: State["interactions"], committedViewI
 export function openEngine(options: EngineOptions) {
   const config = settings(options);
   const store = openStateStore(options.dataDir, options.writeState);
-  let current = store.state;
+  let current: SiteState = store.state;
   function save(next: State) {
     next.revision = integer((current.revision ?? 0) + 1, "State revision", 1);
     store.save(next);
@@ -743,6 +754,40 @@ export function openEngine(options: EngineOptions) {
         name: activeTheme(options.now(), current.themeOverride)?.name,
         source: current.themeOverride === undefined ? "calendar" : "override",
       };
+    },
+    // The result is stored in the same save as the trade, so a retry after a crash never trades twice.
+    siteTrade(actorId: string, requestId: string, digest: string, action: SiteTrade): (SiteReply & { replayed: boolean }) | { status: 409 } {
+      store.assertAvailable();
+      text(actorId, "Acting user ID");
+      const prior = getEntry(current.siteRequests ?? {}, requestId);
+      if (prior) {
+        if (prior.actorId !== actorId || prior.digest !== digest) return { status: 409 };
+        return { ...structuredClone({ status: prior.status, body: prior.body }) as SiteReply, replayed: true };
+      }
+      const now = options.now();
+      const at = instant(now);
+      const revision = integer((current.revision ?? 0) + 1, "State revision", 1);
+      let state: SiteState = structuredClone(current);
+      let reply: SiteReply;
+      try {
+        const { player } = preparePlayer(state, actorId, now, config);
+        const result = applyAction({ state, config, actorId, isAdmin: adminIds().includes(actorId), player, now }, action);
+        reply = { status: 200, body: action.kind === "quote"
+          ? { kind: "quoted", quote: result as Quote, revision } : { ...result as Results["confirm"], revision } };
+      } catch (error) {
+        // Engine refusals are plain Errors; a TypeError or a storage error is a defect and stays a 500.
+        if (!(error instanceof Error) || Object.getPrototypeOf(error) !== Error.prototype) throw error;
+        state = structuredClone(current);
+        reply = { status: 422, body: { kind: "refused", text: error.message.slice(0, 256) } };
+      }
+      const horizon = now - siteRequestHorizonMs;
+      const kept = Object.entries(state.siteRequests ?? {})
+        .filter(([, record]) => Date.parse(record.at) >= horizon)
+        .sort(([, left], [, right]) => Date.parse(left.at) - Date.parse(right.at));
+      state.siteRequests = Object.fromEntries(kept.slice(Math.max(0, kept.length - config.siteRequestLimit + 1)));
+      putEntry(state.siteRequests, requestId, { ...reply, actorId, digest, at });
+      save(state);
+      return { ...structuredClone(reply), replayed: false };
     },
     act<TAction extends Action>(actorId: string, action: TAction, interactionId?: string): Results[TAction["kind"]] {
       store.assertAvailable();

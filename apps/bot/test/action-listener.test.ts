@@ -58,7 +58,7 @@ test("website membership caches late success and retries after an abort", async 
   const key = Buffer.from(hkdfSync("sha256", secret, "", "monyo action channel v1", 32));
   const listener = await startActionListener({ secret, port: 0 }, {
     startedAt: 0, now: () => time, checkMember: membership.checkMember,
-    readBalance: () => ({ player: null, revision: 0 }),
+    readBalance: () => ({ player: null, revision: 0 }), trade: () => ({ status: 409 }),
   });
   context.after(() => listener[Symbol.asyncDispose]());
   const address = listener.address();
@@ -116,6 +116,7 @@ test("HTTP authenticates before decoding and claims each id once", async (contex
       if (error) throw error;
       return { player: null, revision: 3 };
     },
+    trade: (...args) => args[3].kind === "confirm" ? { status: 409 } : { status: 422, body: { kind: "refused", text: "Market not found" } },
   });
   context.after(() => listener[Symbol.asyncDispose]());
   const address = listener.address();
@@ -134,6 +135,13 @@ test("HTTP authenticates before decoding and claims each id once", async (contex
   }
   assert.equal((await send("{")).status, 400);
   assert.equal((await send(JSON.stringify({ kind: "post", actorId: "UALICE", at: now, requestId: randomUUID() }))).status, 400);
+  const [quote, retryId] = [{ kind: "quote", marketId: randomUUID(), trade: "sell", side: "Rain", amount: 1 }, randomUUID()];
+  const malformed = [{ ...quote, amount: undefined }, { ...quote, extra: 1 }, { ...quote, amount: 1.5 }, { ...quote, side: " Rain" },
+    { ...quote, trade: "hold" }, { ...quote, marketId: "market" }, { kind: "confirm" }, { kind: "confirm", quoteId: "quote" }];
+  for (const [fields, status] of [...malformed.map((fields) => [fields, 400] as const), [{ kind: "confirm", quoteId: randomUUID(), side: "YES" }, 400],
+    [{ ...quote, requestId: retryId }, 422], [{ ...quote, requestId: retryId }, 422], [{ kind: "confirm", quoteId: randomUUID() }, 409]] as const) {
+    assert.equal((await send(JSON.stringify({ actorId: "UQUOTE", at: now + 3000, requestId: randomUUID(), ...fields }))).status, status);
+  }
   const action = (at = now, actorId = "UALICE") => JSON.stringify({ kind: "balance", actorId, at, requestId: randomUUID() });
   assert.equal((await send(action(now + 2998))).status, 401);
   assert.equal((await send(action(now + 3001))).status, 401);
