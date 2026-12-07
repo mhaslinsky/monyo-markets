@@ -183,7 +183,7 @@ export function featuredMarket(entry: LobbyMarket, viewer: Viewer) {
       <div className="market-sleeve col-span-full">
         <div>
           <div className="flex flex-wrap items-center gap-2"><StatusPill status={status} />
-            <span className="text-[11.5px] font-black tracking-[.2em] text-[#f8d8b6] uppercase">Last call</span></div>
+            <span className="text-[11.5px] font-black tracking-[.2em] text-[#f8d8b6] uppercase">{status === "soon" ? "Last call" : "Closing next"}</span></div>
           <h2 className="mt-2 text-[24px]/[1.08] font-black tracking-[-.02em] text-balance italic wrap-anywhere wide:text-[30px]">
             <MarketTitle id={market.id} question={market.question} className="text-inherit no-underline" />
           </h2>

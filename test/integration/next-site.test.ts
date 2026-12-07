@@ -530,7 +530,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
           assert.doesNotMatch(cards[4] + cards[6] + cards[8], /ch-fav|Longshot/);
           assert.deepEqual([...new Set(cards.join("").match(/href="[^"]+"/g))],
             [`href="/markets/${id}"`, 'href="https://fixture.slack.com/archives/C123/p1001"']);
-          assert.match(payload, new RegExp(`class="clock" data-close-at="${at(71)}"`));
+          assert.match(payload, new RegExp(`aria-label="Closing soonest"[\\s\\S]*?>Last call<[\\s\\S]*?class="clock" data-close-at="${at(71)}"`));
           assert.deepEqual(live.match(/data-market-art="[^"]+"/g), ['data-market-art="sun"']);
           assert.match(live, /class="market-sleeve [^"]*"[\s\S]*?<svg class="market-art" data-market-art="sun"/);
           assert.match(live, /role="radiogroup" aria-label="Filter markets"/);
@@ -560,6 +560,8 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       '<b class="inline-grid">8</b>', '<span class="live-dot"></span>8 live · 2 awaiting result', '<b class="absolute">8</b>',
     ]);
     assert.deepEqual(filterCounts(changed), [["all", "10"], ["live", "8"], ["soon", "1"], ["locked", "2"]]);
+    writeFileSync(statePath, JSON.stringify({ ...snapshot, markets: { [id]: { ...snapshot.markets[id], closeAt: at(73) } } }));
+    assert.match(await (await requestRaw("/", { cookie: memberCookie })).text(), /aria-label="Closing soonest"[\s\S]*?>Closing next</);
     context.diagnostic(`Static shell matched the ${Buffer.byteLength(shell)}-byte prerender for both members and all three theme settings`);
     context.diagnostic("The live Christmas and Valentines wrappers enclosed the header and decorations.");
     context.diagnostic("The page prefetch matched the static page segment and carried both placeholders. Neither prefetch segment nor signed-out bytes held a member's markers.");
