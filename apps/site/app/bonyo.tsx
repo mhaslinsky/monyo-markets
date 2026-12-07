@@ -1,7 +1,7 @@
 import { BonyoIdle } from "./bonyo-idle.tsx";
 
 function Seasons() {
-  return <svg viewBox="0 0 158 200" className="pointer-events-none absolute inset-0 size-full overflow-visible motion-safe:group-data-playing/bonyo-idle:invisible" focusable="false">
+  return <svg viewBox="0 0 158 200" className="pointer-events-none absolute inset-0 size-full overflow-visible" focusable="false">
     <path className="bonyo-snowcap" transform="translate(1 15) scale(.40)" d="M104 55c32-26 84-49 121-47 9 1 15 5 15 10-17-3-27 12-41 12-12 1-19-1-30 8-7 8-17 13-27 10-11-4-20 14-38 7Z"
       fill="#f6fbff" stroke="#cfe4ff" strokeWidth="2" />
     <g className="bonyo-santa-hat" transform="translate(-20 7) scale(.48)">
@@ -22,17 +22,20 @@ function Seasons() {
 
 export function Bonyo({ shades = false, face = false, className = "" }: { shades?: boolean; face?: boolean; className?: string }) {
   const drawing = <span className={`bonyo relative block aspect-[4/5] h-[var(--bonyo-height,100px)] shrink-0 select-none ${className}`} aria-hidden="true">
-    {shades ? <picture>
-      <source media="(prefers-reduced-motion: reduce)" srcSet="/bonyo-shades-still.webp" />
-      <img
-        className="absolute inset-0 size-full"
-        src="/bonyo-shades.webp"
-        alt=""
-        width={158}
-        height={200}
-        draggable={false}
-      />
-    </picture> : (
+    {shades ? <>
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcSet="/bonyo-shades-still.webp" />
+        <img
+          className="absolute inset-0 size-full"
+          src="/bonyo-shades.webp"
+          alt=""
+          width={158}
+          height={200}
+          draggable={false}
+        />
+      </picture>
+      {!face && <Seasons />}
+    </> : (
       <BonyoIdle>
         <Seasons />
       </BonyoIdle>
