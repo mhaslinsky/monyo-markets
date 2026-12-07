@@ -72,7 +72,7 @@ export function TradePanel({ market, balance, csrf, quoteToken, confirmToken, st
             <span className="group-has-[#trade-sell:checked]:hidden">Credits to spend</span>
             <span className="hidden group-has-[#trade-sell:checked]:inline">Shares to sell</span>
           </label>
-          <TermInfo term="credits" className="group-has-[#trade-sell:checked]:hidden" />
+          <TermInfo term="credits" className="group-has-[#trade-sell:checked]:hidden [&_button]:-my-1" />
         </div>
         <input className={control} type="number" id="trade-amount" name="amount" min="1" step="1" max={Number.MAX_SAFE_INTEGER} inputMode="numeric" required
           defaultValue={pending?.amount} />

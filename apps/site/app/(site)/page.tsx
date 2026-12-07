@@ -53,7 +53,7 @@ function LobbyContent({ announcement, featured, summary, filters, children }: {
         "min-[1100px]:[--board-cols:172px_minmax(0,1fr)_320px_164px]"].join(" ")}>
         <div className={["hidden wide:grid wide:grid-cols-(--board-cols) wide:gap-x-[18px] wide:border-b wide:border-line wide:bg-surface-2",
           "wide:py-[11px] wide:pr-5 wide:pl-6 wide:text-[11px] wide:font-black wide:tracking-[.12em] wide:text-text-3 wide:uppercase"].join(" ")}>
-          <span>Status</span><span>Market</span><span>Odds<TermInfo term="price" /></span><span className="text-center">Action</span>
+          <span>Status</span><span>Market</span><span>Odds{filters && <TermInfo term="price" />}</span><span className="text-center">Action</span>
         </div>
         {children}
       </div>

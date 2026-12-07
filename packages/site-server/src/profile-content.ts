@@ -23,12 +23,12 @@ export type GlossaryTerm = keyof typeof glossary;
 export function termInfo(term: GlossaryTerm, id: string) {
   const { label, explanation } = glossary[term];
   return html`<button type="button" popovertarget="${id}" aria-label="About ${label}"
-    class="relative -my-3.5 inline-grid size-11 shrink-0 cursor-pointer place-items-center rounded-full border-0 bg-transparent p-0 align-middle text-text-3 hover:text-hype focus-visible:outline-2 focus-visible:outline-hype wide:-my-1.5 wide:size-7">
+    class="relative -my-3.5 inline-grid size-11 shrink-0 cursor-pointer place-items-center rounded-full border-0 bg-transparent p-0 align-middle text-text-3 hover:text-hype [&:has(+[popover]:popover-open)]:text-hype focus-visible:outline-2 focus-visible:outline-hype wide:-my-1.5 wide:size-7">
     <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
       <circle cx="12" cy="12" r="9.5"/><path d="M12 11v5m0-8v.1"/>
     </svg>
-  </button><span popover="auto" id="${id}" aria-label="${label}"
-    class="fixed inset-x-4 top-auto bottom-21 m-0 box-border rounded-[14px] border border-line-2 bg-surface px-3.5 pt-3 pb-0.5 text-left font-sans text-text normal-case tracking-normal shadow-card supports-[position-area:bottom]:inset-auto supports-[position-area:bottom]:mt-1.5 supports-[position-area:bottom]:w-[min(304px,calc(100vw-32px))] supports-[position-area:bottom]:[position-area:bottom_span-all] supports-[position-area:bottom]:[position-try-fallbacks:flip-block]">
+  </button><span popover="auto" id="${id}" role="group" aria-label="${label}"
+    class="fixed inset-x-4 top-auto bottom-21 m-0 box-border w-auto rounded-[14px] border border-line-2 bg-surface px-3.5 pt-3 pb-0.5 text-left font-sans text-text normal-case not-italic tracking-normal shadow-[0_18px_48px_rgba(0,0,0,.24)] supports-[position-area:bottom]:inset-auto supports-[position-area:bottom]:mt-1.5 supports-[position-area:bottom]:w-[min(304px,calc(100vw-32px))] supports-[position-area:bottom]:[position-area:bottom_span-all] supports-[position-area:bottom]:[justify-self:anchor-center] supports-[position-area:bottom]:[position-try-fallbacks:flip-block]">
     <strong class="block text-[11px] font-black tracking-[.14em] text-hype uppercase">${label}</strong>
     <span class="mt-1 block text-[14.5px] leading-[1.45] font-semibold whitespace-normal">${explanation}</span>
     <a class="inline-flex min-h-11 items-center gap-1 text-[13px] font-extrabold text-hype no-underline hover:underline" href="/faq#${term}">More in the FAQ <span aria-hidden="true">→</span></a>

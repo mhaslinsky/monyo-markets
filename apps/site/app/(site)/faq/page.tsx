@@ -40,15 +40,15 @@ const questions = {
 } satisfies Record<GlossaryTerm, { title: string; answer: React.JSX.Element }>;
 
 const terms = Object.keys(questions) as GlossaryTerm[];
-const card = "rounded-[16px] border border-line bg-surface shadow-card";
+const card = "border border-line bg-surface shadow-card";
 const kicker = "block text-[10.5px] font-black tracking-[.14em] uppercase";
 const cell = "rounded-[12px] bg-surface-2 px-3 py-2.5 [box-shadow:inset_0_0_0_1px_var(--line)]";
 const amount = "mt-0.5 block font-mono text-[26px]/[1] font-extrabold tracking-[-.03em]";
 const outcome = "rounded-[10px] px-3 py-[9px]";
 
 function WorkedTrade() {
-  return <section className={`${card} p-4`} aria-labelledby="worked-trade">
-    <h2 id="worked-trade" className={`${kicker} mb-2 text-hype`}>One trade, start to finish</h2>
+  return <section className={`${card} rounded-[16px] bg-[radial-gradient(360px_160px_at_100%_0%,color-mix(in_srgb,var(--hype)_16%,transparent),transparent_70%)] p-4`} aria-labelledby="worked-trade">
+    <h2 id="worked-trade" className={`${kicker} mb-2.5 text-[11.5px] tracking-[.16em] text-hype`}>One trade, start to finish</h2>
     <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
       <div className={cell}>
         <small className={`${kicker} text-text-3`}>You spend</small>
@@ -91,7 +91,7 @@ export default function FaqPage() {
       <WorkedTrade />
     </div>
     <div className="grid gap-2.5 wide:grid-cols-3 wide:gap-3">
-      {terms.map(term => <article key={term} id={term} className={`${card} scroll-mt-[120px] p-[14px] wide:px-4`}>
+      {terms.map(term => <article key={term} id={term} className={`${card} scroll-mt-[110px] rounded-[14px] px-4 py-3.5 wide:px-[18px]`}>
         <span className={`${kicker} text-hype`}>{glossary[term].label}</span>
         <h2 className="mt-[3px] text-[17px]/[1.25] font-black tracking-[-.01em]">{questions[term].title}</h2>
         <p className="mt-[5px] text-[14.5px]/[1.5] text-text-2 wide:text-[14px] [&_b]:font-extrabold [&_b]:text-text">{questions[term].answer}</p>

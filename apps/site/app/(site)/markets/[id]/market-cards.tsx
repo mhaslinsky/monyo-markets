@@ -29,7 +29,7 @@ export function MarketRules({ market, name, profiles }: {
     <blockquote className="m-0 rounded-r-[10px] border-l-[3px] border-hype bg-surface-2 px-3.5 py-3 text-[15px]/[1.5] font-semibold whitespace-pre-wrap">
       {market.criteria}</blockquote>
     <ul className={`${list} mt-3.5 grid gap-2.5`}>
-      <li className={rule}><Icon name="results" /><span>{name} or an admin resolves the market.<TermInfo term="settled" /></span></li>
+      <li className={rule}><Icon name="results" /><span>{name} or an admin {market.choices ? "resolves the market." : "calls it YES, NO or void."}<TermInfo term="settled" /></span></li>
       <li className={rule}><Coin /><span>Each winning share pays 1 credit.</span></li>
     </ul>
     <div className="mt-4 border-t border-line pt-3.5">
@@ -79,7 +79,7 @@ export function PositionCard({ market, holding, sell = false }: { market: Market
         {projected(<>If {market.choices ? "another choice" : single.label === "YES" ? "NO" : "YES"} wins</>, 0)}
       </div> : netRow}
       {sell && <label className="btn btn-ghost mt-3 w-full cursor-pointer" htmlFor="trade-sell">Sell shares</label>}
-    </> : <><p>No shares<TermInfo term="shares" /></p>{netCredits !== 0 && netRow}</>}
+    </> : <><p>No shares</p>{netCredits !== 0 && netRow}</>}
   </section>;
 }
 
