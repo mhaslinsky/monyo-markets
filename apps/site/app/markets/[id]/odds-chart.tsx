@@ -48,13 +48,13 @@ export function OddsChart({ market, trades }: { market: MarketView; trades: read
         </>}
       </svg>
       <div aria-hidden="true">{guides.map(([percent, top]) =>
-        <span key={percent} className={`absolute left-[7px] font-mono text-[11px]/normal font-normal text-text-2 [transform:translateY(-100%)] ${top}`}>{percent}</span>)}</div>
+        <span key={percent} className={`absolute left-[7px] font-mono text-[11px]/[normal] font-normal text-text-2 [transform:translateY(-100%)] ${top}`}>{percent}</span>)}</div>
       {records.length ? <ul className="m-0 flex list-none flex-wrap gap-x-3.5 gap-y-1.5 px-2 pt-1 pb-2">{series.map(({ color, label }) =>
         <li key={label} className={`flex items-center gap-[5px] text-[12px] ${traceColor(color)}`}><span className="size-2 rounded-[50%] bg-(--c)" />{label}</li>)}</ul> : <>
         <svg className="pointer-events-none absolute top-0 right-2" viewBox="0 0 112 184" width="112" height="100%"
           preserveAspectRatio="none" aria-hidden="true">
           <rect className="fill-surface stroke-line" x="3" y={labelTop} width="106" height="21" rx="6" />
-          <text className="fill-text font-mono text-[12px]/normal font-extrabold" x="56" y={labelTop + 14} textAnchor="middle">{`Now ${current}%`}</text>
+          <text className="fill-text font-mono text-[12px]/[normal] font-extrabold" x="56" y={labelTop + 14} textAnchor="middle">{`Now ${current}%`}</text>
         </svg>
         <p className="absolute bottom-1.5 left-3 rounded-[8px] bg-surface px-2.5 py-1.5 text-[13px] font-bold text-text-2 [box-shadow:inset_0_0_0_1px_var(--line)]">Chart starts with the next bet</p>
       </>}

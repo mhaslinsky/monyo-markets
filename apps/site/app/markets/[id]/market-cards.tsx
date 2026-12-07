@@ -10,7 +10,7 @@ const label = "text-[11px] font-extrabold tracking-[.08em] text-text-2 uppercase
 const list = "mx-0 mb-0 list-none p-0";
 const rule = "flex items-start gap-2.5 text-[14px] text-text-2 [&_.i]:mt-px [&_.i]:size-[18px] [&_.i]:text-text-3";
 const tally = "flex items-center justify-between gap-1.5 rounded-[10px] px-2.5 py-[9px] text-[12px] font-extrabold";
-const tallyValue = "shrink-0 font-mono text-[17px]/normal font-extrabold whitespace-nowrap";
+const tallyValue = "shrink-0 font-mono text-[17px]/[normal] font-extrabold whitespace-nowrap";
 
 function outcomeColor(color: string) {
   if (color === "yes") return "yes text-yes";
@@ -56,7 +56,7 @@ export function PositionCard({ market, holding }: { market: MarketView; holding:
   const netLabel = netCredits > 0 ? "Net received" : "Net paid";
   const netRow = <div className={`mypos-net ${tally} mt-3.5 bg-surface-2`}><span>{realized ? "Net credits" : netLabel}</span>
     <b className={tallyValue}>{number.format(realized ? netCredits : Math.abs(netCredits))}</b></div>;
-  const value = "mx-0 mt-0.5 mb-0 font-mono text-[21px]/normal font-extrabold";
+  const value = "mx-0 mt-0.5 mb-0 font-mono text-[21px]/[normal] font-extrabold";
   return <section className={`${cardShape} border-gold-line bg-position-card`}>
     <div className={cardHead}><h2 className={cardTitle}>Your position</h2>
       {single && <span className={`${outcomeColor(single.color)} rounded-[99px] bg-[color-mix(in_srgb,currentColor_12%,transparent)] px-2 py-0.5 text-[12px] font-black [box-shadow:inset_0_0_0_1px_color-mix(in_srgb,currentColor_45%,transparent)]`}>
