@@ -81,30 +81,38 @@ export async function checkLeaderboard({
       memberIds: ["U123", "U789"], profiles: { U123: { name: "<A & B>" } } }));
     const markets = { fixture: market };
     const ranked = await load({ markets, players: { U105: player(60), U103: player(100), U104: player(70), U789: player(98), U123: player(45) } });
-    assert.deepEqual([...ranked.matchAll(/class="(?:pod|lrow)-name"><a href="\/players\/(\w+)"/g)].map(([, id]) => id),
+    assert.deepEqual([...ranked.matchAll(/class="(?:pod|lrow)-name [^"]*"><a class="[^"]*" href="\/players\/(\w+)"/g)].map(([, id]) => id),
       ["U123", "U103", "U789", "U104", "U105"]);
-    assert.match(ranked, /class="pod-eq">145/);
+    assert.match(ranked, /class="pod-eq [^"]*">145/);
     const court = await load({ markets, players: { U123: player(45), U102: player(50, 2), U103: player(49, 1) } });
     assert.match(court, /<b>3<\/b> resets/);
-    for (const name of ["&lt;A &amp; B&gt;", "U103"]) assert.ok(court.includes(`<b>${name}</b> <span class="pill lb-bust-flag">Under 50</span>`));
-    assert.doesNotMatch(court, /<b>U102<\/b> <span class="pill lb-bust-flag">/);
-    assert.match(court, /×2<em>Repeat offender<\/em>/);
-    assert.deepEqual([...court.matchAll(/<progress class="lb-reset-bar" aria-hidden="true" max="2" value="([12])"/g)].map(([, value]) => value), ["2", "1"]);
+    for (const name of ["&lt;A &amp; B&gt;", "U103"]) assert.ok(court.includes(`<b>${name}</b> <span class="pill lb-bust-flag bg-no-tint text-no">Under 50</span>`));
+    assert.doesNotMatch(court, /<b>U102<\/b> <span class="pill lb-bust-flag[ "]/);
+    assert.match(court, /×2<em class="[^"]*">Repeat offender<\/em>/);
+    assert.deepEqual([...court.matchAll(/<progress class="lb-reset-bar [^"]*" aria-hidden="true" max="2" value="([12])"/g)].map(([, value]) => value), ["2", "1"]);
     assert.match(court, /id="court-h"[^>]*><svg(?=[^>]* aria-hidden="true")(?=[^>]* focusable="false")[^>]*>/);
     const overflow = await load({ markets, players: { U123: player(Number.MAX_SAFE_INTEGER), U102: player(100) } });
     assert.match(overflow, /1 player couldn&#x27;t be ranked/);
-    assert.match(overflow, /class="pod-name"><a href="\/players\/U102">U102</);
+    assert.match(overflow, /class="pod-name [^"]*"><a class="[^"]*" href="\/players\/U102">U102</);
     assert.match(await load(), /No players yet[\s\S]*<b>0<\/b> resets/);
     const ties = await load({ players: { U102: player(300), U101: player(300), U100: player(100), U123: player(100), U789: player(100) } });
-    assert.match(ties, /class="pod pod-1"(?:(?!<\/div>)[\s\S])*class="pod-name"><a href="\/players\/U101">U101<(?:(?!<\/div>)[\s\S])*class="pod-sub">Tied/);
-    assert.deepEqual(ties.match(/class="lrow-eq">100<\/b><small>Tied/g)?.length, 2);
+    assert.match(ties, /class="pod pod-1 (?:(?!<\/div>)[\s\S])*class="pod-name [^"]*"><a class="[^"]*" href="\/players\/U101">U101<(?:(?!<\/div>)[\s\S])*class="pod-sub [^"]*">Tied/);
+    assert.deepEqual(ties.match(/class="lrow-eq [^"]*">100<\/b><small class="[^"]*">Tied/g)?.length, 2);
     assert.deepEqual((await load({ players: { U102: player(300), U123: player(200), U103: player(100) } }))
-      .match(/class="pod pod-[123] is-me"/g), ['class="pod pod-2 is-me"']);
+      .match(/class="pod pod-[123] [^"]*\bis-me animate-row-glow\b/g)?.map(match => match.slice(11, 16)), ["pod-2"]);
     const css = await (await requestRaw("/site.css", {})).text();
-    const animated = [...css.matchAll(/^(:where\(\.p-leaderboard\)[^{}\n]+)\{[^{}]*animation:\s*lb-/gm)].map(([, selector]) => selector.trim());
-    const reduced = /@media \(prefers-reduced-motion:reduce\)\s*\{\s*(:where\(\.p-leaderboard\)[^{}]+)\{animation:none\}/.exec(css);
-    assert.ok(reduced && animated.length > 0);
-    assert.deepEqual(new Set(reduced[1].split(",").map(selector => selector.trim())), new Set(animated));
+    assert.doesNotMatch(css, /lb-|p-leaderboard/);
+    const sheet = /<link rel="stylesheet" href="(\/_next\/static\/[^"]+\.css)"/.exec(ties)?.[1];
+    assert.ok(sheet, "Missing Tailwind stylesheet");
+    const compiled = await (await requestRaw(sheet, {})).text();
+    for (const [utility, selector] of [["animate-crown-bob", ".animate-crown-bob"], ["animate-row-glow", ".animate-row-glow"],
+      ["animate-gavel-strike", ".animate-gavel-strike"], ["before:animate-step-rise", ".before\\:animate-step-rise:before"],
+      ["after:animate-court-shake", ".after\\:animate-court-shake:after"]]) {
+      assert.ok(ties.includes(utility), utility);
+      const escaped = selector.replace(/[\\.:()]/g, "\\$&");
+      assert.match(compiled, new RegExp(`${escaped}\\{[^}]*animation:[^};]*\\blb-`), utility);
+      assert.match(compiled, new RegExp(`@media \\(prefers-reduced-motion:reduce\\)\\{${escaped}\\{animation:none\\}`), utility);
+    }
   });
 
   await context.test("leaderboard shares one snapshot and isolates cash in HTML, RSC and both prefetch segments", async () => {

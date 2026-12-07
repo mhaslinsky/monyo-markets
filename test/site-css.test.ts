@@ -66,7 +66,8 @@ test("reduced motion disables every animation in the compiled Tailwind CSS", asy
     else if (!reduced && declaration.value !== "none") animated.add(rule.selector);
   });
   for (const name of ["ticker-scroll", "animate-tag-wiggle", "animate-closing-throb", "animate-locked-stripes",
-    "animate-live-pulse", "odds-shine"]) {
+    "animate-live-pulse", "odds-shine", "animate-step-rise", "animate-crown-bob", "animate-row-glow", "animate-gavel-strike",
+    "animate-court-shake"]) {
     assert.ok([...animated].some(selector => selector.includes(name)), `Missing animated rule: ${name}`);
   }
   for (const selector of animated) assert.ok(disabled.has(selector), selector);
