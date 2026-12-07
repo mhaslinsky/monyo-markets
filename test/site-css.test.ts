@@ -57,7 +57,7 @@ test("reduced motion disables every animation in the compiled Tailwind CSS", asy
 test("result and winner colors use tokens themes cannot override", () => {
   const allowed = new Set<string>(allowedThemeTokens);
   const globals = postcss.parse(readFileSync(tailwindEntry, "utf8"));
-  const card = readFileSync(new URL("../apps/site/app/results/result-card.tsx", import.meta.url), "utf8");
+  const card = readFileSync(new URL("../apps/site/app/(site)/results/result-card.tsx", import.meta.url), "utf8");
   const tokens = (text: string) => [...new Set([...text.matchAll(/var\((--[\w-]+)\)/g)].map(([, token]) => token))];
   for (const [name, expected] of [
     ["bg-res-win", ["--win-fill"]], ["bg-stamp", ["--win-fill"]], ["results-confetti", ["--win-fill", "--yes-fill", "--hype-2"]],
