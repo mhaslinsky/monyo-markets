@@ -30,8 +30,8 @@ test("reduced motion disables every animation in the compiled Tailwind CSS", asy
     const chain = ancestors(declaration);
     const rule = chain.find(scope => scope.type === "rule") as Rule | undefined;
     assert.ok(rule, `${declaration} has no selector`);
-    const motion = chain.find(scope => scope.type === "atrule" && scope.name === "media" &&
-      /^\(prefers-reduced-motion:\s*(?:reduce|no-preference)\)$/.test(scope.params)) as AtRule | undefined;
+    const motion = chain.find(scope => scope.type === "atrule" && (scope as AtRule).name === "media" &&
+      /^\(prefers-reduced-motion:\s*(?:reduce|no-preference)\)$/.test((scope as AtRule).params)) as AtRule | undefined;
     if (declaration.value === "none") {
       if (motion?.params.endsWith("reduce)")) disabled.add(rule.selector);
       return;
