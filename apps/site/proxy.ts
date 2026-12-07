@@ -24,7 +24,7 @@ export const config = { matcher: ["/((?!probe/balance$|announcement/dismiss$).*)
 const errorDocument = `<!doctype html>
 <html lang="en">
   <head><meta charset="utf-8"><title>Something went wrong</title></head>
-  <body><main><h1>Something went wrong</h1><a href="/">Home</a></main></body>
+  <body><main><h1>Something went wrong</h1><a href="/">Home</a><form class="sign-out" method="post" action="/auth/logout"><button>Sign out</button></form></main></body>
 </html>`;
 
 function accessRefusal(request: NextRequest, path: string, config: ReturnType<typeof readSiteConfig>) {

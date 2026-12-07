@@ -39,6 +39,7 @@ function ProfileShell({ own, theme, entries, wallet, content }: {
     wallet={wallet ?? <LoadingWallet />} ticker={<OddsTicker entries={entries} />}>
     {content ? <div className="pf-layout" dangerouslySetInnerHTML={{ __html: htmlString(content) }} />
       : <div className="pf-layout"><p className="pf-muted">Loading profile…</p></div>}
+    {own && content && <form className="sign-out" method="post" action="/auth/logout"><button>Sign out</button></form>}
   </SiteShell>;
 }
 

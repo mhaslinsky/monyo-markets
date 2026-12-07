@@ -159,6 +159,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   const coldBody = await coldProfile.text();
   checkHtml("/me cold snapshot", parse(coldBody));
   assert.doesNotMatch(coldBody, /Loading profile/);
+  assert.match(coldBody, /<form class="sign-out" method="post" action="\/auth\/logout">/);
   writeFileSync(statePath, JSON.stringify(emptyState()));
 
   await checkLeaderboard({
@@ -284,7 +285,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   }
   const probe = "/probe/balance";
   assert.equal((await requestRaw(probe, { cookie: memberCookie })).status, 404);
-  assert.doesNotMatch(await (await requestRaw("/", { cookie: memberCookie })).text(), /data-theme="valentines"/);
+  assert.doesNotMatch(await (await requestRaw("/", { cookie: memberCookie })).text(), /data-theme="valentines"|\/auth\/logout/);
   writeFileSync(statePath, JSON.stringify({ ...emptyState(), themeOverride: "valentines" }));
   assert.match(await (await requestRaw("/", { cookie: memberCookie })).text(), /data-theme="valentines"/);
   const priorReloadWarnings = stderr.match(/state\.json reload failed/g)?.length ?? 0;
@@ -529,7 +530,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
           assert.doesNotMatch(cards[4] + cards[6] + cards[8], /ch-fav|Longshot/);
           assert.deepEqual([...new Set(cards.join("").match(/href="[^"]+"/g))],
             [`href="/markets/${id}"`, 'href="https://fixture.slack.com/archives/C123/p1001"']);
-          assert.match(payload, new RegExp(`class="clock" data-close-at="${at(71)}"`));
+          assert.match(payload, new RegExp(`aria-label="Closing soonest"[\\s\\S]*?>Last call<[\\s\\S]*?class="clock" data-close-at="${at(71)}"`));
           assert.deepEqual(live.match(/data-market-art="[^"]+"/g), ['data-market-art="sun"']);
           assert.match(live, /class="market-sleeve [^"]*"[\s\S]*?<svg class="market-art" data-market-art="sun"/);
           assert.match(live, /role="radiogroup" aria-label="Filter markets"/);
@@ -559,6 +560,8 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       '<b class="inline-grid">8</b>', '<span class="live-dot"></span>8 live · 2 awaiting result', '<b class="absolute">8</b>',
     ]);
     assert.deepEqual(filterCounts(changed), [["all", "10"], ["live", "8"], ["soon", "1"], ["locked", "2"]]);
+    writeFileSync(statePath, JSON.stringify({ ...snapshot, markets: { [id]: { ...snapshot.markets[id], closeAt: at(73) } } }));
+    assert.match(await (await requestRaw("/", { cookie: memberCookie })).text(), /aria-label="Closing soonest"[\s\S]*?>Closing next</);
     context.diagnostic(`Static shell matched the ${Buffer.byteLength(shell)}-byte prerender for both members and all three theme settings`);
     context.diagnostic("The live Christmas and Valentines wrappers enclosed the header and decorations.");
     context.diagnostic("The page prefetch matched the static page segment and carried both placeholders. Neither prefetch segment nor signed-out bytes held a member's markers.");
@@ -841,7 +844,11 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     for (const pattern of [/\+25 settled/, /1W · 1L · 1 void/, /Open positions/, /75 YES/, /Bust line 50/,
       /<dt>Stored balance<\/dt><dd><svg[^]*?<\/svg>962<\/dd>/, /<dt>Net if won<\/dt><dd class="pf-pos">\+34<\/dd>/]) assert.match(own, pattern);
     for (const pattern of [/behind you/, /First settlement/, /Open question/]) assert.match(publicProfile, pattern);
-    assert.doesNotMatch(publicProfile, /Open positions|Bust line|If YES wins|Net if won|Stored balance|>962</);
+    assert.doesNotMatch(publicProfile, /Open positions|Bust line|If YES wins|Net if won|Stored balance|>962<|\/auth\/logout/);
+    const [signOut, ...extra] = own.matchAll(/<form class="sign-out" action="([^"]+)" method="post"><button>Sign out<\/button>/g);
+    assert.deepEqual(extra, []);
+    const logout = await requestRaw(signOut[1], { cookie: memberCookie, origin: authOrigin }, "POST");
+    assert.deepEqual([logout.status, logout.headers.getSetCookie()], [303, [signer.clear(SESSION_COOKIE)]]);
     assert.match(own, /data-theme="valentines"><div class="theme-fx theme-fx-valentines"[^>]*><\/div><header class="/);
     const reads = join(home, "state-reads");
     writeFileSync(reads, "");
