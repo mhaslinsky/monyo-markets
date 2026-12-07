@@ -45,6 +45,7 @@ test("67d35c4 loads the new state and preserves revision on save", async (contex
   const reopened = openEngine(options);
   try {
     assert.deepEqual(reopened.siteTrade("UALICE", requestId, digest, trade), { ...quoted, replayed: true });
+    assert.deepEqual(reopened.siteTrade("UBOB", requestId, digest, trade), { status: 409 });
     clock += day + 1;
     reopened.siteTrade("UALICE", randomUUID(), digest, trade);
     assert.equal(reopened.siteTrade("UALICE", requestId, digest, trade).status, 422);
