@@ -85,7 +85,7 @@ export async function checkLeaderboard({
       ["U123", "U103", "U789", "U104", "U105"]);
     assert.match(ranked, /class="pod-eq [^"]*">145/);
     const court = await load({ markets, players: { U123: player(45), U102: player(50, 2), U103: player(49, 1) } });
-    assert.match(court, /<b>3<\/b> resets/);
+    assert.match(court, /<b class="[^"]*">3<\/b> resets/);
     for (const name of ["&lt;A &amp; B&gt;", "U103"]) assert.ok(court.includes(`<b>${name}</b> <span class="pill lb-bust-flag bg-no-tint text-no">Under 50</span>`));
     assert.doesNotMatch(court, /<b>U102<\/b> <span class="pill lb-bust-flag[ "]/);
     assert.match(court, /×2<em class="[^"]*">Repeat offender<\/em>/);
@@ -94,7 +94,7 @@ export async function checkLeaderboard({
     const overflow = await load({ markets, players: { U123: player(Number.MAX_SAFE_INTEGER), U102: player(100) } });
     assert.match(overflow, /1 player couldn&#x27;t be ranked/);
     assert.match(overflow, /class="pod-name [^"]*"><a class="[^"]*" href="\/players\/U102">U102</);
-    assert.match(await load(), /No players yet[\s\S]*<b>0<\/b> resets/);
+    assert.match(await load(), /No players yet[\s\S]*<b class="[^"]*">0<\/b> resets/);
     const ties = await load({ players: { U102: player(300), U101: player(300), U100: player(100), U123: player(100), U789: player(100) } });
     assert.match(ties, /class="pod pod-1 (?:(?!<\/div>)[\s\S])*class="pod-name [^"]*"><a class="[^"]*" href="\/players\/U101">U101<(?:(?!<\/div>)[\s\S])*class="pod-sub [^"]*">Tied/);
     assert.deepEqual(ties.match(/class="lrow-eq [^"]*">100<\/b><small class="[^"]*">Tied/g)?.length, 2);
@@ -148,13 +148,13 @@ export async function checkLeaderboard({
       assert.equal(body.slice(0, shell.length), shell);
       assert.doesNotMatch(body, /\/auth\/logout/);
       assert.match(body, /data-theme="christmas"><div class="theme-fx theme-fx-christmas"[^>]*><span class="snow-layer"><\/span><\/div><header class="/);
-      assert.deepEqual([...body.matchAll(/class="lrow-bal">[^]*?<\/svg>([\d,]+)/g)].map(([, cash]) => cash), [own]);
+      assert.deepEqual([...body.matchAll(/class="lrow-bal [^"]*">[^]*?<\/svg>([\d,]+)/g)].map(([, cash]) => cash), [own]);
       assert.equal((body.slice(shell.length).match(/class="[^"]*" aria-current="page" href="\/leaderboard"/g) ?? []).length, 2);
       checkHtml(body, response);
     }
     const simultaneous = await Promise.all([memberCookie, secondCookie].map(async cookie =>
       (await requestRaw(path, { cookie })).text()));
-    assert.deepEqual(simultaneous.map(body => [...body.matchAll(/class="lrow-bal">[^]*?<\/svg>([\d,]+)/g)].map(([, cash]) => cash)),
+    assert.deepEqual(simultaneous.map(body => [...body.matchAll(/class="lrow-bal [^"]*">[^]*?<\/svg>([\d,]+)/g)].map(([, cash]) => cash)),
       [["153,579"], ["246,802"]]);
     rmSync(reads);
     restoreDirectory();
