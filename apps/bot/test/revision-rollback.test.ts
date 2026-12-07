@@ -7,7 +7,6 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { openEngine } from "../src/engine/index.ts";
-import type { SiteTrade } from "../src/engine/index.ts";
 
 test("67d35c4 loads the new state and preserves revision on save", async (context) => {
   const root = execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd: import.meta.dirname, encoding: "utf8" }).trim();
@@ -23,17 +22,16 @@ test("67d35c4 loads the new state and preserves revision on save", async (contex
   }
   const { openEngine: openPriorEngine } = await import(pathToFileURL(join(directory, "engine.ts")).href);
   const { parseState: parsePriorState } = await import(pathToFileURL(join(directory, "state.ts")).href);
-  let clock = Date.parse("2026-04-01");
-  const options = { dataDir: directory, now: () => clock };
+  let [clock, marketId] = [Date.parse("2026-04-01"), ""];
+  const [options, requestId, day] = [{ dataDir: directory, now: () => clock }, randomUUID(), 86_400_000];
   const path = join(directory, "state.json");
-  const [requestId, digest, day] = [randomUUID(), "0".repeat(64), 86_400_000];
+  const trade = (engine: ReturnType<typeof openEngine>, actorId = "UALICE", id = requestId) =>
+    engine.siteTrade(actorId, id, "0".repeat(64), { kind: "quote", marketId, trade: "buy", side: "YES", amount: 10 });
   const newer = openEngine({ ...options, adminIds: ["UADMIN"] });
-  const trade = { kind: "quote", marketId: "", trade: "buy", side: "YES", amount: 10 } satisfies SiteTrade;
   let quoted;
   try {
-    trade.marketId = newer.act("UALICE", { kind: "create", question: "Will it rain?", criteria: "Official weather report",
-      closeAt: options.now() + day, decideAt: options.now() + 2 * day }).id;
-    quoted = newer.siteTrade("UALICE", requestId, digest, trade);
+    marketId = newer.act("UALICE", { kind: "create", question: "Rain?", criteria: "Rain", closeAt: clock + day, decideAt: clock + 2 * day }).id;
+    quoted = trade(newer);
   } finally { newer[Symbol.dispose](); }
   assert.equal(parsePriorState(readFileSync(path)).revision, 3);
   const prior = openPriorEngine(options);
@@ -44,10 +42,8 @@ test("67d35c4 loads the new state and preserves revision on save", async (contex
   assert.deepEqual(saved.admins, ["UADMIN"]);
   const reopened = openEngine(options);
   try {
-    assert.deepEqual(reopened.siteTrade("UALICE", requestId, digest, trade), { ...quoted, replayed: true });
-    assert.deepEqual(reopened.siteTrade("UBOB", requestId, digest, trade), { status: 409 });
+    assert.deepEqual([trade(reopened), trade(reopened, "UBOB")], [{ ...quoted, replayed: true }, { status: 409 }]);
     clock += day + 1;
-    reopened.siteTrade("UALICE", randomUUID(), digest, trade);
-    assert.equal(reopened.siteTrade("UALICE", requestId, digest, trade).status, 422);
+    assert.deepEqual([trade(reopened, "UALICE", randomUUID()).status, trade(reopened).status], [422, 422]);
   } finally { reopened[Symbol.dispose](); }
 });

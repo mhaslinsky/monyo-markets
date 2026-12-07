@@ -83,6 +83,11 @@ function siteTrade(action: Exclude<Action, { kind: "balance" }>): SiteTrade {
   return { kind: "quote", marketId, trade, side, amount };
 }
 
+/** Binds a stored website result to its actor and payload; `at` and requestId are left out so retries match. */
+export function requestDigest(actorId: string, trade: SiteTrade): string {
+  return createHash("sha256").update(JSON.stringify([actorId, trade])).digest("hex");
+}
+
 export async function startActionListener(config: Config, services: Services) {
   const key = Buffer.from(hkdfSync("sha256", config.secret, "", "monyo action channel v1", 32));
   const claims = new Map<string, number>();
@@ -139,7 +144,7 @@ export async function startActionListener(config: Config, services: Services) {
     for (const [id, expiresAt] of claims) {
       if (expiresAt < now) claims.delete(id);
     }
-    if (claims.has(requestId)) return action.kind === "balance" ? refuse(409, "Request already used.") : throttle(1000);
+    if (claims.has(requestId)) return refuse(409, "Request already used.");
     if (claims.size >= replayLimit) return throttle(maxAge + futureSkew);
     claims.set(requestId, at + maxAge);
 
@@ -149,8 +154,7 @@ export async function startActionListener(config: Config, services: Services) {
       if (member === "absent") return refuse(403, "Join #monyo-markets to play.");
       if (action.kind === "balance") return send(200, { kind: "ok", ...services.readBalance(actorId) });
       const trade = siteTrade(action);
-      const digest = createHash("sha256").update(JSON.stringify([actorId, trade])).digest("hex");
-      const outcome = services.trade(actorId, requestId, digest, trade);
+      const outcome = services.trade(actorId, requestId, requestDigest(actorId, trade), trade);
       if (outcome.status === 409) return refuse(409, "Request already used.");
       send(outcome.status, outcome.body);
     } finally {

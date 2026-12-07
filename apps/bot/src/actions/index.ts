@@ -1,1 +1,1 @@
-export { actionConfig, startActionListener } from "./action-listener.ts";
+export { actionConfig, requestDigest, startActionListener } from "./action-listener.ts";
