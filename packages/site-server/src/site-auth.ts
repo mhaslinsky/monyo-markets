@@ -11,8 +11,9 @@ type SlackConfig = { clientId: string; clientSecret: string; teamId: string; red
 
 export const PROBE_COOKIE = "__Host-monyo_probe";
 export const ANNOUNCEMENT_COOKIE = "__Host-monyo-announcement";
+export const TRADE_COOKIE = "__Secure-monyo-trade";
 
-const siteCookieNames = new Set([STATE_COOKIE, SESSION_COOKIE, PROBE_COOKIE, ANNOUNCEMENT_COOKIE]);
+const siteCookieNames = new Set([STATE_COOKIE, SESSION_COOKIE, PROBE_COOKIE, ANNOUNCEMENT_COOKIE, TRADE_COOKIE]);
 
 export function parseCookies(header = "") {
   const cookies = new Map<string, string | undefined>();

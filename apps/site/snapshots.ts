@@ -5,13 +5,20 @@ import { snapshotReader } from "@monyo-markets/site-server";
 import { connection } from "next/server.js";
 import { readSiteConfig } from "./config.ts";
 
-const processState = globalThis as typeof globalThis & { monyoReadState?: () => State };
+const processState = globalThis as typeof globalThis & { monyoReadState?: ReturnType<typeof snapshotReader<State>> };
 
-export function readStateSnapshot() {
-  const read = processState.monyoReadState ??= snapshotReader(
+function stateReader() {
+  return processState.monyoReadState ??= snapshotReader(
     join(readSiteConfig().dataDir, "state.json"), parseState, () => console.error("state.json reload failed"),
   );
-  return read();
+}
+
+export function readStateSnapshot() {
+  return stateReader()();
+}
+
+export function readStateRevision(force?: boolean) {
+  return stateReader().read(force);
 }
 
 export async function readState() {
