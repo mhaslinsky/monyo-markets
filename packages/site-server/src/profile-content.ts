@@ -8,6 +8,33 @@ import { html } from "./site-html.ts";
 
 export { htmlString } from "./site-html.ts";
 
+export const glossary = {
+  credits: { label: "Credits", explanation: "Play money for this game, and nothing else. Everyone gets +100 a week." },
+  shares: { label: "Shares", explanation: "A share is a ticket on one answer. It pays 1 credit if that answer wins and 0 if it loses." },
+  price: { label: "Price / odds", explanation: "What one share costs, shown as a percent. 73% means a YES share costs about 0.73 credits, and the crowd thinks YES is likely." },
+  payout: { label: "Payout", explanation: "“Pays 1.37x” means about 1.37 credits back per credit spent at today’s price if you win. Your quote shows exactly how many shares you’ll get." },
+  spread: { label: "The spread", explanation: "Buys round up and sells round down to whole credits. Selling straight back costs about 1 credit." },
+  bankruptcy: { label: "Bankruptcy", explanation: "You can reset to 500 once a month if you have under 50 credits and hold no shares in markets still waiting for a result. It adds a skull on the leaderboard." },
+  closes: { label: "Market closes", explanation: "Trading stops at the close. Then the market waits for its result." },
+  settled: { label: "Settled / voided", explanation: "Settled: winning shares pay. Voided: an admin cancels the market and every trade is undone." },
+} as const;
+export type GlossaryTerm = keyof typeof glossary;
+
+export function termInfo(term: GlossaryTerm, id: string) {
+  const { label, explanation } = glossary[term];
+  return html`<button type="button" popovertarget="${id}" aria-label="About ${label}"
+    class="relative -my-3.5 inline-grid size-11 shrink-0 cursor-pointer place-items-center rounded-full border-0 bg-transparent p-0 align-middle text-text-3 hover:text-hype [&:has(+[popover]:popover-open)]:text-hype focus-visible:outline-2 focus-visible:outline-hype wide:-my-1.5 wide:size-7">
+    <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="9.5"/><path d="M12 11v5m0-8v.1"/>
+    </svg>
+  </button><span popover="auto" id="${id}" role="group" aria-label="${label}"
+    class="fixed inset-x-4 top-auto bottom-21 m-0 box-border w-auto rounded-[14px] border border-line-2 bg-surface px-3.5 pt-3 pb-0.5 text-left font-sans text-text normal-case not-italic tracking-normal shadow-[0_18px_48px_rgba(0,0,0,.24)] supports-[position-area:bottom]:inset-auto supports-[position-area:bottom]:mt-1.5 supports-[position-area:bottom]:w-[min(304px,calc(100vw-32px))] supports-[position-area:bottom]:[position-area:bottom_span-all] supports-[position-area:bottom]:[justify-self:anchor-center] supports-[position-area:bottom]:[position-try-fallbacks:flip-block]">
+    <strong class="block text-[11px] font-black tracking-[.14em] text-hype uppercase">${label}</strong>
+    <span class="mt-1 block text-[14.5px] leading-[1.45] font-semibold whitespace-normal">${explanation}</span>
+    <a class="inline-flex min-h-11 items-center gap-1 text-[13px] font-extrabold text-hype no-underline hover:underline" href="/faq#${term}">More in the FAQ <span aria-hidden="true">→</span></a>
+  </span>`;
+}
+
 const flame = html`<svg class="i" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
   <path d="M12.6 2.2c.5 3 2.4 4.4 3.9 6.2 1.4 1.6 2.3 3.4 2.3 5.5a6.8 6.8 0 0 1-13.6 0c0-2.9 1.5-4.9 3-6.2.1 1.8.8 3 2.1 3.7-.4-3.6.5-6.7 2.3-9.2z"/>
 </svg>`;
@@ -154,7 +181,7 @@ function playerCard(state: State, viewer: string, subject: string, profiles: Pro
       ` : empty}
       <div class="${plainStat}"><dt>Equity</dt><dd>${board ? credits.format(row?.equity ?? startingBalance) : "Unavailable"}</dd></div>
       <div class="${plainStat}"><dt>Settled net</dt><dd class="${netClass(settled)}">${signedCredits.format(settled)}</dd></div>
-      <div class="${plainStat}"><dt>Bankruptcies</dt><dd>${credits.format(bankruptcies)}
+      <div class="${plainStat}"><dt>Bankruptcies${idPrefix === "me" ? termInfo("bankruptcy", "me-bankruptcy-info") : empty}</dt><dd>${credits.format(bankruptcies)}
         ${bankruptcies === 0 ? html`<span class="${cleanRecord}">Clean record</span>` : empty}</dd></div>
     </dl>
     ${own ? html`<p class="${muted}">Weekly credits apply at your next Slack action.</p>` : empty}

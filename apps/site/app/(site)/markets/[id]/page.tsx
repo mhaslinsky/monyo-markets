@@ -17,6 +17,7 @@ import { OddsChart } from "./odds-chart.tsx";
 import { readSitePage } from "../../../../site-page-request.ts";
 import { RefreshOnShow } from "../../../refresh-on-show.tsx";
 import { ShellData } from "../../../site-frame.tsx";
+import { TermInfo } from "../../term-info.tsx";
 import { PageMain } from "../../page-main.tsx";
 
 type RouteProps = { params: Promise<{ id: string }> };
@@ -50,9 +51,10 @@ function Countdown({ entry }: { entry: LobbyMarket }) {
   }
   if (!Number.isFinite(close)) return null;
   const closeAt = new Date(close).toISOString();
-  return <div className={status === "live" ? "clock-calm" : undefined}>
+  return <div className={`flex items-center ${status === "live" ? "clock-calm" : ""}`}>
     <LobbyCountdown key={closeAt} closeAt={closeAt} remaining={remaining} label={relativeTime(entry)}
       date={`${eastern.format(close)} ET`} />
+    <TermInfo term="closes" />
   </div>;
 }
 
@@ -77,14 +79,14 @@ async function MarketOdds({ id }: MarketProps) {
   const final = status === "locked";
   let offset = 0;
   return <div className={`bigodds${final ? " is-final" : ""} mt-4 grid grid-cols-2 gap-2.5 max-wide:bg-odds-glow wide:mt-[22px] wide:gap-3.5`}>
-    {market.choices ? <div className="ch-list">{odds.map(({ label, price, color }) => <div className={`ch-row ${color}`} key={label}>
+    {market.choices ? <div className="ch-list">{odds.map(({ label, price, color }, index) => <div className={`ch-row ${color}`} key={label}>
       <svg className="ch-fill" viewBox="0 0 10000 1" preserveAspectRatio="none" aria-hidden="true"><rect width={price} height="1" /></svg>
       <span className="ch-dot" /><span className="ch-label">{label}</span>
       {leaders.length === 1 && label === leaders[0] && <span className="ch-fav">Fav</span>}
-      <b className="ch-px">{oddsPercent(price)}<small>%</small></b><span className="ch-mult">{final ? "final" : payout(price)}</span>
+      <b className="ch-px">{oddsPercent(price)}<small>%</small></b><span className="ch-mult">{final ? "final" : payout(price)}</span>{!final && index === 0 && <TermInfo term="payout" />}
     </div>)}</div> : odds.map(({ label, price, color }) => <div className={`tile tile-${color} tile-lg ${oddsShine}`} key={label}>
       <span className="tile-l"><span className="tile-side">{label}</span>
-        <span className="tile-mult">{final ? "final" : `pays ${payout(price)}`}</span></span>
+        <span className="tile-mult">{final ? "final" : `pays ${payout(price)}`}{!final && label === "YES" && <TermInfo term="payout" />}</span></span>
       <span className="tile-px">{oddsPercent(price)}<small>%</small></span>
     </div>)}
     <svg className="bar" viewBox="0 0 10000 7" preserveAspectRatio="none" aria-hidden="true">
