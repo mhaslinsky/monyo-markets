@@ -165,7 +165,7 @@ function playerCard(state: State, viewer: string, subject: string, profiles: Pro
 
 const openRowClass = ["relative flex flex-col gap-2 overflow-hidden rounded-[16px] border bg-surface pt-3.5 pr-3.5 pb-3 pl-[18px] no-underline",
   "[box-shadow:var(--shadow)] before:absolute before:inset-y-0 before:left-0 before:w-1 before:bg-(--edge) before:content-['']"].join(" ");
-const openStats = ["m-0 grid grid-cols-[repeat(4,minmax(0,auto))] justify-between gap-2 border-t border-dashed border-line-2 pt-2.5",
+const openStats = ["m-0 grid grid-cols-[repeat(4,minmax(0,auto))] justify-between gap-2 pt-2.5 [border-top:1px_dashed_var(--line-2)]",
   "[&_dd]:m-0 [&_dt]:font-sans [&_dt]:text-[9.5px] [&_dt]:font-black [&_dt]:tracking-[.09em] [&_dt]:text-text-3 [&_dt]:uppercase"].join(" ");
 const openCell = "flex flex-col gap-0.5 font-mono text-[15px] font-extrabold wrap-anywhere";
 const heading = "mb-2.5 flex items-baseline justify-between gap-2";
