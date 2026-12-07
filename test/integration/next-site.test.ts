@@ -263,7 +263,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       assert.equal(response.headers.get("cache-control"), expectedCache, `${path}: Cache-Control`);
     }
     if (authPath) assert.equal(response.headers.get("x-robots-tag"), "noindex", path);
-    if ((authPath || path === "/?private-query-marker=secret") && type?.source === "^text\/html") {
+    if ((authPath || path === "/?private-query-marker=secret") && type?.test("text/html")) {
       assert.match(body, /<link rel="stylesheet" href="\/plain\.css">/, path);
       assert.doesNotMatch(body, /<(?:style|script)\b|\sstyle=/, path);
     }
@@ -743,9 +743,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     save(announcement);
     const before = await lobby();
     assert.match(before, /<form class="announcement [^"]*" action="\/announcement\/dismiss" method="post"><span>&lt;news &quot;here&quot;&gt;<\/span>/);
-    assert.match(html, /<link rel="stylesheet" href="\/plain\.css">/);
-  assert.doesNotMatch(html, /<(?:style|script)\b|\sstyle=/);
-  const csrf = /name="csrf" value="([\da-f]{64})"/.exec(before)?.[1];
+    const csrf = /name="csrf" value="([\da-f]{64})"/.exec(before)?.[1];
     assert.ok(csrf && before.includes(`name="id" value="${id}"`));
     const body = `csrf=${csrf}&id=${id}`;
     const form = { cookie: memberCookie, origin: authOrigin, "content-type": "application/x-www-form-urlencoded" };
@@ -1002,6 +1000,8 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   const form = await requestRaw(probe, { cookie: memberCookie });
   const html = await form.text();
   assert.equal(form.status, 200);
+  assert.match(html, /<link rel="stylesheet" href="\/plain\.css">/);
+  assert.doesNotMatch(html, /<(?:style|script)\b|\sstyle=/);
   const csrf = /name="csrf" value="([\da-f]{64})"/.exec(html)?.[1];
   assert.ok(csrf && html.includes('<!doctype html>') && html.includes(`<form method="post" action="${probe}">`));
   for (const [name, value] of Object.entries({
