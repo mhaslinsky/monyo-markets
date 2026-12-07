@@ -7,6 +7,7 @@ import { MarketFilters } from "./lobby-controls.tsx";
 import { readSitePage } from "../../site-page-request.ts";
 import { RefreshOnShow } from "../refresh-on-show.tsx";
 import { ShellData } from "../site-frame.tsx";
+import { TermInfo } from "./term-info.tsx";
 import { PageMain } from "./page-main.tsx";
 
 export const metadata = { title: "Markets · Monyo Markets" };
@@ -51,8 +52,8 @@ function LobbyContent({ announcement, featured, summary, filters, children }: {
         "wide:border-line wide:bg-surface wide:[box-shadow:var(--shadow)] wide:max-[1100px]:[--board-cols:136px_minmax(0,1fr)_260px_136px]",
         "min-[1100px]:[--board-cols:172px_minmax(0,1fr)_320px_164px]"].join(" ")}>
         <div className={["hidden wide:grid wide:grid-cols-(--board-cols) wide:gap-x-[18px] wide:border-b wide:border-line wide:bg-surface-2",
-          "wide:py-[11px] wide:pr-5 wide:pl-6 wide:text-[11px] wide:font-black wide:tracking-[.12em] wide:text-text-3 wide:uppercase"].join(" ")} aria-hidden="true">
-          <span>Status</span><span>Market</span><span>Odds</span><span className="text-center">Action</span>
+          "wide:py-[11px] wide:pr-5 wide:pl-6 wide:text-[11px] wide:font-black wide:tracking-[.12em] wide:text-text-3 wide:uppercase"].join(" ")}>
+          <span>Status</span><span>Market</span><span>Odds<TermInfo term="price" /></span><span className="text-center">Action</span>
         </div>
         {children}
       </div>

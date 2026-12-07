@@ -2,6 +2,7 @@ import { number, oddsPercent, outcomes, redemptionLines } from "@monyo-markets/c
 import type { MarketView, Quote } from "@monyo-markets/contract";
 import { tradePath } from "@monyo-markets/site-server";
 import type { TradePanelState } from "@monyo-markets/site-server";
+import { TermInfo } from "../../term-info.tsx";
 import { cardTitle } from "./market-cards.tsx";
 import { QuoteTimer } from "./quote-timer.tsx";
 import { TradeScroll } from "./trade-scroll.tsx";
@@ -28,6 +29,7 @@ function TicketPair({ quote }: { quote: Quote }) {
         <span className={small}>{quote.side} shares{buy ? "" : " to sell"}</span></div>
     </div>
     {redemptionLines(quote).map((line) => <span key={line} className={small}>{line}</span>)}
+    {!buy && <span className={small}>The spread<TermInfo term="spread" /></span>}
   </>;
 }
 
@@ -64,10 +66,17 @@ export function TradePanel({ market, balance, csrf, quoteToken, confirmToken, st
         <select className={control} name="side" defaultValue={pending?.side}>
           {outcomes(market).map(({ label }) => <option key={label} value={label}>{label}</option>)}
         </select></label>
-      <label className={field}><span className="group-has-[#trade-sell:checked]:hidden">Credits to spend</span>
-        <span className="hidden group-has-[#trade-sell:checked]:inline">Shares to sell</span>
-        <input className={control} type="number" name="amount" min="1" step="1" max={Number.MAX_SAFE_INTEGER} inputMode="numeric" required
-          defaultValue={pending?.amount} /></label>
+      <div className={field}>
+        <div className="flex items-center">
+          <label htmlFor="trade-amount">
+            <span className="group-has-[#trade-sell:checked]:hidden">Credits to spend</span>
+            <span className="hidden group-has-[#trade-sell:checked]:inline">Shares to sell</span>
+          </label>
+          <TermInfo term="credits" className="group-has-[#trade-sell:checked]:hidden" />
+        </div>
+        <input className={control} type="number" id="trade-amount" name="amount" min="1" step="1" max={Number.MAX_SAFE_INTEGER} inputMode="numeric" required
+          defaultValue={pending?.amount} />
+      </div>
     </div>
     <button className="btn btn-ghost mt-3 w-full cursor-pointer border-0">Get quote</button>
   </form>;
@@ -77,7 +86,7 @@ export function TradePanel({ market, balance, csrf, quoteToken, confirmToken, st
       <h2 className="text-[20px] font-black tracking-[-.01em] uppercase italic">Trade shares</h2>
       <span className="font-mono text-[11px] font-semibold text-text-2">{number.format(balance)} credits</span>
       <p className="w-full font-mono text-[12px] font-bold text-text-2">Now {outcomes(market).map(({ label, price }) =>
-        `${label} ${oddsPercent(price)}%`).join(" · ")}</p>
+        `${label} ${oddsPercent(price)}%`).join(" · ")}<TermInfo term="price" /></p>
     </div>
     <TradeReceipt state={state} />
     {pending && confirmToken ? <>

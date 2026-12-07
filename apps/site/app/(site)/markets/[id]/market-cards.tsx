@@ -3,6 +3,8 @@ import type { MarketView, Position, SiteProfile } from "@monyo-markets/contract"
 import type { ReactNode } from "react";
 import { avatar, Coin, Icon } from "../../lobby-cards.tsx";
 
+import { TermInfo } from "../../term-info.tsx";
+
 const cardShape = "min-w-0 rounded-[16px] border p-4 [box-shadow:var(--shadow)]";
 export const card = `${cardShape} border-line bg-surface`;
 export const cardTitle = "text-[12px]/[1.2] font-black tracking-[.13em] text-text-2 uppercase";
@@ -27,7 +29,7 @@ export function MarketRules({ market, name, profiles }: {
     <blockquote className="m-0 rounded-r-[10px] border-l-[3px] border-hype bg-surface-2 px-3.5 py-3 text-[15px]/[1.5] font-semibold whitespace-pre-wrap">
       {market.criteria}</blockquote>
     <ul className={`${list} mt-3.5 grid gap-2.5`}>
-      <li className={rule}><Icon name="results" /><span>{name} or an admin resolves the market.</span></li>
+      <li className={rule}><Icon name="results" /><span>{name} or an admin resolves the market.<TermInfo term="settled" /></span></li>
       <li className={rule}><Coin /><span>Each winning share pays 1 credit.</span></li>
     </ul>
     <div className="mt-4 border-t border-line pt-3.5">
@@ -66,10 +68,10 @@ export function PositionCard({ market, holding, sell = false }: { market: Market
     {held.length ? <>
       {held.map(({ label: side, color, shares }, index) => <div key={side} className={`flex flex-wrap items-end justify-between gap-3${index ? " mt-3" : ""}`}>
         <div className={outcomeColor(color)}><b className="block font-mono text-[42px]/[1] font-extrabold tracking-[-.04em]">{number.format(shares)}</b>
-          <span className={label}>{side} shares</span></div>
+          <span className={label}>{side} shares{index === 0 && <TermInfo term="shares" />}</span></div>
         {!settled && <dl className="m-0 flex flex-wrap gap-x-[18px] gap-y-1.5">
           {single && <div><dt className={label}>{netLabel}</dt><dd className={value}>{number.format(Math.abs(netCredits))}</dd></div>}
-          <div><dt className={label}>Pays if {side} wins</dt><dd className={`${value} text-gold`}>{number.format(shares)}</dd></div>
+          <div><dt className={label}>Pays if {side} wins{index === 0 && <TermInfo term="payout" />}</dt><dd className={`${value} text-gold`}>{number.format(shares)}</dd></div>
         </dl>}
       </div>)}
       {!settled && single ? <div className="mt-3.5 grid grid-cols-2 gap-2">
@@ -77,7 +79,7 @@ export function PositionCard({ market, holding, sell = false }: { market: Market
         {projected(<>If {market.choices ? "another choice" : single.label === "YES" ? "NO" : "YES"} wins</>, 0)}
       </div> : netRow}
       {sell && <label className="btn btn-ghost mt-3 w-full cursor-pointer" htmlFor="trade-sell">Sell shares</label>}
-    </> : <><p>No shares</p>{netCredits !== 0 && netRow}</>}
+    </> : <><p>No shares<TermInfo term="shares" /></p>{netCredits !== 0 && netRow}</>}
   </section>;
 }
 

@@ -8,13 +8,14 @@ const tabs = [
   ["markets", "Markets", "/"], ["results", "Results", "/results"],
   ["leaderboard", "Leaderboard", "/leaderboard"], ["me", "Me", "/me"],
 ] as const;
-export type SiteTab = (typeof tabs)[number][0];
+export type SiteTab = (typeof tabs)[number][0] | "faq";
+const desktopTabs = [...tabs, ["faq", "FAQ", "/faq"]] as const;
 
 function Navigation({ mobile = false, current, openCount }: { mobile?: boolean; current?: SiteTab; openCount: number }) {
   return <nav className={mobile
     ? "fixed inset-x-0 bottom-0 z-30 grid grid-cols-[repeat(4,1fr)] border-t border-line bg-tab-bg pb-[env(safe-area-inset-bottom)] backdrop-blur-[14px] wide:hidden"
     : "hidden wide:ml-[30px] wide:flex wide:gap-[2px] wide:self-stretch"} aria-label="Main">
-    {tabs.map(([name, label, path]) => {
+    {(mobile ? tabs : desktopTabs).map(([name, label, path]) => {
       const on = name === current;
       const tab = mobile
         ? `relative flex min-h-[62px] flex-col items-center justify-center gap-[3px] text-[12px] font-extrabold tracking-[.02em] no-underline [&_.i]:size-[23px] ${on
@@ -24,7 +25,7 @@ function Navigation({ mobile = false, current, openCount }: { mobile?: boolean; 
           ? `text-text after:absolute after:inset-x-[10px] after:-bottom-px after:h-[3px] after:rounded-t-[3px] after:bg-[linear-gradient(90deg,var(--hype),var(--hype-2))] after:shadow-[0_0_12px_var(--hype)]`
           : "text-text-2 hover:text-text"}`;
       return <Link key={name} href={path} className={tab} {...(on ? { "aria-current": "page" as const } : {})}>
-        {mobile && <Icon name={name} />}<span>{label}</span>
+        {mobile && name !== "faq" && <Icon name={name} />}<span>{label}</span>
         {name === "markets" && openCount > 0 && <b className={mobile
           ? "absolute top-[7px] left-[calc(50%+7px)] grid h-[18px] min-w-[18px] place-items-center rounded-[99px] bg-live px-[5px] text-[10.5px] font-black text-white shadow-[0_0_0_2px_var(--surface)]"
           : "inline-grid h-5 min-w-5 place-items-center rounded-[99px] bg-live px-1.5 text-[11px] font-black text-white"}>{openCount}</b>}
@@ -110,6 +111,8 @@ export function SiteChrome({ page, current, display, children }: {
         </Link>
         <Navigation current={current} openCount={openCount} />
         {wallet ? <Wallet {...wallet} /> : <LoadingWallet />}
+        <Link href="/faq" aria-label="FAQ" aria-current={current === "faq" ? "page" : undefined}
+          className="grid size-11 shrink-0 place-items-center rounded-full border border-line bg-surface text-[18px] font-black text-hype no-underline wide:hidden">?</Link>
       </div>
       <OddsTicker ticker={ticker} />
     </header>
