@@ -1,5 +1,6 @@
 import { eastern, number, outcomes } from "@monyo-markets/contract";
 import type { MarketView, Position, SiteProfile } from "@monyo-markets/contract";
+import type { ReactNode } from "react";
 import { avatar, Coin, Icon } from "../../lobby-cards.tsx";
 
 const cardShape = "min-w-0 rounded-[16px] border p-4 [box-shadow:var(--shadow)]";
@@ -46,7 +47,7 @@ export function PositionCard({ market, holding }: { market: MarketView; holding:
   });
   const netCredits = holding?.netCredits ?? 0;
   const settled = market.status === "resolved" || market.status === "voided";
-  const projected = (text: string, shares: number) => {
+  const projected = (text: ReactNode, shares: number) => {
     const net = netCredits + shares;
     return <div className={`${tally} ${net < 0 ? "bg-no-tint text-no" : "bg-yes-tint text-yes"}`}><span>{text}</span>
       <b className={`${net < 0 ? "negative" : "positive"} ${tallyValue}`}>{net > 0 ? "+" : ""}{number.format(net)}</b></div>;
@@ -72,8 +73,8 @@ export function PositionCard({ market, holding }: { market: MarketView; holding:
         </dl>}
       </div>)}
       {!settled && single ? <div className="mt-3.5 grid grid-cols-2 gap-2">
-        {projected(`If ${single.label} wins`, single.shares)}
-        {projected(`If ${market.choices ? "another choice" : single.label === "YES" ? "NO" : "YES"} wins`, 0)}
+        {projected(<>If {single.label} wins</>, single.shares)}
+        {projected(<>If {market.choices ? "another choice" : single.label === "YES" ? "NO" : "YES"} wins</>, 0)}
       </div> : netRow}
     </> : <><p>No shares</p>{netCredits !== 0 && netRow}</>}
   </section>;
