@@ -188,7 +188,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     location?: string | null; cache?: string; raw?: boolean; frameworkRedirect?: boolean; headers?: Record<string, string>;
     method?: string; requestBody?: string; cookies?: string[]; allow?: string;
   }[] = [
-    { path: "/", status: 200, type: /^text\/html/, expected: /<link rel="stylesheet" href="\/site\.css"\/>[\s\S]*<p class="board-empty">Loading markets…<\/p>[\s\S]*<p class="board-empty">No markets<\/p>[\s\S]*<template data-rci/ },
+    { path: "/", status: 200, type: /^text\/html/, expected: /<link rel="stylesheet" href="\/site\.css"\/>[\s\S]*<p class="board-empty [^"]*">Loading markets…<\/p>[\s\S]*<p class="board-empty [^"]*">No markets<\/p>[\s\S]*<template data-rci/ },
     { path: "/?private-query-marker=secret", status: 200, type: /^text\/html/, expected: /<a href="\/auth\/start">Sign in with Slack<\/a>/, cookies: [], headers: { ...quotaHeaders, accept: "text/html" } },
     { path: "/site.css", status: 200, type: /^text\/css/, expected: readFileSync(join(site, "public/site.css"), "utf8") },
     { path: "/site.js", status: 200, type: /^text\/javascript; charset=utf-8$/, expected: SITE_SCRIPT },
@@ -429,7 +429,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     const stateReads = readFileSync(reads, "utf8");
     rmSync(reads);
     assert.match(document, /class="wallet-n [^"]*">1,000/);
-    assert.match(document, /class="board-empty">No markets/);
+    assert.match(document, /class="board-empty [^"]*">No markets/);
     assert.equal(document.match(/<span class="[^"]*">No markets<\/span>/g)?.length, 1);
     assert.doesNotMatch(document, /ticker-scroll|motion-reduce:hidden/);
     assert.equal(stateReads, "open\n");
@@ -515,14 +515,14 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
           }
           if (index === 1) assert.match(payload, /class="av[^"]* av-ring" aria-hidden="true">JA<\/span>/);
           if (index !== 0 || themeOverride !== "off") continue;
-          const cards = [...payload.matchAll(/<article class="mkt is-(\w+)">[\s\S]*?<\/article>/g)].map(([markup]) => markup);
-          assert.deepEqual(cards.map(card => /class="mkt-q">(?:<a[^>]+>)?([^<]+)/.exec(card)?.[1]),
+          const cards = [...payload.matchAll(/<article class="mkt is-(\w+) [^"]*">[\s\S]*?<\/article>/g)].map(([markup]) => markup);
+          assert.deepEqual(cards.map(card => /class="mkt-q [^"]*">(?:<a[^>]+>)?([^<]+)/.exec(card)?.[1]),
             ["ten", "zero", "&lt;script&gt;&quot;&amp;", "exact odds", "tied", "shares", "over ten", "choice", "early"]);
           for (const [index, pattern] of [
             [0, /is-live[\s\S]*Longshot/], [1, /Most action[\s\S]*pays –[\s\S]*class="tile-px">0<small>%/],
             [2, /pill-soon[\s\S]*Closing soon[\s\S]*New[\s\S]*Can&#x27;t bet: &lt;Sam &amp; Co&gt;[\s\S]*>51<small>%[\s\S]*>50<small>%[\s\S]*Open in Slack/],
             [3, />100<small>%[\s\S]*pays 2000\.00x[\s\S]*>&lt;1<small>%/],
-            [5, /aria-hidden="true">U9<\/span><span>by U999<\/span>[\s\S]*<b>10<\/b> shares in play[\s\S]*70% on YES/],
+            [5, /aria-hidden="true">U9<\/span><span>by U999<\/span>[\s\S]*<b class="[^"]*">10<\/b> shares in play[\s\S]*70% on YES/],
             [7, /is-locked[\s\S]*Awaiting result[\s\S]*>Zulu<\/span>[\s\S]*>Alpha<\/span>/], [8, /is-locked[\s\S]*Closed early/],
           ] as const) assert.match(cards[index], pattern);
           assert.doesNotMatch(cards[1] + cards[2], /Infinity|Bet in Slack|example\.com\/photo|<Sam|<script>/);
@@ -531,7 +531,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
             [`href="/markets/${id}"`, 'href="https://fixture.slack.com/archives/C123/p1001"']);
           assert.match(payload, new RegExp(`class="clock" data-close-at="${at(71)}"`));
           assert.deepEqual(live.match(/data-market-art="[^"]+"/g), ['data-market-art="sun"']);
-          assert.match(live, /class="market-sleeve"[\s\S]*?<svg class="market-art" data-market-art="sun"/);
+          assert.match(live, /class="market-sleeve [^"]*"[\s\S]*?<svg class="market-art" data-market-art="sun"/);
           assert.match(live, /role="radiogroup" aria-label="Filter markets"/);
           assert.deepEqual(filterCounts(live), [["all", "9"], ["live", "7"], ["soon", "1"], ["locked", "2"]]);
           assert.match(live, /tabindex="0"><div class="ticker-scroll /);
@@ -551,11 +551,11 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       markets: { ...snapshot.markets, broken: market("broken", { creatorId: "UFAIL" }) } };
     writeFileSync(statePath, JSON.stringify(withTrade));
     const changed = await (await requestRaw("/", { cookie: memberCookie })).text();
-    assert.match(changed, /Most action<\/span>[\s\S]*?<h3 class="mkt-q">ten<\/h3>/);
+    assert.match(changed, /Most action<\/span>[\s\S]*?<h3 class="mkt-q [^"]*">ten<\/h3>/);
     assert.match(changed, /1 market couldn&#x27;t be shown/);
-    assert.doesNotMatch(changed, /<h3 class="mkt-q">broken/);
-    const counts = changed.match(/<span class="live-dot"><\/span>\d+ live · \d+ awaiting result|<b class="(?:inline-grid|absolute) [^"]*">\d+<\/b>/g);
-    assert.deepEqual(counts?.map(text => text.replace(/ class="(inline-grid|absolute) [^"]*"/, ' class="$1"')), [
+    assert.doesNotMatch(changed, /<h3 class="mkt-q [^"]*">broken/);
+    const counts = changed.match(/<span class="live-dot [^"]*"><\/span>\d+ live · \d+ awaiting result|<b class="(?:inline-grid|absolute) [^"]*">\d+<\/b>/g);
+    assert.deepEqual(counts?.map(text => text.replace(/ class="(inline-grid|absolute|live-dot) [^"]*"/, ' class="$1"')), [
       '<b class="inline-grid">8</b>', '<span class="live-dot"></span>8 live · 2 awaiting result', '<b class="absolute">8</b>',
     ]);
     assert.deepEqual(filterCounts(changed), [["all", "10"], ["live", "8"], ["soon", "1"], ["locked", "2"]]);
@@ -735,7 +735,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     const lobby = async (cookie = memberCookie) => (await requestRaw("/", { cookie })).text();
     save(announcement);
     const before = await lobby();
-    assert.match(before, /<form class="announcement" action="\/announcement\/dismiss" method="post"><span>&lt;news &quot;here&quot;&gt;<\/span>/);
+    assert.match(before, /<form class="announcement [^"]*" action="\/announcement\/dismiss" method="post"><span>&lt;news &quot;here&quot;&gt;<\/span>/);
     const csrf = /name="csrf" value="([\da-f]{64})"/.exec(before)?.[1];
     assert.ok(csrf && before.includes(`name="id" value="${id}"`));
     const body = `csrf=${csrf}&id=${id}`;
@@ -771,12 +771,12 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     const cookie = `__Host-monyo-announcement=${id}; Max-Age=2592000; Path=/; Secure; HttpOnly; SameSite=Lax`;
     await vector(303, body, { "sec-fetch-site": "same-origin" }, "POST", path, cookie);
     const dismissed = `${memberCookie}; ${cookie.split(";")[0]}`;
-    assert.doesNotMatch(await lobby(dismissed), /class="announcement"/);
+    assert.doesNotMatch(await lobby(dismissed), /class="announcement /);
     save({ ...announcement, id: "b".repeat(32), text: "Replacement announcement" });
     assert.match(await lobby(dismissed), /<span>Replacement announcement<\/span>[\s\S]*name="id" value="b{32}"/);
     await vector(303, body);
     save({ ...announcement, id: "malformed" });
-    assert.doesNotMatch(await lobby(), /class="announcement"/);
+    assert.doesNotMatch(await lobby(), /class="announcement /);
     save(undefined);
   });
   await context.test("Next profiles set status and keep private positions in the viewer's stream", async test => {
@@ -979,7 +979,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   const actionEnv = { ACTION_PORT: String(actionPort), ACTION_HOST: host, ACTION_SECRET: actionSecret };
   const enabled = await startServer(actionEnv);
   writeFileSync(statePath, JSON.stringify(emptyState()));
-  assert.match(await (await requestRaw("/", { cookie: memberCookie })).text(), /class="board-empty">No markets/);
+  assert.match(await (await requestRaw("/", { cookie: memberCookie })).text(), /class="board-empty [^"]*">No markets/);
   const form = await requestRaw(probe, { cookie: memberCookie });
   const html = await form.text();
   assert.equal(form.status, 200);

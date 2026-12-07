@@ -3,6 +3,8 @@
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" layer(utilities) source(none);
 @source "./site-chrome.tsx";
+@source "./page.tsx";
+@source "./lobby-cards.tsx";
 
 @custom-variant hover (&:hover);
 
@@ -314,6 +316,10 @@
   :is(.p-markets, .p-profile) :where(a) {
     color: inherit;
   }
+
+  :is(.p-markets, .p-profile) :where(h1, h2, h3, p) {
+    margin: 0;
+  }
 }
 
 @layer components {
@@ -343,5 +349,165 @@
 
   @media (prefers-reduced-motion: reduce) {
     animation: none;
+  }
+}
+
+@utility bg-promo-drop {
+  background:
+    radial-gradient(170px 120px at 92% 40%, rgba(255,200,61,.55), transparent 70%),
+    linear-gradient(120deg, #4f22ff, #b21cff 55%, #ff3d9a);
+}
+
+@utility bg-promo-bust {
+  background:
+    repeating-linear-gradient(135deg, rgba(255,255,255,.05) 0 10px, transparent 10px 20px),
+    linear-gradient(120deg, #26060e, #7a0b25 60%, #ff2b4a);
+}
+
+@utility bg-promo-coin {
+  background: radial-gradient(circle at 35% 30%, #fff6cf, #ffc83d 45%, #c98a00);
+}
+
+/* Closing-soon backdrops use the base colours, which seasonal themes cannot override. */
+@utility bg-feature-card {
+  background:
+    radial-gradient(520px 260px at 100% 0%, color-mix(in srgb, var(--base-soon-fill) 20%, transparent), transparent 65%),
+    linear-gradient(135deg, color-mix(in srgb, var(--hype) 14%, var(--surface)), var(--surface) 70%);
+}
+
+@utility bg-soon-card {
+  background: linear-gradient(160deg, var(--base-soon-tint), transparent 45%), var(--surface);
+}
+
+@utility bg-locked-card {
+  background:
+    repeating-linear-gradient(135deg, transparent 0 14px, color-mix(in srgb, var(--locked) 6%, transparent) 14px 28px),
+    var(--surface);
+}
+
+@keyframes lobby-tag-wiggle {
+  0%, 9%, 100% {
+    opacity: 0;
+    transform: rotate(0);
+  }
+  2% {
+    opacity: .65;
+    transform: rotate(-7deg);
+  }
+  5% {
+    opacity: .65;
+    transform: rotate(7deg);
+  }
+  7% {
+    opacity: .45;
+    transform: rotate(-4deg);
+  }
+}
+
+@utility animate-tag-wiggle {
+  animation: lobby-tag-wiggle 7s ease-in-out infinite;
+  animation-delay: calc(var(--lobby-tag-offset, 0s) + var(--lobby-tag-delay, 0s));
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+@keyframes lobby-closing-throb {
+  0%, 100% {
+    box-shadow: inset 0 0 0 2px transparent, inset 0 0 26px transparent;
+  }
+  50% {
+    box-shadow: inset 0 0 0 2px var(--soon-line), inset 0 0 26px color-mix(in srgb, var(--base-soon-fill) 18%, transparent);
+  }
+}
+
+@utility animate-closing-throb {
+  animation: lobby-closing-throb 2.8s ease-in-out infinite;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+@keyframes lobby-locked-stripes {
+  0%, 100% {
+    background-size: var(--lobby-stripe-repeat) 100%;
+  }
+  from {
+    background-position: 0 0;
+  }
+  to {
+    background-position: var(--lobby-stripe-repeat) 0;
+  }
+}
+
+@utility animate-locked-stripes {
+  --lobby-stripe-repeat: calc(28px / cos(45deg));
+  animation: lobby-locked-stripes 8s linear infinite;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+/* Lobby changes to components site.css still styles for other pages. Unlayered like site.css, so specificity decides. */
+.chips .chip-soon b {
+  color: var(--soon);
+}
+
+.announcement button {
+  font-size: 14px;
+}
+
+.mkt-by .av {
+  --av-size: 20px;
+}
+
+.feature-by .av {
+  --av-size: 22px;
+}
+
+.feature .clock {
+  justify-content: flex-end;
+  max-width: 220px;
+}
+
+.feature .clock-cell {
+  min-width: 39px;
+  padding-inline: 4px;
+}
+
+.feature .clock-cell b {
+  font-size: 21px;
+}
+
+.feature .clock-when {
+  text-align: right;
+}
+
+.feature-grid .btn {
+  min-height: 44px;
+}
+
+@media (min-width: 960px) {
+  .mkt-odds .ch-row {
+    min-height: 31px;
+  }
+
+  .feature-grid .btn {
+    align-self: start;
+    min-height: 86px;
+    padding: 0 26px;
+  }
+}
+
+@media (960px <= width < 1100px) {
+  .feature .clock {
+    max-width: 175px;
+  }
+
+  .feature-grid .btn {
+    padding: 0 14px;
   }
 }
