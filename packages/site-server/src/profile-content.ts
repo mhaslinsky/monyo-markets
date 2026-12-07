@@ -71,7 +71,7 @@ function formGuide(history: Settled[]) {
   </div>`;
 }
 
-function bustMeter(balance: number) {
+function bustMeter(balance: number, idPrefix: string) {
   const bustLine = DEFAULT_BANKRUPTCY_THRESHOLD;
   const max = Math.max(startingBalance, balance);
   const fill = Math.max(0, balance) / max * 1000;
@@ -81,11 +81,11 @@ function bustMeter(balance: number) {
     <div class="bust-top"><span>${skull}Bust line ${bustLine}</span>
       <b class="${netClass(gap)}">${gap < 0 ? `${credits.format(-gap)} below` : `${credits.format(gap)} clear`}</b></div>
     <svg class="bust-bar" viewBox="0 0 1000 18" preserveAspectRatio="none" aria-hidden="true">
-      <defs><linearGradient id="bust-fill" gradientUnits="userSpaceOnUse" x2="500">
+      <defs><linearGradient id="${idPrefix}-bust-fill" gradientUnits="userSpaceOnUse" x2="500">
         <stop offset="0" class="bust-low"/><stop offset=".36" class="bust-mid"/><stop offset="1" class="bust-high"/>
       </linearGradient></defs>
       <rect class="bust-track" y="4" width="1000" height="10" rx="12"/>
-      <rect class="bust-fill" y="4" width="${fill}" height="10" rx="12"/>
+      <rect class="bust-fill" fill="url(#${idPrefix}-bust-fill)" y="4" width="${fill}" height="10" rx="12"/>
       <line class="bust-mark" x1="${mark}" x2="${mark}" y1="0" y2="18" vector-effect="non-scaling-stroke"/>
     </svg>
     <div class="bust-scale"><span>0</span><span>${credits.format(max)}</span></div>
@@ -93,7 +93,7 @@ function bustMeter(balance: number) {
 }
 
 function playerCard(state: State, viewer: string, subject: string, profiles: Profiles, board: LeaderboardRow[] | undefined,
-  history: Settled[], settled: bigint) {
+  history: Settled[], settled: bigint, idPrefix: string) {
   const own = viewer === subject;
   const player = getEntry(state.players, subject);
   const balance = player?.balance ?? startingBalance;
@@ -124,7 +124,7 @@ function playerCard(state: State, viewer: string, subject: string, profiles: Pro
     </dl>
     ${own ? html`<p class="pf-muted">Weekly credits apply at your next Slack action.</p>` : empty}
     ${formGuide(history)}
-    ${own ? bustMeter(balance) : empty}
+    ${own ? bustMeter(balance, idPrefix) : empty}
   </section>`;
 }
 
@@ -145,7 +145,7 @@ function openRow(entry: OpenMarket, position: Holding, shares: ReturnType<typeof
   </article>`;
 }
 
-function openPositions(entries: OpenMarket[], byMarket: ReadonlyMap<MarketView, Holding>) {
+function openPositions(entries: OpenMarket[], byMarket: ReadonlyMap<MarketView, Holding>, idPrefix: string) {
   const rows = [...entries].sort((left, right) => Number(left.status === "locked") - Number(right.status === "locked") ||
     left.remaining - right.remaining).flatMap((entry) => {
     const position = byMarket.get(entry.market);
@@ -153,8 +153,8 @@ function openPositions(entries: OpenMarket[], byMarket: ReadonlyMap<MarketView, 
     const shares = holdings(position);
     return shares.length ? [openRow(entry, position, shares)] : [];
   });
-  return html`<section aria-labelledby="profile-open">
-    <div class="pf-heading"><h2 id="profile-open">Open positions <span class="pf-count">${rows.length}</span></h2></div>
+  return html`<section aria-labelledby="${idPrefix}-open">
+    <div class="pf-heading"><h2 id="${idPrefix}-open">Open positions <span class="pf-count">${rows.length}</span></h2></div>
     ${rows.length ? html`<div class="plist">${append(rows)}</div>` : html`<p class="pf-muted">No open positions</p>`}
   </section>`;
 }
@@ -171,7 +171,9 @@ function historyRow({ market, position, result, date }: Settled) {
   </article>`;
 }
 
+// idPrefix keeps ids unique while a hidden page from client navigation stays mounted beside this one.
 export function renderProfileContent(state: State, viewer: string, subject: string, profiles: Profiles, now: number,
+  idPrefix: string,
   logError: LogError = (id, error) => console.error("Profile data unavailable", id, error),
 ) {
   const own = viewer === subject;
@@ -199,11 +201,11 @@ export function renderProfileContent(state: State, viewer: string, subject: stri
     logError("leaderboard", error);
   }
   const content = html`
-        <div class="pf-side">${playerCard(state, viewer, subject, profiles, board, history, settled)}</div>
+        <div class="pf-side">${playerCard(state, viewer, subject, profiles, board, history, settled, idPrefix)}</div>
         <div class="pf-main">
-          ${own ? openPositions(entries, byMarket) : empty}
-          <section aria-labelledby="profile-history">
-            <div class="pf-heading"><h2 id="profile-history">History <span class="pf-count">${history.length}</span></h2>
+          ${own ? openPositions(entries, byMarket, idPrefix) : empty}
+          <section aria-labelledby="${idPrefix}-history">
+            <div class="pf-heading"><h2 id="${idPrefix}-history">History <span class="pf-count">${history.length}</span></h2>
               <span class="pf-total ${netClass(settled)}">${signedCredits.format(settled)} settled</span></div>
             ${history.length ? html`<div class="hlist">${append(history.map(historyRow))}</div>`
               : html`<p class="pf-muted">No settled markets</p>`}

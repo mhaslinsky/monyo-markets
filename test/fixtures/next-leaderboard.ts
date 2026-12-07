@@ -141,7 +141,7 @@ export async function checkLeaderboard({
       assert.doesNotMatch(body, /\/auth\/logout/);
       assert.match(body, /data-theme="christmas"><div class="theme-fx theme-fx-christmas"[^>]*><span class="snow-layer"><\/span><\/div><header class="/);
       assert.deepEqual([...body.matchAll(/class="lrow-bal">[^]*?<\/svg>([\d,]+)/g)].map(([, cash]) => cash), [own]);
-      assert.equal((body.slice(shell.length).match(/href="\/leaderboard" class="[^"]*" aria-current="page"/g) ?? []).length, 2);
+      assert.equal((body.slice(shell.length).match(/class="[^"]*" aria-current="page" href="\/leaderboard"/g) ?? []).length, 2);
       checkHtml(body, response);
     }
     const simultaneous = await Promise.all([memberCookie, secondCookie].map(async cookie =>

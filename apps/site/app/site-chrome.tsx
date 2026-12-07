@@ -1,9 +1,11 @@
 import type { LobbyMarket, SiteTheme } from "@monyo-markets/contract";
 import { number } from "@monyo-markets/contract";
 import { tickerContents } from "@monyo-markets/contract/lobby-display";
+import Link from "next/link.js";
 import { Fragment } from "react";
 import type { ReactNode } from "react";
 import { Coin, Flame, Icon } from "./lobby-cards.tsx";
+import { RefreshOnShow } from "./refresh-on-show.tsx";
 
 const tabs = [
   ["markets", "Markets", "/"], ["results", "Results", "/results"],
@@ -24,12 +26,12 @@ function Navigation({ mobile = false, current, openCount }: { mobile?: boolean; 
         : `relative inline-flex items-center gap-2 px-3.5 text-[14.5px] font-extrabold no-underline ${on
           ? `text-text after:absolute after:inset-x-[10px] after:-bottom-px after:h-[3px] after:rounded-t-[3px] after:bg-[linear-gradient(90deg,var(--hype),var(--hype-2))] after:shadow-[0_0_12px_var(--hype)]`
           : "text-text-2 hover:text-text"}`;
-      return <a key={name} href={path} className={tab} aria-current={on ? "page" : undefined}>
+      return <Link key={name} href={path} className={tab} aria-current={on ? "page" : undefined}>
         {mobile && <Icon name={name} />}<span>{label}</span>
         {name === "markets" && openCount > 0 && <b className={mobile
           ? "absolute top-[7px] left-[calc(50%+7px)] grid h-[18px] min-w-[18px] place-items-center rounded-[99px] bg-live px-[5px] text-[10.5px] font-black text-white shadow-[0_0_0_2px_var(--surface)]"
           : "inline-grid h-5 min-w-5 place-items-center rounded-[99px] bg-live px-1.5 text-[11px] font-black text-white"}>{openCount}</b>}
-      </a>;
+      </Link>;
     })}
   </nav>;
 }
@@ -38,9 +40,9 @@ const wallet = "wallet ml-auto inline-flex min-h-11 items-center gap-[7px] round
 const walletUnit = "mr-[2px] text-[10.5px] font-extrabold tracking-[.08em] text-text-2 uppercase";
 
 export function Wallet({ balance, avatar }: { balance: number; avatar: ReactNode }) {
-  return <a className={wallet} href="/me"><Coin />
+  return <Link className={wallet} href="/me"><Coin />
     <span className="wallet-n font-mono text-[16.5px] font-extrabold tracking-[-.02em]">{number.format(balance)}</span>
-    <span className={walletUnit}>credits</span>{avatar}</a>;
+    <span className={walletUnit}>credits</span>{avatar}</Link>;
 }
 
 export function LoadingWallet() {
@@ -95,7 +97,7 @@ export function SiteShell({ page, id, theme, current, openCount, wallet: balance
     {theme && <div className={`theme-fx theme-fx-${theme.name}`} aria-hidden="true">{snow && <span className="snow-layer" />}</div>}
     <header className="sticky top-0 z-30 border-b border-line bg-header-bg [backdrop-filter:saturate(1.4)_blur(14px)]">
       <div className={`${width} flex h-[60px] items-center gap-3 wide:h-16`}>
-        <a className="inline-flex min-h-11 flex-none items-center gap-2.5 text-text no-underline" href="/" aria-label="Monyo Markets home">
+        <Link className="inline-flex min-h-11 flex-none items-center gap-2.5 text-text no-underline" href="/" aria-label="Monyo Markets home">
           <span className="grid size-9 place-items-center rounded-[10px] bg-[linear-gradient(135deg,var(--hype),var(--hype-2))] [box-shadow:0_0_0_1px_rgba(255,255,255,.2)_inset,0_6px_18px_rgba(138,92,255,.45)] [transform:skewX(-9deg)]" aria-hidden="true">
             <b className="text-[20px] font-black text-white italic [transform:skewX(9deg)]">M</b>
           </span>
@@ -103,7 +105,7 @@ export function SiteShell({ page, id, theme, current, openCount, wallet: balance
             <span className="text-[21px] font-black tracking-[-.03em] italic">MONYO</span>
             <em className="mt-1 bg-[linear-gradient(90deg,var(--hype),var(--hype-2))] bg-clip-text text-[9.5px] font-black tracking-[.36em] text-transparent not-italic">MARKETS</em>
           </span>
-        </a>
+        </Link>
         <Navigation current={current} openCount={openCount} />
         {balance}
       </div>
@@ -111,5 +113,6 @@ export function SiteShell({ page, id, theme, current, openCount, wallet: balance
     </header>
     <main className={`main ${width} pt-4 pb-[104px] wide:pt-6 wide:pb-14 ${main}`}>{children}</main>
     <Navigation mobile current={current} openCount={openCount} />
+    <RefreshOnShow />
   </div>;
 }
