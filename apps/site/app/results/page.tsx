@@ -22,9 +22,10 @@ const readResultsSnapshot = cache(() => {
 });
 
 function ResultsHeading({ summary, recap }: { summary: ReactNode; recap?: ReactNode }) {
-  return <section className="res-head" aria-labelledby="results-heading">
-    <div className="res-title">
-      <span className="kicker"><Icon name="results" />Final scores</span>
+  return <section className="flex flex-col gap-3.5 wide:flex-row wide:items-end wide:justify-between" aria-labelledby="results-heading">
+    <div>
+      <span className="mb-2 inline-flex items-center gap-1.5 text-[11.5px] font-black tracking-[.16em] text-hype uppercase [&_.i]:size-[15px]">
+        <Icon name="results" />Final scores</span>
       <h1 className="h1" id="results-heading">Results</h1>
       {summary}
     </div>
@@ -32,15 +33,20 @@ function ResultsHeading({ summary, recap }: { summary: ReactNode; recap?: ReactN
   </section>;
 }
 
+const tally = "ml-1.5 grid size-[22px] place-items-center rounded-[6px] text-[11px] font-black not-italic";
+
 function Recap({ results }: { results: Result[] }) {
   const { counts, net } = recapTotals(results);
-  return <div className="recap" aria-label="Your results">
-    <span className="recap-l">Your results</span>
-    <b className={`recap-net${net < 0 ? " res-neg" : net > 0 ? " res-pos" : ""}`}>{signed.format(net)}</b>
-    <span className="recap-rec">
-      <i className="fw" aria-label="Wins">W</i>{counts.win}
-      <i className="fl" aria-label="Losses">L</i>{counts.loss}
-      <i className="fv" aria-label="Voids">V</i>{counts.void}
+  return <div className={["flex flex-wrap items-center gap-x-3.5 gap-y-2 rounded-[16px] border border-gold-line bg-recap px-4 py-3",
+    "wide:min-w-[440px] wide:px-[18px] wide:py-3.5"].join(" ")} aria-label="Your results">
+    <span className="text-[11.5px] font-black tracking-[.12em] text-text-2 uppercase">Your results</span>
+    <b className={`font-mono text-[26px] font-extrabold tracking-[-.03em] wide:text-[30px] ${net < 0 ? "text-no" : net > 0 ? "text-yes" : ""}`}>
+      {signed.format(net)}</b>
+    <span className="ml-auto flex items-center gap-1 font-mono text-[14px] font-extrabold">
+      <i className={`${tally} bg-yes-fill text-[#03130b]`} aria-label="Wins">W</i>{counts.win}
+      <i className={`${tally} bg-no-fill text-white`} aria-label="Losses">L</i>{counts.loss}
+      <i className={`${tally} bg-locked-tint text-locked [box-shadow:inset_0_0_0_1px_color-mix(in_srgb,var(--locked)_35%,transparent)]`}
+        aria-label="Voids">V</i>{counts.void}
     </span>
   </div>;
 }
@@ -53,6 +59,12 @@ async function Balance() {
   const balance = getEntry(state.players, access.userId)?.balance ?? 1000;
   return <Wallet balance={balance} avatar={avatar(access.userId, access.directory.profiles, true)} />;
 }
+
+const empty = "mt-4 text-text-2";
+const emptyGrid = [empty, "group-has-[#result-all:checked]/results:group-has-[.res]/grid:hidden",
+  "group-has-[#result-bin:checked]/results:group-has-[[data-w=bin]]/grid:hidden",
+  "group-has-[#result-choice:checked]/results:group-has-[[data-w=choice]]/grid:hidden",
+  "group-has-[#result-void:checked]/results:group-has-[[data-w=void]]/grid:hidden"].join(" ");
 
 async function Results() {
   await connection();
@@ -81,8 +93,9 @@ async function Results() {
           {`${label} `}<b>{kind === "all" ? shown.length : shown.filter((result) => result.kind === kind).length}</b>
         </label>)}
       </div>
-      <div className="res-grid">{cards.map(({ markup }) => markup)}<p className="res-empty">No matching results</p></div>
-    </> : <p className="res-empty">No results yet</p>}
+      <div className="group/grid grid gap-3 wide:grid-cols-3 wide:items-start wide:gap-4">{cards.map(({ markup }) => markup)}
+        <p className={emptyGrid}>No matching results</p></div>
+    </> : <p className={empty}>No results yet</p>}
   </ResultsShell>;
 }
 

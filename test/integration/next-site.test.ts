@@ -398,13 +398,13 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
         assert.equal(live.match(/class="[^"]*" aria-current="page" href="\/results"/g)?.length, 2);
         assert.match(live, /class="[^"]*">live ticker question<\/span>/);
         const cards = [...live.matchAll(/<article class="res [\s\S]*?<\/article>/g)].map(([card]) => card);
-        assert.deepEqual(cards.map(card => /class="res-q">([^<]+)/.exec(card)?.[1]), titles);
-        assert.deepEqual(cards.map(card => /class="pill pill-(upset|fav)"/.exec(card)?.[1]),
+        assert.deepEqual(cards.map(card => /class="res-q [^"]*">([^<]+)/.exec(card)?.[1]), titles);
+        assert.deepEqual(cards.map(card => /class="pill pill-(upset|fav) /.exec(card)?.[1]),
           [undefined, "upset", "fav", undefined, undefined, undefined, undefined, "upset", undefined, undefined]);
-        assert.match(cards[1], /class="res-tile res-win res-yes"[\s\S]*class="res-side">YES<\/span><span class="res-px">41<small>%/);
-        assert.match(cards[1], /Paid out <b>42<\/b> credits to YES holders/);
-        assert.match(cards[1], index === 0 ? /You won<\/span><b>\+83,761/ : /You lost<\/span><b>91,624/);
-        assert.match(cards[0], /class="void-stamp">VOID<\/span>[\s\S]*All trades reversed/);
+        assert.match(cards[1], /class="res-tile res-win [^"]* res-yes [^"]*"[\s\S]*class="res-side [^"]*">YES<\/span><span class="res-px [^"]*">41<small class="[^"]*">%/);
+        assert.match(cards[1], /Paid out <b class="[^"]*">42<\/b> credits to YES holders/);
+        assert.match(cards[1], index === 0 ? /You won<\/span><b class="[^"]*">\+83,761/ : /You lost<\/span><b class="[^"]*">91,624/);
+        assert.match(cards[0], /class="void-stamp [^"]*">VOID<\/span>[\s\S]*All trades reversed/);
         if (index === 0) assert.match(cards[0], /Your trades were reversed/);
         assert.match(live, /Some results couldn&#x27;t be shown/);
         assert.match(live, /id="result-all"[^>]*checked=""/);
@@ -842,7 +842,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     const own = await get("/me");
     const publicProfile = await get("/players/U123", otherCookie);
     for (const pattern of [/\+25 settled/, /1W · 1L · 1 void/, /Open positions/, /75 YES/, /Bust line 50/,
-      /<dt>Stored balance<\/dt><dd><svg[^]*?<\/svg>962<\/dd>/, /<dt>Net if won<\/dt><dd class="pf-pos">\+34<\/dd>/]) assert.match(own, pattern);
+      /<dt>Stored balance<\/dt><dd><svg[^]*?<\/svg>962<\/dd>/, /<dt>Net if won<\/dt><dd class="text-yes">\+34<\/dd>/]) assert.match(own, pattern);
     for (const pattern of [/behind you/, /First settlement/, /Open question/]) assert.match(publicProfile, pattern);
     assert.doesNotMatch(publicProfile, /Open positions|Bust line|If YES wins|Net if won|Stored balance|>962<|\/auth\/logout/);
     const [signOut, ...extra] = own.matchAll(/<form class="sign-out" action="([^"]+)" method="post"><button>Sign out<\/button>/g);
@@ -852,7 +852,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     assert.match(own, /data-theme="valentines"><div class="theme-fx theme-fx-valentines"[^>]*><\/div><header class="/);
     const reads = join(home, "state-reads");
     writeFileSync(reads, "");
-    assert.match(await get("/players/%55123", otherCookie), /<h1 class="pcard-name">&lt;Profile &amp; One&gt;/);
+    assert.match(await get("/players/%55123", otherCookie), /<h1 class="pcard-name [^"]*">&lt;Profile &amp; One&gt;/);
     assert.equal(readFileSync(reads, "utf8"), "open\n");
     rmSync(reads);
     for (const [path, owner] of [["/me", "both"], ["/players/U123", "first"], ["/players/U789", "other"]]) {

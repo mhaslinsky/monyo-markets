@@ -31,14 +31,16 @@ export async function profileMetadata() {
   return { title: `${subject === viewer ? "Me" : profiles.get(subject)?.name ?? subject} · Monyo Markets` };
 }
 
+const layout = "grid gap-[18px] min-[1000px]:grid-cols-[384px_minmax(0,1fr)] min-[1000px]:items-start min-[1000px]:gap-6";
+
 function ProfileShell({ own, theme, entries, wallet, content }: {
   own: boolean; theme?: SiteTheme; entries?: LobbyMarket[]; wallet?: ReactNode; content?: ReturnType<typeof renderProfileContent>["content"];
 }) {
   const openCount = entries?.filter(entry => entry.status !== "locked").length ?? 0;
   return <SiteShell page="p-profile" theme={theme} current={own ? "me" : undefined} openCount={openCount}
     wallet={wallet ?? <LoadingWallet />} ticker={<OddsTicker entries={entries} />}>
-    {content ? <div className="pf-layout" dangerouslySetInnerHTML={{ __html: htmlString(content) }} />
-      : <div className="pf-layout"><p className="pf-muted">Loading profile…</p></div>}
+    {content ? <div className={layout} dangerouslySetInnerHTML={{ __html: htmlString(content) }} />
+      : <div className={layout}><p className="text-[12px] text-text-2">Loading profile…</p></div>}
     {own && content && <form className="sign-out" method="post" action="/auth/logout"><button>Sign out</button></form>}
   </SiteShell>;
 }

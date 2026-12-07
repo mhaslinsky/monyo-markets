@@ -23,7 +23,7 @@ const lock = html`<svg class="i" viewBox="0 0 24 24" fill="none" stroke="current
     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>`;
 
 function marketTitle({ id, question }: MarketView) {
-  return isMarketId(id) ? html`<a href="/markets/${id}">${question}</a>` : html`${question}`;
+  return isMarketId(id) ? html`<a class="no-underline hover:underline" href="/markets/${id}">${question}</a>` : html`${question}`;
 }
 
 function statusPill(status: LobbyMarket["status"]) {
@@ -51,23 +51,42 @@ type LogError = (id: string, error: unknown) => void;
 type OpenMarket = ReturnType<typeof lobbyMarkets>[number];
 
 const append = (items: Markup[]) => items.reduce((before, next) => html`${before}${next}`, empty);
-const netClass = (net: number | bigint) => net > 0 ? "pf-pos" : net < 0 ? "pf-neg" : "";
+const netClass = (net: number | bigint) => net > 0 ? "text-yes" : net < 0 ? "text-no" : "";
+const muted = "text-[12px] text-text-2";
+const label = "text-[10.5px] font-black tracking-[.12em] text-text-3 uppercase";
+const choiceDot = "before:mr-[5px] before:inline-block before:size-2 before:rounded-[50%] before:bg-(--c) before:align-[1px] before:content-['']";
+const formDot = "grid size-7 place-items-center rounded-[8px] text-[13px] font-black";
+const formColors: Record<keyof typeof results, string> = {
+  won: `${formDot} bg-yes-fill text-[#03130b]`, lost: `${formDot} bg-no-tint text-no`,
+  void: `${formDot} bg-locked-tint text-locked`, even: `${formDot} bg-locked-tint text-locked`,
+};
+const badge = "w-[52px] rounded-[8px] py-[5px] text-center text-[11px] font-black tracking-[.08em] uppercase";
+const historyBadges: Record<keyof typeof results, string> = {
+  won: `${badge} bg-yes-fill text-[#03130b] [box-shadow:0_0_16px_color-mix(in_srgb,var(--yes-fill)_40%,transparent)]`,
+  lost: `${badge} bg-no-tint text-no`, void: `${badge} bg-locked-tint text-locked`, even: `${badge} bg-locked-tint text-locked`,
+};
+
+function shareColor(color: string) {
+  if (color === "s-yes") return "text-yes";
+  if (color === "s-no") return "text-no";
+  return `${color} ${choiceDot}`;
+}
 
 function shareList(shares: ReturnType<typeof holdings>) {
-  return append(shares.map(({ label, count, color }, index) =>
-    html`${index ? " + " : ""}<span class="${color}">${credits.format(count)} ${label}</span>`));
+  return append(shares.map(({ label: side, count, color }, index) =>
+    html`${index ? " + " : ""}<span class="${shareColor(color)}">${credits.format(count)} ${side}</span>`));
 }
 
 function formGuide(history: Settled[]) {
   const recent = history.slice(0, 4);
-  if (!recent.length) return html`<p class="form pf-muted">No settled positions</p>`;
+  if (!recent.length) return html`<p class="relative mt-3.5 flex flex-wrap items-center gap-2.5 ${muted}">No settled positions</p>`;
   const count = (result: keyof typeof results) => recent.filter((item) => item.result === result).length;
   const even = count("even");
-  return html`<div class="form">
-    <span class="form-l">Last ${recent.length}</span>
-    <span class="form-dots">${append(recent.map(({ result }) =>
-      html`<span class="fm-${result}" aria-label="${results[result].title}" title="${results[result].title}">${results[result].form}</span>`))}</span>
-    <span class="form-rec">${count("won")}W · ${count("lost")}L · ${count("void")} void${even ? ` · ${even} even` : ""}</span>
+  return html`<div class="relative mt-3.5 flex flex-wrap items-center gap-2.5">
+    <span class="${label}">Last ${recent.length}</span>
+    <span class="flex gap-[5px]">${append(recent.map(({ result }) =>
+      html`<span class="${formColors[result]}" aria-label="${results[result].title}" title="${results[result].title}">${results[result].form}</span>`))}</span>
+    <span class="ml-auto font-mono text-[13px] font-bold text-text-2">${count("won")}W · ${count("lost")}L · ${count("void")} void${even ? ` · ${even} even` : ""}</span>
   </div>`;
 }
 
@@ -77,20 +96,35 @@ function bustMeter(balance: number, idPrefix: string) {
   const fill = Math.max(0, balance) / max * 1000;
   const mark = bustLine / max * 1000;
   const gap = BigInt(balance) - BigInt(bustLine);
-  return html`<div class="bust">
-    <div class="bust-top"><span>${skull}Bust line ${bustLine}</span>
-      <b class="${netClass(gap)}">${gap < 0 ? `${credits.format(-gap)} below` : `${credits.format(gap)} clear`}</b></div>
-    <svg class="bust-bar" viewBox="0 0 1000 18" preserveAspectRatio="none" aria-hidden="true">
+  return html`<div class="relative mt-3.5 rounded-[12px] bg-surface-2 p-3 [box-shadow:inset_0_0_0_1px_var(--line)]">
+    <div class="flex items-center justify-between text-[12px] font-extrabold text-text-2">
+      <span class="flex items-center gap-1.5 [&_.i]:text-no">${skull}Bust line ${bustLine}</span>
+      <b class="font-mono text-[13px] ${netClass(gap)}">${gap < 0 ? `${credits.format(-gap)} below` : `${credits.format(gap)} clear`}</b></div>
+    <svg class="mt-1.5 block h-[18px] w-full" viewBox="0 0 1000 18" preserveAspectRatio="none" aria-hidden="true">
       <defs><linearGradient id="${idPrefix}-bust-fill" gradientUnits="userSpaceOnUse" x2="500">
-        <stop offset="0" class="bust-low"/><stop offset=".36" class="bust-mid"/><stop offset="1" class="bust-high"/>
+        <stop offset="0" class="[stop-color:var(--no-fill)]"/><stop offset=".36" class="[stop-color:var(--soon-fill)]"/>
+        <stop offset="1" class="[stop-color:var(--yes-fill)]"/>
       </linearGradient></defs>
-      <rect class="bust-track" y="4" width="1000" height="10" rx="12"/>
+      <rect class="fill-surface-3" y="4" width="1000" height="10" rx="12"/>
       <rect class="bust-fill" fill="url(#${idPrefix}-bust-fill)" y="4" width="${fill}" height="10" rx="12"/>
-      <line class="bust-mark" x1="${mark}" x2="${mark}" y1="0" y2="18" vector-effect="non-scaling-stroke"/>
+      <line class="stroke-text stroke-2 [stroke-linecap:round]" x1="${mark}" x2="${mark}" y1="0" y2="18" vector-effect="non-scaling-stroke"/>
     </svg>
-    <div class="bust-scale"><span>0</span><span>${credits.format(max)}</span></div>
+    <div class="mt-[5px] flex justify-between font-mono text-[10.5px] text-text-3"><span>0</span><span>${credits.format(max)}</span></div>
   </div>`;
 }
+
+const playerCardClass = ["relative overflow-hidden rounded-[20px] border border-line bg-player-card p-[18px] [box-shadow:var(--shadow)]",
+  "before:pointer-events-none before:absolute before:-top-20 before:-right-[60px] before:size-[240px] before:rounded-[50%] before:content-['']",
+  "before:bg-[radial-gradient(circle,color-mix(in_srgb,var(--hype)_45%,transparent),transparent_70%)]"].join(" ");
+const rankBadge = ["absolute -right-2 -bottom-1.5 grid h-6 min-w-8 place-items-center rounded-[8px] px-1.5 font-mono text-[13px] font-extrabold",
+  "text-white bg-[linear-gradient(135deg,var(--hype),var(--hype-2))] [box-shadow:0_0_0_2px_var(--surface)]"].join(" ");
+const stats = ["relative mx-0 mt-4 mb-1.5 grid grid-cols-2 gap-2",
+  "[&_dt]:text-[10.5px] [&_dt]:font-black [&_dt]:tracking-[.12em] [&_dt]:text-text-3 [&_dt]:uppercase",
+  "[&_dd]:mx-0 [&_dd]:mt-1 [&_dd]:mb-0 [&_dd]:flex [&_dd]:flex-wrap [&_dd]:items-center [&_dd]:gap-1.5 [&_dd]:font-mono [&_dd]:text-[24px]",
+  "[&_dd]:font-extrabold [&_dd]:tracking-[-.03em] [&_dd]:wrap-anywhere [&_dd_.i-coin]:size-5"].join(" ");
+const stat = "rounded-[12px] px-3 py-[11px]";
+const plainStat = `${stat} bg-surface-2 [box-shadow:inset_0_0_0_1px_var(--line)]`;
+const cleanRecord = "rounded-[6px] bg-yes-tint px-1.5 py-[3px] font-sans text-[10px] font-black tracking-[.06em] text-yes uppercase";
 
 function playerCard(state: State, viewer: string, subject: string, profiles: Profiles, board: LeaderboardRow[] | undefined,
   history: Settled[], settled: bigint, idPrefix: string) {
@@ -107,39 +141,51 @@ function playerCard(state: State, viewer: string, subject: string, profiles: Pro
     own ? profiles.get(comparison.userId)?.name ?? comparison.userId : null) : "";
   const rank = row ? `Rank ${rankIndex + 1} of ${board?.length}` : board ? "Unranked" : "Rank unavailable";
   const bankruptcies = player?.bankruptcyCount ?? 0;
-  return html`<section class="pcard">
-    <div class="pcard-id"><span class="pcard-av">${avatar(subject, profiles, own)}
-      ${row ? html`<b class="rank-badge">#${rankIndex + 1}</b>` : empty}</span>
-      <div>${own ? html`<span class="pill pf-you">You</span>` : empty}
-        <h1 class="pcard-name">${name}</h1><p class="pcard-rank">${rank}${gap ? ` · ${gap}` : ""}</p></div>
+  return html`<section class="${playerCardClass}">
+    <div class="relative flex items-center gap-4"><span class="pcard-av relative flex-none">${avatar(subject, profiles, own)}
+      ${row ? html`<b class="${rankBadge}">#${rankIndex + 1}</b>` : empty}</span>
+      <div>${own ? html`<span class="pill bg-gold-fill text-[#231700]">You</span>` : empty}
+        <h1 class="pcard-name mt-1.5 text-[24px]/[1.05] font-black tracking-[-.02em] italic wrap-anywhere">${name}</h1>
+        <p class="mt-1 text-[13px] text-text-2">${rank}${gap ? ` · ${gap}` : ""}</p></div>
     </div>
-    <dl class="pf-stats${own ? "" : " pf-stats-public"}">
+    <dl class="${stats} ${own ? "" : "[&>:first-child]:col-span-full"}">
       ${own ? html`
-        <div class="pf-stat pf-stat-gold"><dt>Stored balance</dt><dd>${coin}${credits.format(balance)}</dd></div>
+        <div class="${stat} bg-gold-tint [box-shadow:inset_0_0_0_1px_var(--gold-line)]"><dt>Stored balance</dt><dd>${coin}${credits.format(balance)}</dd></div>
       ` : empty}
-      <div class="pf-stat"><dt>Equity</dt><dd>${board ? credits.format(row?.equity ?? startingBalance) : "Unavailable"}</dd></div>
-      <div class="pf-stat"><dt>Settled net</dt><dd class="${netClass(settled)}">${signedCredits.format(settled)}</dd></div>
-      <div class="pf-stat"><dt>Bankruptcies</dt><dd>${credits.format(bankruptcies)}
-        ${bankruptcies === 0 ? html`<span class="pf-clean">Clean record</span>` : empty}</dd></div>
+      <div class="${plainStat}"><dt>Equity</dt><dd>${board ? credits.format(row?.equity ?? startingBalance) : "Unavailable"}</dd></div>
+      <div class="${plainStat}"><dt>Settled net</dt><dd class="${netClass(settled)}">${signedCredits.format(settled)}</dd></div>
+      <div class="${plainStat}"><dt>Bankruptcies</dt><dd>${credits.format(bankruptcies)}
+        ${bankruptcies === 0 ? html`<span class="${cleanRecord}">Clean record</span>` : empty}</dd></div>
     </dl>
-    ${own ? html`<p class="pf-muted">Weekly credits apply at your next Slack action.</p>` : empty}
+    ${own ? html`<p class="${muted}">Weekly credits apply at your next Slack action.</p>` : empty}
     ${formGuide(history)}
     ${own ? bustMeter(balance, idPrefix) : empty}
   </section>`;
 }
 
+const openRowClass = ["relative flex flex-col gap-2 overflow-hidden rounded-[16px] border bg-surface pt-3.5 pr-3.5 pb-3 pl-[18px] no-underline",
+  "[box-shadow:var(--shadow)] before:absolute before:inset-y-0 before:left-0 before:w-1 before:bg-(--edge) before:content-['']"].join(" ");
+const openStats = ["m-0 grid grid-cols-[repeat(4,minmax(0,auto))] justify-between gap-2 border-t border-dashed border-line-2 pt-2.5",
+  "[&_dd]:m-0 [&_dt]:font-sans [&_dt]:text-[9.5px] [&_dt]:font-black [&_dt]:tracking-[.09em] [&_dt]:text-text-3 [&_dt]:uppercase"].join(" ");
+const openCell = "flex flex-col gap-0.5 font-mono text-[15px] font-extrabold wrap-anywhere";
+const heading = "mb-2.5 flex items-baseline justify-between gap-2";
+const headingTitle = "text-[23px] font-black tracking-[-.02em] italic";
+const countBadge = "rounded-[99px] bg-surface-3 px-2 py-0.5 font-mono text-[12.5px]/[normal] font-extrabold text-text-2 not-italic";
+
 function openRow(entry: OpenMarket, position: Holding, shares: ReturnType<typeof holdings>) {
-  return html`<article class="prow is-${entry.status}">
-    <div class="prow-top">${statusPill(entry.status)}<span class="prow-when">${relativeTime(entry)}</span></div>
-    <h3 class="prow-q">${marketTitle(entry.market)}</h3>
+  const soon = entry.status === "soon";
+  return html`<article class="is-${entry.status} ${openRowClass} ${soon ? "border-soon-line" : "border-line"}">
+    <div class="flex items-center gap-2">${statusPill(entry.status)}
+      <span class="ml-auto font-mono text-[12px] font-bold ${soon ? "text-soon" : "text-text-2"}">${relativeTime(entry)}</span></div>
+    <h3 class="text-[16px]/[1.25] font-extrabold">${marketTitle(entry.market)}</h3>
     ${append(shares.map((holding) => {
       const net = BigInt(holding.count) + BigInt(position.netCredits);
-      return html`<dl class="prow-stats">
-        <div class="prow-cell"><dt>Holding</dt><dd>${shareList([holding])}</dd></div>
-        <div class="prow-cell"><dt>${position.netCredits > 0 ? "Received" : "Paid"}</dt>
+      return html`<dl class="${openStats}">
+        <div class="${openCell}"><dt>Holding</dt><dd>${shareList([holding])}</dd></div>
+        <div class="${openCell}"><dt>${position.netCredits > 0 ? "Received" : "Paid"}</dt>
           <dd>${credits.format(Math.abs(position.netCredits))}</dd></div>
-        <div class="prow-cell"><dt>If ${holding.label} wins</dt><dd class="pf-gold">${credits.format(holding.count)}</dd></div>
-        <div class="prow-cell"><dt>Net if won</dt><dd class="${netClass(net)}">${signedCredits.format(net)}</dd></div>
+        <div class="${openCell}"><dt>If ${holding.label} wins</dt><dd class="text-gold">${credits.format(holding.count)}</dd></div>
+        <div class="${openCell}"><dt>Net if won</dt><dd class="${netClass(net)}">${signedCredits.format(net)}</dd></div>
       </dl>`;
     }))}
   </article>`;
@@ -154,20 +200,23 @@ function openPositions(entries: OpenMarket[], byMarket: ReadonlyMap<MarketView, 
     return shares.length ? [openRow(entry, position, shares)] : [];
   });
   return html`<section aria-labelledby="${idPrefix}-open">
-    <div class="pf-heading"><h2 id="${idPrefix}-open">Open positions <span class="pf-count">${rows.length}</span></h2></div>
-    ${rows.length ? html`<div class="plist">${append(rows)}</div>` : html`<p class="pf-muted">No open positions</p>`}
+    <div class="${heading}"><h2 class="${headingTitle}" id="${idPrefix}-open">Open positions <span class="${countBadge}">${rows.length}</span></h2></div>
+    ${rows.length ? html`<div class="flex flex-col gap-2.5 min-[1000px]:grid min-[1000px]:grid-cols-2 min-[1000px]:gap-3">${append(rows)}</div>`
+      : html`<p class="${muted}">No open positions</p>`}
   </section>`;
 }
+
+const historyRowClass = "grid min-h-[66px] grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-[14px] border px-3.5 py-2.5 no-underline";
 
 function historyRow({ market, position, result, date }: Settled) {
   const shares = holdings(position);
   const outcome = market.settlement?.status === "resolved" ? `${market.settlement.winner} won` : "Trades reversed";
-  return html`<article class="hrow is-${result}">
-    <span class="hrow-badge">${results[result].label}</span>
-    <div class="hrow-mid"><h3 class="hrow-q">${marketTitle(market)}</h3>
-      <div class="hrow-meta">${shares.length ? html`${shareList(shares)} · ` : empty}${outcome}
+  return html`<article class="${historyRowClass} ${result === "won" ? "border-yes-line bg-history-won" : "border-line bg-surface"}">
+    <span class="${historyBadges[result]}">${results[result].label}</span>
+    <div><h3 class="block text-[14.5px]/[1.25] font-extrabold wrap-anywhere">${marketTitle(market)}</h3>
+      <div class="mt-[3px] block text-[12.5px] text-text-3 wrap-anywhere">${shares.length ? html`${shareList(shares)} · ` : empty}${outcome}
         ${Number.isFinite(date) ? ` · ${easternDate.format(date)}` : ""}</div></div>
-    <b class="hrow-net ${netClass(position.netCredits)}">${signedCredits.format(position.netCredits)}</b>
+    <b class="font-mono text-[19px] font-extrabold ${result === "void" ? "text-text-3" : netClass(position.netCredits)}">${signedCredits.format(position.netCredits)}</b>
   </article>`;
 }
 
@@ -201,14 +250,14 @@ export function renderProfileContent(state: State, viewer: string, subject: stri
     logError("leaderboard", error);
   }
   const content = html`
-        <div class="pf-side">${playerCard(state, viewer, subject, profiles, board, history, settled, idPrefix)}</div>
-        <div class="pf-main">
+        <div class="pf-side min-w-0 min-[1000px]:sticky min-[1000px]:top-[122px]">${playerCard(state, viewer, subject, profiles, board, history, settled, idPrefix)}</div>
+        <div class="min-w-0 [&>section+section]:mt-[22px]">
           ${own ? openPositions(entries, byMarket, idPrefix) : empty}
           <section aria-labelledby="${idPrefix}-history">
-            <div class="pf-heading"><h2 id="${idPrefix}-history">History <span class="pf-count">${history.length}</span></h2>
-              <span class="pf-total ${netClass(settled)}">${signedCredits.format(settled)} settled</span></div>
-            ${history.length ? html`<div class="hlist">${append(history.map(historyRow))}</div>`
-              : html`<p class="pf-muted">No settled markets</p>`}
+            <div class="${heading}"><h2 class="${headingTitle}" id="${idPrefix}-history">History <span class="${countBadge}">${history.length}</span></h2>
+              <span class="font-mono text-[13px]/[normal] font-extrabold wrap-anywhere ${netClass(settled)}">${signedCredits.format(settled)} settled</span></div>
+            ${history.length ? html`<div class="flex flex-col gap-2.5 min-[1000px]:gap-2">${append(history.map(historyRow))}</div>`
+              : html`<p class="${muted}">No settled markets</p>`}
           </section>
         </div>`;
   return { entries, content };
