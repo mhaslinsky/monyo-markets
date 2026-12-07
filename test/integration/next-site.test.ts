@@ -13,7 +13,7 @@ import { text } from "node:stream/consumers";
 import { test } from "node:test";
 import { parse } from "parse5";
 import type { DefaultTreeAdapterTypes } from "parse5";
-import { emptyState, MARKET_ART_IDS } from "@monyo-markets/contract";
+import { buyFill, DEFAULT_MARKET_LIQUIDITY, emptyState, MARKET_ART_IDS } from "@monyo-markets/contract";
 import type { Market, TradeRecord } from "@monyo-markets/contract";
 import { pickMarketArt } from "@monyo-markets/contract/card-art";
 import { SITE_SCRIPT } from "@monyo-markets/contract/site-countdown";
@@ -175,10 +175,10 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     return new Response(bodyText || null, { status: incoming.statusCode, headers: responseHeaders });
   }
 
-  await context.test("all six prerenders keep private chrome out of HTML and flight", () => {
+  await context.test("site prerenders keep private chrome out of HTML and flight", () => {
     for (const [route, loading] of [
       ["index", "markets"], ["results", "results"], ["leaderboard", "standings"],
-      ["me", "profile"], ["players/[id]", "profile"], ["markets/[id]", "market"],
+      ["me", "profile"], ["players/[id]", "profile"], ["markets/[id]", "market"], ["faq", null],
     ]) {
       const artifact = join(site, ".next/server/app", route);
       const shell = readFileSync(artifact + ".html", "utf8");
@@ -191,7 +191,8 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
         assert.doesNotMatch(payload, privateFields, route);
       }
       const page = segment(layoutSegment + pageKey + "/__PAGE__");
-      assert.match(page, new RegExp(`Loading ${loading}`), route);
+      if (loading) assert.match(page, new RegExp(`Loading ${loading}`), route);
+      else assert.match(page, /One trade, start to finish/, route);
       assert.doesNotMatch(page, privateFields, route);
     }
   });
@@ -347,12 +348,24 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     checkHtml("/faq", parse(markup));
     assert.match(markup, /<h1 class="h1">FAQ<\/h1>/);
     assert.match(markup, /One trade, start to finish/);
+    assert.match(markup, /class="wallet-n [^"]*">1,000</);
+    assert.match(markup, /data-theme="valentines"/);
+    assert.equal(markup.match(/<a[^>]*aria-current="page"[^>]*href="\/faq"/g)?.length, 2);
     const visitor = await requestRaw("/faq", { accept: "text/html" });
     assert.equal(visitor.status, 200);
     const signIn = await visitor.text();
     assert.match(signIn, /Sign in with Slack/);
     assert.doesNotMatch(signIn, /One trade, start to finish/);
     assert.equal((await requestRaw("/faq")).status, 401);
+  });
+  await context.test("FAQ worked trade shows the engine fill and payout", async () => {
+    const { shares } = buyFill({ YES: 12, NO: 0 }, "YES", 10, DEFAULT_MARKET_LIQUIDITY);
+    const response = await requestRaw("/faq", { cookie: memberCookie });
+    assert.equal(response.status, 200);
+    const markup = (await response.text()).replaceAll("<!-- -->", "");
+    assert.match(markup, new RegExp(`You get</small><b[^>]*>${shares}</b>`));
+    assert.match(markup, new RegExp(`If YES wins</small><b[^>]*>${shares} credits</b>`));
+    assert.match(markup, /If NO wins<\/small><b[^>]*>0 credits<\/b>/);
   });
   await context.test("term buttons target unique native popovers", async () => {
     for (const [path, terms] of [["/", ["Price / odds"]], ["/me", ["Bankruptcy"]]] as const) {
@@ -991,7 +1004,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   assert.equal((await authRequest("/auth/callback")).status, 429);
   const privateStrings = /Loading balance|lobby-shell|Stream error fixture/;
   assert.match(await (await requestRaw("/", { cookie: memberCookie })).text(), privateStrings);
-  for (const path of ["/", "/me", "/leaderboard", "/results", "/markets", "/markets/unknown", "/markets/unknown/", "/players/U123",
+  for (const path of ["/", "/faq", "/me", "/leaderboard", "/results", "/markets", "/markets/unknown", "/markets/unknown/", "/players/U123",
     "/probe/balance", "/announcement/dismiss", "/auth/logout", "/refused", "/stream-error", "/server-error", "/missing-page"]) {
     for (const cookie of ["", nonmemberCookie]) {
       const fields = { host: config.host, cookie, "sec-fetch-mode": "cors", accept: "text/html" };

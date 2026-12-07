@@ -1,3 +1,8 @@
+import { buyFill, DEFAULT_MARKET_LIQUIDITY, oddsPercent, priceBasisPoints } from "@monyo-markets/contract";
+import { Suspense } from "react";
+import { readSitePage } from "../../../site-page-request.ts";
+import { RefreshOnShow } from "../../refresh-on-show.tsx";
+import { ShellData } from "../../site-frame.tsx";
 import type { GlossaryTerm } from "@monyo-markets/site-server/profile-content";
 import { PageMain } from "../page-main.tsx";
 import { glossary } from "../term-info.tsx";
@@ -19,7 +24,7 @@ const questions = {
   },
   payout: {
     title: "How much can I win?",
-    answer: <>1 credit per winning share. “Pays 1.89x” means each credit you spend comes back as <b>1.89</b> if you’re right.</>,
+    answer: <>“Pays 1.89x” means about <b>1.89 credits back per credit spent</b> at today’s price if you win. Your quote shows exactly how many shares you’ll get.</>,
   },
   spread: {
     title: "Can I sell early?",
@@ -31,11 +36,11 @@ const questions = {
   },
   settled: {
     title: "Who decides the result?",
-    answer: <>The creator or an admin. <b>Settled</b>: winning shares pay out. <b>Voided</b>: called off, and everyone gets back what they paid.</>,
+    answer: <>The creator or an admin picks the winner, and winning shares pay out. Only an admin can void a market, which cancels it and undoes every trade.</>,
   },
   bankruptcy: {
     title: "What if I go broke?",
-    answer: <>Under 50 credits, you can <b>reset to 500</b> once a month. It adds a skull on the leaderboard. The channel will know.</>,
+    answer: <>You can <b>reset to 500</b> once a month if you have under 50 credits and hold no shares in markets still waiting for a result. It adds a skull on the leaderboard.</>,
   },
 } satisfies Record<GlossaryTerm, { title: string; answer: React.JSX.Element }>;
 
@@ -46,38 +51,49 @@ const cell = "rounded-[12px] bg-surface-2 px-3 py-2.5 [box-shadow:inset_0_0_0_1p
 const amount = "mt-0.5 block font-mono text-[26px]/[1] font-extrabold tracking-[-.03em]";
 const outcome = "rounded-[10px] px-3 py-[9px]";
 
+const startingShares = { YES: 12, NO: 0 };
+const startingOdds = oddsPercent(priceBasisPoints(startingShares.YES - startingShares.NO, DEFAULT_MARKET_LIQUIDITY));
+const example = buyFill(startingShares, "YES", 10, DEFAULT_MARKET_LIQUIDITY);
+
 function WorkedTrade() {
   return <section className={`${card} rounded-[16px] bg-[radial-gradient(360px_160px_at_100%_0%,color-mix(in_srgb,var(--hype)_16%,transparent),transparent_70%)] p-4`} aria-labelledby="worked-trade">
     <h2 id="worked-trade" className={`${kicker} mb-2.5 text-[11.5px] tracking-[.16em] text-hype`}>One trade, start to finish</h2>
     <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
       <div className={cell}>
         <small className={`${kicker} text-text-3`}>You spend</small>
-        <b className={amount}>10</b>
+        <b className={amount}>{example.credits}</b>
         <span className="mt-[3px] block text-[12.5px] font-extrabold text-text-2">credits</span>
       </div>
       <span className="text-[20px] text-text-3" aria-hidden="true">→</span>
       <div className={cell}>
         <small className={`${kicker} text-text-3`}>You get</small>
-        <b className={`${amount} text-yes`}>19</b>
+        <b className={`${amount} text-yes`}>{example.shares}</b>
         <span className="mt-[3px] block text-[12.5px] font-extrabold text-text-2">YES shares</span>
       </div>
     </div>
     <div className="mt-2 grid grid-cols-2 gap-2">
       <div className={`${outcome} bg-yes-tint text-yes`}>
         <small className={`${kicker} opacity-85`}>If YES wins</small>
-        <b className="mt-0.5 block font-mono text-[18px] font-extrabold">19 credits</b>
+        <b className="mt-0.5 block font-mono text-[18px] font-extrabold">{example.shares} credits</b>
       </div>
       <div className={`${outcome} bg-no-tint text-no`}>
         <small className={`${kicker} opacity-85`}>If NO wins</small>
         <b className="mt-0.5 block font-mono text-[18px] font-extrabold">0 credits</b>
       </div>
     </div>
-    <p className="mt-2.5 text-[13px] text-text-2">Each share pays 1 credit if its side wins. At about 53%, 10 credits buys 19 shares.</p>
+    <p className="mt-2.5 text-[13px] text-text-2">Each share pays 1 credit if its side wins. Starting at {startingOdds}% YES, {example.credits} credits buys {example.shares} shares.</p>
   </section>;
+}
+
+async function FaqShell() {
+  const { display } = await readSitePage();
+  return <ShellData display={display} />;
 }
 
 export default function FaqPage() {
   return <PageMain>
+    <RefreshOnShow />
+    <Suspense fallback={null}><FaqShell /></Suspense>
     <div className="mb-3.5 grid gap-3.5 wide:mb-[18px] wide:grid-cols-[minmax(0,1fr)_500px] wide:items-center wide:gap-7">
       <div className="min-w-0">
         <h1 className="h1">FAQ</h1>

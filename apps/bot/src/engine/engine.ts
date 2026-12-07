@@ -9,7 +9,7 @@ import type {
   AuditEntry, AuditSource, Market, MarketArt, MarketView, Player, Position, Quote, Results, State, TasteAuditAction,
 } from "@monyo-markets/contract";
 import { appendAudit, auditMarketFields, summarizePayout } from "../admin/index.ts";
-import { assertChoiceLimit, buyFill, choiceBuyFill, choiceSellProceeds, opposite, sellProceeds } from "@monyo-markets/contract";
+import { assertChoiceLimit, buyFill, DEFAULT_MARKET_LIQUIDITY, choiceBuyFill, choiceSellProceeds, opposite, sellProceeds } from "@monyo-markets/contract";
 import type { Shares, Side } from "@monyo-markets/contract";
 import { openStateStore } from "../storage/index.ts";
 import type { StateWriter } from "../storage/index.ts";
@@ -142,7 +142,7 @@ function settings(options: EngineOptions) {
   if (allowancePeriod !== "weekly" && allowancePeriod !== "monthly" && allowancePeriod !== "quarterly") {
     throw new Error("Allowance period must be weekly, monthly or quarterly");
   }
-  const liquidity = integer(options.liquidity ?? 100, "Liquidity", 10);
+  const liquidity = integer(options.liquidity ?? DEFAULT_MARKET_LIQUIDITY, "Liquidity", 10);
   if (liquidity > 100_000) throw new Error("Liquidity must be at most 100000");
   return {
     liquidity,

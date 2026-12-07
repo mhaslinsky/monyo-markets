@@ -37,7 +37,7 @@ export const readSitePage = cache(async () => {
   const { market, profile, leaderboard, results } = request;
   let state;
   try {
-    state = market?.state ?? profile?.state ?? leaderboard ?? results ?? (pathname === "/" ? await readState() : undefined);
+    state = market?.state ?? profile?.state ?? leaderboard ?? results ?? (pathname === "/" || pathname === "/faq" ? await readState() : undefined);
   } catch (error) {
     return { ...empty, error };
   }

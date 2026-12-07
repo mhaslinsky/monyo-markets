@@ -1,3 +1,5 @@
+export const DEFAULT_MARKET_LIQUIDITY = 100;
+
 export type Side = "YES" | "NO";
 export type Shares = Record<Side, number>;
 
