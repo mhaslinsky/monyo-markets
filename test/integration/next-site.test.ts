@@ -1128,6 +1128,12 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     assert.deepEqual(trades.map(({ kind, marketId: id, side, amount }) => [kind, id, side, amount]), [["quote", marketId, "NO", 50]]);
     const review = await marketPage(marketPath, `${memberCookie}; ${tradeCookie.split(";")[0]}`);
     assert.match(review, /Your quote[\s\S]*>50<[\s\S]*>66<[\s\S]*Confirm (?:<!-- -->)?buy/);
+    const fillCookie = tradeForms(authSecret, () => authTime).save("U123", marketId, {
+      kind: "filled", balance: 1020, quote: { id: "quote-1", actorId: "U123", marketId, trade: "buy", side: "NO",
+        amount: 50, shares: 66, credits: 50, redeemed: 70, expiresAt: authTime + 60_000 },
+    }).split(";")[0];
+    const filled = await marketPage(marketPath, `${memberCookie}; ${fillCookie}`);
+    assert.match(filled, /70 YES \+ 70 NO cancel for 70 credits back[\s\S]*Net: \+20 credits/);
     const refusal = tradeForms(authSecret, () => authTime).save("U123", closedId, { kind: "notice", text: "Market is not open" });
     const closed = await marketPage(`/markets/${closedId}`, `${memberCookie}; ${refusal.split(";")[0]}`);
     assert.match(closed, /Market is not open/);

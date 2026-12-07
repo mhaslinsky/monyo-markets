@@ -307,6 +307,11 @@ function voidMarket(context: ActionContext, market: Market): MarketView {
   return view(market, now);
 }
 
+function redeemablePairs(market: Market, actorId: string, side: Side, fillShares: number): number {
+  const held = getEntry(market.positions, actorId)?.shares;
+  return held ? Math.min(held[side] + fillShares, held[opposite(side)]) : 0;
+}
+
 function tradeTerms(context: ActionContext, market: Market, input: Trade) {
   if (market.excludedIds.includes(context.actorId)) throw new Error("You can't bet on this market.");
   if (status(market, context.now) !== "open") throw new Error("Market is not open");
@@ -319,7 +324,8 @@ function tradeTerms(context: ActionContext, market: Market, input: Trade) {
       ? choiceBuyFill(outstanding, input.side, input.amount, liquidity)
       : buyFill(outstanding as Shares, input.side as Side, input.amount, liquidity);
     if (fill.shares === 0) throw new Error("Budget buys zero shares");
-    return fill;
+    const redeemed = market.choices ? 0 : redeemablePairs(market, context.actorId, input.side as Side, fill.shares);
+    return { ...fill, ...(redeemed > 0 ? { redeemed } : {}) };
   }
 
   if (input.trade !== "sell") throw new Error("Trade must be a buy or sell");
@@ -371,7 +377,8 @@ function confirmTrade(context: ActionContext, quoteId: string): Results["confirm
       || nextGap.some((quantity, index) => previousGap[index] !== quantity)
     : previousGap !== nextGap;
   if (now >= original.expiresAt || priceMoved
-    || original.credits !== updated.quote.credits || original.shares !== updated.quote.shares) {
+    || original.credits !== updated.quote.credits || original.shares !== updated.quote.shares
+    || (original.redeemed ?? 0) !== (updated.quote.redeemed ?? 0)) {
     putEntry(state.quotes, updated.quote.id, updated);
     return { kind: "requoted", quote: updated.quote };
   }
@@ -380,11 +387,19 @@ function confirmTrade(context: ActionContext, quoteId: string): Results["confirm
   const direction = original.trade === "buy" ? 1 : -1;
   position.shares[original.side] += direction * original.shares;
   market.outstanding[original.side] += direction * original.shares;
-  recordCredits(player, position, -direction * original.credits);
+  const redeemed = updated.quote.redeemed ?? 0;
+  if (redeemed > 0) {
+    position.shares.YES -= redeemed;
+    position.shares.NO -= redeemed;
+    market.outstanding.YES -= redeemed;
+    market.outstanding.NO -= redeemed;
+  }
+  recordCredits(player, position, redeemed - direction * original.credits);
   putEntry(market.positions, actorId, position);
   const { marketId, trade, side, shares, credits } = original;
   appendTrade(state, {
     marketId, userId: actorId, trade, side, shares, credits,
+    ...(redeemed > 0 ? { redeemed } : {}),
     prices: view(market, now).priceBasisPoints,
     at: instant(now),
   });

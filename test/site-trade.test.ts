@@ -7,7 +7,7 @@ import { text } from "node:stream/consumers";
 import test from "node:test";
 import { emptyState } from "@monyo-markets/contract";
 import type { Quote } from "@monyo-markets/contract";
-import { actionCsrf, createTradeRoute, signedCookies, TRADE_COOKIE, tradeForms } from "@monyo-markets/site-server";
+import { actionCsrf, createTradeRoute, isQuoteFor, signedCookies, TRADE_COOKIE, tradeForms } from "@monyo-markets/site-server";
 
 const origin = "https://monyo.example";
 const secret = "fixture session secret".repeat(2);
@@ -74,8 +74,8 @@ async function fakeBot(context: test.TestContext, replies: Reply[], readState = 
 test("a quote then confirm fills, and a moved price shows the refreshed quote with a fresh confirm", async context => {
   const bot = await fakeBot(context, [
     [200, { kind: "quoted", quote: quote(), revision: 4 }],
-    [200, { kind: "requoted", quote: quote({ id: "quote-2", shares: 60 }), revision: 4 }],
-    [200, { kind: "filled", quote: quote({ id: "quote-2", shares: 60 }), balance: 912, revision: 9 }],
+    [200, { kind: "requoted", quote: quote({ id: "quote-2", shares: 60, redeemed: 70 }), revision: 4 }],
+    [200, { kind: "filled", quote: quote({ id: "quote-2", shares: 60, redeemed: 70 }), balance: 912, revision: 9 }],
   ]);
   const quoted = await bot.post(bot.quoteForm());
   assert.equal(quoted.status, 303);
@@ -87,8 +87,12 @@ test("a quote then confirm fills, and a moved price shows the refreshed quote wi
   const refreshed = await bot.post(bot.confirmForm(), { cookie: quoted.value });
   assert.equal(refreshed.panel?.kind === "quote" && refreshed.panel.refreshed, true);
   const filled = await bot.post(bot.confirmForm("quote-2"), { cookie: refreshed.value });
-  assert.deepEqual(filled.panel, { kind: "filled", quote: quote({ id: "quote-2", shares: 60 }), balance: 912 });
+  assert.deepEqual(filled.panel, { kind: "filled", quote: quote({ id: "quote-2", shares: 60, redeemed: 70 }), balance: 912 });
   assert.deepEqual(bot.seen.map(action => action.quoteId), [undefined, "quote-1", "quote-2"]);
+});
+
+test("site quotes reject redemption on a sell", () => {
+  assert.equal(isQuoteFor(quote({ trade: "sell", redeemed: 1 }), "U123"), false);
 });
 
 test("a typed 1.0 quotes one credit, and a fill still shows its receipt when the snapshot is unreadable", async context => {

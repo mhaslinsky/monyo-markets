@@ -151,4 +151,4 @@ The idea came from [katherineworden/prediction-bot](https://github.com/katherine
 
 ## Tests
 
-Run `npm test` and `npx tsc --noEmit`. The test suite needs Git commit `67d35c4` to verify that the previous engine can load and save the current state file. Fetch that commit if your checkout is shallow.
+Run `npm test` and `npx tsc --noEmit`. The test suite needs Git commits `67d35c4` and `824f627` to verify that previous builds can load and save the current state file. Fetch both if your checkout is shallow.

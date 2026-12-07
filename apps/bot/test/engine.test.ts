@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import type { TestContext } from "node:test";
 import { openEngine } from "../src/engine/index.ts";
-import { buyFill, choiceBuyFill, choicePriceBasisPoints, choiceSellProceeds } from "@monyo-markets/contract";
+import { buyFill, choiceBuyFill, choicePriceBasisPoints, choiceSellProceeds, priceBasisPoints } from "@monyo-markets/contract";
 import type { EngineOptions } from "../src/engine/index.ts";
 import { emptyState, isKnownAuditEntry, parseState } from "@monyo-markets/contract";
 import { UnconfirmedSaveError } from "../src/storage/index.ts";
@@ -555,12 +555,55 @@ test("leaderboard ranks by cash plus whole liquidation proceeds, then ID", (cont
 test("leaderboard values matched pairs at par and sells only excess shares", (context) => {
   const game = setup(context);
   const { id } = game.create();
-  const yes = game.trade("ALICE", id, 160, "YES").shares;
-  const no = game.trade("ALICE", id, 125, "NO").shares;
+  const saved = parseState(readFileSync(game.path));
+  const { markets, players } = saved;
+  const [yes, no] = [160, 125];
+  players.ALICE = { ...players.OWNER };
+  markets[id].positions.ALICE = { shares: { YES: yes, NO: no }, netCredits: -200 };
+  markets[id].outstanding = { YES: yes, NO: no };
+  writeFileSync(game.path, JSON.stringify(saved));
+  game.restart();
   const pairs = Math.min(yes, no);
   const excess = game.quote("ALICE", id, Math.abs(yes - no), yes > no ? "YES" : "NO", "sell");
   const row = game.act("OWNER", { kind: "leaderboard" }).find(({ userId }) => userId === "ALICE");
-  assert.equal(row?.equity, game.balance("ALICE") + pairs + excess.credits);
+  const before = game.balance("ALICE");
+  assert.equal(row?.equity, before + pairs + excess.credits);
+  const fill = game.trade("ALICE", id, 1, "NO");
+  assert.equal(fill.redeemed, no + fill.shares);
+  assert.equal(game.balance("ALICE"), before + fill.redeemed - fill.credits);
+});
+
+test("opposite buys cancel fewer, equal or more shares than the holding", async (context) => {
+  for (const [amount, shares] of [[5, { YES: 10, NO: 0 }], [10, { YES: 0, NO: 0 }], [15, { YES: 0, NO: 10 }]] as const) {
+    await context.test(`opposite buy for ${amount} credits`, (subtest) => {
+      const game = setup(subtest);
+      const { id, liquidity } = game.create();
+      const first = game.trade("ALICE", id, 11);
+      const before = game.balance("ALICE");
+      const pending = game.quote("ALICE", id, amount, "NO");
+      const pairs = Math.min(first.shares, pending.shares);
+      game.restart();
+      assert.deepEqual(game.confirm("ALICE", pending.id),
+        { kind: "filled", quote: { ...pending, redeemed: pairs }, balance: before + pairs - pending.credits });
+      const { markets, trades } = parseState(readFileSync(game.path));
+      assert.deepEqual([markets[id].outstanding, markets[id].positions.ALICE.shares], [shares, shares]);
+      assert.equal(trades.length, 2);
+      assert.equal(trades[1].prices.YES, priceBasisPoints(first.shares - pending.shares, liquidity));
+    });
+  }
+});
+
+test("a change in pair count refreshes a quote at the same gap", (context) => {
+  const game = setup(context);
+  const { id } = game.create();
+  const pending = game.quote("ALICE", id, 5);
+  const saved = parseState(readFileSync(game.path));
+  saved.markets[id].outstanding = { YES: 8, NO: 8 };
+  saved.markets[id].positions.ALICE = { shares: { YES: 8, NO: 8 }, netCredits: -8 };
+  writeFileSync(game.path, JSON.stringify(saved));
+  game.restart();
+  const result = game.confirm("ALICE", pending.id);
+  assert.deepEqual(result, { kind: "requoted", quote: { ...pending, id: result.quote.id, redeemed: 8 } });
 });
 
 test("leaderboard keeps closed unsettled holdings in equity", (context) => {
@@ -638,6 +681,8 @@ test("nested state corruption refuses startup before overwriting the backup", (c
   game.stop();
   const corruptions: [keyof State, (state: State) => void][] = [
     ["trades", (state) => { state.trades[0].at = "yesterday"; }],
+    ["trades", (state) => { state.trades[0].redeemed = 0; }],
+    ["quotes", (state) => { state.quotes[quote.id].quote.redeemed = 0; }],
     ["players", (state) => { state.players.ALICE.balance = 1.5; }],
     ["markets", (state) => { Reflect.deleteProperty(state.markets[id].positions.ALICE, "netCredits"); }],
     ["markets", (state) => { state.markets[id].positions.ALICE.shares.YES = 1.5; }],
