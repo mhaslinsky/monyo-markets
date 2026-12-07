@@ -106,14 +106,18 @@ async function SlackAction({ id }: MarketProps) {
   const snapshot = await readMarketRender(id);
   const forms = snapshot?.trade ? tradeForms(snapshot.trade, () => snapshot.now) : undefined;
   const panel = snapshot && forms?.state(snapshot.access.cookies.get(TRADE_COOKIE), snapshot.access.userId, id);
+  const link = snapshot && marketSlackLink(snapshot.entry, snapshot.access.userId, snapshot.workspaceUrl);
   if (snapshot?.trade && forms && snapshot.open) {
     const { access: { session, userId }, state, entry, now, trade: secret } = snapshot;
     const quote = panel?.kind === "quote" ? panel.quote : undefined;
-    return <TradePanel market={entry.market} balance={getEntry(state.players, userId)?.balance ?? 1000} state={panel}
-      csrf={actionCsrf(secret).token(session)} quoteToken={forms.token(session, id)}
-      confirmToken={quote && forms.token(session, id, quote.id)} remaining={quote ? quote.expiresAt - now : 0} />;
+    return <>
+      <TradePanel market={entry.market} balance={getEntry(state.players, userId)?.balance ?? 1000} state={panel}
+        csrf={actionCsrf(secret).token(session)} quoteToken={forms.token(session, id)}
+        confirmToken={quote && forms.token(session, id, quote.id)} remaining={quote ? quote.expiresAt - now : 0} />
+      {link && <a className="mt-2.5 flex items-center justify-center gap-1.5 text-[13px] font-bold text-text-2 no-underline hover:underline [&_.i]:size-3.5"
+        href={link.href}><Icon name="slack" />Open in Slack</a>}
+    </>;
   }
-  const link = snapshot && marketSlackLink(snapshot.entry, snapshot.access.userId, snapshot.workspaceUrl);
   return link && <div className="wide:rounded-[16px] wide:border wide:border-line wide:bg-action-glow wide:p-4">
     <TradeReceipt state={panel} className="mb-3" />
     <a className={`btn ${link.canBet ? "btn-slack" : "btn-ghost"} btn-xl w-full`} href={link.href}>

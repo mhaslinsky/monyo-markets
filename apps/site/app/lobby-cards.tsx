@@ -1,6 +1,6 @@
 import {
   avatarDetails, eastern, holdingLabel, HOUR, isMarketId, leadingOutcomes, marketSlackLink, marketVolume,
-  number, oddsPercent, outcomes, payout, positions, ranked, relativeTime,
+  number, oddsPercent, outcomes, payout, positions, ranked, relativeTime, viewerCanBet,
 } from "@monyo-markets/contract";
 import type { LobbyMarket, MarketView, SiteProfile } from "@monyo-markets/contract";
 import { cardArtDrawing } from "@monyo-markets/site-server/lobby-card-art";
@@ -51,6 +51,7 @@ type Viewer = {
   holdings: ReadonlyMap<string, ReturnType<typeof positions>[number]>;
   workspaceUrl: string;
   now: number;
+  canTrade: boolean;
 };
 
 const chip = "inline-flex min-h-6 max-w-full items-center gap-[5px] rounded-[99px] text-[12px] font-extrabold wrap-anywhere";
@@ -80,7 +81,11 @@ function MarketTitle({ id, question, className }: Pick<MarketView, "id" | "quest
   return isMarketId(id) ? <Link className={`${stretchedLink} ${className}`} href={`/markets/${id}`}>{question}</Link> : question;
 }
 
-function slackButton(entry: LobbyMarket, viewer: Viewer, layout: string) {
+function betButton(entry: LobbyMarket, viewer: Viewer, layout: string) {
+  const { id } = entry.market;
+  if (viewer.canTrade && isMarketId(id) && viewerCanBet(entry, viewer.id)) {
+    return <Link className={`btn btn-slack ${layout}`} href={`/markets/${id}#trade`}>Bet</Link>;
+  }
   const link = marketSlackLink(entry, viewer.id, viewer.workspaceUrl);
   return link && <a className={`btn ${link.canBet ? "btn-slack" : "btn-ghost"} ${layout}`} href={link.href}>
     <Icon name="slack" />{link.canBet ? "Bet in Slack" : "Open in Slack"}
@@ -169,7 +174,7 @@ export function marketCard(entry: LobbyMarket, viewer: Viewer, mostActive: boole
     <div className="mt-3 flex flex-wrap items-center gap-x-2.5 gap-y-2 [grid-area:foot] wide:mt-0 wide:flex-col wide:items-stretch wide:justify-center wide:gap-x-2 wide:self-center wide:text-center">
       <span className="text-[12.5px] text-text-3 wide:order-2"><b className="font-mono font-extrabold text-text">{number.format(shares)}</b> shares in play
         {split && <span className="wide:block"><i className="not-italic wide:hidden"> · </i>{split}</span>}</span>
-      {slackButton(entry, viewer, "ml-auto wide:order-1 wide:ml-0")}
+      {betButton(entry, viewer, "ml-auto wide:order-1 wide:ml-0")}
     </div>
   </article>;
 }
@@ -199,7 +204,7 @@ export function featuredMarket(entry: LobbyMarket, viewer: Viewer) {
         date={`${eastern.format(Date.parse(market.closeAt))} ET`} />
     </div>
     <div className="feature-grid mt-3 grid gap-2.5 wide:grid-cols-[minmax(0,1fr)_auto] wide:gap-4">
-      <div className="grid grid-cols-2 gap-2.5">{marketOdds(entry, true)}</div>{slackButton(entry, viewer, "btn-xl")}
+      <div className="grid grid-cols-2 gap-2.5">{marketOdds(entry, true)}</div>{betButton(entry, viewer, "btn-xl")}
     </div>
   </article>;
 }

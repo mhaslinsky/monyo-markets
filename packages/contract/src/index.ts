@@ -22,7 +22,7 @@ export { activeTheme, allowedThemeTokens, defineThemes, isThemeOverride, pickThe
 export type { SiteTheme } from "./themes.ts";
 export { choiceHoldings, isUnsettled, leaderboard, markets, positions, status, view } from "./views.ts";
 export {
-  avatarDetails, eastern, holdingLabel, HOUR, isMarketId, leadingOutcomes, lobbyMarkets, marketSlackLink, marketVolume,
+  avatarDetails, eastern, holdingLabel, HOUR, isMarketId, leadingOutcomes, lobbyMarkets, marketSlackLink, marketVolume, viewerCanBet,
   mostActiveMarket, number, oddsPercent, outcomes, payout, ranked, relativeTime, remainingParts,
 } from "./lobby.ts";
 export type { LobbyMarket, Outcome } from "./lobby.ts";
