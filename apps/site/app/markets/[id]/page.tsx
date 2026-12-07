@@ -11,7 +11,7 @@ import { cache, Suspense } from "react";
 import { protectedSession } from "../../../auth.ts";
 import { readSiteConfig } from "../../../config.ts";
 import { currentSiteRequest } from "../../../instrumentation-node.ts";
-import { avatar, Icon } from "../../lobby-cards.tsx";
+import { avatar, Icon, livePill, oddsShine } from "../../lobby-cards.tsx";
 import { LobbyCountdown } from "../../lobby-countdown.tsx";
 import { Wallet } from "../../site-chrome.tsx";
 import { MarketRules, MarketStats, PositionCard } from "./market-cards.tsx";
@@ -44,7 +44,7 @@ function Countdown({ entry }: { entry: LobbyMarket }) {
   if (status === "locked") {
     const label = market.status === "resolved" ? "Resolved" : market.status === "voided" ? "Voided"
       : Number.isFinite(remaining) ? relativeTime(entry) : "Closed";
-    return <span className="mk-closed"><Icon name="lock" />{label}</span>;
+    return <span className="flex items-center gap-1.5 text-text-2"><Icon name="lock" />{label}</span>;
   }
   if (!Number.isFinite(close)) return null;
   const closeAt = new Date(close).toISOString();
@@ -59,25 +59,28 @@ function MarketStatus({ market, status }: LobbyMarket) {
   if (market.settlement?.status === "voided") return <span className="pill pill-locked">Voided</span>;
   if (status === "locked") return <span className="pill pill-locked"><Icon name="lock" />Awaiting result</span>;
   if (status === "soon") return <span className="pill pill-soon"><Flame />Closing soon</span>;
-  return <span className="pill pill-live"><span className="dot" />Live</span>;
+  return livePill;
 }
 
 async function MarketOdds({ id }: MarketProps) {
   const snapshot = await readMarketRender(id);
   if (!snapshot) return null;
   const { market, status } = snapshot.entry;
-  if (market.status === "voided") return <div className="mk-void"><strong>Voided</strong><p>All trades reversed</p></div>;
+  if (market.status === "voided") {
+    return <div className="mk-void mt-4 rounded-[12px] border border-line-2 bg-locked-tint p-4">
+      <strong className="block text-[18px]">Voided</strong><p className="text-text-2">All trades reversed</p></div>;
+  }
   const odds = market.choices ? ranked(market) : outcomes(market);
   const leaders = market.choices ? leadingOutcomes(market) : [];
   const final = status === "locked";
   let offset = 0;
-  return <div className={`bigodds${final ? " is-final" : ""}`}>
+  return <div className={`bigodds${final ? " is-final" : ""} mt-4 grid grid-cols-2 gap-2.5 max-wide:bg-odds-glow wide:mt-[22px] wide:gap-3.5`}>
     {market.choices ? <div className="ch-list">{odds.map(({ label, price, color }) => <div className={`ch-row ${color}`} key={label}>
       <svg className="ch-fill" viewBox="0 0 10000 1" preserveAspectRatio="none" aria-hidden="true"><rect width={price} height="1" /></svg>
       <span className="ch-dot" /><span className="ch-label">{label}</span>
       {leaders.length === 1 && label === leaders[0] && <span className="ch-fav">Fav</span>}
       <b className="ch-px">{oddsPercent(price)}<small>%</small></b><span className="ch-mult">{final ? "final" : payout(price)}</span>
-    </div>)}</div> : odds.map(({ label, price, color }) => <div className={`tile tile-${color} tile-lg`} key={label}>
+    </div>)}</div> : odds.map(({ label, price, color }) => <div className={`tile tile-${color} tile-lg ${oddsShine}`} key={label}>
       <span className="tile-l"><span className="tile-side">{label}</span>
         <span className="tile-mult">{final ? "final" : `pays ${payout(price)}`}</span></span>
       <span className="tile-px">{oddsPercent(price)}<small>%</small></span>
@@ -89,17 +92,17 @@ async function MarketOdds({ id }: MarketProps) {
         return <rect key={color} className={`odds-fill ${color}`} x={start} width={price} height="7" />;
       })}
     </svg>
-    {!market.choices && <p className="crowd">Crowd says <b>{oddsPercent(market.priceBasisPoints.YES)}% YES</b></p>}
+    {!market.choices && <p className="col-span-full text-[13px] text-text-2">Crowd says <b className="text-yes">{oddsPercent(market.priceBasisPoints.YES)}% YES</b></p>}
   </div>;
 }
 
 async function SlackAction({ id }: MarketProps) {
   const snapshot = await readMarketRender(id);
   const link = snapshot && marketSlackLink(snapshot.entry, snapshot.access.userId, snapshot.workspaceUrl);
-  return link && <div className="mk-action">
-    <a className={`btn ${link.canBet ? "btn-slack" : "btn-ghost"} btn-xl`} href={link.href}>
+  return link && <div className="wide:rounded-[16px] wide:border wide:border-line wide:bg-action-glow wide:p-4">
+    <a className={`btn ${link.canBet ? "btn-slack" : "btn-ghost"} btn-xl w-full`} href={link.href}>
       <Icon name="slack" />{link.canBet ? "Bet in Slack" : "Open in Slack"}
-    </a><p>Opens the market post in Slack</p>
+    </a><p className="hidden wide:mt-2.5 wide:block wide:text-center wide:text-[12px] wide:text-text-2">Opens the market post in Slack</p>
   </div>;
 }
 
@@ -115,7 +118,12 @@ async function OddsHistory({ id }: MarketProps) {
   return snapshot && <OddsChart market={snapshot.entry.market} trades={snapshot.state.trades} />;
 }
 
-const back = <Link className="mk-back" href="/">‹ Markets</Link>;
+const back = <Link className="inline-flex min-h-11 items-center pr-3 text-[14px] font-extrabold text-text-2 no-underline" href="/">‹ Markets</Link>;
+const crumbs = "-mt-1.5 -mb-2 flex items-center justify-between wide:col-1 wide:row-1";
+const question = "mk-q text-[29px]/[1.08] font-black tracking-[-.025em] italic wide:text-[40px]";
+const hero = ["mk-hero wide:col-1 wide:row-2 wide:rounded-[20px] wide:border wide:border-line wide:bg-hero-glow",
+  "wide:px-7 wide:pt-[26px] wide:pb-6 wide:[box-shadow:var(--shadow)]"].join(" ");
+const stack = "grid min-w-0 gap-3.5";
 
 async function MarketContent({ params }: RouteProps) {
   const { id } = await params;
@@ -128,35 +136,37 @@ async function MarketContent({ params }: RouteProps) {
   const { art, drawing } = cardArtDrawing(market);
   const balance = <Wallet balance={getEntry(state.players, userId)?.balance ?? 1000} avatar={avatar(userId, profiles, true)} />;
   return <MarketShell theme={activeTheme(now, state.themeOverride)} entries={lobbyMarkets(state, now)} balance={balance}>
-    <div className="crumbs">{back}<MarketStatus {...entry} /></div>
-    <section className="mk-hero">
-      <div className="market-sleeve"><h1 className="mk-q">{market.question}</h1>
+    <div className={crumbs}>{back}<MarketStatus {...entry} /></div>
+    <section className={hero}>
+      <div className="market-sleeve wide:-mx-[18px] wide:-mt-4"><h1 className={`${question} text-balance wrap-anywhere`}>{market.question}</h1>
         <svg className="market-art" data-market-art={art} viewBox="0 0 100 100" aria-hidden="true" focusable="false"
           dangerouslySetInnerHTML={{ __html: drawing }} />
       </div>
-      <div className="mk-meta">
-        <div className="mk-creator">{avatar(market.creatorId, profiles)}
-          <span><small>Created by</small><b>{name}</b></span>
+      <div className="mt-3.5 flex flex-wrap items-center gap-x-4 gap-y-3 wide:justify-between">
+        <div className="mk-creator inline-flex min-h-12 items-center gap-2.5 rounded-[14px] border border-line bg-surface py-1.5 pr-2.5 pl-1.5">
+          {avatar(market.creatorId, profiles)}
+          <span><small className="block text-[11px] font-extrabold tracking-[.08em] text-text-2 uppercase">Created by</small>
+            <b className="block text-[14.5px]">{name}</b></span>
         </div>
         <Countdown entry={entry} />
       </div>
       <Suspense fallback={null}><MarketOdds id={id} /></Suspense>
     </section>
-    <aside className="mk-rail">
+    <aside className={`mk-rail ${stack} wide:sticky wide:top-[122px] wide:col-2 wide:row-[1/span_3]`}>
       <Suspense fallback={null}><SlackAction id={id} /></Suspense>
       <Suspense fallback={null}><ViewerPositions id={id} /></Suspense>
-      <div className="mk-desktop-stats"><MarketStats market={market} /></div>
+      <div className={`${stack} max-wide:hidden`}><MarketStats market={market} /></div>
     </aside>
-    <div className="mk-story">
+    <div className={`${stack} wide:col-1 wide:row-3`}>
       <MarketRules market={market} name={name} profiles={profiles} />
       <Suspense fallback={null}><OddsHistory id={id} /></Suspense>
-      <div className="mk-mobile-stats"><MarketStats market={market} /></div>
+      <div className={`${stack} wide:hidden`}><MarketStats market={market} /></div>
     </div>
   </MarketShell>;
 }
 
 export default function MarketPage({ params }: RouteProps) {
   return <Suspense fallback={<MarketShell>
-    <div className="crumbs">{back}</div><section className="mk-hero"><h1 className="mk-q">Loading market…</h1></section>
+    <div className={crumbs}>{back}</div><section className={hero}><h1 className={question}>Loading market…</h1></section>
   </MarketShell>}><MarketContent params={params} /></Suspense>;
 }
