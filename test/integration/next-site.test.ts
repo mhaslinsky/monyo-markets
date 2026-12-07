@@ -1133,7 +1133,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
         amount: 50, shares: 66, credits: 50, redeemed: 70, expiresAt: authTime + 60_000 },
     }).split(";")[0];
     const filled = await marketPage(marketPath, `${memberCookie}; ${fillCookie}`);
-    assert.match(filled, /70 YES \+ 70 NO cancel for 70 credits[\s\S]*Net: \+20 credits/);
+    assert.match(filled, /70 YES \+ 70 NO cancel for 70 credits back[\s\S]*Net: \+20 credits/);
     const refusal = tradeForms(authSecret, () => authTime).save("U123", closedId, { kind: "notice", text: "Market is not open" });
     const closed = await marketPage(`/markets/${closedId}`, `${memberCookie}; ${refusal.split(";")[0]}`);
     assert.match(closed, /Market is not open/);

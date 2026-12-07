@@ -235,7 +235,7 @@ test("confirming a fresh quote fills and the post shows the new price", async (c
   await handlers.submitTrade(submission("UPLAYER", JSON.stringify({ marketId: market.id, trade: "buy", channel: location.channel }), {
     side: selection("NO"), amount: field({ value: "10" }),
   }));
-  const receipt = /NO shares.*10 credits[^\n]*\n(\d+) YES \+ \1 NO cancel for \1 credits\nNet: \+\d+ credits/;
+  const receipt = /NO shares.*10 credits[^\n]*\n(\d+) YES \+ \1 NO cancel for \1 credits back\nNet: \+\d+ credits/;
   assert.match(replies.at(-1)?.text ?? "", receipt);
 });
 
