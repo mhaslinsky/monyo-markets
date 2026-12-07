@@ -47,7 +47,7 @@ for (const [page, animation] of [
 }
 
 test("reduced motion disables every animation in the compiled Tailwind CSS", async () => {
-  // The plugin is typed against its own nested postcss copy, which differs only in patch version.
+  // The plugin is typed against its own nested copy of postcss, which differs only in patch version.
   const { root } = await postcss([tailwindPostcss() as unknown as AcceptedPlugin]).process(readFileSync(tailwindEntry, "utf8"), { from: tailwindEntry });
   const ancestors = (node: Node) => {
     const chain = [];
