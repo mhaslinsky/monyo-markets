@@ -45,7 +45,10 @@ export function TradeReceipt({ state, className = "mx-4 mt-3" }: { state?: Trade
     {state.catchingUp && <span className="block text-text-2">Catching up</span>}
     {state.quote.trade === "buy" && <span className="mt-2.5 flex items-center gap-2.5 border-t border-yes/20 pt-2.5 text-text">
       <Bonyo shades face />
-      <span className="font-extrabold italic">{`${number.format(state.quote.shares)} ${state.quote.side}. I taught you that.`}</span>
+      <span>
+        <span className="block text-[10px] font-black tracking-[.16em] text-hype uppercase">Bonyo</span>
+        <span className="font-extrabold italic">{`${number.format(state.quote.shares)} ${state.quote.side}. I taught you that.`}</span>
+      </span>
     </span>}
   </div>;
 }
