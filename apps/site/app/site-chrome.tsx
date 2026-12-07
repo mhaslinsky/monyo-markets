@@ -34,12 +34,12 @@ function Navigation({ mobile = false, current, openCount }: { mobile?: boolean; 
   </nav>;
 }
 
-const wallet = "wallet ml-auto inline-flex min-h-11 min-w-11 shrink-0 items-center gap-[7px] max-[390px]:gap-1 max-[390px]:pl-1.5 max-[390px]:pr-1 rounded-[999px] border border-gold-line bg-surface py-[5px] pr-[5px] pl-2.5 no-underline [box-shadow:0_0_0_3px_var(--gold-tint),0_0_22px_color-mix(in_srgb,var(--gold-fill)_16%,transparent)] [&_.i-coin]:size-[21px]";
-const walletUnit = "mr-[2px] text-[10.5px] font-extrabold tracking-[.08em] text-text-2 uppercase";
+const wallet = "wallet ml-auto inline-flex min-h-11 min-w-11 shrink-0 items-center gap-[7px] max-[480px]:gap-1 max-[480px]:pl-1.5 max-[480px]:pr-1 rounded-[999px] border border-gold-line bg-surface py-[5px] pr-[5px] pl-2.5 no-underline [box-shadow:0_0_0_3px_var(--gold-tint),0_0_22px_color-mix(in_srgb,var(--gold-fill)_16%,transparent)] [&_.i-coin]:size-[21px]";
+const walletUnit = "mr-[2px] text-[10.5px] max-[480px]:mr-0 max-[480px]:text-[9px] font-extrabold tracking-[.08em] text-text-2 uppercase";
 
 function Wallet({ balance, avatar: { image, initials, classes } }: { balance: string; avatar: AvatarDisplay }) {
   return <Link className={wallet} href="/me"><Coin />
-    <span className="wallet-n whitespace-nowrap font-mono text-[16.5px] font-extrabold tracking-[-.02em] max-[390px]:text-[14.5px]">{balance}</span>
+    <span className="wallet-n whitespace-nowrap font-mono text-[16.5px] font-extrabold tracking-[-.02em] max-[480px]:text-[14.5px]">{balance}</span>
     <span className={`${walletUnit} max-[413px]:sr-only`}>credits</span>{image
       ? <img className={classes} src={image} alt="" referrerPolicy="no-referrer" />
       : <span className={classes} aria-hidden="true">{initials}</span>}</Link>;
@@ -102,13 +102,13 @@ export function SiteChrome({ page, current, display, bonyoShades, children }: {
     </div>
     <header className={`sticky top-0 z-30 border-b border-line bg-header-bg [backdrop-filter:saturate(1.4)_blur(14px)] ${viewerId ? mascotSpace : ""}`}>
       <div className={`${width} flex h-[60px] items-center gap-3 max-[413px]:gap-2 max-[390px]:gap-1.5 max-[390px]:pl-3 wide:h-16 ${viewerId ? "pr-[var(--bonyo-space)] wide:pr-[var(--bonyo-space)]" : ""}`}>
-        <Link className="inline-flex min-h-11 flex-none items-center gap-2.5 text-text no-underline" href="/" aria-label="Monyo Markets home">
+        <Link className="inline-flex min-h-11 flex-none items-center gap-2.5 min-[413px]:max-[480px]:gap-1.5 text-text no-underline" href="/" aria-label="Monyo Markets home">
           <span className="grid size-9 place-items-center rounded-[10px] bg-[linear-gradient(135deg,var(--hype),var(--hype-2))] [box-shadow:0_0_0_1px_rgba(255,255,255,.2)_inset,0_6px_18px_rgba(138,92,255,.45)] [transform:skewX(-9deg)]" aria-hidden="true">
             <b className="text-[20px] font-black text-white italic [transform:skewX(9deg)]">M</b>
           </span>
           <span className="flex flex-col leading-[.9]">
-            <span className="text-[21px] font-black tracking-[-.03em] italic">MONYO</span>
-            <em className="mt-1 bg-[linear-gradient(90deg,var(--hype),var(--hype-2))] bg-clip-text text-[9.5px] font-black tracking-[.36em] text-transparent not-italic">MARKETS</em>
+            <span className="text-[21px] min-[413px]:max-[480px]:text-[17px] font-black tracking-[-.03em] italic">MONYO</span>
+            <em className="mt-1 bg-[linear-gradient(90deg,var(--hype),var(--hype-2))] bg-clip-text text-[9.5px] min-[413px]:max-[480px]:text-[8px] font-black tracking-[.36em] text-transparent not-italic">MARKETS</em>
           </span>
         </Link>
         <Navigation current={current} openCount={openCount} />
