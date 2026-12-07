@@ -1,0 +1,115 @@
+import type { LobbyMarket, SiteTheme } from "@monyo-markets/contract";
+import { number } from "@monyo-markets/contract";
+import { tickerContents } from "@monyo-markets/contract/lobby-display";
+import { Fragment } from "react";
+import type { ReactNode } from "react";
+import { Coin, Flame, Icon } from "./lobby-cards.tsx";
+
+const tabs = [
+  ["markets", "Markets", "/"], ["results", "Results", "/results"],
+  ["leaderboard", "Leaderboard", "/leaderboard"], ["me", "Me", "/me"],
+] as const;
+export type SiteTab = (typeof tabs)[number][0];
+
+function Navigation({ mobile = false, current, openCount }: { mobile?: boolean; current?: SiteTab; openCount: number }) {
+  return <nav className={mobile
+    ? "fixed inset-x-0 bottom-0 z-30 grid grid-cols-[repeat(4,1fr)] border-t border-line bg-tab-bg pb-[env(safe-area-inset-bottom)] backdrop-blur-[14px] wide:hidden"
+    : "hidden wide:ml-[30px] wide:flex wide:gap-[2px] wide:self-stretch"} aria-label="Main">
+    {tabs.map(([name, label, path]) => {
+      const on = name === current;
+      const tab = mobile
+        ? `relative flex min-h-[62px] flex-col items-center justify-center gap-[3px] text-[12px] font-extrabold tracking-[.02em] no-underline [&_.i]:size-[23px] ${on
+          ? `text-text [&_.i]:text-hype before:absolute before:inset-x-[30%] before:-top-px before:h-[3px] before:rounded-b-[3px] before:bg-[linear-gradient(90deg,var(--hype),var(--hype-2))] before:shadow-[0_0_14px_var(--hype)]`
+          : "text-text-3"}`
+        : `relative inline-flex items-center gap-2 px-3.5 text-[14.5px] font-extrabold no-underline ${on
+          ? `text-text after:absolute after:inset-x-[10px] after:-bottom-px after:h-[3px] after:rounded-t-[3px] after:bg-[linear-gradient(90deg,var(--hype),var(--hype-2))] after:shadow-[0_0_12px_var(--hype)]`
+          : "text-text-2 hover:text-text"}`;
+      return <a key={name} href={path} className={tab} aria-current={on ? "page" : undefined}>
+        {mobile && <Icon name={name} />}<span>{label}</span>
+        {name === "markets" && openCount > 0 && <b className={mobile
+          ? "absolute top-[7px] left-[calc(50%+7px)] grid h-[18px] min-w-[18px] place-items-center rounded-[99px] bg-live px-[5px] text-[10.5px] font-black text-white shadow-[0_0_0_2px_var(--surface)]"
+          : "inline-grid h-5 min-w-5 place-items-center rounded-[99px] bg-live px-1.5 text-[11px] font-black text-white"}>{openCount}</b>}
+      </a>;
+    })}
+  </nav>;
+}
+
+const wallet = "wallet ml-auto inline-flex min-h-11 items-center gap-[7px] rounded-[999px] border border-gold-line bg-surface py-[5px] pr-[5px] pl-2.5 no-underline [box-shadow:0_0_0_3px_var(--gold-tint),0_0_22px_color-mix(in_srgb,var(--gold-fill)_16%,transparent)] [&_.i-coin]:size-[21px]";
+const walletUnit = "mr-[2px] text-[10.5px] font-extrabold tracking-[.08em] text-text-2 uppercase";
+
+export function Wallet({ balance, avatar }: { balance: number; avatar: ReactNode }) {
+  return <a className={wallet} href="/me"><Coin />
+    <span className="wallet-n font-mono text-[16.5px] font-extrabold tracking-[-.02em]">{number.format(balance)}</span>
+    <span className={walletUnit}>credits</span>{avatar}</a>;
+}
+
+export function LoadingWallet() {
+  return <span className={wallet}><Coin /><span className={walletUnit}>Loading balance</span></span>;
+}
+
+function priceColor(color: string) {
+  if (color === "yes") return "yes text-[#1ef28f]";
+  if (color === "no") return "no text-[#ff5a78]";
+  return `${color} before:mr-[5px] before:inline-block before:size-[7px] before:rounded-[50%] before:bg-(--c)`;
+}
+
+const tickerItem = "inline-flex items-center gap-2 border-r border-[rgba(255,255,255,.1)] pr-5 pl-3.5";
+const tickerHalf = "inline-flex flex-[1_0_auto]";
+
+export function OddsTicker({ entries, soonIcon = <Flame /> }: { entries?: readonly LobbyMarket[]; soonIcon?: ReactNode }) {
+  const { items, repeatCount } = tickerContents(entries ?? []);
+  const markets = items.map(({ id, question, status, prices }) => <span key={id} className={tickerItem}>
+    {status === "locked" ? <span className="inline-flex text-[#8a97ae] [&_.i]:size-[13px]"><Icon name="lock" /></span>
+      : status === "soon" ? <span className="inline-flex text-[#ffab3d] [&_.i]:size-[13px]">{soonIcon}</span>
+        : <i className="size-[7px] rounded-[50%] bg-[#ff2b4a] shadow-[0_0_8px_#ff2b4a]" />}
+    <span className="font-bold text-[#b9c4d6]">{question}</span>
+    {prices.map(({ text, color }) => <b key={color} className={`font-mono font-extrabold ${priceColor(color)}`}>{text}</b>)}
+  </span>);
+  const half = <>
+    {markets}
+    {repeatCount > 0 && <span aria-hidden="true" className={`${tickerHalf} motion-reduce:hidden`}>
+      {Array.from({ length: repeatCount }, (_, index) => <Fragment key={index}>{markets}</Fragment>)}
+    </span>}
+  </>;
+  return <div className="flex h-[34px] items-center overflow-hidden border-t border-[rgba(255,255,255,.06)] bg-[#090c14] text-[12.5px] text-[#dde4f0]" aria-label="Current odds">
+    <span className="inline-flex h-full flex-none items-center gap-[7px] bg-live pr-[22px] pl-3.5 text-[11px] font-black tracking-[.14em] text-white uppercase [clip-path:polygon(0_0,100%_0,calc(100%-10px)_100%,0_100%)]">
+      <span className="dot" />Odds
+    </span>
+    <div className="group min-w-0 flex-1 overflow-hidden [scrollbar-width:none] [mask-image:linear-gradient(90deg,transparent,#000_18px,#000_calc(100%-28px),transparent)] motion-reduce:overflow-x-auto" tabIndex={0}>
+      {entries && (items.length ? <div className="ticker-scroll inline-flex w-max whitespace-nowrap group-hover:[animation-play-state:paused] group-focus:[animation-play-state:paused]">
+        <span className={tickerHalf}>{half}</span>
+        <span aria-hidden="true" className={`${tickerHalf} motion-reduce:hidden`}>{half}</span>
+      </div> : <span className={tickerItem}>No markets</span>)}
+    </div>
+  </div>;
+}
+
+const width = "mx-auto max-w-[1240px] px-4 wide:px-6";
+
+export function SiteShell({ page, id, theme, current, openCount, wallet: balance, ticker, main = "", children }: {
+  page: string; id?: string; theme?: SiteTheme; current?: SiteTab; openCount: number;
+  wallet: ReactNode; ticker: ReactNode; main?: string; children: ReactNode;
+}) {
+  const snow = theme?.decoration === "snow" || theme?.decoration === "light-snow";
+  return <div className={`${page} isolate m-0 min-h-screen bg-page-glow font-sans text-[15px]/[1.45] text-text`} id={id} data-theme={theme?.name}>
+    {theme && <div className={`theme-fx theme-fx-${theme.name}`} aria-hidden="true">{snow && <span className="snow-layer" />}</div>}
+    <header className="sticky top-0 z-30 border-b border-line bg-header-bg [backdrop-filter:saturate(1.4)_blur(14px)]">
+      <div className={`${width} flex h-[60px] items-center gap-3 wide:h-16`}>
+        <a className="inline-flex min-h-11 flex-none items-center gap-2.5 text-text no-underline" href="/" aria-label="Monyo Markets home">
+          <span className="grid size-9 place-items-center rounded-[10px] bg-[linear-gradient(135deg,var(--hype),var(--hype-2))] [box-shadow:0_0_0_1px_rgba(255,255,255,.2)_inset,0_6px_18px_rgba(138,92,255,.45)] [transform:skewX(-9deg)]" aria-hidden="true">
+            <b className="text-[20px] font-black text-white italic [transform:skewX(9deg)]">M</b>
+          </span>
+          <span className="flex flex-col leading-[.9]">
+            <span className="text-[21px] font-black tracking-[-.03em] italic">MONYO</span>
+            <em className="mt-1 bg-[linear-gradient(90deg,var(--hype),var(--hype-2))] bg-clip-text text-[9.5px] font-black tracking-[.36em] text-transparent not-italic">MARKETS</em>
+          </span>
+        </a>
+        <Navigation current={current} openCount={openCount} />
+        {balance}
+      </div>
+      {ticker}
+    </header>
+    <main className={`main ${width} pt-4 pb-[104px] wide:pt-6 wide:pb-14 ${main}`}>{children}</main>
+    <Navigation mobile current={current} openCount={openCount} />
+  </div>;
+}

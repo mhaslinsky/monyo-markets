@@ -1,4 +1,4 @@
-import { activeTheme, getEntry, lobbyMarkets, number } from "@monyo-markets/contract";
+import { activeTheme, getEntry, lobbyMarkets } from "@monyo-markets/contract";
 import { recapTotals, resultFilters, settledResults, signed } from "@monyo-markets/contract/results";
 import type { Result } from "@monyo-markets/contract/results";
 import { renderMarket } from "@monyo-markets/site-server";
@@ -8,9 +8,10 @@ import { cache, Suspense } from "react";
 import type { ReactNode } from "react";
 import { protectedSession } from "../../auth.ts";
 import { currentSiteRequest } from "../../instrumentation-node.ts";
-import { avatar, Coin, Icon } from "../lobby-cards.tsx";
+import { avatar, Icon } from "../lobby-cards.tsx";
+import { LoadingWallet, Wallet } from "../site-chrome.tsx";
 import { resultCard } from "./result-card.tsx";
-import { LoadingBalance, ResultsShell } from "./results-shell.tsx";
+import { ResultsShell } from "./results-shell.tsx";
 
 export const metadata = { title: "Results · Monyo Markets" };
 
@@ -50,8 +51,7 @@ async function Balance() {
   if (access.refusal) return null;
   const { state } = readResultsSnapshot();
   const balance = getEntry(state.players, access.userId)?.balance ?? 1000;
-  return <a className="wallet" href="/me"><Coin /><span className="wallet-n">{number.format(balance)}</span>
-    <span className="wallet-u">credits</span>{avatar(access.userId, access.directory.profiles, true)}</a>;
+  return <Wallet balance={balance} avatar={avatar(access.userId, access.directory.profiles, true)} />;
 }
 
 async function Results() {
@@ -69,7 +69,7 @@ async function Results() {
   const shown = cards.map(({ result }) => result);
   const voided = shown.filter(({ kind }) => kind === "void").length;
   return <ResultsShell theme={activeTheme(now, state.themeOverride)} entries={lobbyMarkets(state, now, views)}
-    balance={<Suspense fallback={<LoadingBalance />}><Balance /></Suspense>}>
+    balance={<Suspense fallback={<LoadingWallet />}><Balance /></Suspense>}>
     <ResultsHeading recap={<Recap results={shown} />} summary={<>
       <p className="sub">{`${shown.length} settled · ${shown.length - voided} decided, ${voided} void`}</p>
       {(dropped > 0 || shown.length !== results.length) && <p className="sub">Some results couldn't be shown</p>}

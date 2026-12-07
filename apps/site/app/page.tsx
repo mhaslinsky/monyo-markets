@@ -1,4 +1,4 @@
-import { activeTheme, getEntry, number, positions } from "@monyo-markets/contract";
+import { activeTheme, getEntry, positions } from "@monyo-markets/contract";
 import type { SiteTheme } from "@monyo-markets/contract";
 import { ANNOUNCEMENT_COOKIE, createActionForm, DISMISS_ANNOUNCEMENT_PATH, renderLobbyMarkets } from "@monyo-markets/site-server";
 import { headers } from "next/headers";
@@ -7,41 +7,23 @@ import type { ReactNode } from "react";
 import { protectedSession } from "../auth.ts";
 import { readSiteConfig } from "../config.ts";
 import { readState } from "../snapshots.ts";
-import { avatar, Coin, featuredMarket, Icon, marketCard } from "./lobby-cards.tsx";
-import { MarketFilters, OddsTicker } from "./lobby-controls.tsx";
-import styles from "./market-shell.module.css";
+import { avatar, Coin, featuredMarket, marketCard } from "./lobby-cards.tsx";
+import { MarketFilters } from "./lobby-controls.tsx";
+import { LoadingWallet, OddsTicker, SiteShell, Wallet } from "./site-chrome.tsx";
 
 export const metadata = { title: "Markets · Monyo Markets" };
-const tabs = [
-  ["markets", "Markets", "/"], ["results", "Results", "/results"],
-  ["leaderboard", "Leaderboard", "/leaderboard"], ["me", "Me", "/me"],
-] as const;
 
 const readLobbySnapshot = cache(async () => {
   const state = await readState();
   return { state, now: Date.now() };
 });
 
-const loadingBalance = <span className="wallet"><Coin /> <span className="wallet-u">Loading balance</span></span>;
-
-function Navigation({ mobile = false, openCount }: { mobile?: boolean; openCount: number }) {
-  return <nav className={mobile ? "tabbar" : "mainnav"} aria-label="Main">
-    {tabs.map(([name, label, path]) => <a key={name} href={path}
-      className={`${mobile ? "tab" : "nav-a"}${name === "markets" ? " is-on" : ""}`}
-      aria-current={name === "markets" ? "page" : undefined}>
-      {mobile && <Icon name={name} />}<span>{label}</span>
-      {name === "markets" && openCount > 0 && <b className={mobile ? "tab-badge" : "nav-badge"}>{openCount}</b>}
-    </a>)}
-  </nav>;
-}
-
 async function Balance() {
   const access = protectedSession(await headers());
   if (access.refusal) return null;
   const { state } = await readLobbySnapshot();
   const balance = getEntry(state.players, access.userId)?.balance ?? 1000;
-  return <a className="wallet" href="/me"><Coin /><span className="wallet-n">{number.format(balance)}</span>
-    <span className="wallet-u">credits</span>{avatar(access.userId, access.directory.profiles, true)}</a>;
+  return <Wallet balance={balance} avatar={avatar(access.userId, access.directory.profiles, true)} />;
 }
 
 function LobbyContent({ announcement, featured, summary, filters, children }: {
@@ -98,7 +80,7 @@ async function MarketList() {
   const openCount = candidates.filter(({ status }) => status !== "locked").length;
   const lockedCount = candidates.length - openCount;
   return <LobbyShell theme={activeTheme(now, state.themeOverride)} openCount={openCount}
-    balance={<Suspense fallback={loadingBalance}><Balance /></Suspense>} ticker={<OddsTicker entries={entries} />}>
+    balance={<Suspense fallback={<LoadingWallet />}><Balance /></Suspense>} ticker={<OddsTicker entries={entries} />}>
     <LobbyContent announcement={banner} featured={featured} filters={<MarketFilters counts={{
       all: candidates.length, live: openCount, soon: candidates.filter(({ status }) => status === "soon").length,
       locked: lockedCount,
@@ -112,26 +94,11 @@ async function MarketList() {
   </LobbyShell>;
 }
 
-function LobbyShell({ theme, openCount = 0, balance = loadingBalance, ticker = <OddsTicker />, children }: {
+function LobbyShell({ theme, openCount = 0, balance = <LoadingWallet />, ticker = <OddsTicker />, children }: {
   theme?: SiteTheme; openCount?: number; balance?: ReactNode; ticker?: ReactNode; children: ReactNode;
 }) {
-  const snow = theme?.decoration === "snow" || theme?.decoration === "light-snow";
-  return <div className={`p-markets ${styles.shell}`} id="lobby-shell" data-theme={theme?.name}>
-    {theme && <div className={`theme-fx theme-fx-${theme.name}`} aria-hidden="true">{snow && <span className="snow-layer" />}</div>}
-    <header className="top">
-      <div className="wrap bar-top">
-        <a className="brand" href="/" aria-label="Monyo Markets home">
-          <span className="brand-mark" aria-hidden="true"><b>M</b></span>
-          <span className="brand-word"><span>MONYO</span><em>MARKETS</em></span>
-        </a>
-        <Navigation openCount={openCount} />
-        {balance}
-      </div>
-      {ticker}
-    </header>
-    <main className="wrap main">{children}</main>
-    <Navigation mobile openCount={openCount} />
-  </div>;
+  return <SiteShell page="p-markets" id="lobby-shell" theme={theme} current="markets" openCount={openCount}
+    wallet={balance} ticker={ticker}>{children}</SiteShell>;
 }
 
 export default function HomePage() {

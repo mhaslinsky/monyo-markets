@@ -1,12 +1,13 @@
-import { activeTheme, getEntry, lobbyMarkets, number } from "@monyo-markets/contract";
+import { activeTheme, getEntry, lobbyMarkets } from "@monyo-markets/contract";
 import { leaderboardStandings } from "@monyo-markets/contract/leaderboard";
 import { headers } from "next/headers";
 import { connection } from "next/server.js";
 import { cache, Suspense } from "react";
 import { protectedSession } from "../../auth.ts";
 import { currentSiteRequest } from "../../instrumentation-node.ts";
-import { avatar, Coin } from "../lobby-cards.tsx";
-import { LeaderboardShell, loadingBalance } from "./shell.tsx";
+import { avatar } from "../lobby-cards.tsx";
+import { LoadingWallet, Wallet } from "../site-chrome.tsx";
+import { LeaderboardShell } from "./shell.tsx";
 import { Court, LeaderboardHeading, Rankings } from "./standings.tsx";
 
 export const metadata = { title: "Leaderboard · Monyo Markets" };
@@ -26,8 +27,7 @@ async function Balance() {
   if (!view) return null;
   const { state, viewer, profiles } = view;
   const balance = getEntry(state.players, viewer)?.balance ?? 1000;
-  return <a className="wallet" href="/me"><Coin /><span className="wallet-n">{number.format(balance)}</span>
-    <span className="wallet-u">credits</span>{avatar(viewer, profiles, true)}</a>;
+  return <Wallet balance={balance} avatar={avatar(viewer, profiles, true)} />;
 }
 
 async function LeaderboardContent() {
@@ -43,7 +43,7 @@ async function LeaderboardContent() {
     logError("odds ticker", error);
   }
   return <LeaderboardShell theme={activeTheme(now, state.themeOverride)} entries={entries}
-    balance={<Suspense fallback={loadingBalance}><Balance /></Suspense>}>
+    balance={<Suspense fallback={<LoadingWallet />}><Balance /></Suspense>}>
     <LeaderboardHeading count={players.size} unranked={unranked} />
     <div className="lb-layout">
       <Rankings rows={rows} viewer={viewer} profiles={profiles} unranked={unranked} />

@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import { allowedThemeTokens } from "@monyo-markets/contract";
+import tailwindPostcss from "@tailwindcss/postcss";
 import postcss from "postcss";
-import type { Rule } from "postcss";
+import type { AcceptedPlugin, AtRule, Node, Rule } from "postcss";
 
 const css = postcss.parse(readFileSync(new URL("../apps/site/public/site.css", import.meta.url), "utf8"));
+const tailwindEntry = fileURLToPath(new URL("../apps/site/app/globals.css", import.meta.url));
 
 function reducedMotion(rule: Rule) {
   const scope = rule.parent;
@@ -14,7 +17,7 @@ function reducedMotion(rule: Rule) {
 }
 
 for (const [page, animation] of [
-  ["lobby", /^(?:lobby-|(?:ping|tick)\b)/],
+  ["lobby", /^(?:lobby-|ping\b)/],
   ["results", /^(?:results-|fall\b)/],
 ] as const) {
   test(`reduced motion disables every ${page} animation`, () => {
@@ -42,6 +45,29 @@ for (const [page, animation] of [
     for (const selector of animated.keys()) assert.ok(disabled.has(selector), selector);
   });
 }
+
+test("reduced motion disables every animation in the compiled Tailwind CSS", async () => {
+  // The plugin is typed against its own nested copy of postcss, which differs only in patch version.
+  const { root } = await postcss([tailwindPostcss() as unknown as AcceptedPlugin]).process(readFileSync(tailwindEntry, "utf8"), { from: tailwindEntry });
+  const ancestors = (node: Node) => {
+    const chain = [];
+    for (let scope = node.parent; scope; scope = scope.parent) chain.push(scope);
+    return chain;
+  };
+  const disabled = new Set<string>();
+  const animated = new Set<string>();
+  root.walkDecls("animation", declaration => {
+    const chain = ancestors(declaration);
+    const rule = chain.find(scope => scope.type === "rule") as Rule | undefined;
+    assert.ok(rule, `${declaration} has no selector`);
+    const reduced = chain.some(scope => scope.type === "atrule" && (scope as AtRule).name === "media" &&
+      /^\(prefers-reduced-motion:\s*reduce\)$/.test((scope as AtRule).params));
+    if (reduced && declaration.value === "none") disabled.add(rule.selector);
+    else if (!reduced && declaration.value !== "none") animated.add(rule.selector);
+  });
+  assert.ok(animated.size > 0, "Missing animated Tailwind rules");
+  for (const selector of animated) assert.ok(disabled.has(selector), selector);
+});
 
 test("result and winner colors use tokens themes cannot override", () => {
   const allowed = new Set<string>(allowedThemeTokens);

@@ -1,6 +1,6 @@
 import {
   activeTheme, eastern, getEntry, leadingOutcomes, lobbyMarkets, marketPageEntry, marketSlackLink,
-  number, oddsPercent, outcomes, payout, ranked, relativeTime,
+  oddsPercent, outcomes, payout, ranked, relativeTime,
 } from "@monyo-markets/contract";
 import type { LobbyMarket } from "@monyo-markets/contract";
 import { cardArtDrawing } from "@monyo-markets/site-server/lobby-card-art";
@@ -11,8 +11,9 @@ import { cache, Suspense } from "react";
 import { protectedSession } from "../../../auth.ts";
 import { readSiteConfig } from "../../../config.ts";
 import { currentSiteRequest } from "../../../instrumentation-node.ts";
-import { avatar, Coin, Icon } from "../../lobby-cards.tsx";
+import { avatar, Icon } from "../../lobby-cards.tsx";
 import { LobbyCountdown } from "../../lobby-countdown.tsx";
+import { Wallet } from "../../site-chrome.tsx";
 import { MarketRules, MarketStats, PositionCard } from "./market-cards.tsx";
 import { Flame, MarketShell } from "./market-shell.tsx";
 import { OddsChart } from "./odds-chart.tsx";
@@ -125,9 +126,7 @@ async function MarketContent({ params }: RouteProps) {
   const { userId, directory: { profiles } } = access;
   const name = profiles.get(market.creatorId)?.name ?? market.creatorId;
   const { art, drawing } = cardArtDrawing(market);
-  const balance = <a className="wallet" href="/me"><Coin />
-    <span className="wallet-n">{number.format(getEntry(state.players, userId)?.balance ?? 1000)}</span>
-    <span className="wallet-u">credits</span>{avatar(userId, profiles, true)}</a>;
+  const balance = <Wallet balance={getEntry(state.players, userId)?.balance ?? 1000} avatar={avatar(userId, profiles, true)} />;
   return <MarketShell theme={activeTheme(now, state.themeOverride)} entries={lobbyMarkets(state, now)} balance={balance}>
     <div className="crumbs">{back}<MarketStatus {...entry} /></div>
     <section className="mk-hero">
