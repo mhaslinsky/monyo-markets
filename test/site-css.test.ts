@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { allowedThemeTokens } from "@monyo-markets/contract";
+import { allowedThemeTokens, themes } from "@monyo-markets/contract";
 import tailwindPostcss from "@tailwindcss/postcss";
 import postcss from "postcss";
 import type { AcceptedPlugin, AtRule, Node, Rule } from "postcss";
@@ -53,12 +53,19 @@ test("reduced motion disables every animation in the compiled Tailwind CSS", asy
     if (reduced && declaration.value === "none") disabled.add(rule.selector);
     else if (!reduced && declaration.value !== "none") animated.add(rule.selector);
   });
+  const hidden = new Set<string>();
+  root.walkDecls("display", declaration => {
+    const rule = declaration.parent;
+    if (rule?.type === "rule" && reducedMotion(rule) && declaration.value === "none") hidden.add(rule.selector);
+  });
   for (const name of ["ticker-scroll", "animate-tag-wiggle", "animate-closing-throb", "animate-locked-stripes",
     "animate-live-pulse", "odds-shine", "animate-step-rise", "animate-crown-bob", "animate-row-glow", "animate-gavel-strike",
-    "animate-court-shake", "results-confetti", "animate-stamp-slam", "animate-upset-shake"]) {
+    "animate-court-shake", "results-confetti", "animate-stamp-slam", "animate-upset-shake", ...themes.map(({ name }) => `theme-fx-${name}`)]) {
     assert.ok([...animated].some(selector => selector.includes(name)), `Missing animated rule: ${name}`);
   }
-  for (const selector of animated) assert.ok(disabled.has(selector), selector);
+  // Seasonal decorations are hidden as a whole, so their animations need no rule of their own.
+  const decoration = /\.theme-fx-[\w-]+/;
+  for (const selector of animated) assert.ok(disabled.has(selector) || (decoration.test(selector) && hidden.has(".theme-fx")), selector);
 });
 
 test("result and winner colors use tokens themes cannot override", () => {
@@ -82,7 +89,7 @@ test("result and winner colors use tokens themes cannot override", () => {
 
 test("reduced motion hides theme decorations", () => {
   const hidden: string[] = [];
-  css.walkDecls("display", ({ parent, value }) => {
+  postcss.parse(readFileSync(tailwindEntry, "utf8")).walkDecls("display", ({ parent, value }) => {
     if (parent?.type === "rule" && reducedMotion(parent) && value === "none") hidden.push(...parent.selectors);
   });
   assert.ok(hidden.includes(".theme-fx"), "reduced motion must hide .theme-fx");
