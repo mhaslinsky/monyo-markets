@@ -26,10 +26,10 @@ async function Balance() {
   return <Wallet balance={balance} avatar={avatar(access.userId, access.directory.profiles, true)} />;
 }
 
-const promo = "relative flex flex-[0_0_86%] snap-start flex-col justify-center overflow-hidden rounded-[16px] px-4 py-3.5 text-white no-underline [box-shadow:0_10px_26px_rgba(70,20,160,.22)] wide:flex-[1_1_0]";
+const promo = "relative flex min-w-0 flex-[1_1_0] flex-col justify-center overflow-hidden rounded-[16px] px-4 py-3.5 text-white no-underline [box-shadow:0_10px_26px_rgba(70,20,160,.22)] max-[600px]:p-3 wide:min-w-auto";
 const promoBig = "relative z-1 mt-1.5 leading-none font-black tracking-[-.02em] uppercase italic [text-shadow:0_2px_14px_rgba(0,0,0,.25)]";
-const promoText = "relative z-1 mt-1.5 max-w-[78%] text-[12.5px] opacity-92";
-const promoKicker = "inline-flex items-center gap-1.5 text-[10.5px] font-black tracking-[.18em] uppercase opacity-95 [&_.i]:size-[15px]";
+const promoText = "relative z-1 mt-1.5 max-w-[78%] text-[12.5px] opacity-92 max-[600px]:max-w-none max-[600px]:text-[11.5px]";
+const promoKicker = "inline-flex items-center gap-1.5 text-[10.5px] font-black tracking-[.18em] uppercase opacity-95 max-[600px]:text-[9px] max-[600px]:tracking-[.12em] [&_.i]:size-[15px]";
 const coin = "absolute size-11 rounded-[50%] bg-promo-coin [box-shadow:inset_0_0_0_2px_#e0a000,0_6px_14px_rgba(0,0,0,.3)]";
 const boardEmpty = ["board-empty p-4 group-has-[#filter-all:checked]/lobby:group-has-[.mkt]/board:hidden",
   "group-has-[#filter-live:checked]/lobby:group-has-[.mkt:not(.is-locked)]/board:hidden",
@@ -43,16 +43,17 @@ function LobbyContent({ announcement, featured, summary, filters, children }: {
     {announcement}
     <section className={`mb-1 block ${featured ? "wide:grid wide:gap-5 wide:max-[1100px]:grid-cols-[minmax(0,1fr)_290px] min-[1100px]:grid-cols-[minmax(0,1fr)_372px]" : ""}`}>
       {featured}
-      <div className={`-mx-4 flex snap-x snap-mandatory scroll-px-4 gap-2.5 overflow-x-auto px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden wide:mx-0 wide:gap-3.5 wide:overflow-visible wide:px-0 ${featured ? "wide:flex-col" : ""}`} aria-label="Credits">
-        <div className={`${promo} min-h-[114px] bg-promo-drop ${featured ? "wide:min-h-0" : "wide:min-h-[104px]"}`}>
+      <div className={`flex gap-2 wide:gap-3.5 ${featured ? "wide:flex-col" : ""}`} aria-label="Credits">
+        <div className={`${promo} min-h-[114px] bg-promo-drop max-[600px]:flex-[.9_1_0] ${featured ? "wide:min-h-0" : "wide:min-h-[104px]"}`}>
           <span className={promoKicker}><Coin />Weekly drop</span>
-          <span className={`${promoBig} text-[length:clamp(17px,5.2vw,21px)] wide:text-[30px]`}>+100 credits</span><span className={promoText}>Every week. On the house.</span>
-          <span className="absolute top-1/2 right-3 h-[84px] w-[92px] [transform:translateY(-50%)]" aria-hidden="true">
+          <span className={`${promoBig} text-[length:clamp(17px,5.2vw,21px)] max-[600px]:max-w-[104px] max-[600px]:text-[20px] wide:text-[30px]`}>+100 credits</span><span className={promoText}>Every week. On the house.</span>
+          <span className={["absolute top-1/2 right-3 h-[84px] w-[92px] [transform:translateY(-50%)]",
+            "max-[600px]:-top-1 max-[600px]:-right-1.5 max-[600px]:origin-top-right max-[600px]:[transform:scale(.5)]"].join(" ")} aria-hidden="true">
             <i className={`${coin} top-0 right-0`} /><i className={`${coin} top-5 right-[30px]`} /><i className={`${coin} top-[38px] right-1`} />
           </span>
         </div>
         <div className={`${promo} min-h-[114px] bg-promo-bust ${featured ? "wide:min-h-0" : "wide:min-h-[104px]"}`}>
-          <span className={promoKicker}>Bust protection</span><span className={`${promoBig} text-[23px] wide:text-[25px]`}>Broke? Reset to 500</span>
+          <span className={promoKicker}>Bust protection</span><span className={`${promoBig} text-[23px] max-[600px]:text-[17px] wide:text-[25px]`}>Broke? Reset to 500</span>
           <span className={promoText}>Under 50 credits, once a month</span>
         </div>
       </div>
