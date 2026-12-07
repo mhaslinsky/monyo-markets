@@ -535,7 +535,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
           assert.match(live, /role="radiogroup" aria-label="Filter markets"/);
           assert.deepEqual(filterCounts(live), [["all", "9"], ["live", "7"], ["soon", "1"], ["locked", "2"]]);
           assert.match(live, /tabindex="0"><div class="ticker-scroll /);
-          assert.match(live, /<b class="tk-price no">NO 50%<\/b>/);
+          assert.match(live, /<b class="font-mono font-extrabold no [^"]*">NO 50%<\/b>/);
           assert.equal(live.match(/<span aria-hidden="true" class="[^"]*motion-reduce:hidden">/g)?.length, 3, "a repeat in each half and the duplicate half");
           assert.equal((live.match(/<a href="\/me"/g) ?? []).length, 2);
           assert.equal((live.match(/<a href="\/results"/g) ?? []).length, 2);

@@ -48,8 +48,8 @@ export function LoadingWallet() {
 }
 
 function priceColor(color: string) {
-  if (color === "yes") return "text-[#1ef28f]";
-  if (color === "no") return "text-[#ff5a78]";
+  if (color === "yes") return "yes text-[#1ef28f]";
+  if (color === "no") return "no text-[#ff5a78]";
   return `${color} before:mr-[5px] before:inline-block before:size-[7px] before:rounded-[50%] before:bg-(--c)`;
 }
 
