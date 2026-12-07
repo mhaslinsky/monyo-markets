@@ -31,7 +31,7 @@ export const readSitePage = cache(async () => {
   const stamp = nextStamp();
   const empty = {
     pathname, display: { stamp }, access: undefined, state: undefined, market: undefined, profile: undefined,
-    now, config, candidates: undefined, missing: false,
+    now, config, candidates: undefined, panel: undefined, trade: undefined, missing: false,
   };
   if (access.refusal || !request || request.closed) return empty;
   const { market, profile, leaderboard, results } = request;
