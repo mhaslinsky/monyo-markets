@@ -982,8 +982,8 @@ test("reopen lists an earlier bankruptcy still in effect after a later undo", (c
 
 test("stored website results drop the oldest past the cap and any past 15 minutes", (context) => {
   const game = setup(context, { siteRequestLimit: 3 });
-  const store = (at: number, ...requestIds: string[]) => [game.setTime(at), ...requestIds.map((requestId) => game.siteTrade("UPLAYER",
-    requestId, "0".repeat(64), { kind: "confirm", quoteId: "missing" }))] && Object.keys(JSON.parse(readFileSync(game.path, "utf8")).siteRequests);
+  const store = (at: number, ...requestIds: string[]) => (game.setTime(at), requestIds.forEach((requestId) => game.siteTrade("UPLAYER",
+    requestId, "0".repeat(64), { kind: "confirm", quoteId: "missing" })), Object.keys(JSON.parse(readFileSync(game.path, "utf8")).siteRequests));
   assert.deepEqual([store(start, "first", "second", "third", "fourth"), store(start + 15 * 60_000, "fifth"), store(start + 15 * 60_000 + 1, "sixth")],
     [["second", "third", "fourth"], ["third", "fourth", "fifth"], ["fifth", "sixth"]]);
 });
