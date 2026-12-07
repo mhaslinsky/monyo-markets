@@ -30,5 +30,5 @@ export function Bonyo({ shades = false, face = false, className = "" }: { shades
       {!face && <span className="absolute inset-0 motion-safe:animate-bonyo-reveal"><Seasons /></span>}
     </> : <BonyoIdle><Seasons /></BonyoIdle>}
   </span>;
-  return face ? <span className="relative block size-[46px] shrink-0 overflow-hidden rounded-full bg-[radial-gradient(circle_at_50%_35%,color-mix(in_srgb,var(--hype)_20%,var(--surface)),var(--surface-2)_75%)] shadow-[inset_0_0_0_1.5px_color-mix(in_srgb,var(--hype)_40%,var(--line))] [&>.bonyo]:absolute [&>.bonyo]:top-[-37px] [&>.bonyo]:left-[-26px] [&>.bonyo]:[--bonyo-height:158px]">{drawing}</span> : drawing;
+  return face ? <span className="relative block size-[46px] shrink-0 overflow-hidden rounded-full bg-[radial-gradient(circle_at_50%_35%,color-mix(in_srgb,var(--hype)_20%,var(--surface)),var(--surface-2)_75%)] shadow-[inset_0_0_0_1.5px_color-mix(in_srgb,var(--hype)_40%,var(--line))] [&>.bonyo]:absolute [&>.bonyo]:top-[-37px] [&>.bonyo]:left-[-42px] [&>.bonyo]:[--bonyo-height:158px]">{drawing}</span> : drawing;
 }
