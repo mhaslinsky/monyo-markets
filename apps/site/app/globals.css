@@ -3,6 +3,7 @@
 @import "tailwindcss/utilities.css" layer(utilities) source(none);
 @source "./site-chrome.tsx";
 @source "./bonyo.tsx";
+@source "./bonyo-idle.tsx";
 @source "./(site)/**/*.tsx";
 @source "../../../packages/site-server/src/profile-content.ts";
 
@@ -1474,15 +1475,21 @@ button {
   display: inline;
 }
 
-@keyframes bonyo-sway {
-  0%, 100% { transform: rotate(-1.6deg); }
-  50% { transform: rotate(1.6deg); }
+@keyframes bonyo-frames {
+  to { transform: translateY(calc(-100% * 29 / 30)); }
 }
 
-@utility animate-bonyo-sway {
-  @media (prefers-reduced-motion: no-preference) {
-    animation: bonyo-sway 6s ease-in-out infinite;
-  }
+@utility animate-bonyo-frames {
+  animation: bonyo-frames 2010ms steps(30, jump-none) both;
+}
+
+@keyframes bonyo-reveal {
+  from { visibility: hidden; }
+  to { visibility: visible; }
+}
+
+@utility animate-bonyo-reveal {
+  animation: bonyo-reveal 1876ms step-end both;
 }
 
 body[data-theme] {
