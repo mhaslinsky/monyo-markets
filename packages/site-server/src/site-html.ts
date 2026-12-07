@@ -29,7 +29,7 @@ export function document(
   const decoration = theme ? html`<div class="theme-fx theme-fx-${theme.name}" aria-hidden="true">${snowLayer}</div>` : html``;
   return html`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${title}</title><link rel="stylesheet" href="/site.css"></head>
+<title>${title}</title><link rel="stylesheet" href="/plain.css"></head>
 <body${bodyClass ? html` class="${bodyClass}"` : html``}${themeAttribute}>${decoration}${content}</body></html>`[safe];
 }
 

@@ -7,7 +7,6 @@ export const metadata: Metadata = { title: "Monyo Markets" };
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
-      <head><link rel="stylesheet" href="/site.css" /></head>
       <body>{children}</body>
     </html>
   );

@@ -145,7 +145,7 @@ docker start monyo-markets
 
 Create a separate Slack app and use its own bot and app tokens for development. Socket Mode splits events across connections to the same app, so a development instance using the same app can take events meant for the running bot.
 
-Edit the website stylesheet directly in `apps/site/public/site.css`.
+Shared website styles and theme tokens live in `apps/site/app/globals.css`. The standalone HTML pages use `apps/site/public/plain.css`.
 
 The idea came from [katherineworden/prediction-bot](https://github.com/katherineworden/prediction-bot) (MIT).
 
