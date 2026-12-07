@@ -110,7 +110,7 @@ export function SiteChrome({ page, current, display, children }: {
           </span>
         </Link>
         <Navigation current={current} openCount={openCount} />
-        <Link href="/faq" aria-label="FAQ" aria-current={current === "faq" ? "page" : undefined}
+        <Link href="/faq" aria-label="FAQ" {...(current === "faq" ? { "aria-current": "page" as const } : {})}
           className={`ml-auto grid size-11 shrink-0 place-items-center rounded-full border bg-surface no-underline max-wide:[&+.wallet]:ml-0 wide:hidden ${current === "faq" ? "border-hype text-hype" : "border-line text-text-2"}`}>
           <svg className="size-[21px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
             <circle cx="12" cy="12" r="9.5" /><path d="M9.3 9.3a2.8 2.8 0 0 1 5.4 1c0 1.9-2.7 2.3-2.7 4M12 17.6v.1" />
