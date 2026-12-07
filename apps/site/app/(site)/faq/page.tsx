@@ -48,7 +48,6 @@ const questions = {
 const terms = Object.keys(questions) as GlossaryTerm[];
 const card = "border border-line bg-surface shadow-card";
 const kicker = "block text-[10.5px] font-black tracking-[.14em] uppercase";
-const chip = "inline-flex min-h-11 shrink-0 items-center rounded-full border border-line bg-surface px-[15px] text-[13.5px] font-extrabold text-text-2 no-underline hover:border-line-2 hover:text-text";
 const cell = "rounded-[12px] bg-surface-2 px-3 py-2.5 [box-shadow:inset_0_0_0_1px_var(--line)]";
 const amount = "mt-0.5 block font-mono text-[26px]/[1] font-extrabold tracking-[-.03em]";
 const outcome = "rounded-[10px] px-3 py-[9px]";
@@ -109,16 +108,9 @@ export default function FaqPage() {
   return <PageMain>
     <RefreshOnShow />
     <Suspense fallback={null}><FaqShell /></Suspense>
-    <div className="mb-3.5 grid gap-3.5 wide:mb-[18px] wide:grid-cols-[minmax(0,1fr)_500px] wide:items-center wide:gap-7">
+    <div className="mb-3.5 grid gap-3.5 wide:mb-[18px] wide:grid-cols-[minmax(0,1fr)_500px] wide:items-start wide:gap-7">
       <div className="min-w-0">
         <h1 className="h1">FAQ</h1>
-        <nav aria-label="Jump to a term" className="-mx-4 mt-3.5 flex gap-2 overflow-x-auto px-4 py-0.5 [scrollbar-width:none] wide:mx-0 wide:mt-[18px] wide:flex-wrap wide:px-0">
-          {terms.map(term => <a key={term} href={`#${term}`}
-            className={chip}>
-            {glossary[term].label}
-          </a>)}
-          <a href="#bonyo" className={chip}>Bonyo</a>
-        </nav>
       </div>
       <WorkedTrade />
     </div>
