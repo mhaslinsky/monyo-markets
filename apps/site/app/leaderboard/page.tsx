@@ -44,7 +44,7 @@ async function LeaderboardContent() {
   return <LeaderboardShell theme={activeTheme(now, state.themeOverride)} entries={entries}
     balance={<Suspense fallback={<LoadingWallet />}><Balance /></Suspense>}>
     <LeaderboardHeading count={players.size} unranked={unranked} />
-    <div className="lb-layout">
+    <div className="grid gap-[18px] wide:grid-cols-[minmax(0,1fr)_372px] wide:items-start wide:gap-6">
       <Rankings rows={rows} viewer={viewer} profiles={profiles} unranked={unranked} />
       <Court players={[...players.values()]} profiles={profiles} />
     </div>
