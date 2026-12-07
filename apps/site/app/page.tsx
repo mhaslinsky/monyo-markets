@@ -41,9 +41,9 @@ function LobbyContent({ announcement, featured, summary, filters, children }: {
 }) {
   return <>
     {announcement}
-    <section className={`mb-1 block${featured ? " wide:grid wide:gap-5 wide:max-[1100px]:grid-cols-[minmax(0,1fr)_290px] min-[1100px]:grid-cols-[minmax(0,1fr)_372px]" : ""}`}>
+    <section className={`mb-1 block ${featured ? "wide:grid wide:gap-5 wide:max-[1100px]:grid-cols-[minmax(0,1fr)_290px] min-[1100px]:grid-cols-[minmax(0,1fr)_372px]" : ""}`}>
       {featured}
-      <div className={`-mx-4 flex snap-x snap-mandatory scroll-px-4 gap-2.5 overflow-x-auto px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden wide:m-0 wide:gap-3.5 wide:overflow-visible wide:p-0${featured ? " wide:flex-col" : ""}`} aria-label="Credits">
+      <div className={`-mx-4 flex snap-x snap-mandatory scroll-px-4 gap-2.5 overflow-x-auto px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden wide:mx-0 wide:gap-3.5 wide:overflow-visible wide:px-0 ${featured ? "wide:flex-col" : ""}`} aria-label="Credits">
         <div className={`${promo} min-h-[114px] bg-promo-drop ${featured ? "wide:min-h-0" : "wide:min-h-[104px]"}`}>
           <span className={promoKicker}><Coin />Weekly drop</span>
           <span className={`${promoBig} text-[length:clamp(17px,5.2vw,21px)] wide:text-[30px]`}>+100 credits</span><span className={promoText}>Every week. On the house.</span>

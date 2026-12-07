@@ -136,7 +136,7 @@ const card = [
   "before:absolute before:inset-y-0 before:left-0 before:w-1 before:bg-(--edge)",
   "nth-[3n]:[--lobby-tag-offset:.8s] nth-[3n+1]:[--lobby-tag-offset:1.6s] nth-[3n+2]:[--lobby-tag-offset:0s]",
   "wide:grid-cols-(--board-cols) wide:grid-rows-[auto_auto_auto_1fr] wide:gap-x-[18px] wide:rounded-none wide:border-x-0 wide:border-t-0",
-  "wide:py-4 wide:pr-5 wide:pl-6 wide:last:border-b-0",
+  "wide:pt-4 wide:pr-5 wide:pb-4 wide:pl-6 wide:last:border-b-0",
   "wide:[grid-template-areas:'status_q_odds_foot'_'status_by_odds_foot'_'status_x_odds_foot'_'status_._odds_foot']",
 ].join(" ");
 
@@ -163,7 +163,7 @@ export function marketCard(entry: LobbyMarket, viewer: Viewer, mostActive: boole
     {excluded.length > 0 && <span className="mt-2 flex items-center gap-1.5 text-[12.5px] text-text-2 wrap-anywhere [grid-area:x] [&_.i]:size-3.5 [&_.i]:text-no">
       <Icon name="excluded" />{`Can't bet: ${excluded.join(", ")}`}</span>}
     <div className={`mkt-odds${status === "locked" ? " is-final" : ""} mt-3 grid grid-cols-2 gap-2 [grid-area:odds] wide:mt-0 wide:self-center`}>{marketOdds(entry)}</div>
-    <div className="mt-3 flex flex-wrap items-center gap-x-2.5 gap-y-2 [grid-area:foot] wide:mt-0 wide:flex-col wide:items-stretch wide:justify-center wide:gap-2 wide:self-center wide:text-center">
+    <div className="mt-3 flex flex-wrap items-center gap-x-2.5 gap-y-2 [grid-area:foot] wide:mt-0 wide:flex-col wide:items-stretch wide:justify-center wide:gap-x-2 wide:self-center wide:text-center">
       <span className="text-[12.5px] text-text-3 wide:order-2"><b className="font-mono font-extrabold text-text">{number.format(shares)}</b> shares in play
         {split && <span className="wide:block"><i className="not-italic wide:hidden"> · </i>{split}</span>}</span>
       {slackButton(entry, viewer, "ml-auto wide:order-1 wide:ml-0")}
