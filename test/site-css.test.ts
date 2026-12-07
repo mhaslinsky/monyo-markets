@@ -46,7 +46,7 @@ test("reduced motion disables every animation in the compiled Tailwind CSS", asy
   });
   for (const name of [".dot::after", ".clock[data-close-at].is-final .clock-cell b", "ticker-scroll", "animate-tag-wiggle", "animate-closing-throb", "animate-locked-stripes",
     "animate-live-pulse", "odds-shine", "animate-step-rise", "animate-crown-bob", "animate-row-glow", "animate-gavel-strike",
-    "animate-court-shake", "results-confetti", "animate-stamp-slam", "animate-upset-shake", ...themes.map(({ name }) => `theme-fx-${name}`)]) {
+    "animate-bonyo-sway", "animate-court-shake", "results-confetti", "animate-stamp-slam", "animate-upset-shake", ...themes.map(({ name }) => `theme-fx-${name}`)]) {
     assert.ok([...animated].some(selector => selector.includes(name)), `Missing animated rule: ${name}`);
   }
   // Seasonal decorations are hidden as a whole, so their animations need no rule of their own.

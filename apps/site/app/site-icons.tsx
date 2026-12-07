@@ -16,11 +16,17 @@ export function Icon({ name }: { name: keyof typeof outlines }) {
 
 export function Coin() {
   return <svg className="i i-coin" viewBox="0 0 24 24" aria-hidden="true">
+    <CoinMark />
+  </svg>;
+}
+
+export function CoinMark() {
+  return <>
     <circle cx="12" cy="12" r="10.5" fill="#ffc83d" stroke="#c98a00" strokeWidth="1.4" />
     <circle cx="12" cy="12" r="7.4" fill="none" stroke="#d89a00" strokeWidth="1.2" />
     <path d="M8.2 15.6V8.6l3.8 4.3 3.8-4.3v7" fill="none" stroke="#6b4600" strokeWidth="2"
       strokeLinecap="round" strokeLinejoin="round" />
-  </svg>;
+  </>;
 }
 
 export function Flame() {

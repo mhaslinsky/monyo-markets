@@ -2,6 +2,7 @@ import { number, oddsPercent, outcomes, redemptionLines } from "@monyo-markets/c
 import type { MarketView, Quote } from "@monyo-markets/contract";
 import { tradePath } from "@monyo-markets/site-server";
 import type { TradePanelState } from "@monyo-markets/site-server";
+import { Bonyo } from "../../../bonyo.tsx";
 import { TermInfo } from "../../term-info.tsx";
 import { cardTitle } from "./market-cards.tsx";
 import { QuoteTimer } from "./quote-timer.tsx";
@@ -44,6 +45,13 @@ export function TradeReceipt({ state, className = "mx-4 mt-3" }: { state?: Trade
     for {number.format(state.quote.credits)} credits. Balance: {number.format(state.balance)}.
     {redemptionLines(state.quote).map((line) => <span key={line} className="block">{line}</span>)}
     {state.catchingUp && <span className="block text-text-2">Catching up</span>}
+    {state.quote.trade === "buy" && <span className="mt-2.5 flex items-center gap-2.5 border-t border-yes/20 pt-2.5 text-text">
+      <Bonyo shades face />
+      <span>
+        <span className="block text-[10px] font-black tracking-[.16em] text-hype uppercase">Bonyo</span>
+        <span className="font-extrabold italic">{`${number.format(state.quote.shares)} ${state.quote.side}. I taught you that.`}</span>
+      </span>
+    </span>}
   </div>;
 }
 

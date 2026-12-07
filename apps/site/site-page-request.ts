@@ -1,6 +1,6 @@
 import { activeTheme, avatarDetails, getEntry, lobbyMarkets, number, view } from "@monyo-markets/contract";
 import { tickerContents } from "@monyo-markets/contract/lobby-display";
-import { renderMarket } from "@monyo-markets/site-server";
+import { renderMarket, TRADE_COOKIE, tradeForms } from "@monyo-markets/site-server";
 import { headers } from "next/headers";
 import { connection } from "next/server.js";
 import { cache } from "react";
@@ -31,7 +31,7 @@ export const readSitePage = cache(async () => {
   const stamp = nextStamp();
   const empty = {
     pathname, display: { stamp }, access: undefined, state: undefined, market: undefined, profile: undefined,
-    now, config, candidates: undefined, missing: false,
+    now, config, candidates: undefined, panel: undefined, trade: undefined, missing: false,
   };
   if (access.refusal || !request || request.closed) return empty;
   const { market, profile, leaderboard, results } = request;
@@ -47,11 +47,16 @@ export const readSitePage = cache(async () => {
   const summaries = Object.values(state.markets).flatMap(market => renderMarket(market.id, logMarket, () => [view(market, now)]) ?? []);
   const candidates = lobbyMarkets(state, now, summaries);
   const { items, repeatCount } = tickerContents(candidates, logMarket);
+  const trade = config.action ? config.secret : undefined;
+  const panel = market && trade
+    ? tradeForms(trade, () => now).state(access.cookies.get(TRADE_COOKIE), access.userId, market.stored.id)
+    : undefined;
   const display: ShellDisplay = {
     stamp, viewerId: access.userId, theme: activeTheme(now, state.themeOverride),
+    filledBuyPath: panel?.kind === "filled" && panel.quote.trade === "buy" ? pathname ?? undefined : undefined,
     openCount: candidates.filter(({ status }) => status !== "locked").length,
     wallet: { balance: number.format(getEntry(state.players, access.userId)?.balance ?? 1000), avatar: avatarDetails(access.userId, players, true) },
     ticker: { items: items.map(({ id, question, status, prices }) => ({ id, question, status, prices })), repeatCount },
   };
-  return { pathname, display, access, config, state, market, profile, now, candidates, missing: false };
+  return { pathname, display, access, config, state, market, profile, now, candidates, panel, trade, missing: false };
 });

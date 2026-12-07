@@ -328,6 +328,9 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     const contentType = response.headers.get("content-type") ?? "";
     if (type) assert.match(contentType, type, path);
     if (contentType.startsWith("text/html")) checkHtml(path, parse(body));
+    if (path === "/refused" && status === 200) {
+      assert.doesNotMatch(body, /src="\/bonyo\.webp"/, "the signed-out page has no Bonyo");
+    }
     if (typeof expected === "string") assert.equal(body, expected, path);
     if (expected instanceof RegExp) assert.ok(expected.test(body), `${path}: expected ${expected}`);
   }
@@ -511,7 +514,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     const document = await (await requestRaw("/", { cookie: memberCookie })).text();
     const stateReads = readFileSync(reads, "utf8");
     rmSync(reads);
-    assert.match(document, /class="wallet-n [^"]*">1,000<\/span><span class="[^"]*\bmax-\[412px\]:sr-only">credits</, "narrow phones still read the unit");
+    assert.match(document, /class="wallet-n [^"]*">1,000<\/span><span class="[^"]*\bmax-\[413px\]:sr-only">credits</, "narrow phones still read the unit");
     assert.match(document, /class="board-empty [^"]*">No markets/);
     assert.equal(document.match(/<span class="[^"]*">No markets<\/span>/g)?.length, 1);
     assert.match(document, /class="ticker-scroll /);
@@ -1202,6 +1205,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       return html;
     };
     const lobby = await (await requestRaw("/", { cookie: memberCookie })).text();
+    assert.match(lobby, /class="[^"]*\bbonyo-perch\b/, "the signed-in lobby has Bonyo");
     assert.equal(lobby.match(new RegExp(`href="${marketPath}#trade"[^>]*>Bet</a>`, "g"))?.length, 2, "the card and the featured card bet on the market page");
     const open = await marketPage(marketPath);
     checkPopovers(open, ["Price / odds", "Credits", "Market closes", "Payout", "Shares", "Settled / voided"]);
@@ -1228,12 +1232,25 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     assert.deepEqual(trades.map(({ kind, marketId: id, side, amount }) => [kind, id, side, amount]), [["quote", marketId, "NO", 50]]);
     const review = await marketPage(marketPath, `${memberCookie}; ${tradeCookie.split(";")[0]}`);
     assert.match(review, /Your quote[\s\S]*>50<[\s\S]*>66<[\s\S]*Confirm (?:<!-- -->)?buy/);
-    const fillCookie = tradeForms(authSecret, () => authTime).save("U123", marketId, {
-      kind: "filled", balance: 1020, quote: { id: "quote-1", actorId: "U123", marketId, trade: "buy", side: "NO",
-        amount: 50, shares: 66, credits: 50, redeemed: 70, expiresAt: authTime + 60_000 },
-    }).split(";")[0];
-    const filled = await marketPage(marketPath, `${memberCookie}; ${fillCookie}`);
+    const shades = /class="bonyo-shades"/g;
+    const quip = /I taught you that\./;
+    assert.doesNotMatch(review, quip);
+    assert.doesNotMatch(review, shades);
+    const filledPage = (trade: "buy" | "sell") => {
+      const cookie = tradeForms(authSecret, () => authTime).save("U123", marketId, {
+        kind: "filled", balance: 1020, quote: { id: "quote-1", actorId: "U123", marketId, trade, side: "NO",
+          amount: 50, shares: 66, credits: 50, redeemed: trade === "buy" ? 70 : undefined, expiresAt: authTime + 60_000 },
+      }).split(";")[0];
+      return marketPage(marketPath, `${memberCookie}; ${cookie}`);
+    };
+    const filled = await filledPage("buy");
     assert.match(filled, /70 YES \+ 70 NO cancel for 70 credits back[\s\S]*Net: \+20 credits/);
+    assert.match(filled, /66 NO\. I taught you that\./);
+    assert.equal(filled.match(shades)?.length, 2, "the header and filled buy receipt wear shades");
+    const sold = await filledPage("sell");
+    assert.match(sold, /Sold/);
+    assert.doesNotMatch(sold, quip);
+    assert.doesNotMatch(sold, shades);
     const refusal = tradeForms(authSecret, () => authTime).save("U123", closedId, { kind: "notice", text: "Market is not open" });
     const closed = await marketPage(`/markets/${closedId}`, `${memberCookie}; ${refusal.split(";")[0]}`);
     assert.match(closed, /Market is not open/);

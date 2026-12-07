@@ -27,7 +27,8 @@ export function SiteFrame({ pathname, display, children }: {
   const route = siteRoute(path, current.viewerId);
   return <ShellWriter.Provider value={write}>
     <Suspense fallback={null}><PathnameObserver write={setPath} /></Suspense>
-    <SiteChrome page={route.page} current={current.viewerId ? route.tab : undefined} display={current}>{children}</SiteChrome>
+    <SiteChrome page={route.page} current={current.viewerId ? route.tab : undefined} display={current}
+      bonyoShades={current.filledBuyPath !== undefined && current.filledBuyPath === path}>{children}</SiteChrome>
   </ShellWriter.Provider>;
 }
 
