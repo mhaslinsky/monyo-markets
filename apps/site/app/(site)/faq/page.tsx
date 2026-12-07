@@ -57,7 +57,7 @@ const startingOdds = oddsPercent(priceBasisPoints(startingShares.YES - startingS
 const example = buyFill(startingShares, "YES", 10, DEFAULT_MARKET_LIQUIDITY);
 
 function WorkedTrade() {
-  return <section className={`${card} rounded-[16px] bg-[radial-gradient(360px_160px_at_100%_0%,color-mix(in_srgb,var(--hype)_16%,transparent),transparent_70%)] p-4`} aria-labelledby="worked-trade">
+  return <section className={`${card} mb-1 rounded-[16px] bg-[radial-gradient(360px_160px_at_100%_0%,color-mix(in_srgb,var(--hype)_16%,transparent),transparent_70%)] p-4 wide:col-span-2 wide:col-start-2 wide:row-start-1 wide:mb-0`} aria-labelledby="worked-trade">
     <h2 id="worked-trade" className={`${kicker} mb-2.5 text-[11.5px] tracking-[.16em] text-hype`}>One trade, start to finish</h2>
     <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
       <div className={cell}>
@@ -92,7 +92,7 @@ async function FaqShell() {
 }
 
 function BonyoCard() {
-  return <article id="bonyo" className={`${card} grid scroll-mt-[110px] grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-[14px] border-[color-mix(in_srgb,var(--hype)_35%,var(--line))] bg-[radial-gradient(260px_180px_at_100%_100%,color-mix(in_srgb,var(--hype)_14%,transparent),transparent_70%)] px-4 pt-3.5 pb-1.5 wide:sticky wide:top-[122px] wide:row-span-4 wide:grid-cols-1 wide:justify-items-center wide:self-start wide:bg-[radial-gradient(300px_240px_at_50%_0%,color-mix(in_srgb,var(--hype)_18%,transparent),transparent_70%)] wide:px-[18px] wide:pt-[18px] wide:pb-2`}>
+  return <article id="bonyo" className={`${card} grid scroll-mt-[110px] grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-[14px] border-[color-mix(in_srgb,var(--hype)_35%,var(--line))] bg-[radial-gradient(260px_180px_at_100%_100%,color-mix(in_srgb,var(--hype)_14%,transparent),transparent_70%)] px-4 pt-3.5 pb-1.5 wide:sticky wide:top-[122px] wide:col-start-1 wide:row-span-5 wide:row-start-1 wide:grid-cols-1 wide:justify-items-center wide:self-start wide:bg-[radial-gradient(300px_240px_at_50%_0%,color-mix(in_srgb,var(--hype)_18%,transparent),transparent_70%)] wide:px-[18px] wide:pt-[18px] wide:pb-2`}>
     <div className="pb-2 wide:justify-self-stretch wide:pb-2.5">
       <span className={`${kicker} text-hype`}>Bonyo</span>
       <h2 className="mt-[3px] text-[17px]/[1.25] font-black tracking-[-.01em]">Who’s the tree?</h2>
@@ -108,13 +108,11 @@ export default function FaqPage() {
   return <PageMain>
     <RefreshOnShow />
     <Suspense fallback={null}><FaqShell /></Suspense>
-    <div className="mb-3.5 grid gap-3.5 wide:mb-[18px] wide:grid-cols-[minmax(0,1fr)_500px] wide:items-start wide:gap-7">
-      <div className="min-w-0">
-        <h1 className="h1">FAQ</h1>
-      </div>
-      <WorkedTrade />
+    <div className="mb-3.5 wide:mb-[18px]">
+      <h1 className="h1">FAQ</h1>
     </div>
     <div className="grid gap-2.5 wide:grid-cols-[minmax(240px,300px)_repeat(2,minmax(0,1fr))] wide:gap-3">
+      <WorkedTrade />
       <BonyoCard />
       {terms.map(term => <article key={term} id={term} className={`${card} scroll-mt-[110px] rounded-[14px] px-4 py-3.5 wide:px-[18px]`}>
         <span className={`${kicker} text-hype`}>{glossary[term].label}</span>
