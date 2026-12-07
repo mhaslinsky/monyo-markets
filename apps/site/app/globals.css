@@ -1,0 +1,344 @@
+/* Tailwind without Preflight. site.css stays unlayered, so its unmoved rules still win over every layer here. */
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+@source "./site-chrome.tsx";
+
+@theme {
+  --breakpoint-wide: 960px;
+}
+
+@theme inline {
+  --font-sans: var(--font);
+  --font-mono: var(--mono);
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-line: var(--line);
+  --color-line-2: var(--line-2);
+  --color-text: var(--text);
+  --color-text-2: var(--text-2);
+  --color-text-3: var(--text-3);
+  --color-yes: var(--yes);
+  --color-yes-fill: var(--yes-fill);
+  --color-yes-tint: var(--yes-tint);
+  --color-yes-line: var(--yes-line);
+  --color-no: var(--no);
+  --color-no-fill: var(--no-fill);
+  --color-no-tint: var(--no-tint);
+  --color-no-line: var(--no-line);
+  --color-gold: var(--gold);
+  --color-gold-fill: var(--gold-fill);
+  --color-gold-tint: var(--gold-tint);
+  --color-gold-line: var(--gold-line);
+  --color-win: var(--win);
+  --color-win-fill: var(--win-fill);
+  --color-win-line: var(--win-line);
+  --color-hype: var(--hype);
+  --color-hype-2: var(--hype-2);
+  --color-live: var(--live);
+  --color-soon: var(--soon);
+  --color-soon-fill: var(--soon-fill);
+  --color-soon-tint: var(--soon-tint);
+  --color-soon-line: var(--soon-line);
+  --color-locked: var(--locked);
+  --color-locked-tint: var(--locked-tint);
+  --color-c1: var(--c1);
+  --color-c2: var(--c2);
+  --color-c3: var(--c3);
+  --color-c4: var(--c4);
+  --color-c5: var(--c5);
+  --color-c6: var(--c6);
+  --color-c7: var(--c7);
+  --color-c8: var(--c8);
+  --color-c9: var(--c9);
+  --color-c10: var(--c10);
+  --color-header-bg: var(--header-bg);
+  --color-tab-bg: var(--tab-bg);
+  --shadow-card: var(--shadow);
+}
+
+:is(.p-markets, .p-profile) {
+  color-scheme: light dark;
+  --font: ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --mono: ui-monospace,"SF Mono",Menlo,monospace;
+  --bg: #eef1f7;
+  --base-glow-1: rgba(106,61,245,.12);
+  --base-glow-2: rgba(0,158,85,.07);
+  --glow-1: var(--base-glow-1);
+  --glow-2: var(--base-glow-2);
+  --surface: #ffffff;
+  --surface-2: #f3f5f9;
+  --surface-3: #e7ebf2;
+  --line: #dbe1eb;
+  --line-2: #c4cddb;
+  --text: #0a0f1c;
+  --text-2: #475266;
+  --text-3: #717c91;
+  --yes: #007f44;
+  --yes-fill: #00c46a;
+  --yes-tint: #e2f6eb;
+  --yes-line: #9fdcbc;
+  --no: #cc1239;
+  --no-fill: #ff3d64;
+  --no-tint: #fde8ed;
+  --no-line: #f3b0c0;
+  --gold: #8c5c00;
+  --gold-fill: #ffc83d;
+  --gold-tint: #fff4d6;
+  --gold-line: #e8c468;
+  --win: #8c5c00;
+  --win-fill: #ffc83d;
+  --win-line: #e8c468;
+  --hype: #6a3df5;
+  --hype-2: #e0218f;
+  --live: #e5173a;
+  --base-soon-fill: #ff9f1a;
+  --base-soon-tint: #fff0dc;
+  --soon: #a85400;
+  --soon-fill: var(--base-soon-fill);
+  --soon-tint: var(--base-soon-tint);
+  --soon-line: #f2c286;
+  --locked: #5c687d;
+  --locked-tint: #e6eaf1;
+  --c1: #2f6bff;
+  --c2: #8b46ff;
+  --c3: #0596a8;
+  --c4: #d8318f;
+  --c5: #d97706;
+  --c6: #3f8f1f;
+  --c7: #d9532f;
+  --c8: #5560e0;
+  --c9: #8f8f00;
+  --c10: #0e8f80;
+  --header-bg: rgba(255,255,255,.9);
+  --tab-bg: rgba(255,255,255,.96);
+  --shadow: 0 1px 2px rgba(10,15,28,.05),0 6px 20px rgba(10,15,28,.06);
+}
+
+@media (prefers-color-scheme: dark) {
+  :is(.p-markets, .p-profile) {
+    --bg: #05070c;
+    --base-glow-1: rgba(138,92,255,.24);
+    --base-glow-2: rgba(30,242,143,.08);
+    --surface: #0f141d;
+    --surface-2: #151c28;
+    --surface-3: #1d2635;
+    --line: #212b3b;
+    --line-2: #2f3b51;
+    --text: #f3f6fb;
+    --text-2: #a8b3c7;
+    --text-3: #717f97;
+    --yes: #1ef28f;
+    --yes-fill: #1ef28f;
+    --yes-tint: rgba(30,242,143,.09);
+    --yes-line: rgba(30,242,143,.36);
+    --no: #ff5a78;
+    --no-fill: #ff4d6d;
+    --no-tint: rgba(255,77,109,.10);
+    --no-line: rgba(255,77,109,.38);
+    --gold: #ffc83d;
+    --gold-fill: #ffc83d;
+    --gold-tint: rgba(255,200,61,.09);
+    --gold-line: rgba(255,200,61,.42);
+    --win: #ffc83d;
+    --win-fill: #ffc83d;
+    --win-line: rgba(255,200,61,.42);
+    --hype: #8a5cff;
+    --hype-2: #ff3dbb;
+    --live: #ff2b4a;
+    --base-soon-tint: rgba(255,159,26,.11);
+    --soon: #ffab3d;
+    --soon-line: rgba(255,159,26,.46);
+    --locked: #8a97ae;
+    --locked-tint: rgba(138,151,174,.13);
+    --c1: #5b8cff;
+    --c2: #b07cff;
+    --c3: #2fd4e0;
+    --c4: #ff6bd6;
+    --c5: #ffb347;
+    --c6: #9be35f;
+    --c7: #ff8a65;
+    --c8: #9aa5ff;
+    --c9: #e6e65c;
+    --c10: #5eead4;
+    --header-bg: rgba(5,7,12,.84);
+    --tab-bg: rgba(9,12,19,.95);
+    --shadow: 0 1px 0 rgba(255,255,255,.035) inset,0 10px 30px rgba(0,0,0,.32);
+  }
+}
+
+[data-theme="christmas"]:is(.p-markets, .p-profile) {
+  --live: #b91c36;
+  --gold: #14583e;
+  --gold-fill: #75ca9b;
+  --gold-tint: #e1f4e8;
+  --gold-line: #76aa8d;
+  --soon: #9e1836;
+  --soon-fill: #f18b99;
+  --soon-tint: #ffedf0;
+  --soon-line: #db98a7;
+  --glow-1: rgba(185,28,54,.16);
+  --glow-2: rgba(28,138,85,.20);
+}
+
+[data-theme="new-year"]:is(.p-markets, .p-profile) {
+  --live: #795500;
+  --gold: #6d4a00;
+  --gold-fill: #d9a52d;
+  --gold-tint: #fff2cf;
+  --gold-line: #c3a053;
+  --soon: #455168;
+}
+
+[data-theme="valentines"]:is(.p-markets, .p-profile) {
+  --live: #b12341;
+  --gold: #922554;
+  --gold-fill: #eb83af;
+  --gold-tint: #fce6ef;
+  --gold-line: #d391ad;
+  --soon: #9e2439;
+}
+
+[data-theme="winter"]:is(.p-markets, .p-profile) {
+  --gold: #204f77;
+  --gold-tint: #e3f1fb;
+  --gold-line: #90b7d2;
+  --soon: #36568a;
+  --glow-1: rgba(63,132,194,.19);
+  --glow-2: rgba(75,168,201,.17);
+}
+
+[data-theme="spring"]:is(.p-markets, .p-profile) {
+  --gold: #2b631c;
+  --gold-tint: #e9f5de;
+  --gold-line: #8db87c;
+  --soon: #8d2b58;
+  --glow-1: rgba(100,161,61,.22);
+  --glow-2: rgba(212,92,153,.19);
+}
+
+[data-theme="summer"]:is(.p-markets, .p-profile) {
+  --gold: #765000;
+  --gold-tint: #fff4ce;
+  --gold-line: #c4a64b;
+  --soon: #08645f;
+  --glow-1: rgba(222,166,36,.24);
+  --glow-2: rgba(30,158,155,.19);
+}
+
+[data-theme="fall"]:is(.p-markets, .p-profile) {
+  --gold: #883f0d;
+  --gold-tint: #ffeddc;
+  --gold-line: #cd9a6d;
+  --soon: #962d31;
+  --glow-1: rgba(220,119,35,.23);
+  --glow-2: rgba(187,56,49,.17);
+}
+
+@media (prefers-color-scheme: dark) {
+  [data-theme="christmas"]:is(.p-markets, .p-profile) {
+    --live: #bd2544;
+    --gold: #91dfb2;
+    --gold-fill: #83d2a5;
+    --gold-tint: rgba(94,202,145,.13);
+    --gold-line: rgba(94,202,145,.46);
+    --soon: #ff9eae;
+    --soon-fill: #ef8196;
+    --soon-tint: rgba(239,129,150,.13);
+    --soon-line: rgba(239,129,150,.45);
+    --glow-1: rgba(185,28,54,.29);
+    --glow-2: rgba(36,157,99,.21);
+  }
+
+  [data-theme="new-year"]:is(.p-markets, .p-profile) {
+    --live: #996d16;
+    --gold: #ffdc82;
+    --gold-fill: #e8b94c;
+    --gold-tint: rgba(232,185,76,.15);
+    --gold-line: rgba(232,185,76,.47);
+    --soon: #d1dceb;
+  }
+
+  [data-theme="valentines"]:is(.p-markets, .p-profile) {
+    --live: #b82d49;
+    --gold: #ffadd1;
+    --gold-fill: #ed85b3;
+    --gold-tint: rgba(237,133,179,.16);
+    --gold-line: rgba(237,133,179,.43);
+    --soon: #ffacb7;
+  }
+
+  [data-theme="winter"]:is(.p-markets, .p-profile) {
+    --gold: #a9ddff;
+    --gold-tint: rgba(110,186,235,.14);
+    --gold-line: #4b7898;
+    --soon: #b5ceff;
+    --glow-1: rgba(65,135,206,.26);
+    --glow-2: rgba(65,173,215,.18);
+  }
+
+  [data-theme="spring"]:is(.p-markets, .p-profile) {
+    --gold: #b1e98d;
+    --gold-tint: rgba(124,207,97,.14);
+    --gold-line: #5f8851;
+    --soon: #ffadd1;
+    --glow-1: rgba(103,186,66,.24);
+    --glow-2: rgba(218,86,151,.22);
+  }
+
+  [data-theme="summer"]:is(.p-markets, .p-profile) {
+    --gold: #ffe083;
+    --gold-tint: rgba(248,196,63,.14);
+    --gold-line: #94762c;
+    --soon: #8ce7db;
+    --glow-1: rgba(231,163,36,.24);
+    --glow-2: rgba(25,173,164,.21);
+  }
+
+  [data-theme="fall"]:is(.p-markets, .p-profile) {
+    --gold: #ffc089;
+    --gold-tint: rgba(239,148,76,.14);
+    --gold-line: #a47045;
+    --soon: #ffad9f;
+    --glow-1: rgba(232,116,37,.25);
+    --glow-2: rgba(200,64,54,.22);
+  }
+}
+
+@layer base {
+  :is(.p-markets, .p-profile) :where(a) {
+    color: inherit;
+  }
+}
+
+@layer components {
+  .i {
+    width: 16px;
+    height: 16px;
+    flex: none;
+  }
+}
+
+@utility bg-page-glow {
+  background:
+    radial-gradient(900px 520px at 0% -6%, var(--glow-1), transparent 62%),
+    radial-gradient(760px 460px at 106% 2%, var(--glow-2), transparent 60%),
+    var(--bg);
+  background-attachment: fixed;
+}
+
+@keyframes tick {
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+@utility ticker-scroll {
+  animation: tick 60s linear infinite;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}

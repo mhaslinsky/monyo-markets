@@ -139,9 +139,9 @@ export async function checkLeaderboard({
       if (segment === pageKey && cookie) assert.equal(body, pageSegment);
       if (!cookie || segment !== undefined) continue;
       assert.equal(body.slice(0, shell.length), shell);
-      assert.match(body, /data-theme="christmas"><div class="theme-fx theme-fx-christmas"[^>]*><span class="snow-layer"><\/span><\/div><header class="top">/);
+      assert.match(body, /data-theme="christmas"><div class="theme-fx theme-fx-christmas"[^>]*><span class="snow-layer"><\/span><\/div><header class="/);
       assert.deepEqual([...body.matchAll(/class="lrow-bal">[^]*?<\/svg>([\d,]+)/g)].map(([, cash]) => cash), [own]);
-      assert.equal((body.slice(shell.length).match(/href="\/leaderboard" class="(?:nav-a|tab) is-on" aria-current="page"/g) ?? []).length, 2);
+      assert.equal((body.slice(shell.length).match(/href="\/leaderboard" class="[^"]*" aria-current="page"/g) ?? []).length, 2);
       checkHtml(body, response);
     }
     const simultaneous = await Promise.all([memberCookie, secondCookie].map(async cookie =>

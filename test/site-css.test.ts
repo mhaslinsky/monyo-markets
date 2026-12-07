@@ -3,9 +3,10 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { allowedThemeTokens } from "@monyo-markets/contract";
 import postcss from "postcss";
-import type { Rule } from "postcss";
+import type { AtRule, Rule } from "postcss";
 
 const css = postcss.parse(readFileSync(new URL("../apps/site/public/site.css", import.meta.url), "utf8"));
+const tailwind = postcss.parse(readFileSync(new URL("../apps/site/app/globals.css", import.meta.url), "utf8"));
 
 function reducedMotion(rule: Rule) {
   const scope = rule.parent;
@@ -14,7 +15,7 @@ function reducedMotion(rule: Rule) {
 }
 
 for (const [page, animation] of [
-  ["lobby", /^(?:lobby-|(?:ping|tick)\b)/],
+  ["lobby", /^(?:lobby-|ping\b)/],
   ["results", /^(?:results-|fall\b)/],
 ] as const) {
   test(`reduced motion disables every ${page} animation`, () => {
@@ -42,6 +43,23 @@ for (const [page, animation] of [
     for (const selector of animated.keys()) assert.ok(disabled.has(selector), selector);
   });
 }
+
+test("reduced motion disables every animation in the Tailwind stylesheet", () => {
+  const animated: AtRule[] = [];
+  tailwind.walkDecls("animation", declaration => {
+    if (declaration.value === "none") return;
+    const utility = declaration.parent;
+    assert.ok(utility?.type === "atrule" && (utility as AtRule).name === "utility", `${declaration} must sit in an @utility`);
+    animated.push(utility as AtRule);
+  });
+  assert.ok(animated.length > 0, "Missing animated utilities");
+  for (const utility of animated) {
+    const disabled = utility.nodes?.some(node => node.type === "atrule" && node.name === "media" &&
+      /^\(prefers-reduced-motion:\s*reduce\)$/.test(node.params) &&
+      node.nodes?.some(child => child.type === "decl" && child.prop === "animation" && child.value === "none"));
+    assert.ok(disabled, `@utility ${utility.params}`);
+  }
+});
 
 test("result and winner colors use tokens themes cannot override", () => {
   const allowed = new Set<string>(allowedThemeTokens);

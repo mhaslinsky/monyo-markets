@@ -1,14 +1,6 @@
 import type { LobbyMarket, SiteTheme } from "@monyo-markets/contract";
-import { tickerContents } from "@monyo-markets/contract/lobby-display";
-import { Fragment } from "react";
 import type { ReactNode } from "react";
-import { Coin, Icon } from "../../lobby-cards.tsx";
-import styles from "../../market-shell.module.css";
-
-const tabs = [
-  ["markets", "Markets", "/"], ["results", "Results", "/results"],
-  ["leaderboard", "Leaderboard", "/leaderboard"], ["me", "Me", "/me"],
-] as const;
+import { LoadingWallet, OddsTicker, SiteShell } from "../../site-chrome.tsx";
 
 export function Flame() {
   return <svg className="i" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -16,57 +8,12 @@ export function Flame() {
   </svg>;
 }
 
-function Navigation({ mobile = false, openCount }: { mobile?: boolean; openCount: number }) {
-  return <nav className={mobile ? "tabbar" : "mainnav"} aria-label="Main">
-    {tabs.map(([name, label, path]) => <a key={name} href={path}
-      className={`${mobile ? "tab" : "nav-a"}${name === "markets" ? " is-on" : ""}`}
-      aria-current={name === "markets" ? "page" : undefined}>
-      {mobile && <Icon name={name} />}<span>{label}</span>
-      {name === "markets" && openCount > 0 && <b className={mobile ? "tab-badge" : "nav-badge"}>{openCount}</b>}
-    </a>)}
-  </nav>;
-}
-
-function Ticker({ entries }: { entries?: LobbyMarket[] }) {
-  const { items, repeatCount } = tickerContents(entries ?? []);
-  const row = items.map(({ id, question, status, prices }) => <span className="tk" key={id}>
-    {status === "locked" ? <span className="tk-lock"><Icon name="lock" /></span>
-      : status === "soon" ? <span className="tk-soon"><Flame /></span> : <i className="tk-dot" />}
-    <span className="tk-q">{question}</span>
-    {prices.map(({ color, text }) => <b key={color} className={`tk-price ${color}`}>{text}</b>)}
-  </span>);
-  const half = <>{row}{repeatCount > 0 && <span aria-hidden="true" className="ticker-repeat">
-    {Array.from({ length: repeatCount }, (_item, index) => <Fragment key={index}>{row}</Fragment>)}
-  </span>}</>;
-  return <div className="ticker" aria-label="Current odds">
-    <span className="ticker-label"><span className="dot" />Odds</span>
-    <div className="ticker-viewport" tabIndex={0}>
-      {items.length ? <div className="ticker-track">
-        <span className="ticker-items">{half}</span><span aria-hidden="true" className="ticker-dup">{half}</span>
-      </div> : entries && <span className="tk">No markets</span>}
-    </div>
-  </div>;
-}
-
 export function MarketShell({ theme, entries, balance, children }: {
   theme?: SiteTheme; entries?: LobbyMarket[]; balance?: ReactNode; children: ReactNode;
 }) {
   const openCount = entries?.filter(({ status }) => status !== "locked").length ?? 0;
-  const snow = theme?.decoration === "snow" || theme?.decoration === "light-snow";
-  return <div id="market-shell" className={`p-markets p-market ${styles.shell}`} data-theme={theme?.name}>
-    {theme && <div className={`theme-fx theme-fx-${theme.name}`} aria-hidden="true">{snow && <span className="snow-layer" />}</div>}
-    <header className="top">
-      <div className="wrap bar-top">
-        <a className="brand" href="/" aria-label="Monyo Markets home">
-          <span className="brand-mark" aria-hidden="true"><b>M</b></span>
-          <span className="brand-word"><span>MONYO</span><em>MARKETS</em></span>
-        </a>
-        <Navigation openCount={openCount} />
-        {balance ?? <span className="wallet"><Coin /><span className="wallet-u">Loading balance</span></span>}
-      </div>
-      <Ticker entries={entries} />
-    </header>
-    <main className="wrap main mk-layout">{children}</main>
-    <Navigation mobile openCount={openCount} />
-  </div>;
+  return <SiteShell page="p-markets p-market" id="market-shell" theme={theme} current="markets" openCount={openCount}
+    wallet={balance ?? <LoadingWallet />} ticker={<OddsTicker entries={entries} soonIcon={<Flame />} />} main="mk-layout">
+    {children}
+  </SiteShell>;
 }

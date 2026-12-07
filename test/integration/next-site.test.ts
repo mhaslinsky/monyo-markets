@@ -393,9 +393,9 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
         assert.ok(body.startsWith(shell));
         checkHtml("populated results", parse(body));
         const live = body.slice(shell.length);
-        assert.match(live, /data-theme="christmas"><div class="theme-fx theme-fx-christmas"[^>]*><span class="snow-layer"><\/span><\/div><header class="top">/);
-        assert.equal(live.match(/href="\/results" class="(?:nav-a|tab) is-on" aria-current="page"/g)?.length, 2);
-        assert.match(live, /class="tk-q">live ticker question<\/span>/);
+        assert.match(live, /data-theme="christmas"><div class="theme-fx theme-fx-christmas"[^>]*><span class="snow-layer"><\/span><\/div><header class="/);
+        assert.equal(live.match(/href="\/results" class="[^"]*" aria-current="page"/g)?.length, 2);
+        assert.match(live, /class="[^"]*">live ticker question<\/span>/);
         const cards = [...live.matchAll(/<article class="res [\s\S]*?<\/article>/g)].map(([card]) => card);
         assert.deepEqual(cards.map(card => /class="res-q">([^<]+)/.exec(card)?.[1]), titles);
         assert.deepEqual(cards.map(card => /class="pill pill-(upset|fav)"/.exec(card)?.[1]),
@@ -428,10 +428,10 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     const document = await (await requestRaw("/", { cookie: memberCookie })).text();
     const stateReads = readFileSync(reads, "utf8");
     rmSync(reads);
-    assert.match(document, /class="wallet-n">1,000/);
+    assert.match(document, /class="wallet-n [^"]*">1,000/);
     assert.match(document, /class="board-empty">No markets/);
-    assert.equal(document.match(/<span class="tk">No markets<\/span>/g)?.length, 1);
-    assert.doesNotMatch(document, /class="ticker-(track|dup|repeat)"/);
+    assert.equal(document.match(/<span class="[^"]*">No markets<\/span>/g)?.length, 1);
+    assert.doesNotMatch(document, /ticker-scroll|motion-reduce:hidden/);
     assert.equal(stateReads, "open\n");
   });
   await context.test("lobby prerender is shared and live HTML, RSC and prefetch isolate members", async () => {
@@ -473,7 +473,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     writeFileSync(join(home, "directory.json"), JSON.stringify({ version: 1, channel: "C123", updatedAt: at(0), memberIds, profiles }));
     const shell = readFileSync(join(site, ".next/server/app/index.html"), "utf8");
     assert.match(shell, /lobby-shell[\s\S]*Loading balance[\s\S]*Loading markets/);
-    assert.doesNotMatch(shell, /class="(?:nav|tab)-badge"/);
+    assert.doesNotMatch(shell, /<b class="(?:inline-grid|absolute) /);
     const pageSegment = readFileSync(join(site, ".next/server/app/index.segments/__PAGE__.segment.rsc"), "utf8");
     const markers = [/153,579|You hold 123,456 YES/, /246,802|You hold 654,321 NO/];
     for (const themeOverride of ["off", "auto", "valentines"]) {
@@ -510,7 +510,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
           if (themeOverride === "off") assert.doesNotMatch(payload, /data-theme=/);
           else {
             const theme = themeOverride === "auto" ? "christmas" : themeOverride;
-            const themedHeader = new RegExp(`data-theme="${theme}"><div class="theme-fx theme-fx-${theme}"[^>]*>[\\s\\S]*?<\/div><header class="top">`);
+            const themedHeader = new RegExp(`data-theme="${theme}"><div class="theme-fx theme-fx-${theme}"[^>]*>[\\s\\S]*?<\/div><header class="`);
             assert.ok(themedHeader.test(live), `The ${theme} wrapper must enclose the decorations and header`);
           }
           if (index === 1) assert.match(payload, /class="av[^"]* av-ring" aria-hidden="true">JA<\/span>/);
@@ -534,17 +534,16 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
           assert.match(live, /class="market-sleeve"[\s\S]*?<svg class="market-art" data-market-art="sun"/);
           assert.match(live, /role="radiogroup" aria-label="Filter markets"/);
           assert.deepEqual(filterCounts(live), [["all", "9"], ["live", "7"], ["soon", "1"], ["locked", "2"]]);
-          assert.match(live, /class="ticker-viewport" tabindex="0"><div class="ticker-track">/);
+          assert.match(live, /tabindex="0"><div class="ticker-scroll /);
           assert.match(live, /<b class="tk-price no">NO 50%<\/b>/);
-          assert.match(live, /<span aria-hidden="true" class="ticker-repeat">/);
-          assert.match(live, /<span aria-hidden="true" class="ticker-dup">/);
+          assert.equal(live.match(/<span aria-hidden="true" class="[^"]*motion-reduce:hidden">/g)?.length, 3, "a repeat in each half and the duplicate half");
           assert.equal((live.match(/<a href="\/me"/g) ?? []).length, 2);
           assert.equal((live.match(/<a href="\/results"/g) ?? []).length, 2);
-          assert.equal((live.match(/<a href="\/leaderboard" class="(?:nav-a|tab)">/g) ?? []).length, 2);
+          assert.equal((live.match(/<a href="\/leaderboard" class="[^"]*">/g) ?? []).length, 2);
           assert.equal((live.match(/<a href="\/"[^>]+aria-current="page"/g) ?? []).length, 2);
-          assert.match(live, /<b class="nav-badge">7<\/b>/);
-          assert.match(live, /<b class="tab-badge">7<\/b>/);
-          assert.match(payload, /<a class="wallet" href="\/me"/);
+          assert.match(live, /<b class="inline-grid [^"]*">7<\/b>/);
+          assert.match(live, /<b class="absolute [^"]*">7<\/b>/);
+          assert.match(payload, /<a class="wallet [^"]*" href="\/me"/);
         }
       }
     }
@@ -555,8 +554,9 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     assert.match(changed, /Most action<\/span>[\s\S]*?<h3 class="mkt-q">ten<\/h3>/);
     assert.match(changed, /1 market couldn&#x27;t be shown/);
     assert.doesNotMatch(changed, /<h3 class="mkt-q">broken/);
-    assert.deepEqual(changed.match(/<span class="live-dot"><\/span>\d+ live · \d+ awaiting result|<b class="(?:nav|tab)-badge">\d+<\/b>/g), [
-      '<b class="nav-badge">8</b>', '<span class="live-dot"></span>8 live · 2 awaiting result', '<b class="tab-badge">8</b>',
+    const counts = changed.match(/<span class="live-dot"><\/span>\d+ live · \d+ awaiting result|<b class="(?:inline-grid|absolute) [^"]*">\d+<\/b>/g);
+    assert.deepEqual(counts?.map(text => text.replace(/ class="(inline-grid|absolute) [^"]*"/, ' class="$1"')), [
+      '<b class="inline-grid">8</b>', '<span class="live-dot"></span>8 live · 2 awaiting result', '<b class="absolute">8</b>',
     ]);
     assert.deepEqual(filterCounts(changed), [["all", "10"], ["live", "8"], ["soon", "1"], ["locked", "2"]]);
     context.diagnostic(`Static shell matched the ${Buffer.byteLength(shell)}-byte prerender for both members and all three theme settings`);
@@ -655,7 +655,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     const shell = readFileSync(join(site, ".next/server/app/markets/[id].html"), "utf8");
     assert.equal(body.slice(0, shell.length), shell);
     assert.doesNotMatch(shell, /Brightside|1,234|5,678/);
-    assert.match(body, /data-theme="christmas"><div class="theme-fx theme-fx-christmas"[\s\S]*?<header class="top">/);
+    assert.match(body, /data-theme="christmas"><div class="theme-fx theme-fx-christmas"[\s\S]*?<header class="/);
     assert.match(body, /Now 73%[\s\S]*Chart starts with the next bet/);
     assert.doesNotMatch(body, /class="trade-point /);
     assert.match(body, /href="https:\/\/fixture\.slack\.com\/archives\/C123\/p1001"[^>]*>[\s\S]*?Bet in Slack/);
@@ -842,7 +842,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       /<dt>Stored balance<\/dt><dd><svg[^]*?<\/svg>962<\/dd>/, /<dt>Net if won<\/dt><dd class="pf-pos">\+34<\/dd>/]) assert.match(own, pattern);
     for (const pattern of [/behind you/, /First settlement/, /Open question/]) assert.match(publicProfile, pattern);
     assert.doesNotMatch(publicProfile, /Open positions|Bust line|If YES wins|Net if won|Stored balance|>962</);
-    assert.match(own, /data-theme="valentines"><div class="theme-fx theme-fx-valentines"[^>]*><\/div><header class="top">/);
+    assert.match(own, /data-theme="valentines"><div class="theme-fx theme-fx-valentines"[^>]*><\/div><header class="/);
     const reads = join(home, "state-reads");
     writeFileSync(reads, "");
     assert.match(await get("/players/%55123", otherCookie), /<h1 class="pcard-name">&lt;Profile &amp; One&gt;/);

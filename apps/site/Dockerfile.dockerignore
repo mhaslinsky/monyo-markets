@@ -16,6 +16,7 @@
 !apps/site/package.json
 !apps/site/tsconfig.json
 !apps/site/*.ts
+!apps/site/postcss.config.mjs
 !apps/site/app/
 !apps/site/app/**
 !apps/site/pages/
