@@ -541,8 +541,10 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
           assert.equal(payload.slice(0, shell.length), shell);
           const live = payload.slice(shell.length);
           checkHtml("populated lobby", parse(payload));
-          if (themeOverride === "off") assert.doesNotMatch(payload, /data-theme=/);
-          else {
+          if (themeOverride === "off") {
+            assert.doesNotMatch(payload, /data-theme=/);
+            assert.match(live, /class="theme-fx" hidden=""/);
+          } else {
             const theme = themeOverride === "auto" ? "christmas" : themeOverride;
             const themedHeader = new RegExp(`data-theme="${theme}"><div class="theme-fx theme-fx-${theme}"[^>]*>[\\s\\S]*?<\/div><header class="`);
             assert.ok(themedHeader.test(live), `The ${theme} wrapper must enclose the decorations and header`);

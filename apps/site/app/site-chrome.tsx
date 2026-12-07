@@ -94,7 +94,7 @@ export function SiteChrome({ page, current, display, children }: {
   const { theme, openCount = 0, wallet, ticker } = display ?? {};
   const snow = theme?.decoration === "snow" || theme?.decoration === "light-snow";
   return <div className={`${page} isolate m-0 min-h-screen bg-page-glow font-sans text-[15px]/[1.45] text-text`} {...(theme ? { "data-theme": theme.name } : {})}>
-    <div className={theme ? `theme-fx theme-fx-${theme.name}` : "theme-fx"} aria-hidden="true">
+    <div className={theme ? `theme-fx theme-fx-${theme.name}` : "theme-fx"} hidden={!theme} aria-hidden="true">
       <span className="snow-layer" hidden={!snow} />
     </div>
     <header className="sticky top-0 z-30 border-b border-line bg-header-bg [backdrop-filter:saturate(1.4)_blur(14px)]">
