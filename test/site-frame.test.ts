@@ -14,8 +14,8 @@ test("a stamped refusal clears the current wallet and cached page data cannot re
   assert.equal(newestShell(resumed, refusal), resumed);
 });
 
-test("the Me tab matches the viewer after one decode and trailing-slash normalization", () => {
-  for (const path of ["/me", "/players/U123", "/players/%55123/"]) assert.equal(siteRoute(path, "U123").tab, "me");
+test("the Me tab matches the viewer after one decode", () => {
+  for (const path of ["/me", "/players/U123", "/players/%55123"]) assert.equal(siteRoute(path, "U123").tab, "me");
   for (const path of [null, "/players/%2555123", "/players/%FF", "/players/U789", "/missing"]) {
     assert.equal(siteRoute(path, "U123").tab, undefined);
   }

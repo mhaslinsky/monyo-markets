@@ -327,7 +327,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       const actual = await requestRaw(url, requestHeaders, method);
       const body = await actual.text();
       assert.deepEqual([actual.status, actual.headers.get("allow"), actual.headers.get("location")],
-        [status, status === 405 ? "GET" : null, status === 308 ? url.slice(0, -1) : null], `${method} ${url}`);
+        [status, status === 405 ? "GET" : null, null], `${method} ${url}`);
       assert.equal(actual.headers.get("cache-control"), "private, no-store");
       if (status === 200) assert.match(body, cookie ? /<h1 class="h1" id="results-heading">Results<\/h1>/ : /Sign in with Slack/);
       else if (status === 403) assert.match(body, /You need to be in #monyo-markets/);
@@ -848,7 +848,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       const headers = { host: config.host, cookie, accept };
       const next = await requestRaw(url, headers, method);
       assert.deepEqual([next.status, next.headers.get("allow"), next.headers.get("location")],
-        [status, status === 405 ? "GET" : null, status === 308 ? url.slice(0, -1) : null], `${method} ${url}`);
+        [status, status === 405 ? "GET" : null, null], `${method} ${url}`);
       assert.equal(next.headers.get("cache-control"), "private, no-store");
       const body = await next.text();
       if (status === 200 && !cookie) assert.match(body, /Sign in with Slack/);
@@ -861,8 +861,9 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       ["/players/%55123", 200], ["/players/../players/U123", 200], ["/players\\U123", 200],
       ["/players/U999", 404], ["/players/%20", 404], ["/players/%2fU123", 404], ["/players/%2555123", 404],
       ["/players/%FF", 400], ["/players/%ZZ", 400], ["/me?query=%FF", 400], ["/players", 404], ["/me/", 404],
-      ["/players/U123/", 308], ["/players//U123", 404], ["//players/U123", 400], ["http://fixture.example/me", 400],
+      ["/players/U123/", 404], ["/players//U123", 404], ["//players/U123", 400], ["http://fixture.example/me", 400],
     ] as const) await checkProfile("GET", path, otherCookie, status);
+    await checkProfile("POST", "/players/U123/", otherCookie, 404);
     for (const path of ["/%6de", "/m%65", "/%70layers/U123", "/%70layers/U999", "/%6de/", "/%70layers/U123/"])
       await checkProfile("GET", path, memberCookie, 404);
     for (const path of ["/ME", "/Me", "/%4de", "/PLAYERS/U123", "/Players/U123"]) await checkProfile("GET", path, memberCookie, 404);

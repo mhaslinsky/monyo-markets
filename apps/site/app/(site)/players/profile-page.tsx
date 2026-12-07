@@ -4,8 +4,7 @@ import { readSitePage } from "../../../site-page-request.ts";
 import { RefreshOnShow } from "../../refresh-on-show.tsx";
 import { ShellData } from "../../site-frame.tsx";
 import { PageMain } from "../page-main.tsx";
-
-import { profileMarkup } from "./profile-markup.tsx";
+import { ProfileLinks } from "./profile-links.tsx";
 
 const readProfile = cache(async () => {
   const { access, profile, now, display, missing } = await readSitePage();
@@ -32,7 +31,7 @@ async function ProfileIsland({ ownRoute }: { ownRoute: boolean }) {
     ownRoute ? "me" : `player-${subject}`);
   return <>
     <ShellData display={display} />
-    <div className={layout}>{profileMarkup(htmlString(content))}</div>
+    <ProfileLinks className={layout} html={htmlString(content)} />
     {viewer === subject && <form className="sign-out" method="post" action="/auth/logout"><button>Sign out</button></form>}
   </>;
 }
