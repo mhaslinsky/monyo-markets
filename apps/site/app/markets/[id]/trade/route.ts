@@ -24,4 +24,12 @@ async function handle(request: Request, { params }: { params: Promise<{ id: stri
   }, { userId: access.userId, session: access.session, marketId: id, cookie: access.cookies.get(TRADE_COOKIE) }));
 }
 
-export { handle as POST };
+export {
+  handle as GET,
+  handle as HEAD,
+  handle as POST,
+  handle as PUT,
+  handle as PATCH,
+  handle as DELETE,
+  handle as OPTIONS,
+};

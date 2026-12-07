@@ -15,7 +15,7 @@ const segment = ["relative grid min-h-11 place-items-center rounded-[10px] text-
 const radio = "absolute inset-0 m-0 cursor-pointer appearance-none rounded-[inherit]";
 const big = "block font-mono text-[40px]/[1] font-extrabold tracking-[-.04em]";
 const small = "mt-1 block text-[12px] font-bold text-text-2";
-const note = "mx-4 mt-3 rounded-[10px] px-3 py-2.5 text-[14px] font-bold";
+const note = "rounded-[10px] px-3 py-2.5 text-[14px] font-bold";
 
 function TicketPair({ quote }: { quote: Quote }) {
   const buy = quote.trade === "buy";
@@ -25,6 +25,19 @@ function TicketPair({ quote }: { quote: Quote }) {
     <span className="text-[20px] text-text-3" aria-hidden="true">{buy ? "→" : "←"}</span>
     <div className="text-right"><b className={big}>{number.format(quote.shares)}</b>
       <span className={small}>{quote.side} shares{buy ? "" : " to sell"}</span></div>
+  </div>;
+}
+
+/** The last trade result: still shown after the market closes, without the trade controls. */
+export function TradeReceipt({ state, className = "mx-4 mt-3" }: { state?: TradePanelState; className?: string }) {
+  const text = state?.kind === "notice" ? state.text : state?.kind === "quote" ? state.notice : undefined;
+  if (text) return <p className={`${note} ${className} bg-no-tint text-no`} role="alert">{text}</p>;
+  if (state?.kind !== "filled") return null;
+  return <div className={`${note} ${className} bg-yes-tint text-yes`} role="status">
+    <b className="block text-[16px]">Filled</b>
+    {state.quote.trade === "buy" ? "Bought" : "Sold"} {number.format(state.quote.shares)} {state.quote.side} shares
+    for {number.format(state.quote.credits)} credits. Balance: {number.format(state.balance)}.
+    {state.catchingUp && <span className="block text-text-2">Catching up</span>}
   </div>;
 }
 
@@ -49,7 +62,7 @@ export function TradePanel({ market, balance, csrf, quoteToken, confirmToken, st
         </select></label>
       <label className={field}><span className="group-has-[#trade-sell:checked]:hidden">Credits to spend</span>
         <span className="hidden group-has-[#trade-sell:checked]:inline">Shares to sell</span>
-        <input className={control} type="number" name="amount" min="1" step="1" inputMode="numeric" required
+        <input className={control} type="number" name="amount" min="1" step="1" max={Number.MAX_SAFE_INTEGER} inputMode="numeric" required
           defaultValue={pending?.amount} /></label>
     </div>
     <button className="btn btn-ghost mt-3 w-full cursor-pointer border-0">Get quote</button>
@@ -62,14 +75,7 @@ export function TradePanel({ market, balance, csrf, quoteToken, confirmToken, st
       <p className="w-full font-mono text-[12px] font-bold text-text-2">Now {outcomes(market).map(({ label, price }) =>
         `${label} ${oddsPercent(price)}%`).join(" · ")}</p>
     </div>
-    {state?.kind === "notice" && <p className={`${note} bg-no-tint text-no`} role="alert">{state.text}</p>}
-    {state?.kind === "quote" && state.notice && <p className={`${note} bg-no-tint text-no`} role="alert">{state.notice}</p>}
-    {state?.kind === "filled" && <div className={`${note} bg-yes-tint text-yes`} role="status">
-      <b className="block text-[16px]">Filled</b>
-      {state.quote.trade === "buy" ? "Bought" : "Sold"} {number.format(state.quote.shares)} {state.quote.side} shares
-      for {number.format(state.quote.credits)} credits. Balance: {number.format(state.balance)}.
-      {state.catchingUp && <span className="block text-text-2">Catching up</span>}
-    </div>}
+    <TradeReceipt state={state} />
     {pending && confirmToken ? <>
       <div className="mt-3 bg-[linear-gradient(120deg,color-mix(in_srgb,var(--hype)_9%,var(--surface)),var(--surface)_88%)] px-4 pt-3.5 pb-4 [border-top:1px_dashed_var(--line-2)]">
         <div className="flex items-center justify-between gap-2">

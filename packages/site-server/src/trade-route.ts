@@ -80,8 +80,8 @@ export function createTradeRoute(
   const reply = (status: number, headers: AuthResponse["headers"] = {}): AuthResponse => ({ status, headers, body: "" });
 
   return async (request: TradeRequest, { userId, session, marketId, cookie }: Viewer): Promise<AuthResponse> => {
-    if (request.method !== "POST") return reply(405, { Allow: "POST" });
     if (!client) return reply(404);
+    if (request.method !== "POST") return reply(405, { Allow: "POST" });
     const fields = await form.read(request, session);
     if (!(fields instanceof Map)) return fields;
     const token = forms.read(session, marketId, fields.get("request"));
@@ -98,8 +98,9 @@ export function createTradeRoute(
       const side = fields.get("side") ?? "";
       const amount = fields.get("amount") ?? "";
       if ((trade !== "buy" && trade !== "sell") || !side || side.length > 100) return reply(400);
-      if (!/^[1-9]\d{0,8}$/.test(amount)) return show({ kind: "notice", text: "Enter a whole number above 0." });
-      result = await client.quote(userId, token.requestId, { marketId, trade, side, amount: Number(amount) });
+      const count = /^\d+(?:\.0*)?$/.test(amount) ? Number(amount) : 0;
+      if (!Number.isSafeInteger(count) || count < 1) return show({ kind: "notice", text: "Enter a whole number above 0." });
+      result = await client.quote(userId, token.requestId, { marketId, trade, side, amount: count });
     } else {
       result = await client.confirm(userId, token.requestId, token.quoteId, marketId);
     }
@@ -110,8 +111,12 @@ export function createTradeRoute(
         return show({ kind: "quote", quote: result.quote, refreshed: result.kind === "requoted" });
       case "filled": {
         const filled = { kind: "filled", quote: result.quote, balance: result.balance } as const;
-        const redirect = await redirectAfterActionWrite(result.revision, readState,
-          () => forms.save(userId, marketId, { ...filled, catchingUp: true }), { location, wait: options.wait });
+        const catchingUp = () => forms.save(userId, marketId, { ...filled, catchingUp: true });
+        const redirect = await redirectAfterActionWrite(result.revision, readState, catchingUp, { location, wait: options.wait })
+          .catch((error: Error) => {
+            log(`Trade snapshot unavailable after fill: ${error.message}`);
+            return { status: 303, body: "", headers: { Location: location, "Set-Cookie": catchingUp() } };
+          });
         return { ...redirect, headers: { "Set-Cookie": forms.save(userId, marketId, filled), ...redirect.headers } };
       }
       case "refused":

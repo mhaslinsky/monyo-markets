@@ -19,7 +19,10 @@ const quote = (overrides: Partial<Quote> = {}): Quote => ({ id: "quote-1", actor
   amount: 50, shares: 66, credits: 50, expiresAt: time + 60_000, ...overrides });
 type Reply = [number, object, Record<string, string>?];
 
-async function fakeBot(context: test.TestContext, replies: Reply[]) {
+type Reader = Parameters<typeof createTradeRoute>[1];
+const cached: Reader = () => ({ value: { ...emptyState(), revision: 9 }, fallback: false });
+
+async function fakeBot(context: test.TestContext, replies: Reply[], readState = cached) {
   const key = hkdfSync("sha256", actionSecret, "", "monyo action channel v1", 32);
   const stored = new Map<string, { payload: string; reply: Reply }>();
   const seen: Record<string, unknown>[] = [];
@@ -47,7 +50,7 @@ async function fakeBot(context: test.TestContext, replies: Reply[]) {
     action: { url: new URL(`http://127.0.0.1:${(server.address() as AddressInfo).port}/action`), secret: actionSecret },
   };
   const logs: string[] = [];
-  const route = createTradeRoute(config, () => ({ value: { ...emptyState(), revision: 9 }, fallback: false }), () => time,
+  const route = createTradeRoute(config, readState, () => time,
     line => logs.push(line));
   const forms = tradeForms(secret, () => time);
   const csrf = actionCsrf(secret).token(session);
@@ -86,6 +89,16 @@ test("a quote then confirm fills, and a moved price shows the refreshed quote wi
   const filled = await bot.post(bot.confirmForm("quote-2"), { cookie: refreshed.value });
   assert.deepEqual(filled.panel, { kind: "filled", quote: quote({ id: "quote-2", shares: 60 }), balance: 912 });
   assert.deepEqual(bot.seen.map(action => action.quoteId), [undefined, "quote-1", "quote-2"]);
+});
+
+test("a typed 1.0 quotes one credit, and a fill still shows its receipt when the snapshot is unreadable", async context => {
+  const bot = await fakeBot(context, [[200, { kind: "quoted", quote: quote({ amount: 1 }), revision: 4 }],
+    [200, { kind: "filled", quote: quote({ amount: 1 }), balance: 999, revision: 9 }]], () => { throw new Error("ENOENT"); });
+  await bot.post({ ...bot.quoteForm(), amount: "1.0" });
+  assert.equal(bot.seen[0].amount, 1);
+  const filled = await bot.post(bot.confirmForm());
+  assert.deepEqual([filled.status, filled.headers.Location], [303, `/markets/${marketId}#trade`]);
+  assert.deepEqual(filled.panel, { kind: "filled", quote: quote({ amount: 1 }), balance: 999, catchingUp: true });
 });
 
 test("refusals, failures and unknown outcomes reach the player as short text", async context => {

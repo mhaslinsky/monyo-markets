@@ -17,7 +17,7 @@ import { emptyState, MARKET_ART_IDS } from "@monyo-markets/contract";
 import type { Market, TradeRecord } from "@monyo-markets/contract";
 import { pickMarketArt } from "@monyo-markets/contract/card-art";
 import { SITE_SCRIPT } from "@monyo-markets/contract/site-countdown";
-import { actionCsrf, legacySiteHeaders, PROBE_COOKIE, SESSION_COOKIE, siteConfig, signedCookies, STATE_COOKIE } from "@monyo-markets/site-server";
+import { actionCsrf, legacySiteHeaders, PROBE_COOKIE, SESSION_COOKIE, siteConfig, signedCookies, STATE_COOKIE, tradeForms } from "@monyo-markets/site-server";
 import { checkLeaderboard } from "../fixtures/next-leaderboard.ts";
 import { authNonce, authOrigin, authSecret, authTime, slack } from "../fixtures/slack-auth.ts";
 
@@ -1110,10 +1110,11 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     assert.doesNotMatch(open, /Bet in Slack/);
     const field = (html: string, name: string) => new RegExp(`name="${name}" value="([^"]+)"`).exec(html)?.[1] ?? "";
     const order = `csrf=${field(open, "csrf")}&request=${encodeURIComponent(field(open, "request"))}&trade=buy&side=NO&amount=50`;
-    for (const [headers, method, status] of [[{ origin: "" }, "POST", 403], [{ cookie: "" }, "POST", 401],
-      [{}, "GET", 405]] as const) {
-      const response = await requestRaw(tradeRoute, { ...formHeaders, ...headers }, method, method === "GET" ? undefined : order);
-      assert.equal(response.status, status, `${method} ${status}`);
+    for (const [headers, method, status, allow = null, path = tradeRoute] of [[{ origin: "" }, "POST", 403],
+      [{ cookie: "" }, "POST", 401], [{ cookie: "" }, "OPTIONS", 401], [{}, "GET", 405, "POST"], [{}, "TRACE", 405, "POST"],
+      [{}, "POST", 405, "GET", "/x/../markets/not-a-uuid/trade"]] as const) {
+      const response = await requestRaw(path, { ...formHeaders, ...headers }, method, method === "POST" ? order : undefined);
+      assert.deepEqual([response.status, response.headers.get("allow")], [status, allow], `${method} ${path}`);
     }
     const quoted = await requestRaw(tradeRoute, formHeaders, "POST", order);
     assert.deepEqual([quoted.status, quoted.headers.get("location")], [303, `${marketPath}#trade`]);
@@ -1122,7 +1123,9 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     assert.deepEqual(trades.map(({ kind, marketId: id, side, amount }) => [kind, id, side, amount]), [["quote", marketId, "NO", 50]]);
     const review = await marketPage(marketPath, `${memberCookie}; ${tradeCookie.split(";")[0]}`);
     assert.match(review, /Your quote[\s\S]*>50<[\s\S]*>66<[\s\S]*Confirm (?:<!-- -->)?buy/);
-    const closed = await marketPage(`/markets/${closedId}`);
+    const refusal = tradeForms(authSecret, () => authTime).save("U123", closedId, { kind: "notice", text: "Market is not open" });
+    const closed = await marketPage(`/markets/${closedId}`, `${memberCookie}; ${refusal.split(";")[0]}`);
+    assert.match(closed, /Market is not open/);
     assert.doesNotMatch(closed, /Trade shares|\/trade"/);
     assert.match(closed, /Open in Slack/);
     assert.doesNotMatch(await marketPage(marketPath, ""), /Trade shares/);

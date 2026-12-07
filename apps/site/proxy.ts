@@ -7,7 +7,7 @@ import { NextResponse } from "next/server.js";
 import type { NextRequest } from "next/server.js";
 import { authResponse, isBackgroundRequest, navigationRefusal, protectedRefusal, protectedSession } from "./auth.ts";
 import { readSiteConfig } from "./config.ts";
-import { currentSiteRequest, leaderboardPath, marketPathPrefix, resultsPath } from "./instrumentation-node.ts";
+import { currentSiteRequest, leaderboardPath, marketPathPrefix, resultsPath, tradeRoute } from "./instrumentation-node.ts";
 import { callbackSecurityHeaders, privateCacheHeaders, securityHeaders } from "./response-headers.ts";
 import { readStateSnapshot } from "./snapshots.ts";
 import { decodeLocalPath, trailingSlashLocationHeader, trailingSlashRoute } from "./trailing-slash.ts";
@@ -19,7 +19,7 @@ const unauthorized: AuthResponse = { status: 401, headers: {}, body: "" };
 const marketNotFound = page("Monyo Markets", html`<h1>Market not found</h1><a href="/">Markets</a>`);
 
 // Next buffers proxy bodies before calling route handlers, which would delay the form upload limits.
-export const config = { matcher: ["/((?!probe/balance$|announcement/dismiss$|markets/[^/]+/trade$).*)"] };
+export const config = { matcher: ["/((?!probe/balance$|announcement/dismiss$|markets/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/trade$).*)"] };
 
 const errorDocument = `<!doctype html>
 <html lang="en">
@@ -107,6 +107,7 @@ export function proxy(request: NextRequest) {
   }
   if (marketRequest && legacyPath !== undefined) {
     if (!isMarketPath(legacyPath)) return reject(404);
+    if (tradeRoute.test(legacyPath)) return reject(405, { Allow: "POST" });
     if (request.method !== "GET") return reject(405, { Allow: "GET" });
     if (!siteRequest) throw new Error("Missing site request context");
     if (siteRequest.closed) return reject(204);
