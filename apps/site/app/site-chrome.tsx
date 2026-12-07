@@ -103,13 +103,13 @@ export function SiteChrome({ page, current, display, bonyoShades, children }: {
     </div>
     <header className={`sticky top-0 z-30 border-b border-line bg-header-bg [backdrop-filter:saturate(1.4)_blur(14px)] ${viewerId ? mascotSpace : ""}`}>
       <div className={`${width} flex h-[60px] items-center gap-3 max-[413px]:gap-2 max-[390px]:gap-1.5 max-[390px]:pl-3 wide:h-16 ${viewerId ? "pr-[var(--bonyo-space)] wide:pr-[var(--bonyo-space)]" : ""}`}>
-        <Link className="inline-flex min-h-11 flex-none items-center gap-2.5 min-[413px]:max-[480px]:gap-1.5 text-text no-underline" href="/" aria-label="Monyo Markets home">
+        <Link className="inline-flex min-h-11 flex-none items-center gap-2.5 max-[480px]:gap-1.5 text-text no-underline" href="/" aria-label="Monyo Markets home">
           <span className="grid size-9 place-items-center rounded-[10px] bg-[linear-gradient(135deg,var(--hype),var(--hype-2))] [box-shadow:0_0_0_1px_rgba(255,255,255,.2)_inset,0_6px_18px_rgba(138,92,255,.45)] [transform:skewX(-9deg)]" aria-hidden="true">
             <b className="text-[20px] font-black text-white italic [transform:skewX(9deg)]">M</b>
           </span>
           <span className="flex flex-col leading-[.9] max-[390px]:hidden min-[413px]:max-[455px]:hidden">
-            <span className="text-[21px] min-[413px]:max-[480px]:text-[17px] font-black tracking-[-.03em] italic">MONYO</span>
-            <em className="mt-1 bg-[linear-gradient(90deg,var(--hype),var(--hype-2))] bg-clip-text text-[9.5px] min-[413px]:max-[480px]:text-[8px] font-black tracking-[.36em] text-transparent not-italic">MARKETS</em>
+            <span className="text-[21px] max-[480px]:text-[17px] font-black tracking-[-.03em] italic">MONYO</span>
+            <em className="mt-1 bg-[linear-gradient(90deg,var(--hype),var(--hype-2))] bg-clip-text text-[9.5px] max-[480px]:text-[8px] font-black tracking-[.36em] text-transparent not-italic">MARKETS</em>
           </span>
         </Link>
         <Navigation current={current} openCount={openCount} />
