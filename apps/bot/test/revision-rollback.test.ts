@@ -12,8 +12,8 @@ import { openEngine } from "../src/engine/index.ts";
 test("67d35c4 loads the new state and preserves revision on save", async (context) => {
   const root = execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd: import.meta.dirname, encoding: "utf8" }).trim();
   const git = (args: string[]) => execFileSync("git", args, { cwd: root });
-  try { git(["cat-file", "-e", "67d35c4^{commit}"]); } catch (cause) {
-    throw new Error("Rollback test requires Git commit 67d35c4. Fetch main with history.", { cause });
+  try { git(["cat-file", "-e", "67d35c4^{commit}"]); git(["cat-file", "-e", "824f627^{commit}"]); } catch (cause) {
+    throw new Error("Rollback test requires Git commits 67d35c4 and 824f627. Fetch main with history.", { cause });
   }
   const directory = mkdtempSync(join(tmpdir(), "monyo-rollback-"));
   context.after(() => rmSync(directory, { recursive: true, force: true }));
