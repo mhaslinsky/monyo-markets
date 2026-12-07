@@ -71,7 +71,6 @@ function LobbyContent({ announcement, featured, summary, filters, children }: {
         {children}
       </div>
     </section>
-    <form className="sign-out" method="post" action="/auth/logout"><button>Sign out</button></form>
   </>;
 }
 
