@@ -8,7 +8,7 @@ test("profile ids and the bust gradient are scoped to each page's prefix", () =>
   const [me, player] = ["me", "player-U1"].map(prefix =>
     htmlString(renderProfileContent(state, "U1", "U1", new Map(), 0, prefix).content));
   const ids = (markup: string) => [...markup.matchAll(/ id="([^"]+)"/g)].map(match => match[1]);
-  assert.deepEqual(ids(me), ["me-bust-fill", "me-open", "me-history"]);
+  assert.deepEqual(ids(me), ["me-bankruptcy-info", "me-bust-fill", "me-open", "me-history"]);
   assert.deepEqual(ids(player).filter(id => ids(me).includes(id)), []);
   assert.match(player, /<rect class="bust-fill" fill="url\(#player-U1-bust-fill\)"/);
 });

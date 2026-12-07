@@ -4,7 +4,7 @@ export { isMarketArt, MARKET_ART_IDS } from "./market-art.ts";
 export type { MarketArt } from "./market-art.ts";
 export {
   assertChoiceLimit, buyFill, choiceBuyFill, choiceLiquidation, choicePriceBasisPoints, choiceSellProceeds,
-  opposite, priceBasisPoints, sellProceeds,
+  DEFAULT_MARKET_LIQUIDITY, opposite, priceBasisPoints, sellProceeds,
 } from "./pricing.ts";
 export type { Shares, Side } from "./pricing.ts";
 export { parseProfiles } from "./profiles.ts";

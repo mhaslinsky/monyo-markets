@@ -13,7 +13,7 @@ import { text } from "node:stream/consumers";
 import { test } from "node:test";
 import { parse } from "parse5";
 import type { DefaultTreeAdapterTypes } from "parse5";
-import { emptyState, MARKET_ART_IDS } from "@monyo-markets/contract";
+import { buyFill, DEFAULT_MARKET_LIQUIDITY, emptyState, MARKET_ART_IDS } from "@monyo-markets/contract";
 import type { Market, TradeRecord } from "@monyo-markets/contract";
 import { pickMarketArt } from "@monyo-markets/contract/card-art";
 import { SITE_SCRIPT } from "@monyo-markets/contract/site-countdown";
@@ -44,6 +44,26 @@ function checkHtml(path: string, node: DefaultTreeAdapterTypes.Node) {
   }
   if ("content" in node) checkHtml(path, node.content);
   if ("childNodes" in node) for (const child of node.childNodes) checkHtml(path, child);
+}
+
+function checkPopovers(markup: string, expected: readonly string[]) {
+  const buttons = new Map<string, string>();
+  const panels: string[] = [];
+  const visit = (node: DefaultTreeAdapterTypes.Node) => {
+    if ("tagName" in node) {
+      const attrs = new Map(node.attrs.map(({ name, value }) => [name, value]));
+      const target = attrs.get("popovertarget");
+      if (node.tagName === "button" && target) {
+        assert.ok(!buttons.has(target), `Duplicate popover target ${target}`);
+        buttons.set(target, attrs.get("aria-label") ?? "");
+      }
+      if (attrs.has("popover")) panels.push(attrs.get("id") ?? "");
+    }
+    if ("childNodes" in node) node.childNodes.forEach(visit);
+  };
+  visit(parse(markup));
+  assert.deepEqual([...buttons.keys()].sort(), panels.sort());
+  for (const label of expected) assert.ok([...buttons.values()].includes(`About ${label}`), label);
 }
 
 function checkRequestClose(route: "market" | "results" | "profile") {
@@ -155,11 +175,11 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     return new Response(bodyText || null, { status: incoming.statusCode, headers: responseHeaders });
   }
 
-  await context.test("all six prerenders keep private chrome out of HTML and flight", () => {
+  await context.test("site prerenders keep private chrome out of HTML and flight", () => {
     for (const [route, loading] of [
       ["index", "markets"], ["results", "results"], ["leaderboard", "standings"],
-      ["me", "profile"], ["players/[id]", "profile"], ["markets/[id]", "market"],
-    ]) {
+      ["me", "profile"], ["players/[id]", "profile"], ["markets/[id]", "market"], ["faq", null],
+    ] as const) {
       const artifact = join(site, ".next/server/app", route);
       const shell = readFileSync(artifact + ".html", "utf8");
       assert.match(shell, /Loading balance/, route);
@@ -171,7 +191,8 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
         assert.doesNotMatch(payload, privateFields, route);
       }
       const page = segment(layoutSegment + pageKey + "/__PAGE__");
-      assert.match(page, new RegExp(`Loading ${loading}`), route);
+      if (loading) assert.match(page, new RegExp(`Loading ${loading}`), route);
+      else assert.match(page, /One trade, start to finish/, route);
       assert.doesNotMatch(page, privateFields, route);
     }
   });
@@ -320,6 +341,39 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   for (const attempt of [1, 2]) assert.match(await (await requestRaw("/", { cookie: memberCookie })).text(), /data-theme="valentines"/, String(attempt));
   assert.equal(stderr.match(/state\.json reload failed/g)?.length, priorReloadWarnings + 1);
   context.diagnostic("warm state.json override appeared on the next request and survived two malformed reads with one log");
+  await context.test("FAQ renders for members and asks visitors to sign in", async () => {
+    const member = await requestRaw("/faq", { cookie: memberCookie });
+    assert.equal(member.status, 200);
+    const markup = await member.text();
+    checkHtml("/faq", parse(markup));
+    assert.match(markup, /<h1 class="h1">FAQ<\/h1>/);
+    assert.match(markup, /One trade, start to finish/);
+    assert.match(markup, /class="wallet-n [^"]*">1,000</);
+    assert.match(markup, /data-theme="valentines"/);
+    assert.equal(markup.match(/<a[^>]*aria-current="page"[^>]*href="\/faq"/g)?.length, 2);
+    const visitor = await requestRaw("/faq", { accept: "text/html" });
+    assert.equal(visitor.status, 200);
+    const signIn = await visitor.text();
+    assert.match(signIn, /Sign in with Slack/);
+    assert.doesNotMatch(signIn, /One trade, start to finish/);
+    assert.equal((await requestRaw("/faq")).status, 401);
+  });
+  await context.test("FAQ worked trade shows the engine fill and payout", async () => {
+    const { shares } = buyFill({ YES: 12, NO: 0 }, "YES", 10, DEFAULT_MARKET_LIQUIDITY);
+    const response = await requestRaw("/faq", { cookie: memberCookie });
+    assert.equal(response.status, 200);
+    const markup = (await response.text()).replaceAll("<!-- -->", "");
+    assert.match(markup, new RegExp(`You get</small><b[^>]*>${shares}</b>`));
+    assert.match(markup, new RegExp(`If YES wins</small><b[^>]*>${shares} credits</b>`));
+    assert.match(markup, /If NO wins<\/small><b[^>]*>0 credits<\/b>/);
+  });
+  await context.test("term buttons target unique native popovers", async () => {
+    for (const [path, terms] of [["/", ["Price / odds"]], ["/me", ["Bankruptcy"]]] as const) {
+      const response = await requestRaw(path, { cookie: memberCookie });
+      assert.equal(response.status, 200);
+      checkPopovers(await response.text(), terms);
+    }
+  });
   await context.test("results sets status and Allow before streaming", async () => {
     const directoryPath = join(home, "directory.json");
     const checkResults = async (url: string, method: string, cookie: string, status: number, accept = "*/*") => {
@@ -950,7 +1004,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   assert.equal((await authRequest("/auth/callback")).status, 429);
   const privateStrings = /Loading balance|lobby-shell|Stream error fixture/;
   assert.match(await (await requestRaw("/", { cookie: memberCookie })).text(), privateStrings);
-  for (const path of ["/", "/me", "/leaderboard", "/results", "/markets", "/markets/unknown", "/markets/unknown/", "/players/U123",
+  for (const path of ["/", "/faq", "/me", "/leaderboard", "/results", "/markets", "/markets/unknown", "/markets/unknown/", "/players/U123",
     "/probe/balance", "/announcement/dismiss", "/auth/logout", "/refused", "/stream-error", "/server-error", "/missing-page"]) {
     for (const cookie of ["", nonmemberCookie]) {
       const fields = { host: config.host, cookie, "sec-fetch-mode": "cors", accept: "text/html" };
@@ -1150,6 +1204,12 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     const lobby = await (await requestRaw("/", { cookie: memberCookie })).text();
     assert.equal(lobby.match(new RegExp(`href="${marketPath}#trade"[^>]*>Bet</a>`, "g"))?.length, 2, "the card and the featured card bet on the market page");
     const open = await marketPage(marketPath);
+    checkPopovers(open, ["Price / odds", "Credits", "Market closes", "Payout", "Shares", "Settled / voided"]);
+    const sell = tradeForms(authSecret, () => authTime).save("U123", marketId, {
+      kind: "quote", quote: { id: "sell-quote", actorId: "U123", marketId, trade: "sell", side: "YES",
+        amount: 1, shares: 1, credits: 1, expiresAt: authTime + 60_000 },
+    }).split(";")[0];
+    checkPopovers(await marketPage(marketPath, `${memberCookie}; ${sell}`), ["The spread"]);
     assert.match(open, new RegExp(`<form class="[^"]*" action="${tradeRoute}" method="post">`));
     assert.doesNotMatch(open, /Bet in Slack/);
     assert.match(open, /<form[\s\S]*href="https:\/\/fixture\.slack\.com\/archives\/C123\/p1001"[^>]*>[\s\S]*?Open in Slack<\/a>/);
