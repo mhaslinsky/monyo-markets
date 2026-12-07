@@ -23,7 +23,7 @@ function Navigation({ mobile = false, current, openCount }: { mobile?: boolean; 
         : `relative inline-flex items-center gap-2 px-3.5 text-[14.5px] font-extrabold no-underline ${on
           ? `text-text after:absolute after:inset-x-[10px] after:-bottom-px after:h-[3px] after:rounded-t-[3px] after:bg-[linear-gradient(90deg,var(--hype),var(--hype-2))] after:shadow-[0_0_12px_var(--hype)]`
           : "text-text-2 hover:text-text"}`;
-      return <Link key={name} href={path} className={tab} aria-current={on ? "page" : undefined}>
+      return <Link key={name} href={path} className={tab} {...(on ? { "aria-current": "page" as const } : {})}>
         {mobile && <Icon name={name} />}<span>{label}</span>
         {name === "markets" && openCount > 0 && <b className={mobile
           ? "absolute top-[7px] left-[calc(50%+7px)] grid h-[18px] min-w-[18px] place-items-center rounded-[99px] bg-live px-[5px] text-[10.5px] font-black text-white shadow-[0_0_0_2px_var(--surface)]"
@@ -77,8 +77,9 @@ function OddsTicker({ ticker }: { ticker?: TickerDisplay }) {
       <span className="dot" />Odds
     </span>
     <div className="group min-w-0 flex-1 overflow-hidden [scrollbar-width:none] [mask-image:linear-gradient(90deg,transparent,#000_18px,#000_calc(100%-28px),transparent)] motion-reduce:overflow-x-auto" tabIndex={0}>
+      {ticker && !items.length && <span className={tickerItem}>No markets</span>}
       <div className="ticker-scroll inline-flex w-max whitespace-nowrap group-hover:[animation-play-state:paused] group-focus:[animation-play-state:paused]">
-        <span className={tickerHalf}>{half}{ticker && !items.length && <span className={tickerItem}>No markets</span>}</span>
+        <span className={tickerHalf}>{half}</span>
         <span aria-hidden="true" className={`${tickerHalf} motion-reduce:hidden`}>{half}</span>
       </div>
     </div>
@@ -92,7 +93,7 @@ export function SiteChrome({ page, current, display, children }: {
 }) {
   const { theme, openCount = 0, wallet, ticker } = display ?? {};
   const snow = theme?.decoration === "snow" || theme?.decoration === "light-snow";
-  return <div className={`${page} isolate m-0 min-h-screen bg-page-glow font-sans text-[15px]/[1.45] text-text`} data-theme={theme?.name}>
+  return <div className={`${page} isolate m-0 min-h-screen bg-page-glow font-sans text-[15px]/[1.45] text-text`} {...(theme ? { "data-theme": theme.name } : {})}>
     <div className={theme ? `theme-fx theme-fx-${theme.name}` : "theme-fx"} aria-hidden="true">
       <span className="snow-layer" hidden={!snow} />
     </div>

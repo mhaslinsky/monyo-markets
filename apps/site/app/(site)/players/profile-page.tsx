@@ -5,6 +5,8 @@ import { RefreshOnShow } from "../../refresh-on-show.tsx";
 import { ShellData } from "../../site-frame.tsx";
 import { PageMain } from "../page-main.tsx";
 
+import { profileMarkup } from "./profile-markup.tsx";
+
 const readProfile = cache(async () => {
   const { access, profile, now, display, missing } = await readSitePage();
   if (missing) throw new Error("Missing profile snapshot checked by proxy");
@@ -30,7 +32,7 @@ async function ProfileIsland({ ownRoute }: { ownRoute: boolean }) {
     ownRoute ? "me" : `player-${subject}`);
   return <>
     <ShellData display={display} />
-    <div className={layout} dangerouslySetInnerHTML={{ __html: htmlString(content) }} />
+    <div className={layout}>{profileMarkup(htmlString(content))}</div>
     {viewer === subject && <form className="sign-out" method="post" action="/auth/logout"><button>Sign out</button></form>}
   </>;
 }

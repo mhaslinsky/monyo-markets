@@ -14,8 +14,8 @@ const globalState = globalThis as typeof globalThis & {
   monyoShellStamp?: ShellDisplay["stamp"];
 };
 
-function nextStamp(now: number) {
-  const counter = globalState.monyoShellStamp ??= { epoch: Math.floor(now - process.uptime() * 1000), sequence: 0 };
+function nextStamp() {
+  const counter = globalState.monyoShellStamp ??= { epoch: Math.floor(performance.timeOrigin), sequence: 0 };
   return { epoch: counter.epoch, sequence: ++counter.sequence };
 }
 
@@ -28,7 +28,7 @@ export const readSitePage = cache(async () => {
   const request = currentSiteRequest();
   const pathname = request ? URL.parse(request.target, config.origin)?.pathname ?? null : null;
   const now = Date.now();
-  const stamp = nextStamp(now);
+  const stamp = nextStamp();
   const empty = {
     pathname, display: { stamp }, access: undefined, state: undefined, market: undefined, profile: undefined,
     now, config, candidates: undefined, missing: false,

@@ -87,7 +87,7 @@ export function proxy(request: NextRequest) {
   if (profilePath && siteRequest && legacyPath !== undefined) {
     const access = protectedSession(incoming, config);
     if (access.refusal) return authResponse(navigationRefusal(request, access.refusal));
-    const player = /^\/players\/([^/]+)$/.exec(legacyPath);
+    const player = /^\/players\/([^/]+)\/?$/.exec(legacyPath);
     if (legacyPath !== "/me" && !player) return reject(404);
     if (siteRequest.method !== "GET") return reject(405, { Allow: "GET" });
     if (siteRequest.closed) return reject(204);
