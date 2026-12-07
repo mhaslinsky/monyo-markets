@@ -690,7 +690,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       trade: "buy", side: "YES", shares: 1, credits: 1, prices: { YES: yes, NO: 10_000 - yes } });
     save({}, [trade(marketId, 5000), trade("other", 8300), trade(marketId, 7500), trade(marketId, 6250)]);
     const plotted = await marketHtml();
-    assert.deepEqual([...plotted.matchAll(/class="trade-point [^"]*\byes\b[^"]*" cx="([^"]+)" cy="([^"]+)"[^>]*><title>YES (\d+)%/g)]
+    assert.deepEqual([...plotted.matchAll(/class="trade-point (?:[^"]* )?yes(?: [^"]*)?" cx="([^"]+)" cy="([^"]+)"[^>]*><title>YES (\d+)%/g)]
       .map(match => match.slice(1)), [["28", "92", "50"], ["303", "52", "75"], ["578", "72", "63"]]);
     assert.doesNotMatch(plotted, /Chart starts with the next bet/);
     save({ kind: "choice", choices: ["Alpha", "Beta", "Zeta", "Omega"],
@@ -702,7 +702,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     assert.match(malformed, /&lt;script&gt;/);
     assert.doesNotMatch(malformed, /<script>|\/archives\/|Bet in Slack/);
     save({ settlement: { status: "voided" } }, [trade(marketId, 7500)]);
-    assert.deepEqual((await marketHtml()).match(/class="(?:mk-void|tile tile-(?:yes|no)|trade-point(?= [^"]*\byes\b))\b|<p class="[^"]*">All trades reversed<\/p>/g),
+    assert.deepEqual((await marketHtml()).match(/class="(?:mk-void|tile tile-(?:yes|no)|trade-point(?= (?:[^"]* )?yes[ "]))\b|<p class="[^"]*">All trades reversed<\/p>/g),
       ['class="mk-void', '<p class="text-text-2">All trades reversed</p>', 'class="trade-point']);
     save({ settlement: { status: "voided" } });
     assert.deepEqual((await marketHtml()).match(/<p>No recorded trades<\/p>|Now \d+%|Starts soon|Chart starts with the next bet/g),
