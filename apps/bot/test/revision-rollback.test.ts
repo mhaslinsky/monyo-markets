@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { openEngine } from "../src/engine/index.ts";
+import type { SiteTrade } from "../src/engine/index.ts";
 
 test("67d35c4 loads the new state and preserves revision on save", async (context) => {
   const root = execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd: import.meta.dirname, encoding: "utf8" }).trim();
@@ -21,15 +23,30 @@ test("67d35c4 loads the new state and preserves revision on save", async (contex
   }
   const { openEngine: openPriorEngine } = await import(pathToFileURL(join(directory, "engine.ts")).href);
   const { parseState: parsePriorState } = await import(pathToFileURL(join(directory, "state.ts")).href);
-  const options = { dataDir: directory, now: () => Date.parse("2026-04-01") };
+  let clock = Date.parse("2026-04-01");
+  const options = { dataDir: directory, now: () => clock };
   const path = join(directory, "state.json");
+  const [requestId, digest, day] = [randomUUID(), "0".repeat(64), 86_400_000];
   const newer = openEngine({ ...options, adminIds: ["UADMIN"] });
-  try { newer.act("UALICE", { kind: "balance" }); } finally { newer[Symbol.dispose](); }
-  assert.equal(parsePriorState(readFileSync(path)).revision, 2);
+  const trade = { kind: "quote", marketId: "", trade: "buy", side: "YES", amount: 10 } satisfies SiteTrade;
+  let quoted;
+  try {
+    trade.marketId = newer.act("UALICE", { kind: "create", question: "Will it rain?", criteria: "Official weather report",
+      closeAt: options.now() + day, decideAt: options.now() + 2 * day }).id;
+    quoted = newer.siteTrade("UALICE", requestId, digest, trade);
+  } finally { newer[Symbol.dispose](); }
+  assert.equal(parsePriorState(readFileSync(path)).revision, 3);
   const prior = openPriorEngine(options);
   try { prior.act("UBOB", { kind: "balance" }); } finally { prior[Symbol.dispose](); }
   const saved = parsePriorState(readFileSync(path));
   assert.ok(saved.players.UBOB);
-  assert.equal(saved.revision, 2);
+  assert.equal(saved.revision, 3);
   assert.deepEqual(saved.admins, ["UADMIN"]);
+  const reopened = openEngine(options);
+  try {
+    assert.deepEqual(reopened.siteTrade("UALICE", requestId, digest, trade), { ...quoted, replayed: true });
+    clock += day + 1;
+    reopened.siteTrade("UALICE", randomUUID(), digest, trade);
+    assert.equal(reopened.siteTrade("UALICE", requestId, digest, trade).status, 422);
+  } finally { reopened[Symbol.dispose](); }
 });

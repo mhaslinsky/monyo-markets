@@ -1,8 +1,9 @@
-import { createHmac, hkdfSync, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, hkdfSync, timingSafeEqual } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Player } from "@monyo-markets/contract";
+import type { SiteReply, SiteTrade } from "../engine/index.ts";
 import { UnconfirmedSaveError } from "../storage/index.ts";
 
 const maxBody = 1024;
@@ -13,16 +14,16 @@ const path = "/action";
 
 type Config = { secret: string; port: number };
 type Balance = { player: Player | null; revision: number };
-type Result = ({ kind: "ok" } & Balance)
-  | { kind: "refused"; text: string }
-  | { kind: "failed" }
-  | { kind: "outcome-unknown" };
+type Result = ({ kind: "ok" } & Balance) | SiteReply["body"] | { kind: "refused"; text: string };
+type Base = { actorId: string; requestId: string; at: number };
+type Action = Base & ({ kind: "balance" } | SiteTrade);
 
 type Services = {
   now: () => number;
   startedAt: number;
   checkMember: (actorId: string) => Promise<"member" | "absent" | "unavailable">;
   readBalance: (actorId: string) => Balance;
+  trade: (actorId: string, requestId: string, digest: string, action: SiteTrade) => SiteReply | { status: 409 };
 };
 
 export function actionConfig(env: NodeJS.ProcessEnv): Config | undefined {
@@ -46,19 +47,40 @@ function signed(request: IncomingMessage, body: Buffer, key: Buffer) {
   return timingSafeEqual(expected, Buffer.from(signature, "hex"));
 }
 
-function balanceRequest(body: Buffer) {
+const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+const payloadFields = { balance: [], quote: ["marketId", "trade", "side", "amount"], confirm: ["quoteId"] } as const;
+
+function validPayload(value: Record<string, unknown>) {
+  if (value.kind === "confirm") return typeof value.quoteId === "string" && uuid.test(value.quoteId);
+  if (value.kind !== "quote") return true;
+  const { marketId, trade, side, amount } = value;
+  return typeof marketId === "string" && uuid.test(marketId) && (trade === "buy" || trade === "sell")
+    && typeof side === "string" && side.length > 0 && side.length <= 40 && side === side.trim()
+    && Number.isSafeInteger(amount) && (amount as number) > 0;
+}
+
+function parseAction(body: Buffer): Action | undefined {
   try {
-    const value = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body));
-    if (value?.kind === "balance" && Object.keys(value).length === 4
-      && typeof value.actorId === "string" && /^[UW][A-Z0-9]{1,31}$/.test(value.actorId)
-      && typeof value.requestId === "string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(value.requestId)
-      && Number.isSafeInteger(value.at)) {
-      const { actorId, requestId, at }: { actorId: string; requestId: string; at: number } = value;
-      return { actorId, requestId, at };
+    const value: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body));
+    if (typeof value !== "object" || value === null || Array.isArray(value)) return;
+    const record = value as Record<string, unknown>;
+    if (typeof record.kind !== "string" || !Object.hasOwn(payloadFields, record.kind)) return;
+    const fields = ["kind", "actorId", "requestId", "at", ...payloadFields[record.kind as Action["kind"]]];
+    if (Object.keys(record).length !== fields.length || !fields.every((field) => Object.hasOwn(record, field))) return;
+    if (typeof record.actorId === "string" && /^[UW][A-Z0-9]{1,31}$/.test(record.actorId)
+      && typeof record.requestId === "string" && uuid.test(record.requestId)
+      && Number.isSafeInteger(record.at) && validPayload(record)) {
+      return record as Action;
     }
   } catch {
     return;
   }
+}
+
+function siteTrade(action: Exclude<Action, { kind: "balance" }>): SiteTrade {
+  if (action.kind === "confirm") return { kind: "confirm", quoteId: action.quoteId };
+  const { marketId, trade, side, amount } = action;
+  return { kind: "quote", marketId, trade, side, amount };
 }
 
 export async function startActionListener(config: Config, services: Services) {
@@ -95,7 +117,7 @@ export async function startActionListener(config: Config, services: Services) {
     }
     const body = Buffer.concat(chunks);
     if (!signed(request, body, key)) return refuse(401, "Invalid signature.");
-    const action = balanceRequest(body);
+    const action = parseAction(body);
     if (!action) return refuse(400, "Invalid action.");
 
     now = Math.max(now, services.now());
@@ -117,14 +139,24 @@ export async function startActionListener(config: Config, services: Services) {
     for (const [id, expiresAt] of claims) {
       if (expiresAt < now) claims.delete(id);
     }
-    if (claims.has(requestId)) return refuse(409, "Request already used.");
+    if (claims.has(requestId)) return action.kind === "balance" ? refuse(409, "Request already used.") : throttle(1000);
     if (claims.size >= replayLimit) return throttle(maxAge + futureSkew);
     claims.set(requestId, at + maxAge);
 
-    const member = await services.checkMember(actorId).catch(() => "unavailable");
-    if (member === "unavailable") return refuse(503, "Membership unavailable.");
-    if (member === "absent") return refuse(403, "Join #monyo-markets to play.");
-    send(200, { kind: "ok", ...services.readBalance(actorId) });
+    try {
+      const member = await services.checkMember(actorId).catch(() => "unavailable");
+      if (member === "unavailable") return refuse(503, "Membership unavailable.");
+      if (member === "absent") return refuse(403, "Join #monyo-markets to play.");
+      if (action.kind === "balance") return send(200, { kind: "ok", ...services.readBalance(actorId) });
+      const trade = siteTrade(action);
+      const digest = createHash("sha256").update(JSON.stringify([actorId, trade])).digest("hex");
+      const outcome = services.trade(actorId, requestId, digest, trade);
+      if (outcome.status === 409) return refuse(409, "Request already used.");
+      send(outcome.status, outcome.body);
+    } finally {
+      // Trades are deduplicated by the stored result, so a finished trade id may be retried.
+      if (action.kind !== "balance") claims.delete(requestId);
+    }
   }
 
   const server = createServer({

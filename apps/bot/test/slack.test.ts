@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHmac, hkdfSync, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
@@ -10,6 +11,7 @@ import { App, webApi } from "@slack/bolt";
 import type { types, ViewErrorsResponseAction, ViewStateValue, ViewUpdateResponseAction } from "@slack/bolt";
 import { openEngine } from "../src/engine/index.ts";
 import { themes } from "@monyo-markets/contract";
+import { startActionListener } from "../src/actions/index.ts";
 import { marketHandlers } from "../src/slack/index.ts";
 import { marketList, marketPost } from "../src/slack/index.ts";
 import { openSlackMarket, slackConfig, startSlack } from "../src/slack/index.ts";
@@ -229,6 +231,50 @@ test("confirming a fresh quote fills and the post shows the new price", async (c
   const yes = engine.act("UPLAYER", { kind: "market", marketId: market.id }).priceBasisPoints.YES / 100;
   assert.ok(posts.at(-1)?.text?.includes(`YES ${yes}%`));
   assert.match(posts.at(-1)?.text ?? "", /Betting closes .* ET/);
+});
+
+test("website quotes and confirms trade like Slack and replay stored results", async (context) => {
+  const { create, engine, handlers, options, posts, press, quote } = fixture(context);
+  await handlers.verifyMembership();
+  const secret = "test".repeat(8);
+  const key = Buffer.from(hkdfSync("sha256", secret, "", "monyo action channel v1", 32));
+  let time = 10_000;
+  const listener = await startActionListener({ secret, port: 0 }, { now: () => time, startedAt: 0,
+    checkMember: handlers.checkMember, readBalance: engine.readBalance, trade: handlers.siteTrade });
+  context.after(() => listener[Symbol.asyncDispose]());
+  const { port } = listener.address() as { port: number };
+  const send = async (fields: object, actorId = "UPLAYER", requestId = randomUUID()) => {
+    const body = JSON.stringify({ actorId, requestId, at: time += 1000, ...fields });
+    const reply = await fetch(`http://127.0.0.1:${port}/action`, { method: "POST", body, headers: { "content-type": "application/json",
+      "x-action-signature": createHmac("sha256", key).update("v1\nPOST\n/action\n").update(body).digest("hex") } });
+    return [reply.status, await reply.json()] as const;
+  };
+  const market = await create();
+  const buy = { kind: "quote", marketId: market.id, trade: "buy", side: "YES", amount: 100 };
+  const [, quoted] = await send(buy);
+  await press("UOTHER", "market_confirm", await quote("UOTHER", market.id));
+  const [, requoted] = await send({ kind: "confirm", quoteId: quoted.quote.id });
+  assert.deepEqual([quoted.kind, requoted.kind], ["quoted", "requoted"]);
+  const fill = { kind: "confirm", quoteId: requoted.quote.id };
+  const [fillId, postCount, path] = [randomUUID(), posts.length, join(options.dataDir, "state.json")];
+  const [status, filled] = await send(fill, "UPLAYER", fillId);
+  assert.deepEqual([status, filled.kind, filled.balance], [200, "filled", 900]);
+  while (posts.length === postCount) await new Promise(setImmediate);
+  assert.equal(parseState(readFileSync(path)).markets[market.id].positions.UPLAYER.shares.YES, filled.quote.shares);
+  const saved = readFileSync(path);
+  assert.deepEqual(await send(fill, "UPLAYER", fillId), [200, filled]);
+  assert.deepEqual([readFileSync(path), posts.length], [saved, postCount + 1]);
+  assert.equal((await send({ ...fill, quoteId: randomUUID() }, "UPLAYER", fillId))[0], 409);
+  assert.equal((await send(fill, "UOTHER", fillId))[0], 409);
+  assert.equal((await send(buy, "UNOBODY"))[0], 403);
+  const refused = (text: string) => [422, { kind: "refused", text }];
+  assert.deepEqual(await send({ ...buy, trade: "sell", amount: filled.quote.shares + 1 }),
+    refused("Sell requires a positive share count you hold"));
+  engine.act("UCREATOR", { kind: "exclude", marketId: market.id, excludedIds: ["UOTHER"] });
+  assert.deepEqual(await send(buy, "UOTHER"), refused("You can't bet on this market."));
+  engine.act("UCREATOR", { kind: "close", marketId: market.id });
+  assert.deepEqual(await send(buy), refused("Market is not open"));
+  assert.throws(() => engine.siteTrade("UPLAYER", randomUUID(), "0".repeat(64), null as never), TypeError);
 });
 
 test("moved price offers a fresh quote that can be confirmed", async (context) => {

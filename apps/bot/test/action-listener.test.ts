@@ -58,7 +58,7 @@ test("website membership caches late success and retries after an abort", async 
   const key = Buffer.from(hkdfSync("sha256", secret, "", "monyo action channel v1", 32));
   const listener = await startActionListener({ secret, port: 0 }, {
     startedAt: 0, now: () => time, checkMember: membership.checkMember,
-    readBalance: () => ({ player: null, revision: 0 }),
+    readBalance: () => ({ player: null, revision: 0 }), trade: () => ({ status: 409 }),
   });
   context.after(() => listener[Symbol.asyncDispose]());
   const address = listener.address();
@@ -116,6 +116,7 @@ test("HTTP authenticates before decoding and claims each id once", async (contex
       if (error) throw error;
       return { player: null, revision: 3 };
     },
+    trade: () => ({ status: 422, body: { kind: "refused", text: "Market not found" } }),
   });
   context.after(() => listener[Symbol.asyncDispose]());
   const address = listener.address();
@@ -134,6 +135,13 @@ test("HTTP authenticates before decoding and claims each id once", async (contex
   }
   assert.equal((await send("{")).status, 400);
   assert.equal((await send(JSON.stringify({ kind: "post", actorId: "UALICE", at: now, requestId: randomUUID() }))).status, 400);
+  const quote = { kind: "quote", marketId: randomUUID(), trade: "sell", side: "Rain", amount: 1 };
+  const malformed = [{ ...quote, amount: undefined }, { ...quote, extra: 1 }, { ...quote, amount: 1.5 }, { ...quote, side: " Rain" },
+    { ...quote, trade: "hold" }, { ...quote, marketId: "market" }, { kind: "confirm" }, { kind: "confirm", quoteId: "quote" }];
+  for (const fields of [...malformed, { kind: "confirm", quoteId: randomUUID(), side: "YES" }, quote]) {
+    const reply = await send(JSON.stringify({ ...fields, actorId: "UQUOTE", at: now + 3000, requestId: randomUUID() }));
+    assert.equal(reply.status, fields === quote ? 422 : 400);
+  }
   const action = (at = now, actorId = "UALICE") => JSON.stringify({ kind: "balance", actorId, at, requestId: randomUUID() });
   assert.equal((await send(action(now + 2998))).status, 401);
   assert.equal((await send(action(now + 3001))).status, 401);
@@ -157,7 +165,15 @@ test("HTTP authenticates before decoding and claims each id once", async (contex
   const second = send(body);
   try { await Promise.race([second, secondCheck.promise]); } finally { release.resolve(); }
   const replies = await Promise.all([first, second]);
+  const [arrived, held] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  holdMembership = () => { arrived.resolve(); return held.promise; };
+  const quoteBody = JSON.stringify({ ...quote, actorId: "UQUOTE", at: now, requestId: randomUUID() });
+  const pending = send(quoteBody);
+  await arrived.promise;
+  assert.equal((await send(quoteBody)).status, 429);
+  held.resolve();
   holdMembership = undefined;
+  assert.deepEqual([(await pending).status, (await send(quoteBody)).status], [422, 422]);
   assert.deepEqual(replies.map((reply) => reply.status).sort(), [200, 409]);
   assert.equal(arrivals, 1);
   assert.deepEqual(await replies.find((reply) => reply.ok)?.json(), { kind: "ok", player: null, revision: 3 });
