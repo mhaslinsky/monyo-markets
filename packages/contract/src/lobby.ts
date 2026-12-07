@@ -133,14 +133,17 @@ export function holdingLabel(holding: ReturnType<typeof positions>[number] | und
     .map(([label, count]) => `${number.format(count)} ${label}`).join(", ");
 }
 
+export function viewerCanBet({ market, status }: LobbyMarket, viewer: string) {
+  return market.status === "open" && status !== "locked" && !market.excludedIds.includes(viewer);
+}
+
 export function marketSlackLink(entry: LobbyMarket, viewer: string, workspaceUrl: string) {
-  const { market, status } = entry;
+  const { market } = entry;
   if (!market.post) return undefined;
   const { channel, ts } = market.post;
   if (!/^[CGD][A-Z0-9]{2,}$/.test(channel) || !/^\d+\.\d+$/.test(ts)) return undefined;
   const timestamp = ts.replace(".", "");
-  const canBet = market.status === "open" && status !== "locked" && !market.excludedIds.includes(viewer);
-  return { canBet, href: `${workspaceUrl}archives/${channel}/p${timestamp}` };
+  return { canBet: viewerCanBet(entry, viewer), href: `${workspaceUrl}archives/${channel}/p${timestamp}` };
 }
 
 export function marketVolume(market: MarketView) {
