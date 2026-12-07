@@ -1,47 +1,43 @@
 import {
-  activeTheme, eastern, getEntry, leadingOutcomes, lobbyMarkets, marketPageEntry, marketSlackLink,
+  eastern, getEntry, leadingOutcomes, marketPageEntry, marketSlackLink,
   oddsPercent, outcomes, payout, ranked, relativeTime,
 } from "@monyo-markets/contract";
 import type { LobbyMarket } from "@monyo-markets/contract";
 import { actionCsrf, TRADE_COOKIE, tradeForms } from "@monyo-markets/site-server";
 import { cardArtDrawing } from "@monyo-markets/site-server/lobby-card-art";
-import { headers } from "next/headers";
 import Link from "next/link";
-import { connection } from "next/server.js";
 import { cache, Suspense } from "react";
-import { protectedSession } from "../../../auth.ts";
-import { readSiteConfig } from "../../../config.ts";
-import { currentSiteRequest } from "../../../instrumentation-node.ts";
 import { avatar, Icon, livePill, oddsShine } from "../../lobby-cards.tsx";
 import { LobbyCountdown } from "../../lobby-countdown.tsx";
-import { Wallet } from "../../site-chrome.tsx";
 import { MarketRules, MarketStats, PositionCard } from "./market-cards.tsx";
-import { Flame, MarketShell } from "./market-shell.tsx";
+import { Flame } from "./market-flame.tsx";
 import { TradePanel, TradeReceipt } from "./market-trade.tsx";
 import { OddsChart } from "./odds-chart.tsx";
+
+import { readSitePage } from "../../../../site-page-request.ts";
+import { RefreshOnShow } from "../../../refresh-on-show.tsx";
+import { ShellData } from "../../../site-frame.tsx";
+import { PageMain } from "../../page-main.tsx";
 
 type RouteProps = { params: Promise<{ id: string }> };
 type MarketProps = { id: string };
 
 const readMarketRender = cache(async (id: string) => {
-  const config = readSiteConfig();
-  const access = protectedSession(await headers(), config);
-  if (access.refusal) return undefined;
-  await connection();
-  const checked = currentSiteRequest()?.market;
-  if (checked?.stored.id !== id) throw new Error("Missing market snapshot checked by proxy");
-  const { state, stored } = checked;
-  const now = Date.now();
+  const { access, market, config, now, display, missing } = await readSitePage();
+  if (missing) throw new Error("Missing market snapshot checked by proxy");
+  if (!access) return { display };
+  if (market?.stored.id !== id) throw new Error("Missing market snapshot checked by proxy");
+  const { state, stored } = market;
   const entry = marketPageEntry(stored, now);
   return {
-    access, state, stored, now, entry, workspaceUrl: config.slackWorkspaceUrl,
+    display, access, state, stored, now, entry, workspaceUrl: config.slackWorkspaceUrl,
     trade: config.action ? config.secret : undefined, open: entry.status !== "locked",
   };
 });
 
 export async function generateMetadata({ params }: RouteProps) {
   const snapshot = await readMarketRender((await params).id);
-  return snapshot ? { title: `${snapshot.entry.market.question} · Monyo Markets` } : {};
+  return snapshot.entry ? { title: `${snapshot.entry.market.question} · Monyo Markets` } : {};
 }
 
 function Countdown({ entry }: { entry: LobbyMarket }) {
@@ -70,7 +66,7 @@ function MarketStatus({ market, status }: LobbyMarket) {
 
 async function MarketOdds({ id }: MarketProps) {
   const snapshot = await readMarketRender(id);
-  if (!snapshot) return null;
+  if (!snapshot.entry) return null;
   const { market, status } = snapshot.entry;
   if (market.status === "voided") {
     return <div className="mk-void mt-4 rounded-[12px] border border-line-2 bg-locked-tint p-4">
@@ -105,8 +101,8 @@ async function MarketOdds({ id }: MarketProps) {
 async function SlackAction({ id }: MarketProps) {
   const snapshot = await readMarketRender(id);
   const forms = snapshot?.trade ? tradeForms(snapshot.trade, () => snapshot.now) : undefined;
-  const panel = snapshot && forms?.state(snapshot.access.cookies.get(TRADE_COOKIE), snapshot.access.userId, id);
-  const link = snapshot && marketSlackLink(snapshot.entry, snapshot.access.userId, snapshot.workspaceUrl);
+  const panel = snapshot.access && forms?.state(snapshot.access.cookies.get(TRADE_COOKIE), snapshot.access.userId, id);
+  const link = snapshot.entry && marketSlackLink(snapshot.entry, snapshot.access.userId, snapshot.workspaceUrl);
   if (snapshot?.trade && forms && snapshot.open) {
     const { access: { session, userId }, state, entry, now, trade: secret } = snapshot;
     const quote = panel?.kind === "quote" ? panel.quote : undefined;
@@ -128,14 +124,14 @@ async function SlackAction({ id }: MarketProps) {
 
 async function ViewerPositions({ id }: MarketProps) {
   const snapshot = await readMarketRender(id);
-  if (!snapshot) return null;
+  if (!snapshot.entry) return null;
   const { access, stored, entry } = snapshot;
   return <PositionCard market={entry.market} holding={getEntry(stored.positions, access.userId)} sell={Boolean(snapshot.trade && snapshot.open)} />;
 }
 
 async function OddsHistory({ id }: MarketProps) {
   const snapshot = await readMarketRender(id);
-  return snapshot && <OddsChart market={snapshot.entry.market} trades={snapshot.state.trades} />;
+  return snapshot.entry && <OddsChart market={snapshot.entry.market} trades={snapshot.state.trades} />;
 }
 
 const back = <Link className="inline-flex min-h-11 items-center pr-3 text-[14px] font-extrabold text-text-2 no-underline" href="/">‹ Markets</Link>;
@@ -148,14 +144,13 @@ const stack = "grid min-w-0 gap-3.5";
 async function MarketContent({ params }: RouteProps) {
   const { id } = await params;
   const snapshot = await readMarketRender(id);
-  if (!snapshot) return null;
-  const { state, now, entry, access } = snapshot;
+  if (!snapshot.entry) return <ShellData display={snapshot.display} />;
+  const { display, entry, access } = snapshot;
   const { market } = entry;
-  const { userId, directory: { profiles } } = access;
+  const { directory: { profiles } } = access;
   const name = profiles.get(market.creatorId)?.name ?? market.creatorId;
   const { art, drawing } = cardArtDrawing(market);
-  const balance = <Wallet balance={getEntry(state.players, userId)?.balance ?? 1000} avatar={avatar(userId, profiles, true)} />;
-  return <MarketShell theme={activeTheme(now, state.themeOverride)} entries={lobbyMarkets(state, now)} balance={balance}>
+  return <><ShellData display={display} />
     <div className={crumbs}>{back}<MarketStatus {...entry} /></div>
     <section className={hero}>
       <div className="market-sleeve wide:-mx-[18px] wide:-mt-4"><h1 className={`${question} text-balance wrap-anywhere`}>{market.question}</h1>
@@ -182,11 +177,16 @@ async function MarketContent({ params }: RouteProps) {
       <Suspense fallback={null}><OddsHistory id={id} /></Suspense>
       <div className={`${stack} wide:hidden`}><MarketStats market={market} /></div>
     </div>
-  </MarketShell>;
+  </>;
 }
 
+const layout = "p-market grid gap-3.5 wrap-anywhere wide:grid-cols-[minmax(0,1fr)_minmax(300px,380px)] wide:items-start wide:gap-x-6";
+
 export default function MarketPage({ params }: RouteProps) {
-  return <Suspense fallback={<MarketShell>
-    <div className={crumbs}>{back}</div><section className={hero}><h1 className={question}>Loading market…</h1></section>
-  </MarketShell>}><MarketContent params={params} /></Suspense>;
+  return <PageMain id="market-shell" className={layout}>
+    <RefreshOnShow />
+    <Suspense fallback={<>
+      <div className={crumbs}>{back}</div><section className={hero}><h1 className={question}>Loading market…</h1></section>
+    </>}><MarketContent params={params} /></Suspense>
+  </PageMain>;
 }

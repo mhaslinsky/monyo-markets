@@ -7,8 +7,8 @@ import { cardArtDrawing } from "@monyo-markets/site-server/lobby-card-art";
 import Link from "next/link.js";
 import { LobbyCountdown } from "./lobby-countdown.tsx";
 
-import { Coin, Flame, Icon } from "./site-icons.tsx";
-export { Coin, Flame, Icon } from "./site-icons.tsx";
+import { Coin, Flame, Icon } from "../site-icons.tsx";
+export { Coin, Flame, Icon } from "../site-icons.tsx";
 
 export function avatar(id: string, profiles: ReadonlyMap<string, SiteProfile>, ring = false) {
   const { image, initials, classes } = avatarDetails(id, profiles, ring);

@@ -1,3 +1,4 @@
+import Link from "next/link.js";
 import { number } from "@monyo-markets/contract";
 import type { SiteProfile } from "@monyo-markets/contract";
 import {
@@ -42,7 +43,7 @@ function BustFlag({ player }: { player: PlayerBalance }) {
 
 function PlayerName({ userId, name }: Pick<PlayerBalance, "userId" | "name">) {
   return /^[UW][A-Z0-9]{2,}$/.test(userId)
-    ? <a className="no-underline hover:underline" href={`/players/${userId}`}>{name}</a> : <span>{name}</span>;
+    ? <Link className="no-underline hover:underline" href={`/players/${userId}`}>{name}</Link> : <span>{name}</span>;
 }
 
 const glow = "animate-row-glow";

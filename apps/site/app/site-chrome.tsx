@@ -1,11 +1,8 @@
-import type { LobbyMarket, SiteTheme } from "@monyo-markets/contract";
-import { number } from "@monyo-markets/contract";
-import { tickerContents } from "@monyo-markets/contract/lobby-display";
 import Link from "next/link.js";
 import { Fragment } from "react";
 import type { ReactNode } from "react";
 import { Coin, Flame, Icon } from "./site-icons.tsx";
-import { RefreshOnShow } from "./refresh-on-show.tsx";
+import type { AvatarDisplay, ShellDisplay, TickerDisplay } from "./site-display.ts";
 
 const tabs = [
   ["markets", "Markets", "/"], ["results", "Results", "/results"],
@@ -39,10 +36,12 @@ function Navigation({ mobile = false, current, openCount }: { mobile?: boolean; 
 const wallet = "wallet ml-auto inline-flex min-h-11 items-center gap-[7px] rounded-[999px] border border-gold-line bg-surface py-[5px] pr-[5px] pl-2.5 no-underline [box-shadow:0_0_0_3px_var(--gold-tint),0_0_22px_color-mix(in_srgb,var(--gold-fill)_16%,transparent)] [&_.i-coin]:size-[21px]";
 const walletUnit = "mr-[2px] text-[10.5px] font-extrabold tracking-[.08em] text-text-2 uppercase";
 
-export function Wallet({ balance, avatar }: { balance: number; avatar: ReactNode }) {
+function Wallet({ balance, avatar: { image, initials, classes } }: { balance: string; avatar: AvatarDisplay }) {
   return <Link className={wallet} href="/me"><Coin />
-    <span className="wallet-n font-mono text-[16.5px] font-extrabold tracking-[-.02em] max-[360px]:text-[14.5px]">{number.format(balance)}</span>
-    <span className={`${walletUnit} max-[412px]:sr-only`}>credits</span>{avatar}</Link>;
+    <span className="wallet-n font-mono text-[16.5px] font-extrabold tracking-[-.02em] max-[360px]:text-[14.5px]">{balance}</span>
+    <span className={`${walletUnit} max-[412px]:sr-only`}>credits</span>{image
+      ? <img className={classes} src={image} alt="" referrerPolicy="no-referrer" />
+      : <span className={classes} aria-hidden="true">{initials}</span>}</Link>;
 }
 
 export function LoadingWallet() {
@@ -58,11 +57,11 @@ function priceColor(color: string) {
 const tickerItem = "inline-flex items-center gap-2 border-r border-[rgba(255,255,255,.1)] pr-5 pl-3.5";
 const tickerHalf = "inline-flex flex-[1_0_auto]";
 
-export function OddsTicker({ entries, soonIcon = <Flame /> }: { entries?: readonly LobbyMarket[]; soonIcon?: ReactNode }) {
-  const { items, repeatCount } = tickerContents(entries ?? []);
+function OddsTicker({ ticker }: { ticker?: TickerDisplay }) {
+  const { items, repeatCount } = ticker ?? { items: [], repeatCount: 0 };
   const markets = items.map(({ id, question, status, prices }) => <span key={id} className={tickerItem}>
     {status === "locked" ? <span className="inline-flex text-[#8a97ae] [&_.i]:size-[13px]"><Icon name="lock" /></span>
-      : status === "soon" ? <span className="inline-flex text-[#ffab3d] [&_.i]:size-[13px]">{soonIcon}</span>
+      : status === "soon" ? <span className="inline-flex text-[#ffab3d] [&_.i]:size-[13px]"><Flame /></span>
         : <i className="size-[7px] rounded-[50%] bg-[#ff2b4a] shadow-[0_0_8px_#ff2b4a]" />}
     <span className="font-bold text-[#b9c4d6]">{question}</span>
     {prices.map(({ text, color }) => <b key={color} className={`font-mono font-extrabold ${priceColor(color)}`}>{text}</b>)}
@@ -78,23 +77,25 @@ export function OddsTicker({ entries, soonIcon = <Flame /> }: { entries?: readon
       <span className="dot" />Odds
     </span>
     <div className="group min-w-0 flex-1 overflow-hidden [scrollbar-width:none] [mask-image:linear-gradient(90deg,transparent,#000_18px,#000_calc(100%-28px),transparent)] motion-reduce:overflow-x-auto" tabIndex={0}>
-      {entries && (items.length ? <div className="ticker-scroll inline-flex w-max whitespace-nowrap group-hover:[animation-play-state:paused] group-focus:[animation-play-state:paused]">
-        <span className={tickerHalf}>{half}</span>
+      <div className="ticker-scroll inline-flex w-max whitespace-nowrap group-hover:[animation-play-state:paused] group-focus:[animation-play-state:paused]">
+        <span className={tickerHalf}>{half}{ticker && !items.length && <span className={tickerItem}>No markets</span>}</span>
         <span aria-hidden="true" className={`${tickerHalf} motion-reduce:hidden`}>{half}</span>
-      </div> : <span className={tickerItem}>No markets</span>)}
+      </div>
     </div>
   </div>;
 }
 
 const width = "mx-auto max-w-[1240px] px-4 wide:px-6";
 
-export function SiteShell({ page, id, theme, current, openCount, wallet: balance, ticker, main = "", children }: {
-  page: string; id?: string; theme?: SiteTheme; current?: SiteTab; openCount: number;
-  wallet: ReactNode; ticker: ReactNode; main?: string; children: ReactNode;
+export function SiteChrome({ page, current, display, children }: {
+  page: string; current?: SiteTab; display?: ShellDisplay; children?: ReactNode;
 }) {
+  const { theme, openCount = 0, wallet, ticker } = display ?? {};
   const snow = theme?.decoration === "snow" || theme?.decoration === "light-snow";
-  return <div className={`${page} isolate m-0 min-h-screen bg-page-glow font-sans text-[15px]/[1.45] text-text`} id={id} data-theme={theme?.name}>
-    {theme && <div className={`theme-fx theme-fx-${theme.name}`} aria-hidden="true">{snow && <span className="snow-layer" />}</div>}
+  return <div className={`${page} isolate m-0 min-h-screen bg-page-glow font-sans text-[15px]/[1.45] text-text`} data-theme={theme?.name}>
+    <div className={theme ? `theme-fx theme-fx-${theme.name}` : "theme-fx"} aria-hidden="true">
+      <span className="snow-layer" hidden={!snow} />
+    </div>
     <header className="sticky top-0 z-30 border-b border-line bg-header-bg [backdrop-filter:saturate(1.4)_blur(14px)]">
       <div className={`${width} flex h-[60px] items-center gap-3 max-[412px]:gap-2 wide:h-16`}>
         <Link className="inline-flex min-h-11 flex-none items-center gap-2.5 text-text no-underline" href="/" aria-label="Monyo Markets home">
@@ -107,12 +108,11 @@ export function SiteShell({ page, id, theme, current, openCount, wallet: balance
           </span>
         </Link>
         <Navigation current={current} openCount={openCount} />
-        {balance}
+        {wallet ? <Wallet {...wallet} /> : <LoadingWallet />}
       </div>
-      {ticker}
+      <OddsTicker ticker={ticker} />
     </header>
-    <main className={`main ${width} pt-4 pb-[104px] wide:pt-6 wide:pb-14 ${main}`}>{children}</main>
+    {children}
     <Navigation mobile current={current} openCount={openCount} />
-    <RefreshOnShow />
   </div>;
 }

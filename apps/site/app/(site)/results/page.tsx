@@ -1,25 +1,16 @@
-import { activeTheme, getEntry, lobbyMarkets } from "@monyo-markets/contract";
 import { recapTotals, resultFilters, settledResults, signed } from "@monyo-markets/contract/results";
 import type { Result } from "@monyo-markets/contract/results";
 import { renderMarket } from "@monyo-markets/site-server";
-import { headers } from "next/headers";
-import { connection } from "next/server.js";
-import { cache, Suspense } from "react";
+import { Suspense } from "react";
 import type { ReactNode } from "react";
-import { protectedSession } from "../../auth.ts";
-import { currentSiteRequest } from "../../instrumentation-node.ts";
-import { avatar, Icon } from "../lobby-cards.tsx";
-import { LoadingWallet, Wallet } from "../site-chrome.tsx";
+import { Icon } from "../lobby-cards.tsx";
 import { resultCard } from "./result-card.tsx";
-import { ResultsShell } from "./results-shell.tsx";
+import { readSitePage } from "../../../site-page-request.ts";
+import { RefreshOnShow } from "../../refresh-on-show.tsx";
+import { ShellData } from "../../site-frame.tsx";
+import { PageMain } from "../page-main.tsx";
 
 export const metadata = { title: "Results · Monyo Markets" };
-
-const readResultsSnapshot = cache(() => {
-  const state = currentSiteRequest()?.results;
-  if (!state) throw new Error("Missing results snapshot checked by proxy");
-  return { state, now: Date.now() };
-});
 
 function ResultsHeading({ summary, recap }: { summary: ReactNode; recap?: ReactNode }) {
   return <section className="flex flex-col gap-3.5 wide:flex-row wide:items-end wide:justify-between" aria-labelledby="results-heading">
@@ -51,15 +42,6 @@ function Recap({ results }: { results: Result[] }) {
   </div>;
 }
 
-async function Balance() {
-  await connection();
-  const access = protectedSession(await headers());
-  if (access.refusal) return null;
-  const { state } = readResultsSnapshot();
-  const balance = getEntry(state.players, access.userId)?.balance ?? 1000;
-  return <Wallet balance={balance} avatar={avatar(access.userId, access.directory.profiles, true)} />;
-}
-
 const empty = "mt-4 text-text-2";
 const emptyGrid = [empty, "group-has-[#result-all:checked]/results:group-has-[.res]/grid:hidden",
   "group-has-[#result-bin:checked]/results:group-has-[[data-w=bin]]/grid:hidden",
@@ -67,21 +49,19 @@ const emptyGrid = [empty, "group-has-[#result-all:checked]/results:group-has-[.r
   "group-has-[#result-void:checked]/results:group-has-[[data-w=void]]/grid:hidden"].join(" ");
 
 async function Results() {
-  await connection();
-  const access = protectedSession(await headers());
-  if (access.refusal) return null;
-  const { state, now } = readResultsSnapshot();
+  const { state, now, access, display, missing } = await readSitePage();
+  if (missing) throw new Error("Missing results snapshot checked by proxy");
+  if (!access) return <ShellData display={display} />;
   const { userId, directory: { profiles } } = access;
   const logError = (id: string, error: unknown) => console.error("Result render failed", id, error);
-  const { views, results, dropped } = settledResults(state, userId, now, logError);
+  const { results, dropped } = settledResults(state, userId, now, logError);
   const cards = results.flatMap((result, index) => {
     const markup = renderMarket(result.market.id, logError, () => resultCard(result, profiles, index === 0));
     return markup ? [{ result, markup }] : [];
   });
   const shown = cards.map(({ result }) => result);
   const voided = shown.filter(({ kind }) => kind === "void").length;
-  return <ResultsShell theme={activeTheme(now, state.themeOverride)} entries={lobbyMarkets(state, now, views)}
-    balance={<Suspense fallback={<LoadingWallet />}><Balance /></Suspense>}>
+  return <><ShellData display={display} />
     <ResultsHeading recap={<Recap results={shown} />} summary={<>
       <p className="sub">{`${shown.length} settled · ${shown.length - voided} decided, ${voided} void`}</p>
       {(dropped > 0 || shown.length !== results.length) && <p className="sub">Some results couldn't be shown</p>}
@@ -96,11 +76,14 @@ async function Results() {
       <div className="group/grid grid gap-3 wide:grid-cols-3 wide:items-start wide:gap-4">{cards.map(({ markup }) => markup)}
         <p className={emptyGrid}>No matching results</p></div>
     </> : <p className={empty}>No results yet</p>}
-  </ResultsShell>;
+  </>;
 }
 
 export default function ResultsPage() {
-  return <Suspense fallback={<ResultsShell><ResultsHeading summary={<p className="sub">Loading results</p>} /></ResultsShell>}>
-    <Results />
-  </Suspense>;
+  return <PageMain className="group/results">
+    <RefreshOnShow />
+    <Suspense fallback={<ResultsHeading summary={<p className="sub">Loading results</p>} />}>
+      <Results />
+    </Suspense>
+  </PageMain>;
 }
