@@ -1483,6 +1483,31 @@ button {
   animation: bonyo-frames 2010ms steps(30, jump-none) both;
 }
 
+[data-playing="coin-flip"] {
+  --bonyo-coin-duration: 1876ms;
+}
+
+@keyframes bonyo-coin-frames {
+  to { transform: translateY(calc(-100% * 27 / 28)); }
+}
+
+@utility animate-bonyo-coin-frames {
+  animation: bonyo-coin-frames var(--bonyo-coin-duration) steps(28, jump-none) both;
+}
+
+@keyframes bonyo-coin-canopy {
+  0%, 67.857143%, 85.714286%, 100% { transform: translate(0, 0); }
+  28.571429%, 57.142857% { transform: translate(-0.632911%, -0.5%); }
+  35.714286%, 53.571429% { transform: translate(-1.265823%, -0.5%); }
+  39.285714% { transform: translate(-1.265823%, -1%); }
+  64.285714% { transform: translateX(-0.632911%); }
+  75% { transform: translateX(0.632911%); }
+}
+
+@utility animate-bonyo-coin-canopy {
+  animation: bonyo-coin-canopy var(--bonyo-coin-duration) step-end;
+}
+
 body[data-theme] {
   isolation: isolate;
 }

@@ -2,19 +2,23 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { createBonyoIdleTimer } from "./bonyo-idle-timer.ts";
+import { createBonyoIdleTimer, type BonyoClip } from "./bonyo-idle-timer.ts";
+
+const strips = [
+  { clip: "idle", height: 6000, size: "h-[3000%]", animation: "motion-safe:animate-bonyo-frames" },
+  { clip: "coin-flip", height: 5600, size: "h-[2800%]", animation: "motion-safe:animate-bonyo-coin-frames" },
+] as const;
 
 export function BonyoIdle({ children }: { children: ReactNode }) {
-  const [playing, setPlaying] = useState(false);
-  const [requested, setRequested] = useState(false);
-  const [loaded, setLoaded] = useState(false);
+  const [playing, setPlaying] = useState<BonyoClip | null>(null);
+  const [stripsLoaded, setStripsLoaded] = useState<Partial<Record<BonyoClip, boolean>>>({});
   const timer = useRef<ReturnType<typeof createBonyoIdleTimer> | null>(null);
-  const active = playing && loaded;
+  const active = playing && stripsLoaded[playing] ? playing : null;
 
   useEffect(() => {
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
     const idle = createBonyoIdleTimer(next => {
-      if (next) setRequested(true);
+      if (next) setStripsLoaded(previous => previous[next] === undefined ? { ...previous, [next]: false } : previous);
       setPlaying(next);
     });
     timer.current = idle;
@@ -30,15 +34,24 @@ export function BonyoIdle({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  return <span className="group/bonyo-idle absolute inset-0" data-playing={active ? "" : undefined}>
+  return <span className="group/bonyo-idle absolute inset-0" data-playing={active ?? undefined}>
     <img className="absolute inset-0 size-full motion-safe:group-data-playing/bonyo-idle:invisible" src="/bonyo-idle-still.webp"
       alt="" width={158} height={200} draggable={false} />
-    {requested && <span className="pointer-events-none absolute inset-0 overflow-hidden">
-      <img className={`absolute top-0 left-0 h-[3000%] w-full max-w-none ${active ? "motion-safe:animate-bonyo-frames motion-reduce:invisible" : "invisible"}`}
-        src="/bonyo-idle-frames.webp" width={158} height={6000} alt="" draggable={false}
-        onLoad={() => setLoaded(true)} onError={() => { setRequested(false); timer.current?.finish(); }}
-        onAnimationEnd={() => timer.current?.finish()} />
-    </span>}
-    {children}
+    <span className="pointer-events-none absolute inset-0 overflow-hidden">
+      {strips.map(({ clip, height, size, animation }) => stripsLoaded[clip] !== undefined &&
+        <img key={clip}
+          className={`absolute top-0 left-0 ${size} w-full max-w-none ${active === clip ? `${animation} motion-reduce:invisible` : "invisible"}`}
+          src={`/bonyo-${clip}-frames.webp`} width={158} height={height} alt="" draggable={false}
+          onLoad={() => setStripsLoaded(previous => ({ ...previous, [clip]: true }))}
+          onError={() => {
+            setStripsLoaded(previous => ({ ...previous, [clip]: undefined }));
+            if (playing === clip) timer.current?.finish();
+          }}
+          onAnimationEnd={() => { if (active === clip) timer.current?.finish(); }} />
+      )}
+    </span>
+    <span className={`pointer-events-none absolute inset-0 ${active === "coin-flip" ? "motion-safe:animate-bonyo-coin-canopy" : ""}`}>
+      {children}
+    </span>
   </span>;
 }
