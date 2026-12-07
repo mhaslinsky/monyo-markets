@@ -43,12 +43,13 @@ function ProfileShell({ own, theme, entries, wallet, content }: {
   </SiteShell>;
 }
 
-async function ProfileIsland() {
+async function ProfileIsland({ ownRoute }: { ownRoute: boolean }) {
   const profile = await readProfile();
   if (!profile) return null;
   const { state, viewer, subject, profiles, now } = profile;
   const own = viewer === subject;
-  const { entries, content } = renderProfileContent(state, viewer, subject, profiles, now);
+  const { entries, content } = renderProfileContent(state, viewer, subject, profiles, now,
+    ownRoute ? "me" : `player-${subject}`);
   const balance = getEntry(state.players, viewer)?.balance ?? startingBalance;
   return <ProfileShell own={own} theme={activeTheme(now, state.themeOverride)} entries={entries}
     wallet={<Wallet balance={balance} avatar={avatar(viewer, profiles, true)} />} content={content} />;
@@ -56,6 +57,6 @@ async function ProfileIsland() {
 
 export function ProfilePage({ own = false }: { own?: boolean }) {
   return <Suspense fallback={<ProfileShell own={own} />}>
-    <ProfileIsland />
+    <ProfileIsland ownRoute={own} />
   </Suspense>;
 }

@@ -154,7 +154,6 @@ button{font:inherit}
 .bust-top b{font-family:var(--mono);font-size:13px}
 .bust-bar{display:block;width:100%;height:18px;margin-top:6px}
 .bust-track{fill:var(--surface-3)}
-.bust-fill{fill:url(#bust-fill)}
 .bust-low{stop-color:var(--no-fill)}
 .bust-mid{stop-color:var(--soon-fill)}
 .bust-high{stop-color:var(--yes-fill)}
