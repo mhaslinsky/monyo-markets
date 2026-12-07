@@ -702,7 +702,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     assert.match(malformed, /&lt;script&gt;/);
     assert.doesNotMatch(malformed, /<script>|\/archives\/|Bet in Slack/);
     save({ settlement: { status: "voided" } }, [trade(marketId, 7500)]);
-    assert.deepEqual((await marketHtml()).match(/class="(?:mk-void|tile tile-(?:yes|no)|trade-point)\b|<p class="[^"]*">All trades reversed<\/p>/g),
+    assert.deepEqual((await marketHtml()).match(/class="(?:mk-void|tile tile-(?:yes|no)|trade-point(?= [^"]*\byes\b))\b|<p class="[^"]*">All trades reversed<\/p>/g),
       ['class="mk-void', '<p class="text-text-2">All trades reversed</p>', 'class="trade-point']);
     save({ settlement: { status: "voided" } });
     assert.deepEqual((await marketHtml()).match(/<p>No recorded trades<\/p>|Now \d+%|Starts soon|Chart starts with the next bet/g),
