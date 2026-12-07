@@ -43,3 +43,13 @@ test("Bonyo pauses out of view and never starts with reduced motion", ({ mock })
   mock.timers.tick(60_000);
   assert.deepEqual(play.mock.calls.map(call => call.arguments), [[true], [false]]);
 });
+
+test("disposing Bonyo during a play restores the still", ({ mock }) => {
+  mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const play = mock.fn();
+  const idle = createBonyoIdleTimer(play);
+  idle.update(true, false);
+  mock.timers.tick(8_000);
+  idle.dispose();
+  assert.deepEqual(play.mock.calls.map(call => call.arguments), [[true], [false]]);
+});

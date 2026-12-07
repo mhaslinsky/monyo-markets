@@ -46,6 +46,12 @@ export function createBonyoIdleTimer(setPlaying: (playing: boolean) => void) {
     },
     dispose() {
       clearTimeout(timer);
+      timer = undefined;
+      allowed = false;
+      if (playing) {
+        playing = false;
+        setPlaying(false);
+      }
     },
   };
 }

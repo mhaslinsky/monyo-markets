@@ -1483,15 +1483,6 @@ button {
   animation: bonyo-frames 2010ms steps(30, jump-none) both;
 }
 
-@keyframes bonyo-reveal {
-  from { visibility: hidden; }
-  to { visibility: visible; }
-}
-
-@utility animate-bonyo-reveal {
-  animation: bonyo-reveal 1876ms step-end both;
-}
-
 body[data-theme] {
   isolation: isolate;
 }
