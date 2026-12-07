@@ -6,6 +6,7 @@ import type { AddressInfo } from "node:net";
 import { text } from "node:stream/consumers";
 import test from "node:test";
 import { emptyState } from "@monyo-markets/contract";
+import type { Quote } from "@monyo-markets/contract";
 import { actionCsrf, createTradeRoute, signedCookies, TRADE_COOKIE, tradeForms } from "@monyo-markets/site-server";
 
 const origin = "https://monyo.example";
@@ -14,7 +15,7 @@ const actionSecret = "fixture action secret".repeat(2);
 const session = "fixture-session";
 const marketId = "6e258f57-8cb0-46ef-a16d-fdd45a55ed2d";
 const time = 1_765_000_000_000;
-const quote = (overrides = {}) => ({ id: "quote-1", actorId: "U123", marketId, trade: "buy", side: "YES",
+const quote = (overrides: Partial<Quote> = {}): Quote => ({ id: "quote-1", actorId: "U123", marketId, trade: "buy", side: "YES",
   amount: 50, shares: 66, credits: 50, expiresAt: time + 60_000, ...overrides });
 type Reply = [number, object, Record<string, string>?];
 
