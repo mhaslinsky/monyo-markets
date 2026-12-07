@@ -46,6 +46,26 @@ function checkHtml(path: string, node: DefaultTreeAdapterTypes.Node) {
   if ("childNodes" in node) for (const child of node.childNodes) checkHtml(path, child);
 }
 
+function checkPopovers(markup: string, expected: readonly string[]) {
+  const buttons = new Map<string, string>();
+  const panels: string[] = [];
+  const visit = (node: DefaultTreeAdapterTypes.Node) => {
+    if ("tagName" in node) {
+      const attrs = new Map(node.attrs.map(({ name, value }) => [name, value]));
+      const target = attrs.get("popovertarget");
+      if (node.tagName === "button" && target) {
+        assert.ok(!buttons.has(target), `Duplicate popover target ${target}`);
+        buttons.set(target, attrs.get("aria-label") ?? "");
+      }
+      if (attrs.has("popover")) panels.push(attrs.get("id") ?? "");
+    }
+    if ("childNodes" in node) node.childNodes.forEach(visit);
+  };
+  visit(parse(markup));
+  assert.deepEqual([...buttons.keys()].sort(), panels.sort());
+  for (const label of expected) assert.ok([...buttons.values()].includes(`About ${label}`), label);
+}
+
 function checkRequestClose(route: "market" | "results" | "profile") {
   const probe = spawnSync(process.execPath, ["--test", "--test-reporter=tap", join(root, "test/fixtures/market-request-close.mts")], {
     encoding: "utf8", timeout, env: { ...process.env, NODE_TEST_CONTEXT: undefined, MONYO_TEST_CLOSE_ROUTE: route },
@@ -320,6 +340,27 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   for (const attempt of [1, 2]) assert.match(await (await requestRaw("/", { cookie: memberCookie })).text(), /data-theme="valentines"/, String(attempt));
   assert.equal(stderr.match(/state\.json reload failed/g)?.length, priorReloadWarnings + 1);
   context.diagnostic("warm state.json override appeared on the next request and survived two malformed reads with one log");
+  await context.test("FAQ renders for members and asks visitors to sign in", async () => {
+    const member = await requestRaw("/faq", { cookie: memberCookie });
+    assert.equal(member.status, 200);
+    const markup = await member.text();
+    checkHtml("/faq", parse(markup));
+    assert.match(markup, /<h1 class="h1">FAQ<\/h1>/);
+    assert.match(markup, /One trade, start to finish/);
+    const visitor = await requestRaw("/faq", { accept: "text/html" });
+    assert.equal(visitor.status, 200);
+    const signIn = await visitor.text();
+    assert.match(signIn, /Sign in with Slack/);
+    assert.doesNotMatch(signIn, /One trade, start to finish/);
+    assert.equal((await requestRaw("/faq")).status, 401);
+  });
+  await context.test("term buttons target unique native popovers", async () => {
+    for (const [path, terms] of [["/", ["Price / odds"]], ["/me", ["Bankruptcy"]]] as const) {
+      const response = await requestRaw(path, { cookie: memberCookie });
+      assert.equal(response.status, 200);
+      checkPopovers(await response.text(), terms);
+    }
+  });
   await context.test("results sets status and Allow before streaming", async () => {
     const directoryPath = join(home, "directory.json");
     const checkResults = async (url: string, method: string, cookie: string, status: number, accept = "*/*") => {
@@ -1150,6 +1191,12 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     const lobby = await (await requestRaw("/", { cookie: memberCookie })).text();
     assert.equal(lobby.match(new RegExp(`href="${marketPath}#trade"[^>]*>Bet</a>`, "g"))?.length, 2, "the card and the featured card bet on the market page");
     const open = await marketPage(marketPath);
+    checkPopovers(open, ["Price / odds", "Credits", "Market closes", "Payout", "Shares", "Settled / voided"]);
+    const sell = tradeForms(authSecret, () => authTime).save("U123", marketId, {
+      kind: "quote", quote: { id: "sell-quote", actorId: "U123", marketId, trade: "sell", side: "YES",
+        amount: 1, shares: 1, credits: 1, expiresAt: authTime + 60_000 },
+    }).split(";")[0];
+    checkPopovers(await marketPage(marketPath, `${memberCookie}; ${sell}`), ["The spread"]);
     assert.match(open, new RegExp(`<form class="[^"]*" action="${tradeRoute}" method="post">`));
     assert.doesNotMatch(open, /Bet in Slack/);
     assert.match(open, /<form[\s\S]*href="https:\/\/fixture\.slack\.com\/archives\/C123\/p1001"[^>]*>[\s\S]*?Open in Slack<\/a>/);
