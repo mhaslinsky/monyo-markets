@@ -16,35 +16,23 @@ function reducedMotion(rule: Rule) {
     scope.name === "media" && /^\(prefers-reduced-motion:\s*reduce\)$/.test(scope.params);
 }
 
-for (const [page, animation] of [
-  ["lobby", /^(?:lobby-|ping\b)/],
-  ["results", /^(?:results-|fall\b)/],
-] as const) {
-  test(`reduced motion disables every ${page} animation`, () => {
-    const disabled = new Set<string>();
-    const animated = new Map<string, string>();
-    css.walkDecls("animation", declaration => {
-      const rule = declaration.parent;
-      if (rule?.type !== "rule") return;
-      const scope = rule.parent;
-      if (scope?.type === "root" && animation.test(declaration.value)) {
-        for (const selector of rule.selectors) animated.set(selector, declaration.value);
-      }
-      if (reducedMotion(rule) && declaration.value === "none") {
-        for (const selector of rule.selectors) disabled.add(selector);
-      }
-    });
-    assert.ok(animated.size > 0, `Missing ${page} animation rules`);
-    if (page === "results") {
-      for (const [selector, names] of [
-        [".confetti", /^fall\b/], [".p-results .stamp", /^results-stamp-slam\b/],
-        [".p-results .pill-upset", /^results-upset-shake\b/],
-        [".p-results .confetti", /^results-confetti-burst\b[^,]*,\s*fall\b/],
-      ] as const) assert.match(animated.get(selector) ?? "", names, selector);
+test("reduced motion disables every lobby animation", () => {
+  const disabled = new Set<string>();
+  const animated = new Map<string, string>();
+  css.walkDecls("animation", declaration => {
+    const rule = declaration.parent;
+    if (rule?.type !== "rule") return;
+    const scope = rule.parent;
+    if (scope?.type === "root" && /^(?:lobby-|ping\b)/.test(declaration.value)) {
+      for (const selector of rule.selectors) animated.set(selector, declaration.value);
     }
-    for (const selector of animated.keys()) assert.ok(disabled.has(selector), selector);
+    if (reducedMotion(rule) && declaration.value === "none") {
+      for (const selector of rule.selectors) disabled.add(selector);
+    }
   });
-}
+  assert.ok(animated.size > 0, "Missing lobby animation rules");
+  for (const selector of animated.keys()) assert.ok(disabled.has(selector), selector);
+});
 
 test("reduced motion disables every animation in the compiled Tailwind CSS", async () => {
   // The plugin is typed against its own nested copy of postcss, which differs only in patch version.
@@ -67,7 +55,7 @@ test("reduced motion disables every animation in the compiled Tailwind CSS", asy
   });
   for (const name of ["ticker-scroll", "animate-tag-wiggle", "animate-closing-throb", "animate-locked-stripes",
     "animate-live-pulse", "odds-shine", "animate-step-rise", "animate-crown-bob", "animate-row-glow", "animate-gavel-strike",
-    "animate-court-shake"]) {
+    "animate-court-shake", "results-confetti", "animate-stamp-slam", "animate-upset-shake"]) {
     assert.ok([...animated].some(selector => selector.includes(name)), `Missing animated rule: ${name}`);
   }
   for (const selector of animated) assert.ok(disabled.has(selector), selector);
@@ -75,22 +63,21 @@ test("reduced motion disables every animation in the compiled Tailwind CSS", asy
 
 test("result and winner colors use tokens themes cannot override", () => {
   const allowed = new Set<string>(allowedThemeTokens);
-  for (const [selector, expected] of [
-    [".res-win", ["--win-fill"]], [".res-ribbon", ["--win"]],
-    [".res.is-won", ["--win-line"]], [".rc-win", ["--win-fill"]],
-    [".rc-crown", ["--win"]], [".rc-tag", ["--win-fill"]],
-    [".res-paid b", ["--mono", "--win"]], [".p-results .pill-final", ["--win-fill"]],
-    [".stamp", ["--win-fill"]], [".confetti", ["--win-fill", "--yes-fill", "--hype-2"]],
+  const globals = postcss.parse(readFileSync(tailwindEntry, "utf8"));
+  const card = readFileSync(new URL("../apps/site/app/results/result-card.tsx", import.meta.url), "utf8");
+  const tokens = (text: string) => [...new Set([...text.matchAll(/var\((--[\w-]+)\)/g)].map(([, token]) => token))];
+  for (const [name, expected] of [
+    ["bg-res-win", ["--win-fill"]], ["bg-stamp", ["--win-fill"]], ["results-confetti", ["--win-fill", "--yes-fill", "--hype-2"]],
   ] as const) {
-    const rule = css.nodes.find(node => node.type === "rule" && node.selector === selector);
-    assert.ok(rule?.type === "rule", `Missing rule: ${selector}`);
-    const tokens = new Set<string>();
-    rule.walkDecls(declaration => {
-      for (const [, token] of declaration.value.matchAll(/var\((--[\w-]+)\)/g)) tokens.add(token);
-    });
-    assert.deepEqual([...tokens], expected, selector);
-    assert.ok([...tokens].every(token => !allowed.has(token)), selector);
+    const utility = globals.nodes.find(node => node.type === "atrule" && node.name === "utility" && node.params === name);
+    assert.ok(utility?.type === "atrule", `Missing @utility ${name}`);
+    assert.deepEqual(tokens(utility.toString()), expected, name);
   }
+  for (const winner of ["bg-res-win", "bg-stamp", "results-confetti", "text-win", "bg-win-fill", "border-win-line", "var(--win-fill)"]) {
+    assert.ok(card.includes(winner), winner);
+  }
+  const aliases = [...card.matchAll(/(?:^|[\s"`:])(?:text|bg|border|from|to|fill|stroke)-([a-z][\w-]*)/g)].map(([, alias]) => `--${alias}`);
+  for (const token of [...tokens(card), ...aliases]) assert.ok(!allowed.has(token), token);
 });
 
 test("reduced motion hides theme decorations", () => {

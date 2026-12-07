@@ -7,5 +7,6 @@ export function ResultsShell({ theme, entries, balance = <LoadingWallet />, chil
 }) {
   const openCount = entries?.filter(({ status }) => status !== "locked").length ?? 0;
   return <SiteShell page="p-markets p-results" theme={theme} current="results" openCount={openCount} wallet={balance}
+    main="group/results"
     ticker={<OddsTicker entries={entries} />}>{children}</SiteShell>;
 }

@@ -41,8 +41,8 @@ const walletUnit = "mr-[2px] text-[10.5px] font-extrabold tracking-[.08em] text-
 
 export function Wallet({ balance, avatar }: { balance: number; avatar: ReactNode }) {
   return <Link className={wallet} href="/me"><Coin />
-    <span className="wallet-n font-mono text-[16.5px] font-extrabold tracking-[-.02em]">{number.format(balance)}</span>
-    <span className={walletUnit}>credits</span>{avatar}</Link>;
+    <span className="wallet-n font-mono text-[16.5px] font-extrabold tracking-[-.02em] max-[360px]:text-[14.5px]">{number.format(balance)}</span>
+    <span className={`${walletUnit} max-[412px]:sr-only`}>credits</span>{avatar}</Link>;
 }
 
 export function LoadingWallet() {
@@ -96,7 +96,7 @@ export function SiteShell({ page, id, theme, current, openCount, wallet: balance
   return <div className={`${page} isolate m-0 min-h-screen bg-page-glow font-sans text-[15px]/[1.45] text-text`} id={id} data-theme={theme?.name}>
     {theme && <div className={`theme-fx theme-fx-${theme.name}`} aria-hidden="true">{snow && <span className="snow-layer" />}</div>}
     <header className="sticky top-0 z-30 border-b border-line bg-header-bg [backdrop-filter:saturate(1.4)_blur(14px)]">
-      <div className={`${width} flex h-[60px] items-center gap-3 wide:h-16`}>
+      <div className={`${width} flex h-[60px] items-center gap-3 max-[412px]:gap-2 wide:h-16`}>
         <Link className="inline-flex min-h-11 flex-none items-center gap-2.5 text-text no-underline" href="/" aria-label="Monyo Markets home">
           <span className="grid size-9 place-items-center rounded-[10px] bg-[linear-gradient(135deg,var(--hype),var(--hype-2))] [box-shadow:0_0_0_1px_rgba(255,255,255,.2)_inset,0_6px_18px_rgba(138,92,255,.45)] [transform:skewX(-9deg)]" aria-hidden="true">
             <b className="text-[20px] font-black text-white italic [transform:skewX(9deg)]">M</b>
