@@ -7,36 +7,8 @@ import { cardArtDrawing } from "@monyo-markets/site-server/lobby-card-art";
 import Link from "next/link.js";
 import { LobbyCountdown } from "./lobby-countdown.tsx";
 
-const outlines = {
-  markets: <><rect x="3.5" y="3.5" width="7" height="7" rx="1.8" /><rect x="13.5" y="3.5" width="7" height="7" rx="1.8" /><rect x="3.5" y="13.5" width="7" height="7" rx="1.8" /><rect x="13.5" y="13.5" width="7" height="7" rx="1.8" /></>,
-  results: <path d="M7.5 4h9v5a4.5 4.5 0 0 1-9 0zM7.5 6H4.5a3 3 0 0 0 3 4.2M16.5 6h3a3 3 0 0 1-3 4.2M12 13.5V17M8.5 20.5h7M9.5 17h5" />,
-  leaderboard: <path d="M2.5 20.5h19M4 20.5v-6h5v6M9 20.5V9h6v11.5M15 20.5v-8h5v8" />,
-  me: <><circle cx="12" cy="8" r="4" /><path d="M4 21c.9-4.3 4.2-6.5 8-6.5s7.1 2.2 8 6.5" /></>,
-  clock: <><circle cx="12" cy="12" r="9" /><path d="M12 7.5V12l3 2" /></>,
-  lock: <><rect x="5" y="11" width="14" height="10" rx="2.5" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></>,
-  slack: <path d="M9.5 3.5 7.5 20.5M16.5 3.5l-2 17M4 8.5h16.5M3.5 15.5H20" />,
-  excluded: <><circle cx="12" cy="12" r="8.5" /><path d="M6 6l12 12" /></>,
-};
-
-export function Icon({ name }: { name: keyof typeof outlines }) {
-  return <svg className="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"
-    strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{outlines[name]}</svg>;
-}
-
-export function Coin() {
-  return <svg className="i i-coin" viewBox="0 0 24 24" aria-hidden="true">
-    <circle cx="12" cy="12" r="10.5" fill="#ffc83d" stroke="#c98a00" strokeWidth="1.4" />
-    <circle cx="12" cy="12" r="7.4" fill="none" stroke="#d89a00" strokeWidth="1.2" />
-    <path d="M8.2 15.6V8.6l3.8 4.3 3.8-4.3v7" fill="none" stroke="#6b4600" strokeWidth="2"
-      strokeLinecap="round" strokeLinejoin="round" />
-  </svg>;
-}
-
-export function Flame() {
-  return <svg className="i" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-    <path d="M12.6 2.2c.5 3 2.4 4.4 3.9 6.2 1.4 1.6 2.3 3.4 2.3 5.5a6.8 6.8 0 0 1-13.6 0c0-2.9 1.5-4.9 3-6.2.1 1.8.8 3 2.1 3.7-.4-3.6.5-6.7 2.3-9.2z" />
-  </svg>;
-}
+import { Coin, Flame, Icon } from "../site-icons.tsx";
+export { Coin, Flame, Icon } from "../site-icons.tsx";
 
 export function avatar(id: string, profiles: ReadonlyMap<string, SiteProfile>, ring = false) {
   const { image, initials, classes } = avatarDetails(id, profiles, ring);

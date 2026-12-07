@@ -1,30 +1,15 @@
-import { activeTheme, getEntry, positions } from "@monyo-markets/contract";
-import type { SiteTheme } from "@monyo-markets/contract";
+import { positions } from "@monyo-markets/contract";
 import { ANNOUNCEMENT_COOKIE, createActionForm, DISMISS_ANNOUNCEMENT_PATH, renderLobbyMarkets } from "@monyo-markets/site-server";
-import { headers } from "next/headers";
-import { cache, Suspense } from "react";
+import { Suspense } from "react";
 import type { ReactNode } from "react";
-import { protectedSession } from "../auth.ts";
-import { readSiteConfig } from "../config.ts";
-import { readState } from "../snapshots.ts";
-import { avatar, Coin, featuredMarket, marketCard } from "./lobby-cards.tsx";
+import { Coin, featuredMarket, marketCard } from "./lobby-cards.tsx";
 import { MarketFilters } from "./lobby-controls.tsx";
-import { LoadingWallet, OddsTicker, SiteShell, Wallet } from "./site-chrome.tsx";
+import { readSitePage } from "../../site-page-request.ts";
+import { RefreshOnShow } from "../refresh-on-show.tsx";
+import { ShellData } from "../site-frame.tsx";
+import { PageMain } from "./page-main.tsx";
 
 export const metadata = { title: "Markets · Monyo Markets" };
-
-const readLobbySnapshot = cache(async () => {
-  const state = await readState();
-  return { state, now: Date.now() };
-});
-
-async function Balance() {
-  const access = protectedSession(await headers());
-  if (access.refusal) return null;
-  const { state } = await readLobbySnapshot();
-  const balance = getEntry(state.players, access.userId)?.balance ?? 1000;
-  return <Wallet balance={balance} avatar={avatar(access.userId, access.directory.profiles, true)} />;
-}
 
 const promo = "relative flex min-w-0 flex-[1_1_0] flex-col justify-center overflow-hidden rounded-[16px] px-4 py-3.5 text-white no-underline [box-shadow:0_10px_26px_rgba(70,20,160,.22)] max-[600px]:p-3 wide:min-w-auto";
 const promoBig = "relative z-1 mt-1.5 leading-none font-black tracking-[-.02em] uppercase italic [text-shadow:0_2px_14px_rgba(0,0,0,.25)]";
@@ -76,18 +61,17 @@ function LobbyContent({ announcement, featured, summary, filters, children }: {
 }
 
 async function MarketList() {
-  const incoming = await headers();
-  const config = readSiteConfig();
-  const access = protectedSession(incoming, config);
-  if (access.refusal) return null;
-  const { state, now } = await readLobbySnapshot();
+  const request = await readSitePage();
+  if ("error" in request) throw request.error;
+  const { access, config, state, now, candidates, display } = request;
+  if (!state) return <ShellData display={display} />;
   const viewer = {
     id: access.userId, profiles: access.directory.profiles, workspaceUrl: config.slackWorkspaceUrl, now, canTrade: Boolean(config.action),
     holdings: new Map(positions(state, access.userId, now).map(holding => [holding.marketId, holding])),
   };
-  const { candidates, cards, entries, featured, notice } = renderLobbyMarkets(state, now,
+  const { cards, featured, notice } = renderLobbyMarkets(state, now,
     (id, error) => console.error("Lobby market render failed", id, error),
-    (entry, mostActive) => marketCard(entry, viewer, mostActive), entry => featuredMarket(entry, viewer));
+    (entry, mostActive) => marketCard(entry, viewer, mostActive), entry => featuredMarket(entry, viewer), candidates);
   const { announcement } = state;
   const banner = announcement && announcement.id !== access.cookies.get(ANNOUNCEMENT_COOKIE) &&
     <form className={["announcement mb-3 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-[10px] border border-line",
@@ -99,8 +83,7 @@ async function MarketList() {
     </form>;
   const openCount = candidates.filter(({ status }) => status !== "locked").length;
   const lockedCount = candidates.length - openCount;
-  return <LobbyShell theme={activeTheme(now, state.themeOverride)} openCount={openCount}
-    balance={<Suspense fallback={<LoadingWallet />}><Balance /></Suspense>} ticker={<OddsTicker entries={entries} />}>
+  return <><ShellData display={display} />
     <LobbyContent announcement={banner} featured={featured} filters={<MarketFilters counts={{
       all: candidates.length, live: openCount, soon: candidates.filter(({ status }) => status === "soon").length,
       locked: lockedCount,
@@ -111,20 +94,14 @@ async function MarketList() {
       {cards.map(({ markup }) => markup)}
       <p className={boardEmpty}>No markets</p>
     </LobbyContent>
-  </LobbyShell>;
-}
-
-function LobbyShell({ theme, openCount = 0, balance = <LoadingWallet />, ticker = <OddsTicker />, children }: {
-  theme?: SiteTheme; openCount?: number; balance?: ReactNode; ticker?: ReactNode; children: ReactNode;
-}) {
-  return <SiteShell page="p-markets" id="lobby-shell" theme={theme} current="markets" openCount={openCount}
-    wallet={balance} ticker={ticker}>{children}</SiteShell>;
+  </>;
 }
 
 export default function HomePage() {
-  return <Suspense fallback={
-    <LobbyShell><LobbyContent><p className={boardEmpty}>Loading markets…</p></LobbyContent></LobbyShell>
-  }>
-    <MarketList />
-  </Suspense>;
+  return <PageMain id="lobby-shell">
+    <RefreshOnShow />
+    <Suspense fallback={<LobbyContent><p className={boardEmpty}>Loading markets…</p></LobbyContent>}>
+      <MarketList />
+    </Suspense>
+  </PageMain>;
 }

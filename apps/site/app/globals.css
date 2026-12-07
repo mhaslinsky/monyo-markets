@@ -2,12 +2,7 @@
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" layer(utilities) source(none);
 @source "./site-chrome.tsx";
-@source "./page.tsx";
-@source "./lobby-cards.tsx";
-@source "./markets/*/*.tsx";
-@source "./leaderboard/*.tsx";
-@source "./results/*.tsx";
-@source "./players/*.tsx";
+@source "./(site)/**/*.tsx";
 @source "../../../packages/site-server/src/profile-content.ts";
 
 @custom-variant hover (&:hover);
@@ -1447,7 +1442,7 @@ button {
   box-shadow: 0 0 0 3px var(--surface), 0 0 0 5.5px var(--gold-fill), 0 0 30px color-mix(in srgb, var(--gold-fill) 35%, transparent);
 }
 
-.p-profile .main {
+.profile-main {
   padding-top: 16px;
 }
 
@@ -1458,7 +1453,7 @@ button {
 }
 
 @media (min-width: 1000px) {
-  .p-profile .main {
+  .profile-main {
     padding-top: 22px;
   }
 }

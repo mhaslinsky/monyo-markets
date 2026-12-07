@@ -15,8 +15,8 @@ export function renderLobbyMarkets<Rendered>(
   state: State, now: number, logError: MarketErrorLogger,
   renderCard: (entry: LobbyMarket, isMostActive: boolean) => Rendered,
   renderFeature: (entry: LobbyMarket) => Rendered,
+  candidates = lobbyMarkets(state, now),
 ) {
-  const candidates = lobbyMarkets(state, now);
   const mostActive = mostActiveMarket(candidates, state.trades, now);
   const cards = candidates.flatMap((entry) => {
     const id = entry.market.id;

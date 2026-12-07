@@ -122,7 +122,7 @@ export async function checkLeaderboard({
       U123: market.positions.U123, U789: market.positions.U123,
     } } }, players: { U101: player(500_000), U102: player(400_000), U103: player(300_000), U123: player(153_579, 2), U789: player(246_802, 1) } });
     const shell = readFileSync(join(site, ".next/server/app/leaderboard.html"), "utf8");
-    const pageKey = "/leaderboard/__PAGE__";
+    const pageKey = "/!" + Buffer.from("(site)").toString("base64url") + "/leaderboard/__PAGE__";
     const pageSegment = readFileSync(join(site, `.next/server/app/leaderboard.segments${pageKey}.segment.rsc`), "utf8");
     for (const segment of [undefined, "", "/_tree", pageKey]) for (const [index, cookie] of [memberCookie, secondCookie, ""].entries()) {
       const fields: Record<string, string> = { cookie, accept: "text/html" };

@@ -1,0 +1,57 @@
+import { activeTheme, avatarDetails, getEntry, lobbyMarkets, number, view } from "@monyo-markets/contract";
+import { tickerContents } from "@monyo-markets/contract/lobby-display";
+import { renderMarket } from "@monyo-markets/site-server";
+import { headers } from "next/headers";
+import { connection } from "next/server.js";
+import { cache } from "react";
+import { protectedSession } from "./auth.ts";
+import { readSiteConfig } from "./config.ts";
+import { currentSiteRequest } from "./instrumentation-node.ts";
+import { readState } from "./snapshots.ts";
+import type { ShellDisplay } from "./app/site-display.ts";
+
+const globalState = globalThis as typeof globalThis & {
+  monyoShellStamp?: ShellDisplay["stamp"];
+};
+
+function nextStamp() {
+  const counter = globalState.monyoShellStamp ??= { epoch: Math.floor(performance.timeOrigin), sequence: 0 };
+  return { epoch: counter.epoch, sequence: ++counter.sequence };
+}
+
+const logMarket = (id: string, error: unknown) => console.error("Ticker market unavailable", id, error);
+
+export const readSitePage = cache(async () => {
+  await connection();
+  const config = readSiteConfig();
+  const access = protectedSession(await headers(), config);
+  const request = currentSiteRequest();
+  const pathname = request ? URL.parse(request.target, config.origin)?.pathname ?? null : null;
+  const now = Date.now();
+  const stamp = nextStamp();
+  const empty = {
+    pathname, display: { stamp }, access: undefined, state: undefined, market: undefined, profile: undefined,
+    now, config, candidates: undefined, missing: false,
+  };
+  if (access.refusal || !request || request.closed) return empty;
+  const { market, profile, leaderboard, results } = request;
+  let state;
+  try {
+    state = market?.state ?? profile?.state ?? leaderboard ?? results ?? (pathname === "/" ? await readState() : undefined);
+  } catch (error) {
+    return { ...empty, error };
+  }
+  if (request.closed) return empty;
+  if (!state) return { ...empty, missing: true };
+  const players = access.directory.profiles;
+  const summaries = Object.values(state.markets).flatMap(market => renderMarket(market.id, logMarket, () => [view(market, now)]) ?? []);
+  const candidates = lobbyMarkets(state, now, summaries);
+  const { items, repeatCount } = tickerContents(candidates, logMarket);
+  const display: ShellDisplay = {
+    stamp, viewerId: access.userId, theme: activeTheme(now, state.themeOverride),
+    openCount: candidates.filter(({ status }) => status !== "locked").length,
+    wallet: { balance: number.format(getEntry(state.players, access.userId)?.balance ?? 1000), avatar: avatarDetails(access.userId, players, true) },
+    ticker: { items: items.map(({ id, question, status, prices }) => ({ id, question, status, prices })), repeatCount },
+  };
+  return { pathname, display, access, config, state, market, profile, now, candidates, missing: false };
+});
