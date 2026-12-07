@@ -159,6 +159,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   const coldBody = await coldProfile.text();
   checkHtml("/me cold snapshot", parse(coldBody));
   assert.doesNotMatch(coldBody, /Loading profile/);
+  assert.match(coldBody, /<form class="sign-out" method="post" action="\/auth\/logout">/);
   writeFileSync(statePath, JSON.stringify(emptyState()));
 
   await checkLeaderboard({
