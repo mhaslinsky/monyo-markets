@@ -1179,7 +1179,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     const filledPage = (trade: "buy" | "sell") => {
       const cookie = tradeForms(authSecret, () => authTime).save("U123", marketId, {
         kind: "filled", balance: 1020, quote: { id: "quote-1", actorId: "U123", marketId, trade, side: "NO",
-          amount: 50, shares: 66, credits: 50, redeemed: 70, expiresAt: authTime + 60_000 },
+          amount: 50, shares: 66, credits: 50, redeemed: trade === "buy" ? 70 : undefined, expiresAt: authTime + 60_000 },
       }).split(";")[0];
       return marketPage(marketPath, `${memberCookie}; ${cookie}`);
     };
