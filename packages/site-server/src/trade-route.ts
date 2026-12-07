@@ -88,7 +88,7 @@ export function createTradeRoute(
     if (!token) return reply(403);
     const expected = token.quoteId === undefined ? quoteFields : confirmFields;
     if (fields.size !== expected.length || !expected.every(name => fields.has(name))) return reply(400);
-    const location = marketPath(marketId);
+    const location = `${marketPath(marketId)}#trade`;
     const show = (state: TradePanelState) => reply(303, { Location: location, "Set-Cookie": forms.save(userId, marketId, state) });
     if (allowTrade(userId)) return show({ kind: "notice", text: "Too many trades. Try again in a minute." });
 

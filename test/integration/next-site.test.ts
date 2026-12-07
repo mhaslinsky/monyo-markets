@@ -1116,7 +1116,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       assert.equal(response.status, status, `${method} ${status}`);
     }
     const quoted = await requestRaw(tradeRoute, formHeaders, "POST", order);
-    assert.deepEqual([quoted.status, quoted.headers.get("location")], [303, marketPath]);
+    assert.deepEqual([quoted.status, quoted.headers.get("location")], [303, `${marketPath}#trade`]);
     const tradeCookie = quoted.headers.getSetCookie()[0];
     assert.match(tradeCookie, new RegExp(`; Path=${marketPath}; Secure; HttpOnly; SameSite=Lax$`));
     assert.deepEqual(trades.map(({ kind, marketId: id, side, amount }) => [kind, id, side, amount]), [["quote", marketId, "NO", 50]]);

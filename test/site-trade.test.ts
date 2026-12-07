@@ -76,7 +76,7 @@ test("a quote then confirm fills, and a moved price shows the refreshed quote wi
   ]);
   const quoted = await bot.post(bot.quoteForm());
   assert.equal(quoted.status, 303);
-  assert.equal(quoted.headers.Location, `/markets/${marketId}`);
+  assert.equal(quoted.headers.Location, `/markets/${marketId}#trade`);
   assert.match(quoted.headers["Set-Cookie"] as string, new RegExp(`^${TRADE_COOKIE}=[\\w.-]+; Max-Age=300; Path=/markets/${marketId}; Secure; HttpOnly; SameSite=Lax$`));
   assert.deepEqual(quoted.panel, { kind: "quote", quote: quote(), refreshed: false });
   assert.deepEqual(bot.seen[0], { kind: "quote", actorId: "U123", requestId: bot.seen[0].requestId, marketId, trade: "buy", side: "YES", amount: 50 });

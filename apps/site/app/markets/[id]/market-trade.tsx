@@ -1,9 +1,10 @@
-import { number, outcomes } from "@monyo-markets/contract";
+import { number, oddsPercent, outcomes } from "@monyo-markets/contract";
 import type { MarketView, Quote } from "@monyo-markets/contract";
 import { tradePath } from "@monyo-markets/site-server";
 import type { TradePanelState } from "@monyo-markets/site-server";
 import { cardTitle } from "./market-cards.tsx";
 import { QuoteTimer } from "./quote-timer.tsx";
+import { TradeScroll } from "./trade-scroll.tsx";
 
 const field = "grid min-w-0 gap-1.5 text-[12px] font-bold text-text-2";
 const control = ["box-border h-12 w-full min-w-0 rounded-[12px] border border-line-2 bg-surface px-3 font-mono text-[18px]",
@@ -34,10 +35,32 @@ export function TradePanel({ market, balance, csrf, quoteToken, confirmToken, st
   const action = tradePath(market.id);
   const pending = state?.kind === "quote" ? state.quote : undefined;
   const sell = pending?.trade === "sell";
-  return <section id="trade" className="min-w-0 overflow-hidden rounded-[17px] border border-[color-mix(in_srgb,var(--hype)_42%,var(--line))] bg-surface [box-shadow:var(--shadow)]">
-    <div className="flex items-center justify-between gap-2 px-4 pt-4">
+  const form = <form className="group px-4 pt-3 pb-4" method="post" action={action}>
+    <input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="request" value={quoteToken} />
+    <fieldset className="m-0 grid grid-cols-2 gap-1 rounded-[13px] border border-line bg-surface-2 p-1">
+      <legend className="sr-only">Trade</legend>
+      <label className={segment}><input className={radio} type="radio" name="trade" value="buy" id="trade-buy" defaultChecked={!sell} />Buy</label>
+      <label className={segment}><input className={radio} type="radio" name="trade" value="sell" id="trade-sell" defaultChecked={sell} />Sell</label>
+    </fieldset>
+    <div className="mt-3 grid grid-cols-[minmax(80px,.75fr)_minmax(0,1.5fr)] gap-2.5">
+      <label className={field}>Side
+        <select className={control} name="side" defaultValue={pending?.side}>
+          {outcomes(market).map(({ label }) => <option key={label} value={label}>{label}</option>)}
+        </select></label>
+      <label className={field}><span className="group-has-[#trade-sell:checked]:hidden">Credits to spend</span>
+        <span className="hidden group-has-[#trade-sell:checked]:inline">Shares to sell</span>
+        <input className={control} type="number" name="amount" min="1" step="1" inputMode="numeric" required
+          defaultValue={pending?.amount} /></label>
+    </div>
+    <button className="btn btn-ghost mt-3 w-full cursor-pointer border-0">Get quote</button>
+  </form>;
+  return <section id="trade" className="min-w-0 scroll-mt-[124px] overflow-hidden rounded-[17px] border border-[color-mix(in_srgb,var(--hype)_42%,var(--line))] bg-surface [box-shadow:var(--shadow)]">
+    <TradeScroll />
+    <div className="flex flex-wrap items-baseline justify-between gap-x-2 px-4 pt-4">
       <h2 className="text-[20px] font-black tracking-[-.01em] uppercase italic">Trade shares</h2>
       <span className="font-mono text-[11px] font-semibold text-text-2">{number.format(balance)} credits</span>
+      <p className="w-full font-mono text-[12px] font-bold text-text-2">Now {outcomes(market).map(({ label, price }) =>
+        `${label} ${oddsPercent(price)}%`).join(" · ")}</p>
     </div>
     {state?.kind === "notice" && <p className={`${note} bg-no-tint text-no`} role="alert">{state.text}</p>}
     {state?.kind === "quote" && state.notice && <p className={`${note} bg-no-tint text-no`} role="alert">{state.notice}</p>}
@@ -47,35 +70,22 @@ export function TradePanel({ market, balance, csrf, quoteToken, confirmToken, st
       for {number.format(state.quote.credits)} credits. Balance: {number.format(state.balance)}.
       {state.catchingUp && <span className="block text-text-2">Catching up</span>}
     </div>}
-    <form className="group px-4 pt-3 pb-4" method="post" action={action}>
-      <input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="request" value={quoteToken} />
-      <fieldset className="m-0 grid grid-cols-2 gap-1 rounded-[13px] border border-line bg-surface-2 p-1">
-        <legend className="sr-only">Trade</legend>
-        <label className={segment}><input className={radio} type="radio" name="trade" value="buy" id="trade-buy" defaultChecked={!sell} />Buy</label>
-        <label className={segment}><input className={radio} type="radio" name="trade" value="sell" id="trade-sell" defaultChecked={sell} />Sell</label>
-      </fieldset>
-      <div className="mt-3 grid grid-cols-[minmax(80px,.75fr)_minmax(0,1.5fr)] gap-2.5">
-        <label className={field}>Side
-          <select className={control} name="side" defaultValue={pending?.side}>
-            {outcomes(market).map(({ label }) => <option key={label} value={label}>{label}</option>)}
-          </select></label>
-        <label className={field}><span className="group-has-[#trade-sell:checked]:hidden">Credits to spend</span>
-          <span className="hidden group-has-[#trade-sell:checked]:inline">Shares to sell</span>
-          <input className={control} type="number" name="amount" min="1" step="1" inputMode="numeric" required
-            defaultValue={pending?.amount} /></label>
+    {pending && confirmToken ? <>
+      <div className="mt-3 bg-[linear-gradient(120deg,color-mix(in_srgb,var(--hype)_9%,var(--surface)),var(--surface)_88%)] px-4 pt-3.5 pb-4 [border-top:1px_dashed_var(--line-2)]">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className={cardTitle}>{state?.kind === "quote" && state.refreshed ? "Quote refreshed." : "Your quote"}</h3>
+          <QuoteTimer expiresAt={pending.expiresAt} remaining={remaining} />
+        </div>
+        <TicketPair quote={pending} />
+        <form className="mt-3.5" method="post" action={action}>
+          <input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="request" value={confirmToken} />
+          <button className="btn btn-slack btn-xl w-full cursor-pointer border-0">Confirm {pending.trade}</button>
+        </form>
       </div>
-      <button className="btn btn-ghost mt-3 w-full cursor-pointer border-0">Get quote</button>
-    </form>
-    {pending && confirmToken && <div className="border-t border-dashed border-line-2 bg-[linear-gradient(120deg,color-mix(in_srgb,var(--hype)_9%,var(--surface)),var(--surface)_88%)] px-4 pt-3.5 pb-4">
-      <div className="flex items-center justify-between gap-2">
-        <h3 className={cardTitle}>{state?.kind === "quote" && state.refreshed ? "Quote refreshed." : "Your quote"}</h3>
-        <QuoteTimer expiresAt={pending.expiresAt} remaining={remaining} />
-      </div>
-      <TicketPair quote={pending} />
-      <form className="mt-3.5" method="post" action={action}>
-        <input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="request" value={confirmToken} />
-        <button className="btn btn-slack btn-xl w-full cursor-pointer border-0">Confirm {pending.trade}</button>
-      </form>
-    </div>}
+      <details className="[border-top:1px_solid_var(--line)]">
+        <summary className="flex min-h-11 cursor-pointer items-center px-4 text-[14px] font-extrabold text-text-2">Change trade</summary>
+        {form}
+      </details>
+    </> : form}
   </section>;
 }
