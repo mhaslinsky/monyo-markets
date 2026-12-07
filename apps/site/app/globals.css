@@ -6,6 +6,7 @@
 @source "./page.tsx";
 @source "./lobby-cards.tsx";
 @source "./markets/*/*.tsx";
+@source "./leaderboard/*.tsx";
 @source "./results/*.tsx";
 @source "./players/*.tsx";
 @source "../../../packages/site-server/src/profile-content.ts";
@@ -512,6 +513,49 @@
   }
 }
 
+@utility bg-podium-glow {
+  background:
+    radial-gradient(520px 240px at 50% 0%, color-mix(in srgb, var(--gold-fill) 16%, transparent), transparent 70%),
+    var(--surface);
+}
+
+@utility bg-me-row {
+  background: linear-gradient(90deg, var(--gold-tint), transparent 60%), var(--surface);
+}
+
+@utility progress-stripes {
+  &::-webkit-progress-bar {
+    background: var(--surface-3);
+  }
+
+  &::-webkit-progress-value {
+    background: repeating-linear-gradient(135deg, var(--no-fill) 0 6px, color-mix(in srgb, var(--no-fill) 65%, #000) 6px 12px);
+    border-radius: 99px;
+  }
+
+  &::-moz-progress-bar {
+    background: repeating-linear-gradient(135deg, var(--no-fill) 0 6px, color-mix(in srgb, var(--no-fill) 65%, #000) 6px 12px);
+    border-radius: 99px;
+  }
+}
+
+@keyframes lb-step-rise {
+  from {
+    clip-path: inset(100% 0 0);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+
+@utility animate-step-rise {
+  animation: lb-step-rise 420ms ease-out var(--lb-step-delay, 0ms) backwards;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
 /* Result winner colours use the --win tokens, which seasonal themes cannot override. */
 @utility bg-res-win {
   background: linear-gradient(150deg, color-mix(in srgb, var(--win-fill) 24%, transparent), color-mix(in srgb, var(--win-fill) 5%, transparent));
@@ -531,6 +575,68 @@
 
 @utility bg-you-win {
   background: linear-gradient(90deg, var(--yes-fill), #8dffc8);
+}
+
+@keyframes lb-crown-bob {
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@utility animate-crown-bob {
+  animation: lb-crown-bob 2600ms ease-in-out infinite;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+@keyframes lb-row-glow {
+  50% {
+    box-shadow: var(--shadow), 0 0 0 3px var(--gold-tint), 0 0 14px var(--gold-tint);
+  }
+}
+
+@utility animate-row-glow {
+  animation: lb-row-glow 3200ms ease-in-out infinite;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+@keyframes lb-gavel-strike {
+  from {
+    transform: rotate(-30deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+@utility animate-gavel-strike {
+  animation: lb-gavel-strike 280ms ease-in 540ms backwards;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+@keyframes lb-court-shake {
+  25% {
+    transform: translateX(3px);
+  }
+  60% {
+    transform: translateX(-2px);
+  }
+}
+
+@utility animate-court-shake {
+  animation: lb-court-shake 220ms ease-out 820ms;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
 }
 
 @keyframes results-confetti-fall {
@@ -748,6 +854,37 @@
 
   .bigodds .tile-side {
     font-size: 16px;
+  }
+}
+
+/* Leaderboard changes to avatars, pills and the wallet, which site.css still styles. */
+.pod-av .av {
+  --av-size: 52px;
+}
+
+.pod-1 .pod-av .av {
+  --av-size: 64px;
+}
+
+.lrow .av {
+  --av-size: 40px;
+}
+
+.lb-reset-player .av {
+  --av-size: 28px;
+}
+
+.pill.lb-bust-flag {
+  height: 22px;
+}
+
+@media (max-width: 430px) {
+  :where(.p-leaderboard) .wallet {
+    min-width: 0;
+  }
+
+  :where(.p-leaderboard) .wallet-n {
+    overflow-wrap: anywhere;
   }
 }
 
