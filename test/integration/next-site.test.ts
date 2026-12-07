@@ -284,7 +284,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   }
   const probe = "/probe/balance";
   assert.equal((await requestRaw(probe, { cookie: memberCookie })).status, 404);
-  assert.doesNotMatch(await (await requestRaw("/", { cookie: memberCookie })).text(), /data-theme="valentines"/);
+  assert.doesNotMatch(await (await requestRaw("/", { cookie: memberCookie })).text(), /data-theme="valentines"|\/auth\/logout/);
   writeFileSync(statePath, JSON.stringify({ ...emptyState(), themeOverride: "valentines" }));
   assert.match(await (await requestRaw("/", { cookie: memberCookie })).text(), /data-theme="valentines"/);
   const priorReloadWarnings = stderr.match(/state\.json reload failed/g)?.length ?? 0;
@@ -841,7 +841,11 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     for (const pattern of [/\+25 settled/, /1W · 1L · 1 void/, /Open positions/, /75 YES/, /Bust line 50/,
       /<dt>Stored balance<\/dt><dd><svg[^]*?<\/svg>962<\/dd>/, /<dt>Net if won<\/dt><dd class="pf-pos">\+34<\/dd>/]) assert.match(own, pattern);
     for (const pattern of [/behind you/, /First settlement/, /Open question/]) assert.match(publicProfile, pattern);
-    assert.doesNotMatch(publicProfile, /Open positions|Bust line|If YES wins|Net if won|Stored balance|>962</);
+    assert.doesNotMatch(publicProfile, /Open positions|Bust line|If YES wins|Net if won|Stored balance|>962<|\/auth\/logout/);
+    const [signOut, ...extra] = own.matchAll(/<form class="sign-out" action="([^"]+)" method="post"><button>Sign out<\/button>/g);
+    assert.deepEqual(extra, []);
+    const logout = await requestRaw(signOut[1], { cookie: memberCookie, origin: authOrigin }, "POST");
+    assert.deepEqual([logout.status, logout.headers.getSetCookie()], [303, [signer.clear(SESSION_COOKIE)]]);
     assert.match(own, /data-theme="valentines"><div class="theme-fx theme-fx-valentines"[^>]*><\/div><header class="/);
     const reads = join(home, "state-reads");
     writeFileSync(reads, "");

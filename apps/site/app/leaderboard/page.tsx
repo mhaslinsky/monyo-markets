@@ -11,7 +11,6 @@ import { LeaderboardShell } from "./shell.tsx";
 import { Court, LeaderboardHeading, Rankings } from "./standings.tsx";
 
 export const metadata = { title: "Leaderboard · Monyo Markets" };
-const signOut = <form className="sign-out" method="post" action="/auth/logout"><button>Sign out</button></form>;
 
 const readLeaderboard = cache(async () => {
   const access = protectedSession(await headers());
@@ -49,13 +48,12 @@ async function LeaderboardContent() {
       <Rankings rows={rows} viewer={viewer} profiles={profiles} unranked={unranked} />
       <Court players={[...players.values()]} profiles={profiles} />
     </div>
-    {signOut}
   </LeaderboardShell>;
 }
 
 export default function LeaderboardPage() {
   return <Suspense fallback={<LeaderboardShell>
-    <LeaderboardHeading /><p className="sub">Loading standings…</p>{signOut}
+    <LeaderboardHeading /><p className="sub">Loading standings…</p>
   </LeaderboardShell>}>
     <LeaderboardContent />
   </Suspense>;
