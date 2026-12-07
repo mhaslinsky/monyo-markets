@@ -1,3 +1,4 @@
+import { redemptionLines } from "@monyo-markets/contract";
 import type { AckFn, types, ViewErrorsResponseAction, ViewOutput, ViewUpdateResponseAction, webApi } from "@slack/bolt";
 import type { Action, MarketView, openEngine, SiteTrade } from "../engine/index.ts";
 import { assertCanEditExclusions } from "../engine/index.ts";
@@ -418,9 +419,12 @@ export function marketHandlers({
             await respond({ response_type: "ephemeral", replace_original: true, ...quoteMessage(market, result.quote, true) });
             return;
           }
+          const { quote } = result;
+          const gross = `Filled ${quote.shares} ${escapeSlack(quote.side)} shares · ${quote.credits} credits.`;
+          const text = [gross, ...redemptionLines(quote)].join("\n");
           await Promise.all([
             syncPost(actorId, marketId),
-            respond({ response_type: "ephemeral", replace_original: true, text: `Filled ${result.quote.shares} ${escapeSlack(result.quote.side)} shares · ${result.quote.credits} credits.` }),
+            respond({ response_type: "ephemeral", replace_original: true, text }),
           ]);
           return;
         }

@@ -12,7 +12,7 @@ export type { SiteProfile } from "./profiles.ts";
 export {
   ANNOUNCEMENT_TEXT_LIMIT, appendTrade, DEFAULT_BANKRUPTCY_THRESHOLD, emptyState, getEntry,
   isAdminId, isAdminIds, isAnnouncementId, isAnnouncementText, isChoiceList, isExcludedIds,
-  isKnownAuditEntry, isKnownInteractionAction, parseState, putEntry, schemaVersion,
+  isKnownAuditEntry, isKnownInteractionAction, isValidRedemption, parseState, putEntry, schemaVersion,
 } from "./state.ts";
 export type {
   BalanceView, JobDeclaration, LeaderboardRow, Market, MarketStatus, MarketView, Player, Position,
@@ -26,4 +26,5 @@ export {
   mostActiveMarket, number, oddsPercent, outcomes, payout, ranked, relativeTime, remainingParts,
 } from "./lobby.ts";
 export type { LobbyMarket, Outcome } from "./lobby.ts";
+export { redemptionLines } from "./trade-receipt.ts";
 export { findMarket, marketHistory, marketPageEntry, plotWidth, plotY } from "./market-page.ts";

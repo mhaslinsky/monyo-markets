@@ -224,7 +224,7 @@ test("private personal views include the credits line and permanent bankruptcy c
 });
 
 test("confirming a fresh quote fills and the post shows the new price", async (context) => {
-  const { create, quote, press, posts, replies, engine } = fixture(context);
+  const { create, quote, press, posts, replies, engine, handlers, submission, confirmValue } = fixture(context);
   const market = await create();
   await press("UPLAYER", "market_confirm", await quote("UPLAYER", market.id));
   assert.match(replies.at(-1)?.text ?? "", /^Filled /);
@@ -232,6 +232,14 @@ test("confirming a fresh quote fills and the post shows the new price", async (c
   const yes = engine.act("UPLAYER", { kind: "market", marketId: market.id }).priceBasisPoints.YES / 100;
   assert.ok(posts.at(-1)?.text?.includes(`YES ${yes}%`));
   assert.match(posts.at(-1)?.text ?? "", /Betting closes .* ET/);
+  assert.doesNotMatch(replies.at(-1)?.text ?? "", /cancel for|Net:/);
+  await handlers.submitTrade(submission("UPLAYER", JSON.stringify({ marketId: market.id, trade: "buy", channel: location.channel }), {
+    side: selection("NO"), amount: field({ value: "10" }),
+  }));
+  const receipt = /NO shares.*10 credits[^\n]*\n(\d+) YES \+ \1 NO cancel for \1 credits\nNet: \+\d+ credits/;
+  assert.match(replies.at(-1)?.text ?? "", receipt);
+  await press("UPLAYER", "market_confirm", confirmValue());
+  assert.match(replies.at(-1)?.text ?? "", receipt);
 });
 
 test("website trades fill like Slack trades and replay stored results", async (context) => {

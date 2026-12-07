@@ -1,4 +1,4 @@
-import { number, oddsPercent, outcomes } from "@monyo-markets/contract";
+import { number, oddsPercent, outcomes, redemptionLines } from "@monyo-markets/contract";
 import type { MarketView, Quote } from "@monyo-markets/contract";
 import { tradePath } from "@monyo-markets/site-server";
 import type { TradePanelState } from "@monyo-markets/site-server";
@@ -19,13 +19,16 @@ const note = "rounded-[10px] px-3 py-2.5 text-[14px] font-bold";
 
 function TicketPair({ quote }: { quote: Quote }) {
   const buy = quote.trade === "buy";
-  return <div className="mt-3 grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-    <div><b className={`${big} text-gold`}>{number.format(quote.credits)}</b>
-      <span className={small}>{buy ? "Credits to spend" : "Credits you get"}</span></div>
-    <span className="text-[20px] text-text-3" aria-hidden="true">{buy ? "→" : "←"}</span>
-    <div className="text-right"><b className={big}>{number.format(quote.shares)}</b>
-      <span className={small}>{quote.side} shares{buy ? "" : " to sell"}</span></div>
-  </div>;
+  return <>
+    <div className="mt-3 grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+      <div><b className={`${big} text-gold`}>{number.format(quote.credits)}</b>
+        <span className={small}>{buy ? "Credits to spend" : "Credits you get"}</span></div>
+      <span className="text-[20px] text-text-3" aria-hidden="true">{buy ? "→" : "←"}</span>
+      <div className="text-right"><b className={big}>{number.format(quote.shares)}</b>
+        <span className={small}>{quote.side} shares{buy ? "" : " to sell"}</span></div>
+    </div>
+    {redemptionLines(quote).map((line) => <span key={line} className={small}>{line}</span>)}
+  </>;
 }
 
 /** The last trade result: still shown after the market closes, without the trade controls. */
@@ -37,6 +40,7 @@ export function TradeReceipt({ state, className = "mx-4 mt-3" }: { state?: Trade
     <b className="block text-[16px]">Filled</b>
     {state.quote.trade === "buy" ? "Bought" : "Sold"} {number.format(state.quote.shares)} {state.quote.side} shares
     for {number.format(state.quote.credits)} credits. Balance: {number.format(state.balance)}.
+    {redemptionLines(state.quote).map((line) => <span key={line} className="block">{line}</span>)}
     {state.catchingUp && <span className="block text-text-2">Catching up</span>}
   </div>;
 }

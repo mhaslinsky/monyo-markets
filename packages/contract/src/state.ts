@@ -57,6 +57,7 @@ export type Quote = {
   amount: number;
   shares: number;
   credits: number;
+  redeemed?: number;
   expiresAt: number;
 };
 export type TradeRecord = {
@@ -67,6 +68,7 @@ export type TradeRecord = {
   shares: number;
   credits: number;
   prices: OutcomeCounts;
+  redeemed?: number;
   at: string;
 };
 export type PositionView = Position & { marketId: string; status: MarketStatus; choices?: string[] };
@@ -313,11 +315,16 @@ function isMarketView(value: unknown): boolean {
   return isMarketFields(value) && isStatus(value.status) && isShares(value.priceBasisPoints, value.choices);
 }
 
+export function isValidRedemption(redeemed: unknown, trade: unknown, binary: boolean): boolean {
+  return redeemed === undefined || (trade === "buy" && binary && isInteger(redeemed, 1));
+}
+
 function isQuote(value: unknown): value is Quote {
   return isRecord(value) && isText(value.id) && isText(value.actorId) && isText(value.marketId)
     && (value.trade === "buy" || value.trade === "sell")
     && (value.marketKind === "choice" ? isChoiceLabel(value.side) : value.marketKind === undefined && isSide(value.side))
     && isInteger(value.amount, 1) && isInteger(value.shares, 1) && isInteger(value.credits, 0)
+    && isValidRedemption(value.redeemed, value.trade, value.marketKind === undefined)
     && isInteger(value.expiresAt);
 }
 
@@ -388,7 +395,7 @@ function validateInteractions(entries: unknown): void {
   if (unknown > 0) console.warn(`Retained ${unknown} interaction entries with unknown actions`);
 }
 
-function isTrade(value: unknown): boolean {
+function isTrade(value: unknown, markets: Record<string, Market>): boolean {
   if (!isRecord(value) || !isRecord(value.prices) || !isChoiceLabel(value.side)) return false;
   const labels = Object.keys(value.prices);
   const prices = Object.values(value.prices);
@@ -398,6 +405,8 @@ function isTrade(value: unknown): boolean {
   return isText(value.marketId) && isText(value.userId)
     && (value.trade === "buy" || value.trade === "sell")
     && isInteger(value.shares, 1) && isInteger(value.credits, 0) && isUtcDate(value.at)
+    && isValidRedemption(value.redeemed, value.trade, labels.length === 2 && labels.includes("YES") && labels.includes("NO") &&
+      getEntry(markets, value.marketId)?.choices === undefined)
     && prices.reduce((total, price) => total + price, 0) === 10_000;
 }
 
@@ -429,7 +438,7 @@ export function parseState(bytes: Buffer): State {
     throw new Error("Invalid state field: auditLog");
   }
   if (!Object.hasOwn(state, "trades")) state.trades = [];
-  if (!Array.isArray(state.trades) || !state.trades.every(isTrade)) {
+  if (!Array.isArray(state.trades) || !state.trades.every((trade) => isTrade(trade, state.markets as State["markets"]))) {
     throw new Error("Invalid state field: trades");
   }
   if (Object.hasOwn(state, "themeOverride") && !isThemeOverride(state.themeOverride)) {
