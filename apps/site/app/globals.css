@@ -5,6 +5,7 @@
 @source "./site-chrome.tsx";
 @source "./page.tsx";
 @source "./lobby-cards.tsx";
+@source "./markets/*/*.tsx";
 
 @custom-variant hover (&:hover);
 
@@ -451,6 +452,63 @@
   }
 }
 
+@utility bg-odds-glow {
+  background:
+    radial-gradient(900px 520px at 0% -6%, var(--base-glow-1), transparent 62%),
+    radial-gradient(760px 460px at 106% 2%, var(--base-glow-2), transparent 60%),
+    var(--bg);
+  background-attachment: fixed;
+}
+
+@utility bg-hero-glow {
+  background:
+    radial-gradient(560px 280px at 0% 0%, color-mix(in srgb, var(--hype) 18%, transparent), transparent 70%),
+    var(--surface);
+}
+
+@utility bg-action-glow {
+  background:
+    radial-gradient(320px 160px at 50% 0%, color-mix(in srgb, var(--hype) 22%, transparent), transparent 70%),
+    var(--surface);
+}
+
+@utility bg-position-card {
+  background: linear-gradient(160deg, var(--gold-tint), transparent 60%), var(--surface);
+}
+
+@keyframes lobby-live-pulse {
+  50% {
+    box-shadow: 0 0 22px 3px color-mix(in srgb, var(--live) 65%, transparent);
+  }
+}
+
+@utility animate-live-pulse {
+  animation: lobby-live-pulse 1.4s ease-in-out infinite;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+@keyframes lobby-odds-shine {
+  0%, 72% {
+    transform: translateX(-100%);
+  }
+  96%, 100% {
+    transform: translateX(100%);
+  }
+}
+
+@utility odds-shine {
+  background: linear-gradient(110deg, transparent 34%, color-mix(in srgb, var(--t) 20%, transparent) 50%, transparent 66%);
+  transform: translateX(-100%);
+  animation: lobby-odds-shine 5s ease-in-out infinite;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
 /* Lobby changes to components site.css still styles for other pages. Unlayered like site.css, so specificity decides. */
 .chips .chip-soon b {
   color: var(--soon);
@@ -509,5 +567,65 @@
 
   .feature-grid .btn {
     padding: 0 14px;
+  }
+}
+
+/* Market page changes to components site.css still styles for the lobby. */
+.mk-creator .av {
+  width: 36px;
+  height: 36px;
+}
+
+.p-market .clock-calm .clock-cell {
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.14);
+}
+
+.p-market .clock-calm .clock-cell b {
+  color: #eef2f8;
+  text-shadow: none;
+}
+
+.p-market .clock-calm .clock-cell small {
+  color: #8d98ab;
+}
+
+.p-market .clock-calm > i {
+  color: var(--text-3);
+}
+
+.bigodds .tile-lg {
+  min-height: 86px;
+  gap: 5px;
+  padding-inline: 12px;
+}
+
+.bigodds .tile-lg .tile-px {
+  font-size: clamp(19px, 5.7vw, 32px);
+}
+
+.bigodds .bar {
+  height: 12px;
+}
+
+.bigodds .ch-row {
+  min-height: 44px;
+}
+
+.bigodds .ch-px {
+  font-size: 21px;
+}
+
+@media (min-width: 960px) {
+  .bigodds .tile-lg {
+    min-height: 108px;
+    padding: 18px 22px;
+  }
+
+  .bigodds .tile-lg .tile-px {
+    font-size: clamp(28px, 4vw, 54px);
+  }
+
+  .bigodds .tile-side {
+    font-size: 16px;
   }
 }

@@ -8,12 +8,14 @@ export function Flame() {
   </svg>;
 }
 
+const layout = "grid gap-3.5 wrap-anywhere wide:grid-cols-[minmax(0,1fr)_minmax(300px,380px)] wide:items-start wide:gap-x-6";
+
 export function MarketShell({ theme, entries, balance, children }: {
   theme?: SiteTheme; entries?: LobbyMarket[]; balance?: ReactNode; children: ReactNode;
 }) {
   const openCount = entries?.filter(({ status }) => status !== "locked").length ?? 0;
   return <SiteShell page="p-markets p-market" id="market-shell" theme={theme} current="markets" openCount={openCount}
-    wallet={balance ?? <LoadingWallet />} ticker={<OddsTicker entries={entries} soonIcon={<Flame />} />} main="mk-layout">
+    wallet={balance ?? <LoadingWallet />} ticker={<OddsTicker entries={entries} soonIcon={<Flame />} />} main={layout}>
     {children}
   </SiteShell>;
 }

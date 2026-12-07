@@ -663,9 +663,9 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     assert.doesNotMatch(body, /class="trade-point /);
     assert.match(body, /href="https:\/\/fixture\.slack\.com\/archives\/C123\/p1001"[^>]*>[\s\S]*?Bet in Slack/);
     assert.ok(body.includes(`data-close-at="${closeAt}"`));
-    assert.doesNotMatch(body, /<dt>Decided by<\/dt>/);
+    assert.doesNotMatch(body, />Decided by<\/dt>/);
     save({ decideAt: "2027-01-03T04:59:00.000Z" });
-    assert.match(await marketHtml(), /<dt>Decided by<\/dt><dd>Sat, Jan 2, 11:59 PM(?:<!-- -->)? ET<\/dd>/);
+    assert.match(await marketHtml(), /<dt class="[^"]*">Decided by<\/dt><dd class="[^"]*">Sat, Jan 2, 11:59 PM(?:<!-- -->)? ET<\/dd>/);
     save();
     for (const [index, cookie] of [memberCookie, secondCookie].entries()) {
       for (const [mode, fields] of [
@@ -690,7 +690,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       trade: "buy", side: "YES", shares: 1, credits: 1, prices: { YES: yes, NO: 10_000 - yes } });
     save({}, [trade(marketId, 5000), trade("other", 8300), trade(marketId, 7500), trade(marketId, 6250)]);
     const plotted = await marketHtml();
-    assert.deepEqual([...plotted.matchAll(/class="trade-point yes" cx="([^"]+)" cy="([^"]+)"[^>]*><title>YES (\d+)%/g)]
+    assert.deepEqual([...plotted.matchAll(/class="trade-point (?:[^"]* )?yes(?: [^"]*)?" cx="([^"]+)" cy="([^"]+)"[^>]*><title>YES (\d+)%/g)]
       .map(match => match.slice(1)), [["28", "92", "50"], ["303", "52", "75"], ["578", "72", "63"]]);
     assert.doesNotMatch(plotted, /Chart starts with the next bet/);
     save({ kind: "choice", choices: ["Alpha", "Beta", "Zeta", "Omega"],
@@ -702,20 +702,20 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     assert.match(malformed, /&lt;script&gt;/);
     assert.doesNotMatch(malformed, /<script>|\/archives\/|Bet in Slack/);
     save({ settlement: { status: "voided" } }, [trade(marketId, 7500)]);
-    assert.deepEqual((await marketHtml()).match(/class="(?:mk-void|tile tile-(?:yes|no)[^"]*|trade-point yes)"|<p>All trades reversed<\/p>/g),
-      ['class="mk-void"', "<p>All trades reversed</p>", 'class="trade-point yes"']);
+    assert.deepEqual((await marketHtml()).match(/class="(?:mk-void|tile tile-(?:yes|no)|trade-point(?= (?:[^"]* )?yes[ "]))\b|<p class="[^"]*">All trades reversed<\/p>/g),
+      ['class="mk-void', '<p class="text-text-2">All trades reversed</p>', 'class="trade-point']);
     save({ settlement: { status: "voided" } });
     assert.deepEqual((await marketHtml()).match(/<p>No recorded trades<\/p>|Now \d+%|Starts soon|Chart starts with the next bet/g),
       ["<p>No recorded trades</p>"]);
     save({ positions: { U123: { shares: { YES: 0, NO: 0 }, netCredits: -24 } } });
-    assert.match(await marketHtml(), /<p>No shares<\/p><div class="mypos-net"><span>Net credits<\/span><b>-24<\/b>/);
+    assert.match(await marketHtml(), /<p>No shares<\/p><div class="mypos-net [^"]*"><span>Net credits<\/span><b class="[^"]*">-24<\/b>/);
     const artPattern = /<svg class="market-art" data-market-art="([^"]+)"[^>]*aria-hidden="true"[^>]*>([\s\S]+?)<\/svg>/;
     for (const [question, art] of [["Coffee while the DJ spins vinyl?", "record"], ["Will we get COFFEE?", "coffee"],
       ["Will the train arrive?", "train"], ["Will training finish?", "neutral"],
       ["Record present party sun die hours minutes", "neutral"], ["Will it be sunny?", "sun"]]) {
       save({ question });
       const payload = await marketHtml();
-      assert.ok(payload.includes(`<h1 class="mk-q">${question}</h1>`));
+      assert.ok([...payload.matchAll(/<h1 class="mk-q [^"]*">([^<]*)<\/h1>/g)].some(([, heading]) => heading === question), question);
       assert.equal(payload.match(artPattern)?.[1], art, question);
     }
     assert.equal(pickMarketArt(""), "neutral");

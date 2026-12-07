@@ -65,10 +65,13 @@ function creator(market: MarketView, viewer: Viewer) {
   </>;
 }
 
+export const livePill = <span className="pill pill-live animate-live-pulse"><span className="dot" />Live</span>;
+export const oddsShine = "isolate overflow-hidden after:pointer-events-none after:absolute after:inset-0 after:-z-1 after:odds-shine";
+
 function StatusPill({ status }: { status: LobbyMarket["status"] }) {
   if (status === "locked") return <span className="pill pill-locked"><Icon name="lock" />Awaiting result</span>;
   if (status === "soon") return <span className="pill pill-soon"><Flame />Closing soon</span>;
-  return <span className="pill pill-live"><span className="dot" />Live</span>;
+  return livePill;
 }
 
 const stretchedLink = "after:absolute after:inset-0 after:z-1 focus-visible:after:rounded-[inherit] focus-visible:after:[outline:3px_solid_var(--hype)] focus-visible:after:[outline-offset:-4px]";
@@ -101,7 +104,7 @@ function marketOdds({ market, status }: LobbyMarket, large = false) {
       </div>)}
       {odds.length > shown.length && <span className="pl-1 text-[12px] font-bold text-text-3">{`+${odds.length - shown.length} more choices`}</span>}
     </div> : odds.map(({ label, price, color }) =>
-      <div className={`tile tile-${color}${large ? " tile-lg" : ""}`} key={label}>
+      <div className={`tile tile-${color}${large ? " tile-lg" : ""} ${oddsShine}`} key={label}>
         <span className="tile-l"><span className="tile-side">{label}</span>
           <span className="tile-mult">{final ? "final" : `pays ${payout(price)}`}</span></span>
         <span className="tile-px">{oddsPercent(price)}<small>%</small></span>
