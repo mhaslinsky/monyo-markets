@@ -82,7 +82,7 @@ async function MarketList() {
   if (access.refusal) return null;
   const { state, now } = await readLobbySnapshot();
   const viewer = {
-    id: access.userId, profiles: access.directory.profiles, workspaceUrl: config.slackWorkspaceUrl, now,
+    id: access.userId, profiles: access.directory.profiles, workspaceUrl: config.slackWorkspaceUrl, now, canTrade: Boolean(config.action),
     holdings: new Map(positions(state, access.userId, now).map(holding => [holding.marketId, holding])),
   };
   const { candidates, cards, entries, featured, notice } = renderLobbyMarkets(state, now,

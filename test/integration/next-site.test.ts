@@ -515,8 +515,8 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
             assert.ok(themedHeader.test(live), `The ${theme} wrapper must enclose the decorations and header`);
           }
           if (index === 1) assert.match(payload, /class="av[^"]* av-ring" aria-hidden="true">JA<\/span>/);
-          const betLinks = payload.match(new RegExp(`href="/markets/${id}#trade"[^>]*>Bet</a>`, "g"));
-          assert.equal(betLinks?.length, index === 1 ? 2 : undefined, "the card and the featured card bet on the market page");
+          assert.doesNotMatch(payload, /#trade"/, "without action config the lobby keeps Slack links");
+          if (index === 1) assert.match(payload, /href="https:\/\/fixture\.slack\.com\/archives\/C123\/p1001"[^>]*>[\s\S]*?Bet in Slack/);
           if (index !== 0 || themeOverride !== "off") continue;
           const cards = [...payload.matchAll(/<article class="mkt is-(\w+) [^"]*">[\s\S]*?<\/article>/g)].map(([markup]) => markup);
           assert.deepEqual(cards.map(card => /class="mkt-q [^"]*">(?:<a[^>]+>)?([^<]+)/.exec(card)?.[1]),
@@ -1107,6 +1107,8 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       checkHtml(path, parse(html));
       return html;
     };
+    const lobby = await (await requestRaw("/", { cookie: memberCookie })).text();
+    assert.equal(lobby.match(new RegExp(`href="${marketPath}#trade"[^>]*>Bet</a>`, "g"))?.length, 2, "the card and the featured card bet on the market page");
     const open = await marketPage(marketPath);
     assert.match(open, new RegExp(`<form class="[^"]*" action="${tradeRoute}" method="post">`));
     assert.doesNotMatch(open, /Bet in Slack/);

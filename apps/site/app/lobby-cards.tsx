@@ -51,6 +51,7 @@ type Viewer = {
   holdings: ReadonlyMap<string, ReturnType<typeof positions>[number]>;
   workspaceUrl: string;
   now: number;
+  canTrade: boolean;
 };
 
 const chip = "inline-flex min-h-6 max-w-full items-center gap-[5px] rounded-[99px] text-[12px] font-extrabold wrap-anywhere";
@@ -82,7 +83,7 @@ function MarketTitle({ id, question, className }: Pick<MarketView, "id" | "quest
 
 function betButton(entry: LobbyMarket, viewer: Viewer, layout: string) {
   const { id } = entry.market;
-  if (isMarketId(id) && viewerCanBet(entry, viewer.id)) {
+  if (viewer.canTrade && isMarketId(id) && viewerCanBet(entry, viewer.id)) {
     return <Link className={`btn btn-slack ${layout}`} href={`/markets/${id}#trade`}>Bet</Link>;
   }
   const link = marketSlackLink(entry, viewer.id, viewer.workspaceUrl);
