@@ -1,0 +1,134 @@
+.bonyo {
+  position: relative;
+  display: block;
+  flex: none;
+  height: var(--bonyo-height, 100px);
+  aspect-ratio: 384 / 480;
+}
+
+.bonyo-art,
+.bonyo-art img,
+.bonyo-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.bonyo-art {
+  transform-origin: 50% 97%;
+  user-select: none;
+}
+
+.bonyo-overlay {
+  overflow: visible;
+}
+
+.bonyo-face {
+  position: relative;
+  display: block;
+  flex: none;
+  width: 46px;
+  height: 46px;
+  overflow: hidden;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--hype) 20%, var(--surface)), var(--surface-2) 75%);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--hype) 40%, var(--line));
+}
+
+.bonyo-face .bonyo {
+  --bonyo-height: 158px;
+  position: absolute;
+  inset: -16px auto auto -51px;
+}
+
+.bonyo-snowcap,
+.bonyo-santa-hat,
+.bonyo-petals,
+.bonyo-leaves {
+  display: none;
+}
+
+[data-theme="winter"] .bonyo-snowcap,
+[data-theme="christmas"] .bonyo-santa-hat,
+[data-theme="spring"] .bonyo-petals,
+[data-theme="fall"] .bonyo-leaves {
+  display: inline;
+}
+
+.bonyo-header {
+  --bonyo-height: 94px;
+  --bonyo-width: calc(var(--bonyo-height) * 384 / 480);
+  --bonyo-right: 4px;
+  --bonyo-space: calc(var(--bonyo-right) + var(--bonyo-width) + 10px);
+}
+
+.bonyo-header .bonyo-top {
+  padding-right: var(--bonyo-space);
+}
+
+.bonyo-header [aria-label="Current odds"] {
+  margin-right: calc(max(0px, (100% - 1240px) / 2) + var(--bonyo-space) - 4px);
+  clip-path: polygon(0 0, 100% 0, calc(100% - 12px) 100%, 0 100%);
+}
+
+.bonyo-perch {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 100%;
+  overflow: clip;
+  pointer-events: none;
+}
+
+.bonyo-perch-inner {
+  position: relative;
+  max-width: 1240px;
+  height: 100%;
+  margin: auto;
+}
+
+.bonyo-perch-inner > .bonyo {
+  position: absolute;
+  top: 1px;
+  right: var(--bonyo-right);
+  isolation: isolate;
+}
+
+.bonyo-perch-inner > .bonyo::before {
+  position: absolute;
+  z-index: -1;
+  inset: auto -22% -8px;
+  height: 62%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--hype) 24%, transparent), transparent);
+  content: "";
+}
+
+@media (width < 960px) {
+  .bonyo-header .wallet-unit {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+@media (width >= 960px) {
+  .bonyo-header {
+    --bonyo-height: 100px;
+    --bonyo-right: 24px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .bonyo-perch .bonyo-art {
+    animation: bonyo-sway 6s ease-in-out infinite;
+  }
+}
+
+@keyframes bonyo-sway {
+  0%, 100% { transform: rotate(-1.6deg); }
+  50% { transform: rotate(1.6deg); }
+}

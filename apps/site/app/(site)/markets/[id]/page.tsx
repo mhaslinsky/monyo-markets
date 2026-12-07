@@ -3,7 +3,7 @@ import {
   oddsPercent, outcomes, payout, ranked, relativeTime,
 } from "@monyo-markets/contract";
 import type { LobbyMarket } from "@monyo-markets/contract";
-import { actionCsrf, TRADE_COOKIE, tradeForms } from "@monyo-markets/site-server";
+import { actionCsrf, tradeForms } from "@monyo-markets/site-server";
 import { cardArtDrawing } from "@monyo-markets/site-server/lobby-card-art";
 import Link from "next/link";
 import { cache, Suspense } from "react";
@@ -23,7 +23,7 @@ type RouteProps = { params: Promise<{ id: string }> };
 type MarketProps = { id: string };
 
 const readMarketRender = cache(async (id: string) => {
-  const { access, market, config, now, display, missing } = await readSitePage();
+  const { access, market, config, now, display, missing, trade, panel } = await readSitePage();
   if (missing) throw new Error("Missing market snapshot checked by proxy");
   if (!access) return { display };
   if (market?.stored.id !== id) throw new Error("Missing market snapshot checked by proxy");
@@ -31,7 +31,7 @@ const readMarketRender = cache(async (id: string) => {
   const entry = marketPageEntry(stored, now);
   return {
     display, access, state, stored, now, entry, workspaceUrl: config.slackWorkspaceUrl,
-    trade: config.action ? config.secret : undefined, open: entry.status !== "locked",
+    trade, panel, open: entry.status !== "locked",
   };
 });
 
@@ -101,7 +101,7 @@ async function MarketOdds({ id }: MarketProps) {
 async function SlackAction({ id }: MarketProps) {
   const snapshot = await readMarketRender(id);
   const forms = snapshot?.trade ? tradeForms(snapshot.trade, () => snapshot.now) : undefined;
-  const panel = snapshot.access && forms?.state(snapshot.access.cookies.get(TRADE_COOKIE), snapshot.access.userId, id);
+  const { panel } = snapshot;
   const link = snapshot.entry && marketSlackLink(snapshot.entry, snapshot.access.userId, snapshot.workspaceUrl);
   if (snapshot?.trade && forms && snapshot.open) {
     const { access: { session, userId }, state, entry, now, trade: secret } = snapshot;

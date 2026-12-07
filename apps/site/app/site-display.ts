@@ -12,6 +12,7 @@ export type ShellDisplay = {
   openCount?: number;
   theme?: Pick<SiteTheme, "name" | "decoration">;
   viewerId?: string;
+  filledBuyPath?: string;
 };
 
 export function newestShell(current: ShellDisplay, incoming: ShellDisplay) {

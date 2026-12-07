@@ -1,6 +1,7 @@
 import Link from "next/link.js";
 import { Fragment } from "react";
 import type { ReactNode } from "react";
+import { Bonyo } from "./bonyo.tsx";
 import { Coin, Flame, Icon } from "./site-icons.tsx";
 import type { AvatarDisplay, ShellDisplay, TickerDisplay } from "./site-display.ts";
 
@@ -39,7 +40,7 @@ const walletUnit = "mr-[2px] text-[10.5px] font-extrabold tracking-[.08em] text-
 function Wallet({ balance, avatar: { image, initials, classes } }: { balance: string; avatar: AvatarDisplay }) {
   return <Link className={wallet} href="/me"><Coin />
     <span className="wallet-n font-mono text-[16.5px] font-extrabold tracking-[-.02em] max-[360px]:text-[14.5px]">{balance}</span>
-    <span className={`${walletUnit} max-[412px]:sr-only`}>credits</span>{image
+    <span className={`wallet-unit ${walletUnit} max-[412px]:sr-only`}>credits</span>{image
       ? <img className={classes} src={image} alt="" referrerPolicy="no-referrer" />
       : <span className={classes} aria-hidden="true">{initials}</span>}</Link>;
 }
@@ -88,17 +89,17 @@ function OddsTicker({ ticker }: { ticker?: TickerDisplay }) {
 
 const width = "mx-auto max-w-[1240px] px-4 wide:px-6";
 
-export function SiteChrome({ page, current, display, children }: {
-  page: string; current?: SiteTab; display?: ShellDisplay; children?: ReactNode;
+export function SiteChrome({ page, current, display, bonyoShades, children }: {
+  page: string; current?: SiteTab; display?: ShellDisplay; bonyoShades?: boolean; children?: ReactNode;
 }) {
-  const { theme, openCount = 0, wallet, ticker } = display ?? {};
+  const { theme, openCount = 0, wallet, ticker, viewerId } = display ?? {};
   const snow = theme?.decoration === "snow" || theme?.decoration === "light-snow";
   return <div className={`${page} isolate m-0 min-h-screen bg-page-glow font-sans text-[15px]/[1.45] text-text`} {...(theme ? { "data-theme": theme.name } : {})}>
     <div className={theme ? `theme-fx theme-fx-${theme.name}` : "theme-fx"} hidden={!theme} aria-hidden="true">
       <span className="snow-layer" hidden={!snow} />
     </div>
-    <header className="sticky top-0 z-30 border-b border-line bg-header-bg [backdrop-filter:saturate(1.4)_blur(14px)]">
-      <div className={`${width} flex h-[60px] items-center gap-3 max-[412px]:gap-2 wide:h-16`}>
+    <header className={`sticky top-0 z-30 border-b border-line bg-header-bg [backdrop-filter:saturate(1.4)_blur(14px)]${viewerId ? " bonyo-header" : ""}`}>
+      <div className={`${width} bonyo-top flex h-[60px] items-center gap-3 max-[412px]:gap-2 wide:h-16`}>
         <Link className="inline-flex min-h-11 flex-none items-center gap-2.5 text-text no-underline" href="/" aria-label="Monyo Markets home">
           <span className="grid size-9 place-items-center rounded-[10px] bg-[linear-gradient(135deg,var(--hype),var(--hype-2))] [box-shadow:0_0_0_1px_rgba(255,255,255,.2)_inset,0_6px_18px_rgba(138,92,255,.45)] [transform:skewX(-9deg)]" aria-hidden="true">
             <b className="text-[20px] font-black text-white italic [transform:skewX(9deg)]">M</b>
@@ -112,6 +113,9 @@ export function SiteChrome({ page, current, display, children }: {
         {wallet ? <Wallet {...wallet} /> : <LoadingWallet />}
       </div>
       <OddsTicker ticker={ticker} />
+      {viewerId && <div className="bonyo-perch" aria-hidden="true">
+        <div className="bonyo-perch-inner"><Bonyo shades={bonyoShades} /></div>
+      </div>}
     </header>
     {children}
     <Navigation mobile current={current} openCount={openCount} />
