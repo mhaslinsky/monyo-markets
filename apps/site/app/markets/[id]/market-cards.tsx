@@ -40,7 +40,7 @@ export function MarketRules({ market, name, profiles }: {
   </section>;
 }
 
-export function PositionCard({ market, holding }: { market: MarketView; holding: Position | undefined }) {
+export function PositionCard({ market, holding, sell = false }: { market: MarketView; holding: Position | undefined; sell?: boolean }) {
   const held = outcomes(market).flatMap(({ label, color }) => {
     const shares = holding?.shares[label] ?? 0;
     return shares > 0 ? [{ label, color, shares }] : [];
@@ -76,6 +76,7 @@ export function PositionCard({ market, holding }: { market: MarketView; holding:
         {projected(<>If {single.label} wins</>, single.shares)}
         {projected(<>If {market.choices ? "another choice" : single.label === "YES" ? "NO" : "YES"} wins</>, 0)}
       </div> : netRow}
+      {sell && <label className="btn btn-ghost mt-3 w-full cursor-pointer" htmlFor="trade-sell">Sell shares</label>}
     </> : <><p>No shares</p>{netCredits !== 0 && netRow}</>}
   </section>;
 }

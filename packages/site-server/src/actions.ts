@@ -208,7 +208,8 @@ export function actionThrottle(now: () => number) {
 type RevisionReader = (force?: boolean) => { value: State; fallback: boolean };
 export async function redirectAfterActionWrite(
   revision: number, read: RevisionReader, flash: (notice: string) => string,
-  { now = () => performance.now(), wait = delay }: { now?: () => number; wait?: (ms: number) => Promise<unknown> } = {},
+  { now = () => performance.now(), wait = delay, location = "/" }:
+    { now?: () => number; wait?: (ms: number) => Promise<unknown>; location?: string } = {},
 ) {
   const deadline = now() + 2000;
   let snapshot = read();
@@ -222,6 +223,6 @@ export async function redirectAfterActionWrite(
   const caughtUp = !snapshot.fallback && (snapshot.value.revision ?? 0) >= revision;
   return {
     status: 303, body: "",
-    headers: { Location: "/", ...(caughtUp ? {} : { "Set-Cookie": flash("Catching up") }) },
+    headers: { Location: location, ...(caughtUp ? {} : { "Set-Cookie": flash("Catching up") }) },
   };
 }

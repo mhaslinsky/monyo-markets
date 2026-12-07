@@ -19,7 +19,7 @@ const unauthorized: AuthResponse = { status: 401, headers: {}, body: "" };
 const marketNotFound = page("Monyo Markets", html`<h1>Market not found</h1><a href="/">Markets</a>`);
 
 // Next buffers proxy bodies before calling route handlers, which would delay the form upload limits.
-export const config = { matcher: ["/((?!probe/balance$|announcement/dismiss$).*)"] };
+export const config = { matcher: ["/((?!probe/balance$|announcement/dismiss$|markets/[^/]+/trade$).*)"] };
 
 const errorDocument = `<!doctype html>
 <html lang="en">

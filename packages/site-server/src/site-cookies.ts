@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
-export function cookie(name: string, value: string, seconds: number) {
-  return `${name}=${value}; Max-Age=${seconds}; Path=/; Secure; HttpOnly; SameSite=Lax`;
+export function cookie(name: string, value: string, seconds: number, path = "/") {
+  return `${name}=${value}; Max-Age=${seconds}; Path=${path}; Secure; HttpOnly; SameSite=Lax`;
 }
 
 export function signedCookies(secret: string, now: () => number) {
@@ -9,9 +9,9 @@ export function signedCookies(secret: string, now: () => number) {
     return createHmac("sha256", secret).update(purpose).update(":").update(payload).digest();
   }
 
-  function sign(purpose: string, data: object, seconds: number) {
+  function sign(purpose: string, data: object, seconds: number, path?: string) {
     const payload = Buffer.from(JSON.stringify({ ...data, issuedAt: now() })).toString("base64url");
-    return cookie(purpose, `${payload}.${mac(purpose, payload).toString("base64url")}`, seconds);
+    return cookie(purpose, `${payload}.${mac(purpose, payload).toString("base64url")}`, seconds, path);
   }
 
   function verify(purpose: string, value: string | undefined, seconds: number): Record<string, unknown> | undefined {
@@ -33,5 +33,5 @@ export function signedCookies(secret: string, now: () => number) {
     }
   }
 
-  return { sign, verify, clear: (purpose: string) => cookie(purpose, "", 0) };
+  return { sign, verify, clear: (purpose: string, path?: string) => cookie(purpose, "", 0, path) };
 }

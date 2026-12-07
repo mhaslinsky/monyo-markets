@@ -6,6 +6,7 @@ export {
 export type { AuthResponse } from "./site-auth-routes.ts";
 export {
   ANNOUNCEMENT_COOKIE, exchangeSlackCode, getSession, parseCookies, PROBE_COOKIE, SESSION_COOKIE, siteCookies, slackUser, STATE_COOKIE,
+  TRADE_COOKIE,
 } from "./site-auth.ts";
 export { CALLBACK_PATH, DISMISS_ANNOUNCEMENT_PATH, PROBE_PATH, siteConfig, START_PATH } from "./config.ts";
 export { cookie, signedCookies } from "./site-cookies.ts";
@@ -15,3 +16,7 @@ export { legacySiteHeaders } from "./site-response-headers.ts";
 export { parseDirectory, snapshotReader } from "./site-snapshots.ts";
 export { renderLobbyMarkets, renderMarket } from "./lobby-markets.ts";
 export { createAnnouncementDismiss } from "./announcement.ts";
+export { isQuoteFor, tradeClient } from "./trade-client.ts";
+export type { TradeOrder, TradeResult } from "./trade-client.ts";
+export { createTradeRoute, marketPath, tradeForms, tradePath } from "./trade-route.ts";
+export type { TradePanelState } from "./trade-route.ts";

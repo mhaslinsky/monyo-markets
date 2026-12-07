@@ -3,6 +3,7 @@ import {
   oddsPercent, outcomes, payout, ranked, relativeTime,
 } from "@monyo-markets/contract";
 import type { LobbyMarket } from "@monyo-markets/contract";
+import { actionCsrf, TRADE_COOKIE, tradeForms } from "@monyo-markets/site-server";
 import { cardArtDrawing } from "@monyo-markets/site-server/lobby-card-art";
 import { headers } from "next/headers";
 import Link from "next/link";
@@ -16,6 +17,7 @@ import { LobbyCountdown } from "../../lobby-countdown.tsx";
 import { Wallet } from "../../site-chrome.tsx";
 import { MarketRules, MarketStats, PositionCard } from "./market-cards.tsx";
 import { Flame, MarketShell } from "./market-shell.tsx";
+import { TradePanel } from "./market-trade.tsx";
 import { OddsChart } from "./odds-chart.tsx";
 
 type RouteProps = { params: Promise<{ id: string }> };
@@ -30,7 +32,11 @@ const readMarketRender = cache(async (id: string) => {
   if (checked?.stored.id !== id) throw new Error("Missing market snapshot checked by proxy");
   const { state, stored } = checked;
   const now = Date.now();
-  return { access, state, stored, now, entry: marketPageEntry(stored, now), workspaceUrl: config.slackWorkspaceUrl };
+  const entry = marketPageEntry(stored, now);
+  return {
+    access, state, stored, now, entry, workspaceUrl: config.slackWorkspaceUrl,
+    trade: config.action && entry.status !== "locked" ? config.secret : undefined,
+  };
 });
 
 export async function generateMetadata({ params }: RouteProps) {
@@ -98,6 +104,15 @@ async function MarketOdds({ id }: MarketProps) {
 
 async function SlackAction({ id }: MarketProps) {
   const snapshot = await readMarketRender(id);
+  if (snapshot?.trade) {
+    const { access: { session, userId, cookies }, state, entry, now, trade: secret } = snapshot;
+    const forms = tradeForms(secret, () => now);
+    const panel = forms.state(cookies.get(TRADE_COOKIE), userId, id);
+    const quote = panel?.kind === "quote" ? panel.quote : undefined;
+    return <TradePanel market={entry.market} balance={getEntry(state.players, userId)?.balance ?? 1000} state={panel}
+      csrf={actionCsrf(secret).token(session)} quoteToken={forms.token(session, id)}
+      confirmToken={quote && forms.token(session, id, quote.id)} remaining={quote ? quote.expiresAt - now : 0} />;
+  }
   const link = snapshot && marketSlackLink(snapshot.entry, snapshot.access.userId, snapshot.workspaceUrl);
   return link && <div className="wide:rounded-[16px] wide:border wide:border-line wide:bg-action-glow wide:p-4">
     <a className={`btn ${link.canBet ? "btn-slack" : "btn-ghost"} btn-xl w-full`} href={link.href}>
@@ -110,7 +125,7 @@ async function ViewerPositions({ id }: MarketProps) {
   const snapshot = await readMarketRender(id);
   if (!snapshot) return null;
   const { access, stored, entry } = snapshot;
-  return <PositionCard market={entry.market} holding={getEntry(stored.positions, access.userId)} />;
+  return <PositionCard market={entry.market} holding={getEntry(stored.positions, access.userId)} sell={Boolean(snapshot.trade)} />;
 }
 
 async function OddsHistory({ id }: MarketProps) {
