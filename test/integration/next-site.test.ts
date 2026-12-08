@@ -1276,8 +1276,21 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     assert.match(open, new RegExp(`<form class="[^"]*" action="${tradeRoute}" method="post">`));
     assert.doesNotMatch(open, /Bet in Slack/);
     assert.match(open, /<form[\s\S]*href="https:\/\/fixture\.slack\.com\/archives\/C123\/p1001"[^>]*>[\s\S]*?Open in Slack<\/a>/);
-    const field = (html: string, name: string) => new RegExp(`name="${name}" value="([^"]+)"`).exec(html)?.[1] ?? "";
-    const order = `csrf=${field(open, "csrf")}&request=${encodeURIComponent(field(open, "request"))}&trade=buy&side=NO&amount=50`;
+    const fields = new Map<string, string>();
+    function readTradeFields(node: DefaultTreeAdapterTypes.Node, inTrade = false) {
+      if ("tagName" in node) {
+        const attrs = new Map(node.attrs.map(({ name, value }) => [name, value]));
+        if (node.tagName === "form") inTrade = attrs.get("action") === tradeRoute;
+        const name = attrs.get("name");
+        const value = attrs.get("value");
+        if (inTrade && node.tagName === "input" && name && value !== undefined) fields.set(name, value);
+      }
+      if ("content" in node) readTradeFields(node.content, inTrade);
+      if ("childNodes" in node) for (const child of node.childNodes) readTradeFields(child, inTrade);
+    }
+    readTradeFields(parse(open));
+    assert.ok(fields.get("csrf") && fields.get("request"));
+    const order = new URLSearchParams({ csrf: fields.get("csrf")!, request: fields.get("request")!, trade: "buy", side: "NO", amount: "50" }).toString();
     for (const [headers, method, status, allow = null, path = tradeRoute] of [[{ origin: "" }, "POST", 403],
       [{ cookie: "" }, "POST", 401], [{ cookie: "" }, "OPTIONS", 401], [{}, "GET", 405, "POST"], [{}, "TRACE", 405, "POST"],
       [{}, "POST", 405, "GET", "/x/../markets/not-a-uuid/trade"]] as const) {
