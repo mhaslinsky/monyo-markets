@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -401,26 +402,39 @@ for (const membershipFailure of [false, true]) test(`${membershipFailure ? "Slac
   await assert.rejects(startSlack(env), membershipFailure ? /Slack channel membership initialization failed: missing_scope.*groups:read.*channels:read.*reinstall.*invite the bot/ : /Slack initialization failed: invalid_auth/);
 });
 
-test("an occupied action port leaves Bolt running and able to stop", async (context) => {
+test("Bolt starts despite an occupied action port and a failed daily identity lookup", async (context) => {
   const { options } = fixture(context);
   const server = createServer().listen(0);
   context.after(() => server[Symbol.asyncDispose]());
   await once(server, "listening");
   const address = server.address();
   assert(address && typeof address === "object");
-  context.mock.method(webApi.WebClient.prototype, "apiCall", async () => ({ ok: true, members: channelMembers }));
+  const listed = Promise.withResolvers<void>();
+  const paused = Promise.withResolvers<void>();
+  context.mock.method(console, "warn", (message: string) => { if (message.startsWith("Daily markets paused")) paused.resolve(); });
+  let attempts = 0;
+  const api = context.mock.method(webApi.WebClient.prototype, "apiCall", async (method: string) => {
+    if (method === "auth.test" && ++attempts === 1) throw new Error("rate limited");
+    if (method === "users.conversations") listed.resolve();
+    return { ok: true, members: channelMembers, user_id: "UBOT" };
+  });
   context.mock.method(App.prototype, "init", noop);
   const start = context.mock.method(App.prototype, "start", noop);
   const stop = context.mock.method(App.prototype, "stop", noop);
   const exit = context.mock.method(process, "exit", () => undefined as never);
   const log = context.mock.method(console, "error", () => {});
   const env = { ...startupEnv(join(options.dataDir, "occupied")), ACTION_PORT: String(address.port), ACTION_SECRET: "test".repeat(8) };
-  await startSlack(env, options.now);
+  context.mock.timers.enable({ apis: ["setTimeout"] });
+  await startSlack({ ...env, DAILY_MARKET: "dry", MODEL_HELPER_TOKEN: "test" }, options.now);
   const shutdown = process.listeners("SIGTERM").at(-1);
   assert(shutdown);
   context.after(() => { process.off("SIGTERM", shutdown); process.off("SIGINT", shutdown); });
   assert.equal(start.mock.callCount(), 1);
-  assert.deepEqual(log.mock.calls.map(({ arguments: [message] }) => message), ["Action listener unavailable. Slack will start."]);
+  assert.ok(log.mock.calls.some(({ arguments: [message] }) => message === "Action listener unavailable. Slack will start."));
+  assert.ok(!api.mock.calls.some(({ arguments: [method] }) => method === "users.conversations"));
+  await paused.promise;
+  context.mock.timers.tick(5_000);
+  await listed.promise;
   await Reflect.apply(shutdown, undefined, []);
   assert.equal(stop.mock.callCount(), 1);
   assert.deepEqual(exit.mock.calls[0]?.arguments, [undefined]);
@@ -697,4 +711,24 @@ test("admin audit entries survive when taste events exceed the log limit", () =>
   for (const subject of ["new-admin-1", "new-admin-2"]) appendAudit(state, { adminId: "UADMIN", action: "adjustBalance", subject, reason: "Correction", source: "site", at: new Date(0).toISOString() }, { balance: 1 }, { balance: 2 });
   assert.equal(state.auditLog?.length, 1_000); assert.equal(state.auditLog?.filter(({ adminId }) => adminId === "UTASTEJUDGE").length, 0);
   assert.equal(state.auditLog?.filter(({ adminId }) => adminId === "UADMIN").length, 1_000);
+});
+
+test("run-once reports helper failures to its caller", (context) => {
+  const { options } = fixture(context);
+  const preload = `import { webApi } from ${JSON.stringify(import.meta.resolve("@slack/bolt"))};
+    webApi.WebClient.prototype.apiCall = async () => ({
+      ok: true, user_id: "UBOT", ts: "1", channels: [{ id: "CPUBLIC", is_channel: true }],
+      messages: [{ type: "message", text: "snow", user: "UALICE", ts: String(Date.now() / 1000 - 1) }],
+    });
+    globalThis.fetch = async () => Response.json(JSON.parse(process.env.HELPER_BODY), { status: Number(process.env.HELPER_STATUS) });`;
+  for (const [mode, status, body, exit] of [
+    ["on", "502", { error: "unavailable" }, 1], ["on", "429", { limited: true }, 1],
+    ["on", "200", { text: '{"skip":true,"reason":"quiet"}' }, 0], ["dry", "429", { limited: true }, 0],
+  ] as const) {
+    const env = { ...startupEnv(mkdtempSync(join(options.dataDir, "once-"))), DAILY_MARKET: mode,
+      MODEL_HELPER_TOKEN: "test", HELPER_STATUS: status, HELPER_BODY: JSON.stringify(body) };
+    const result = spawnSync(process.execPath, ["--import", `data:text/javascript,${encodeURIComponent(preload)}`, new URL("../src/daily-market/run-once.ts", import.meta.url).pathname],
+      { env, encoding: "utf8" });
+    assert.equal(result.status, exit, result.stdout + result.stderr);
+  }
 });

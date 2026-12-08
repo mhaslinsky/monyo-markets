@@ -241,7 +241,10 @@ export function dailyMarketJob(options: Options) {
       if (!request) return finish("skipped", "open questions leave no room for messages");
       failure = "model request failed";
       const response = await options.ask(request);
-      if (response.kind !== "ok") return finish("skipped", `helper ${response.kind}`);
+      if (response.kind !== "ok") {
+        finish("skipped", `helper ${response.kind}`);
+        return options.mode === "dry";
+      }
       const action = proposal(response.text, now);
       if (typeof action === "string") return finish("skipped", action);
       if (open.some((question) => questionKey(question) === questionKey(action.question))) {

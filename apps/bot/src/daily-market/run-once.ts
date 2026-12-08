@@ -9,8 +9,9 @@ try {
     const client = new webApi.WebClient(config.token, {
       rejectRateLimitedCalls: true, retryConfig: { retries: 0 }, timeout: 15_000,
     });
-    const { engine, job } = await openConfiguredSlackMarket(config, daily, client, Date.now, () => performance.now());
+    const { engine, resolveDailyJob } = openConfiguredSlackMarket(config, daily, client, Date.now, () => performance.now());
     try {
+      const job = await resolveDailyJob?.();
       if (!job || !await job.tick(true)) process.exitCode = 1;
     } finally {
       engine[Symbol.dispose]();

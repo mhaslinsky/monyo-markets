@@ -688,6 +688,7 @@ function pruneCreateRefusals(interactions: State["interactions"], committedViewI
 
 export function openEngine(options: EngineOptions) {
   const config = settings(options);
+  let botUserId = options.botUserId;
   const store = openStateStore(options.dataDir, options.writeState);
   let current: SiteState = store.state;
   function save(next: State) {
@@ -723,6 +724,10 @@ export function openEngine(options: EngineOptions) {
 
   return {
     adminIds,
+    setBotUserId(id: string): void {
+      store.assertAvailable();
+      botUserId = text(id, "Bot user ID");
+    },
     dailyMarketState(): NonNullable<State["dailyMarket"]> {
       store.assertAvailable();
       return structuredClone(current.dailyMarket ?? { notedChannels: [] });
@@ -854,7 +859,7 @@ export function openEngine(options: EngineOptions) {
         result = null;
       } else if (adminAction) {
         result = applyAdminAction(state, action, actorId, now, interactionId, options.isActiveMember, config);
-      } else if (actorId === options.botUserId) {
+      } else if (actorId === botUserId) {
         if (action.kind === "create") result = createMarket({ state, actorId, config, now }, action);
         else if (action.kind === "post") result = recordPost(state, action, now);
         else throw new Error("Unsupported bot action");
