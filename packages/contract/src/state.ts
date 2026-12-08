@@ -104,7 +104,7 @@ export type Results = {
 };
 
 type InteractionAction = Exclude<keyof Results, "setArt" | "setTheme" | "adjustBalance" | "setAdmin" | "setModerator"
-  | "editMarket" | "reopenMarket" | "undoBankruptcy" | "resetPlayer" | "setAnnouncement"> | "createRefusal";
+  | "undoBankruptcy" | "resetPlayer" | "setAnnouncement"> | "createRefusal";
 
 type UnrecognizedAuditEntry = Pick<AuditEntry, "adminId" | "subject" | "at" | "source" | "requestId" | "reason">
   & { action: string };
@@ -361,6 +361,8 @@ const resultValidators = {
   createRefusal: isText,
   post: isMarketView,
   close: isMarketView,
+  editMarket: isMarketView,
+  reopenMarket: isMarketView,
   resolve: isMarketView,
   exclude: isMarketView,
   void: isMarketView,
@@ -477,4 +479,10 @@ export function parseState(bytes: Buffer): State {
     delete state.dailyMarket;
   }
   return state as State;
+}
+
+export function isResolvedSettlement(value: unknown): value is Extract<Market["settlement"], { status: "resolved" }> {
+  return isRecord(value) && value.status === "resolved" && isChoiceLabel(value.winner)
+    && (value.settledAt === undefined || isUtcDate(value.settledAt))
+    && Object.keys(value).every(key => key === "status" || key === "winner" || key === "settledAt");
 }

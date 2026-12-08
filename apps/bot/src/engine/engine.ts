@@ -46,6 +46,7 @@ type AdminMarketAction =
       criteria?: string;
       closeAt?: number;
       decideAt?: number;
+      excludedIds?: string[];
     }
   | { kind: "reopenMarket"; marketId: string; expectedSettlement: Market["settlement"] };
 type AdminAction = { reason: string; source: AuditSource } & (
@@ -83,7 +84,10 @@ export type Action =
 
 export type SiteManage = { marketId: string } & (
   { kind: "close"; reason: string } | { kind: "resolve"; winner: string } |
-  { kind: "void" } | { kind: "exclude"; excludedIds: string[] }
+  { kind: "void" } | { kind: "exclude"; excludedIds: string[] } |
+  { kind: "editMarket"; reason: string; question: string; criteria: string;
+    closeAt: number | null; decideAt: number | null; excludedIds: string[] } |
+  { kind: "reopenMarket"; reason: string; expectedSettlement: Extract<Market["settlement"], { status: "resolved" }> }
 );
 export type SiteTrade = ({ kind: "quote" } & Trade) | { kind: "confirm"; quoteId: string };
 export type SiteReply =
@@ -523,6 +527,7 @@ function applyAdminMarket(state: State, action: AdminMarketAction, entry: AuditD
       closeAt: market.closeAt,
       decideAt: market.decideAt ?? null,
       earlyClosed: market.earlyClosed,
+      excludedIds: market.excludedIds,
     });
     const before = fields();
     if (action.kind === "close") closeMarket(market, now);
@@ -537,13 +542,15 @@ function applyAdminMarket(state: State, action: AdminMarketAction, entry: AuditD
       }
       if (action.decideAt !== undefined) market.decideAt = decisionInstant(action.decideAt);
       assertDecisionOrder(market.closeAt, market.decideAt);
+      if (action.excludedIds !== undefined) market.excludedIds = copyExcludedIds(action.excludedIds);
     }
     const after = fields();
     if (isDeepStrictEqual(before, after)) throw new Error("Market is unchanged");
     const invalidatesQuotes = before.question !== after.question
       || before.criteria !== after.criteria
       || before.closeAt !== after.closeAt
-      || before.earlyClosed !== after.earlyClosed;
+      || before.earlyClosed !== after.earlyClosed
+      || !isDeepStrictEqual(before.excludedIds, after.excludedIds);
     if (action.kind === "editMarket" && invalidatesQuotes) {
       for (const [quoteId, pending] of Object.entries(state.quotes)) {
         if (pending.quote.marketId === market.id) delete state.quotes[quoteId];
@@ -896,8 +903,9 @@ export function openEngine(options: EngineOptions) {
         || actionKind === "setModerator" || actionKind === "reopenMarket"
         || actionKind === "undoBankruptcy" || actionKind === "resetPlayer"
         || (actionKind === "close" && ("reason" in action || "source" in action));
-      const siteClose = actionKind === "close" && digest !== undefined;
-      const recordInteraction = interactionId !== undefined && (siteClose || (!adminAction && actionKind !== "setArt"
+      const siteManagement = digest !== undefined &&
+        (actionKind === "close" || actionKind === "editMarket" || actionKind === "reopenMarket");
+      const recordInteraction = interactionId !== undefined && (siteManagement || (!adminAction && actionKind !== "setArt"
         && actionKind !== "setTheme" && actionKind !== "setAnnouncement"));
       if (actionKind === "setTheme" && !adminIds().includes(actorId)) {
         throw new Error("Only an admin can change the theme.");

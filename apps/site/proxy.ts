@@ -1,6 +1,7 @@
 import {
   CALLBACK_PATH, callbackFailure, getSession, html, legacySiteHeaders, page, requestUrl, START_PATH,
 } from "@monyo-markets/site-server";
+import { adminRefusal, hasAdminAccess } from "@monyo-markets/site-server";
 import type { AuthResponse } from "@monyo-markets/site-server";
 import { findMarket, getEntry, isAdminId } from "@monyo-markets/contract";
 import { NextResponse } from "next/server.js";
@@ -9,6 +10,7 @@ import { authResponse, isBackgroundRequest, navigationRefusal, protectedRefusal,
 import { readSiteConfig } from "./config.ts";
 import { currentSiteRequest, leaderboardPath, marketPathPrefix, resultsPath, marketActionRoute } from "./instrumentation-node.ts";
 import { callbackSecurityHeaders, privateCacheHeaders, securityHeaders } from "./response-headers.ts";
+import { readStateRevision } from "./snapshots.ts";
 import { readStateSnapshot } from "./snapshots.ts";
 import { decodeLocalPath, trailingSlashLocationHeader, trailingSlashRoute } from "./trailing-slash.ts";
 
@@ -104,6 +106,11 @@ export function proxy(request: NextRequest) {
   } else {
     const refusal = accessRefusal(request, routePath, config);
     if (refusal) return authResponse(refusal);
+  }
+  if (routePath === "/admin") {
+    const snapshot = readStateRevision(true);
+    if (snapshot.fallback) return reject(503);
+    if (!hasAdminAccess(snapshot.value, protectedSession(incoming, config).userId)) return authResponse(adminRefusal());
   }
   if (marketRequest && legacyPath !== undefined) {
     if (!isMarketPath(legacyPath)) return reject(404);

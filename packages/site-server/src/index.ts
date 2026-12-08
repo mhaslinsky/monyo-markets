@@ -25,3 +25,4 @@ export type { TradePanelState } from "./trade-route.ts";
 export { createBonyoChat } from "./bonyo-chat.ts";
 export { faq } from "./faq-content.ts";
 export { createManageRoute, marketControls } from "./manage-route.ts";
+export { adminRefusal, hasAdminAccess, recentAdminAudit } from "./admin-console.ts";

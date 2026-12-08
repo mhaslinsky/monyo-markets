@@ -2,6 +2,7 @@ import { createHash, createHmac, hkdfSync, timingSafeEqual } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { AUDIT_REASON_LIMIT, isResolvedSettlement } from "@monyo-markets/contract";
 import { isExcludedIds } from "@monyo-markets/contract";
 import type { Player } from "@monyo-markets/contract";
 import type { Action as EngineAction, SiteManage, SiteReply, SiteTrade } from "../engine/index.ts";
@@ -58,6 +59,8 @@ const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const payloadFields = {
   balance: [], quote: ["marketId", "trade", "side", "amount"], confirm: ["quoteId"],
   close: ["marketId", "reason"], resolve: ["marketId", "winner"], void: ["marketId"], exclude: ["marketId", "excludedIds"],
+  editMarket: ["marketId", "reason", "question", "criteria", "closeAt", "decideAt", "excludedIds"],
+  reopenMarket: ["marketId", "reason", "expectedSettlement"],
   create: ["question", "criteria", "closeAt", "decideAt", "marketKind", "choices", "excludedIds"],
 } as const;
 
@@ -66,11 +69,28 @@ function management(action: Action): SiteManage | undefined {
     case "close": return { kind: action.kind, marketId: action.marketId, reason: action.reason };
     case "resolve": return { kind: action.kind, marketId: action.marketId, winner: action.winner };
     case "void": return { kind: action.kind, marketId: action.marketId };
+    case "editMarket": {
+      const { kind, marketId, reason, question, criteria, closeAt, decideAt, excludedIds } = action;
+      return { kind, marketId, reason, question, criteria, closeAt, decideAt, excludedIds };
+    }
+    case "reopenMarket": {
+      const { kind, marketId, reason, expectedSettlement } = action;
+      return { kind, marketId, reason, expectedSettlement };
+    }
     case "exclude": return { kind: action.kind, marketId: action.marketId, excludedIds: action.excludedIds };
   }
 }
 
 function validPayload(value: Record<string, unknown>) {
+  if (value.kind === "editMarket" || value.kind === "reopenMarket") {
+    const { marketId, reason, question, criteria, closeAt, decideAt, excludedIds } = value;
+    if (typeof marketId !== "string" || !uuid.test(marketId) || typeof reason !== "string" ||
+        !reason.trim() || reason.trim().length > AUDIT_REASON_LIMIT) return false;
+    if (value.kind === "reopenMarket") return isResolvedSettlement(value.expectedSettlement);
+    return typeof question === "string" && typeof criteria === "string" &&
+      (closeAt === null || Number.isSafeInteger(closeAt)) && (decideAt === null || Number.isSafeInteger(decideAt)) &&
+      isExcludedIds(excludedIds);
+  }
   if (value.kind === "create") {
     const { question, criteria, closeAt, decideAt, marketKind, choices, excludedIds } = value;
     const strings = (list: unknown): list is string[] =>
