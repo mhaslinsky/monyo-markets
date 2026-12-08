@@ -1,0 +1,104 @@
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import type { TestContext } from "node:test";
+import { createModelServer } from "../apps/model-helper/server.ts";
+import { createModelClient } from "../packages/contract/src/index.ts";
+
+const input = { model: "haiku", system: "-system", prompt: "--prompt", maxTokens: 30 } as const;
+const success = { stdout: JSON.stringify({ is_error: false, result: "ok" }), failed: false };
+type RunClaude = Parameters<typeof createModelServer>[0]["runClaude"];
+
+async function start(context: TestContext, runClaude: RunClaude) {
+  const server = createModelServer({ token: "test", runClaude, log: () => {} }).listen(0, "127.0.0.1");
+  context.after(() => { server.close(); server.closeAllConnections(); });
+  await once(server, "listening");
+  const address = server.address();
+  assert(address && typeof address === "object");
+  const url = `http://127.0.0.1:${address.port}/v1/complete`;
+  return { url, post: (body: string, token = "test") =>
+    fetch(url, { method: "POST", headers: { authorization: `Bearer ${token}` }, body }) };
+}
+
+test("authenticates, validates and maps requests to Claude arguments", async context => {
+  const calls: string[][] = [];
+  const { post } = await start(context, async args => { calls.push(args); return success; });
+  assert.equal((await post(JSON.stringify(input), "wrong")).status, 401);
+  for (const invalid of [null, {}, { ...input, model: "opus" }, { ...input, maxTokens: 0 }, { ...input, extra: true }]) {
+    assert.equal((await post(JSON.stringify(invalid))).status, 400);
+  }
+  assert.equal((await post("{")).status, 400);
+  assert.equal((await post("x".repeat(65_537))).status, 413);
+  assert.deepEqual(await (await post(JSON.stringify(input))).json(), { text: "ok" });
+  assert.deepEqual(calls, [[
+    "-p", "--output-format", "json", "--model", "claude-haiku-5-5", "--system-prompt=-system",
+    "--tools", "", "--safe-mode", "--strict-mcp-config", "--no-session-persistence", "--", "--prompt",
+  ]]);
+});
+
+test("maps the captured Claude usage limit to 429", async context => {
+  const stdout = readFileSync(new URL("./fixtures/claude-limited.json", import.meta.url), "utf8");
+  const { post } = await start(context, async () => ({ stdout, failed: true }));
+  const response = await post(JSON.stringify(input));
+  assert.equal(response.status, 429);
+  assert.deepEqual(await response.json(), { limited: true });
+});
+
+test("maps invalid output, Claude errors, failed exits and timeouts to 502", async context => {
+  const outputs = [
+    { ...success, stdout: "invalid JSON" },
+    { ...success, stdout: '{"is_error":true,"result":"secret detail"}' },
+    { ...success, failed: true },
+    { ...success, failed: true, timedOut: true },
+  ];
+  const { post } = await start(context, async () => outputs.shift()!);
+  for (const reason of ["Claude request failed", "Claude failed", "Claude failed", "Claude timed out"]) {
+    const response = await post(JSON.stringify(input));
+    assert.equal(response.status, 502);
+    assert.deepEqual(await response.json(), { error: reason });
+  }
+});
+
+test("runs two requests and queues ten before returning 503", { timeout: 10_000 }, async context => {
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  let running = 0;
+  let peak = 0;
+  const { post } = await start(context, async () => {
+    peak = Math.max(peak, ++running);
+    if (running === 2) entered.resolve();
+    await release.promise;
+    running--;
+    return success;
+  });
+  const body = JSON.stringify(input);
+  const requests = [post(body), post(body)];
+  try {
+    await entered.promise;
+    requests.push(...Array.from({ length: 11 }, () => post(body)));
+    assert.equal((await Promise.race(requests)).status, 503);
+  } finally {
+    release.resolve();
+  }
+  assert.deepEqual((await Promise.all(requests)).map(response => response.status).sort(),
+    [...Array<number>(12).fill(200), 503]);
+  assert.equal(peak, 2);
+});
+
+test("client returns ok, limited with reset, and error", async () => {
+  const responses = [
+    Response.json({ text: "ok" }),
+    Response.json({ limited: true, resetsAt: "2026-12-08T02:00:00Z" }, { status: 429 }),
+    Response.json({ error: "Claude timed out" }, { status: 502 }),
+  ];
+  const client = createModelClient({ baseUrl: "http://localhost", token: "test", fetch: async (url, init) => {
+    assert.equal(String(url), "http://localhost/v1/complete");
+    assert.equal(new Headers(init?.headers).get("authorization"), "Bearer test");
+    assert.deepEqual(JSON.parse(String(init?.body)), input);
+    return responses.shift()!;
+  } });
+  assert.deepEqual(await client.complete(input), { kind: "ok", text: "ok" });
+  assert.deepEqual(await client.complete(input), { kind: "limited", resetsAt: "2026-12-08T02:00:00Z" });
+  assert.deepEqual(await client.complete(input), { kind: "error", reason: "Claude timed out" });
+});
