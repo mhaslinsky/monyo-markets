@@ -556,6 +556,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     for (const destination of ["/faq#weekly-drop", "/me#bankruptcy", "/faq"]) {
       assert.ok(markup.includes(`data-promo-card="" href="${destination}"`), destination);
     }
+    assert.match(markup, /<button[^>]*aria-label="Pause promos"[^>]*class="[^"]*motion-reduce:hidden/);
   });
 
   await context.test("lobby islands share one state read", async () => {

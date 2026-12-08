@@ -53,7 +53,7 @@ export function PromoCarousel({ slides }: { slides: { label: string; card: React
         <span aria-hidden="true" className={`size-2.5 rounded-full border border-text-3 ${active === index ? "bg-text" : ""}`} />
       </button>)}
       <button type="button" aria-label={isPaused ? "Play promos" : "Pause promos"} onClick={toggleRotation}
-        className="grid size-11 shrink-0 cursor-pointer place-items-center appearance-none rounded-full border-0 bg-transparent p-0 text-text-2 focus-visible:outline-2 focus-visible:outline-hype">
+        className="grid size-11 shrink-0 cursor-pointer place-items-center appearance-none rounded-full border-0 bg-transparent p-0 text-text-2 focus-visible:outline-2 focus-visible:outline-hype motion-reduce:hidden">
         <svg aria-hidden="true" viewBox="0 0 16 16" className="size-4 fill-current">
           <path d={isPaused ? "M5 2v12l9-6z" : "M4 3h3v10H4zm5 0h3v10H9z"} />
         </svg>

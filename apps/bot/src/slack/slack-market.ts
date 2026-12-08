@@ -38,7 +38,7 @@ type Options = {
   log: (message: string, error: unknown) => void;
 };
 
-type Reply = { text: string; blocks?: types.KnownBlock[] };
+type Reply = { text: string; blocks?: types.KnownBlock[]; mrkdwn?: boolean };
 type Respond = (reply: Reply & { response_type: "ephemeral"; replace_original?: boolean }) => Promise<unknown>;
 
 type Interaction = {
@@ -290,11 +290,13 @@ export function marketHandlers({
     const promos = engine.readPromos();
     if (operation === "list" && !content) {
       if (!promos.length) return "No custom promo slides.";
+      const rows = promos.map(({ kicker, headline, line }, index) => `${index + 1}. ${kicker} | ${headline} | ${line}`);
       return {
-        text: "Custom promo slides",
-        blocks: promos.map(({ kicker, headline, line }, index) => ({
+        text: rows.join("\n"),
+        mrkdwn: false,
+        blocks: rows.map(text => ({
           type: "section",
-          text: { type: "plain_text", emoji: false, text: `${index + 1}. ${kicker} | ${headline} | ${line}` },
+          text: { type: "plain_text", emoji: false, text },
         })),
       };
     }

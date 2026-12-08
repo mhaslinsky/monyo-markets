@@ -984,7 +984,7 @@ test("promo changes require an admin and audit each successful command", async (
   await command(add, "UADMIN");
   assert.deepEqual(read().promos, [slide]);
   await command("promo list", "UADMIN");
-  assert.deepEqual(replies.at(-1), { response_type: "ephemeral", text: "Custom promo slides", blocks: [
+  assert.deepEqual(replies.at(-1), { response_type: "ephemeral", text: "1. News | *<Update>* | https://example.com", mrkdwn: false, blocks: [
     { type: "section", text: { type: "plain_text", emoji: false, text: "1. News | *<Update>* | https://example.com" } },
   ] });
   for (const invalid of ["promo remove 2", "promo add News | | Empty", "promo add News | Headline | Multi\nline"]) {
