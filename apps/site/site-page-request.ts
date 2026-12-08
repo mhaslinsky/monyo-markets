@@ -52,7 +52,7 @@ export const readSitePage = cache(async () => {
     ? tradeForms(trade, () => now).state(access.cookies.get(TRADE_COOKIE), access.userId, market.stored.id)
     : undefined;
   const display: ShellDisplay = {
-    stamp, viewerId: access.userId, theme: activeTheme(now, state.themeOverride),
+    stamp, viewerId: access.userId, bonyoChat: config.modelHelper !== undefined, theme: activeTheme(now, state.themeOverride),
     filledBuyPath: panel?.kind === "filled" && panel.quote.trade === "buy" ? pathname ?? undefined : undefined,
     openCount: candidates.filter(({ status }) => status !== "locked").length,
     wallet: { balance: number.format(getEntry(state.players, access.userId)?.balance ?? 1000), avatar: avatarDetails(access.userId, players, true) },

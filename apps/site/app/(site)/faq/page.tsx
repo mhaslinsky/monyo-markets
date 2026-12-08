@@ -1,51 +1,17 @@
 import { buyFill, DEFAULT_MARKET_LIQUIDITY, oddsPercent, priceBasisPoints } from "@monyo-markets/contract";
-import { Suspense } from "react";
+import { Fragment, Suspense } from "react";
 import { readSitePage } from "../../../site-page-request.ts";
 import { Bonyo } from "../../bonyo.tsx";
 import { RefreshOnShow } from "../../refresh-on-show.tsx";
 import { ShellData } from "../../site-frame.tsx";
+import { faq } from "@monyo-markets/site-server";
 import type { GlossaryTerm } from "@monyo-markets/site-server/profile-content";
 import { PageMain } from "../page-main.tsx";
 import { glossary } from "../term-info.tsx";
 
 export const metadata = { title: "FAQ · Monyo Markets" };
 
-const questions = {
-  credits: {
-    title: "Is any of this money?",
-    answer: <>No. Credits are play money for this game only. Everyone gets <b>+100 a week</b>.</>,
-  },
-  shares: {
-    title: "What am I buying?",
-    answer: <>Shares in one answer. A share pays <b>1 credit</b> if its answer wins and <b>0</b> if it loses.</>,
-  },
-  price: {
-    title: "What does 53% mean?",
-    answer: <>It’s the price of one share and the crowd’s best guess. A 53% YES share costs about <b>0.53 credits</b>.</>,
-  },
-  payout: {
-    title: "How much can I win?",
-    answer: <>“Pays 1.89x” means about <b>1.89 credits back per credit spent</b> at today’s price if you win. Your quote shows exactly how many shares you’ll get.</>,
-  },
-  spread: {
-    title: "Can I sell early?",
-    answer: <>Yes, any time before the close; the house always quotes a price. Buys round up and sells round down, so selling straight back costs <b>about 1 credit</b>.</>,
-  },
-  closes: {
-    title: "When does betting stop?",
-    answer: <>At the market’s close time. After that, no trades. It waits for a result.</>,
-  },
-  settled: {
-    title: "Who decides the result?",
-    answer: <>The creator or an admin picks the winner, and winning shares pay out. Only an admin can void a market, which cancels it and undoes every trade.</>,
-  },
-  bankruptcy: {
-    title: "What if I go broke?",
-    answer: <>You can <b>reset to 500</b> once a month if you have under 50 credits and hold no shares in markets still waiting for a result. It adds a skull on the leaderboard.</>,
-  },
-} satisfies Record<GlossaryTerm, { title: string; answer: React.JSX.Element }>;
-
-const terms = Object.keys(questions) as GlossaryTerm[];
+const terms = Object.keys(faq) as GlossaryTerm[];
 const card = "border border-line bg-surface shadow-card";
 const kicker = "block text-[10.5px] font-black tracking-[.14em] uppercase";
 const cell = "rounded-[12px] bg-surface-2 px-3 py-2.5 [box-shadow:inset_0_0_0_1px_var(--line)]";
@@ -116,8 +82,9 @@ export default function FaqPage() {
       <BonyoCard />
       {terms.map(term => <article key={term} id={term} className={`${card} scroll-mt-[110px] rounded-[14px] px-4 py-3.5 wide:px-[18px]`}>
         <span className={`${kicker} text-hype`}>{glossary[term].label}</span>
-        <h2 className="mt-[3px] text-[17px]/[1.25] font-black tracking-[-.01em]">{questions[term].title}</h2>
-        <p className="mt-[5px] text-[14.5px]/[1.5] text-text-2 wide:text-[14px] [&_b]:font-extrabold [&_b]:text-text">{questions[term].answer}</p>
+        <h2 className="mt-[3px] text-[17px]/[1.25] font-black tracking-[-.01em]">{faq[term].title}</h2>
+        <p className="mt-[5px] text-[14.5px]/[1.5] text-text-2 wide:text-[14px] [&_b]:font-extrabold [&_b]:text-text">{faq[term].answer.map((span, index) => typeof span === "string"
+          ? <Fragment key={index}>{span}</Fragment> : <b key={index}>{span.bold}</b>)}</p>
       </article>)}
     </div>
   </PageMain>;

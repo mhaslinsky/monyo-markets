@@ -1,0 +1,104 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { emptyState } from "@monyo-markets/contract";
+import type { Market, ModelRequest, ModelResult } from "@monyo-markets/contract";
+import { createBonyoChat } from "@monyo-markets/site-server";
+
+const origin = "https://fixture.example";
+const midnight = Date.parse("2026-12-08T05:00:00Z");
+const payload = { message: "What's open?", history: [] };
+
+function fixture() {
+  let now = midnight - 60_000;
+  let result: ModelResult = { kind: "ok", text: "A little leaf told me." };
+  const state = emptyState();
+  const calls: ModelRequest[] = [];
+  const chat = createBonyoChat({
+    origin, now: () => now, readState: () => state,
+    identify: headers => headers.get("cookie") ? { userId: headers.get("cookie")! } : { status: 401 },
+    complete: async request => { calls.push(request); return result; },
+  });
+  const ask = (body: unknown = payload, headers: Record<string, string> = {}) => chat(new Request(origin + "/bonyo/chat", {
+    method: "POST", headers: { origin, cookie: "private-viewer", "content-type": "application/json", ...headers },
+    body: JSON.stringify(body),
+  }));
+  return { ask, calls, state, setTime: (time: number) => { now = time; }, returns: (value: ModelResult) => { result = value; } };
+}
+
+test("Bonyo requires a session and exact origin", async () => {
+  const { ask, calls } = fixture();
+  assert.equal((await ask(payload, { cookie: "" })).status, 401);
+  assert.equal((await ask(payload, { origin: origin + ".evil.example" })).status, 403);
+  assert.equal(calls.length, 0);
+});
+
+test("Bonyo refuses oversized bodies and invalid messages or history", async () => {
+  const { ask, calls } = fixture();
+  assert.equal((await ask({ ...payload, extra: "x".repeat(8192) })).status, 413);
+  assert.equal((await ask(payload, { "content-length": "8193" })).status, 413);
+  for (const body of [null, {}, { ...payload, message: " " }, { ...payload, message: "x".repeat(501) },
+    { ...payload, history: Array(7).fill({ role: "player", text: "Hello" }) }, { ...payload, history: [{ role: "system", text: "Hello" }] }]) {
+    assert.equal((await ask(body)).status, 400);
+  }
+  assert.equal(calls.length, 0);
+  assert.equal((await ask({ ...payload, message: "x".repeat(500) })).status, 200);
+});
+
+test("Bonyo maps helper outcomes without exposing details", async () => {
+  const { ask, returns } = fixture();
+  assert.equal((await ask()).reply, "A little leaf told me.");
+  returns({ kind: "limited", resetsAt: "private-reset" });
+  assert.deepEqual(await ask(), { status: 200, outcome: "nap", reply: "Bonyo's napping. Try again later.", nap: true });
+  returns({ kind: "error", reason: "private-error" });
+  assert.deepEqual(await ask(), { status: 200, outcome: "error", reply: "I lost my train of thought. Try again." });
+});
+
+test("Bonyo grants five requests per player in a rolling minute, including across ET midnight", async () => {
+  const { ask, calls, setTime } = fixture();
+  setTime(midnight - 1);
+  for (let count = 0; count < 5; count++) assert.equal((await ask()).status, 200);
+  setTime(midnight);
+  assert.equal((await ask()).status, 429);
+  assert.equal((await ask(payload, { cookie: "someone-else" })).status, 200);
+  setTime(midnight + 59_999);
+  assert.equal((await ask()).status, 200);
+  assert.equal(calls.length, 7);
+});
+
+test("Bonyo grants forty requests per player per Eastern date", async () => {
+  const { ask, setTime, calls } = fixture();
+  for (let count = 40; count > 0; count--) {
+    setTime(midnight - (count + 1) * 60_000);
+    assert.equal((await ask()).status, 200);
+  }
+  setTime(midnight - 1);
+  assert.equal((await ask()).status, 429);
+  setTime(midnight);
+  assert.equal((await ask()).status, 200);
+  assert.equal(calls.length, 41);
+});
+
+test("Bonyo grounds Haiku in public market fields and shared FAQ and glossary text", async () => {
+  const { ask, calls, state } = fixture();
+  const market: Market = {
+    id: "open", question: "Will the leaves fall?", criteria: "private-criteria", creatorId: "private-creator",
+    excludedIds: ["private-excluded"], jobDeclaration: "not-about-a-job",
+    createdAt: new Date(midnight - 100_000).toISOString(), closeAt: new Date(midnight).toISOString(),
+    earlyClosed: false, settlement: null, liquidity: 100, outstanding: { YES: 0, NO: 0 },
+    positions: { "private-investor": { shares: { YES: 20 }, netCredits: 10 } },
+  };
+  state.markets.open = market;
+  state.markets.closed = { ...market, id: "closed", question: "Closed market", earlyClosed: true };
+  for (let count = 0; count < 20; count++) {
+    state.markets[`market-${count}`] = { ...market, id: `market-${count}`, createdAt: new Date(midnight - 200_000).toISOString() };
+  }
+  await ask({ ...payload, history: [{ role: "player", text: "Hello", userId: "private-id" }] });
+  const [call] = calls;
+  assert.equal(call.model, "haiku");
+  assert.equal(call.maxTokens, 300);
+  assert.match(call.system, /\+100 a week.*Play money/);
+  assert.match(call.system, /Will the leaves fall.*"label":"YES","percent":"50".*Dec 8, 12:00 AM ET/);
+  assert.equal(call.system.match(/"closes":/g)?.length, 20);
+  assert.doesNotMatch(call.system + call.prompt, /private-|Closed market/);
+  assert.deepEqual(JSON.parse(call.prompt), { ...payload, history: [{ role: "player", text: "Hello" }] });
+});

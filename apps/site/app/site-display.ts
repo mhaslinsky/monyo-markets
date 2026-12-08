@@ -12,6 +12,7 @@ export type ShellDisplay = {
   openCount?: number;
   theme?: Pick<SiteTheme, "name" | "decoration">;
   viewerId?: string;
+  bonyoChat?: boolean;
   filledBuyPath?: string;
 };
 

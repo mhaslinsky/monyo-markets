@@ -17,7 +17,7 @@ import { buyFill, DEFAULT_MARKET_LIQUIDITY, emptyState, MARKET_ART_IDS } from "@
 import type { Market, TradeRecord } from "@monyo-markets/contract";
 import { pickMarketArt } from "@monyo-markets/contract/card-art";
 import { SITE_SCRIPT } from "@monyo-markets/contract/site-countdown";
-import { actionCsrf, legacySiteHeaders, PROBE_COOKIE, SESSION_COOKIE, siteConfig, signedCookies, STATE_COOKIE, tradeForms } from "@monyo-markets/site-server";
+import { actionCsrf, faq, legacySiteHeaders, PROBE_COOKIE, SESSION_COOKIE, siteConfig, signedCookies, STATE_COOKIE, tradeForms } from "@monyo-markets/site-server";
 import { checkLeaderboard } from "../fixtures/next-leaderboard.ts";
 import { authNonce, authOrigin, authSecret, authTime, slack } from "../fixtures/slack-auth.ts";
 
@@ -358,6 +358,10 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     checkHtml("/faq", parse(markup));
     assert.match(markup, /<h1 class="h1">FAQ<\/h1>/);
     assert.match(markup, /One trade, start to finish/);
+    assert.ok(markup.includes(faq.credits.title));
+    assert.ok(markup.replaceAll("<!-- -->", "").includes(faq.credits.answer.map(span =>
+      typeof span === "string" ? span : `<b>${span.bold}</b>`).join("")));
+    assert.doesNotMatch(markup, /aria-label="Ask Bonyo"/);
     assert.match(markup, /class="wallet-n [^"]*">1,000</);
     assert.match(markup, /data-theme="valentines"/);
     assert.equal(markup.match(/<a[^>]*aria-current="page"[^>]*href="\/faq"/g)?.length, 2);
@@ -1059,6 +1063,37 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       const response = await requestRaw("/results", { cookie: memberCookie });
       assert.deepEqual([response.status, response.headers.get("cache-control"), await response.text()], [500, "private, no-store", ""]);
     } finally { await cold.stop(); }
+  });
+
+  await context.test("Bonyo's enabled chat button and JSON response follow the site's CSP", async () => {
+    writeFileSync(statePath, JSON.stringify(emptyState()));
+    const helper = httpServer(async (request, response) => {
+      assert.equal(request.url, "/v1/complete");
+      assert.equal(JSON.parse(await text(request)).model, "haiku");
+      response.setHeader("content-type", "application/json");
+      response.end(JSON.stringify({ text: "Leaf it to me." }));
+    }).listen(0, host);
+    context.after(() => { helper.close(); });
+    await once(helper, "listening");
+    const address = helper.address();
+    assert.ok(address && typeof address === "object");
+    const enabled = await startServer({ MODEL_HELPER_URL: `http://${host}:${address.port}`, MODEL_HELPER_TOKEN: "fixture" });
+    try {
+      const markup = await (await requestRaw("/faq", { cookie: memberCookie })).text();
+      assert.match(markup, /<button[^>]*aria-label="Ask Bonyo"/);
+      checkHtml("/faq", parse(markup));
+      const response = await requestRaw("/bonyo/chat", {
+        cookie: memberCookie, origin: authOrigin, "content-type": "application/json",
+      }, "POST", JSON.stringify({ message: "A private question", history: [] }));
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get("content-security-policy"), headers["content-security-policy"]);
+      assert.equal(response.headers.get("cache-control"), "private, no-store");
+      assert.deepEqual(JSON.parse(await response.text()), { reply: "Leaf it to me." });
+    } finally {
+      await enabled.stop();
+    }
+    assert.match(stdout, /^\{"outcome":"ok","durationMs":\d+\}$/m);
+    assert.doesNotMatch(stdout + stderr, /A private question|Leaf it to me|POST \/bonyo\/chat/);
   });
 
   const actionSecret = "fixture action secret".repeat(2);
