@@ -11,6 +11,7 @@ const monday = Date.parse("2026-12-07T15:00:00Z");
 const day = 86_400_000;
 const valid = {
   question: "Will it snow?", criteria: "Official weather report", marketKind: "binary",
+  countWindowStart: null,
   closeAt: new Date(monday + 2 * day).toISOString(), decideAt: new Date(monday + 3 * day).toISOString(),
 };
 
@@ -95,6 +96,7 @@ test("daily prompt uses recent public human messages and redacts Slack identifie
   const game = setup();
   await game.newJob().tick();
   assert.deepEqual(game.history, ["CPUBLIC"]);
+  assert.equal(game.requests.length, 1);
   const payload = JSON.parse(game.requests[0].prompt);
   assert.deepEqual(payload.openQuestions, ["Already open?"]);
   assert.equal(payload.recent, "snow [mention] [mention] [user]\nolder");
@@ -276,3 +278,60 @@ test("run-once starts under Node with daily markets disabled", () => {
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /Daily markets are off/);
 });
+
+for (const [name, dataSource, feed, expected] of [
+  ["sets a line", { id: "github" }, "enough", "status"],
+  ["skips an unknown id", { id: "status.openai.com" }, "enough", "bad data source"],
+  ["skips a failed feed", { id: "github" }, "failed", "status fetch failed"],
+  ["skips a short feed", { id: "github" }, "short", "insufficient history"],
+  ["skips an oversized feed", { id: "github" }, "oversized", "status feed too large"],
+] as const) {
+  test(`status page ${name}`, { timeout: 10_000 }, async () => {
+    const game = setup();
+    const calls: [string, RequestRedirect | undefined][] = [];
+    const created: { question: string; criteria: string; closeAt: number; decideAt: number }[] = [];
+    let canceled = false;
+    const oversized = new ReadableStream({
+      start: (controller) => { controller.enqueue(new Uint8Array(2 ** 20)); controller.enqueue(new Uint8Array(1)); controller.enqueue(new Uint8Array(1)); },
+      pull: (controller) => { if (!controller.desiredSize) return; controller.close(); },
+      cancel: () => { canceled = true; },
+    });
+    const incidents = [[1, "major"], [2, "critical"], [4, "major"], [6, "major"], [7, "minor"], [8, "maintenance"], [12, "major"], [16, "minor"]]
+      .filter(([days]) => feed !== "short" || Number(days) < 12)
+      .map(([days, impact], index) => ({ id: String(index), impact, created_at: new Date(monday - Number(days) * day).toISOString() }));
+    game.reply({ kind: "ok", text: JSON.stringify({ ...valid, dataSource }) });
+    await game.newJob("on", {
+      fetchStatus: async (url, init) => {
+        calls.push([String(url), init?.redirect]);
+        if (feed === "oversized") return new Response(oversized);
+        return feed === "failed" ? new Response(null, { status: 503 }) : Response.json({ incidents });
+      },
+      create: async (_actor, _id, action) => { created.push(action); return undefined; },
+    }).tick();
+    assert.equal(game.requests.length, 1);
+    assert.deepEqual(calls, expected === "bad data source" ? [] : [["https://www.githubstatus.com/api/v2/incidents.json", "error"]]);
+    if (expected !== "status") {
+      assert.deepEqual(created, []);
+      assert.ok(game.logs.at(-1)?.endsWith(`skipped ${expected}`));
+      if (feed === "oversized") assert.equal(canceled, true);
+    } else {
+      assert.match(created[0].question, /^Will GitHub have 2 or more major or critical outages from Dec 8, 2026, 10:00 AM ET/);
+      assert.match(created[0].criteria, /githubstatus.com\/history.*orange or red.*averaged 1.8 per 7 days.*2 or more in 50% of windows/s);
+      assert.equal(created[0].closeAt, monday + day);
+      assert.equal(created[0].decideAt, monday + 8 * day + 3_600_000);
+    }
+  });
+}
+
+for (const [name, countWindowStart] of [
+  ["rejects a late close", new Date(monday + day).toISOString()],
+  ["requires a counting window declaration", undefined],
+] as const) {
+  test(`daily timing ${name}`, async () => {
+    const game = setup();
+    game.reply({ kind: "ok", text: JSON.stringify({ ...valid, countWindowStart }) });
+    await game.newJob().tick();
+    assert.deepEqual(game.posts, []);
+    assert.match(game.logs.join("\n"), /bad counting window/);
+  });
+}

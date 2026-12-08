@@ -36,6 +36,13 @@ daily markets can read up to 40 public channels without joining them, starting
 with the largest. Without it, invite the bot to the public channels it should
 read. The job looks back up to 24 hours for top-level messages.
 
+For outage proposals about GitHub, OpenAI, or Cloudflare, the bot reads the
+service's public Statuspage API directly. It counts major and critical incidents
+in rolling seven-day windows and picks the threshold with a historical hit rate
+closest to 50%. Betting closes about 24 hours after posting, when the seven-day
+count begins. The criteria link to the service's history and summarize the line.
+The bot skips the proposal if the feed fails or covers fewer than 14 days.
+
 Run one pass immediately with `node apps/bot/src/daily-market/run-once.ts`.
 Use a state directory that the running bot has released. The manual run bypasses
 the weekday and hour checks. It shares the posting limit of one run per Eastern

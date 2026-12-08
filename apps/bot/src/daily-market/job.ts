@@ -4,6 +4,8 @@ import type { ModelRequest, ModelResult, State } from "@monyo-markets/contract";
 import { webApi } from "@slack/bolt";
 import type { Action } from "../engine/index.ts";
 import { dayMs, proposal, redact } from "./proposal.ts";
+import { statusMarket } from "./status-market.ts";
+import { statusSources } from "./status-sources.ts";
 
 type Config = { mode: "on" | "dry"; hour: number; model: ReturnType<typeof createModelClient> };
 type Client = {
@@ -29,6 +31,7 @@ type Options = {
   save: (state: DailyState) => void;
   openQuestions: () => string[];
   ask: (request: ModelRequest) => Promise<ModelResult>;
+  fetchStatus?: typeof fetch;
   create: (actorId: string, interactionId: string, action: Creation) => Promise<string | undefined>;
   log: (line: string) => void;
   schedule?: typeof setInterval;
@@ -53,8 +56,12 @@ const system = [
   "If the messages offer no fun, workplace-safe, checkable bet, return skip.",
   "Never bet on someone's personal life, health or job, name a person, repeat an open question, or quote a message.",
   "Write resolution criteria anyone can check. Close in 1 to 14 days and decide at or after closing. Use UTC ISO timestamps ending in Z.",
-  'Return only JSON: {"skip":true,"reason":"..."} or {"question":"...","marketKind":"binary","criteria":"...","closeAt":"...","decideAt":"..."}.',
+  'Return only JSON: {"skip":true,"reason":"..."} or {"question":"...","marketKind":"binary","criteria":"...","closeAt":"...","decideAt":"...","countWindowStart":null}.',
   'For "choice" instead of "binary", include 2 to 10 distinct choices of up to 40 characters.',
+  "Set countWindowStart to a UTC ISO timestamp for any market counting events over time. Use null only for other markets.",
+  "State the exact counting window in the criteria. Betting must close at or before countWindowStart.",
+  `For a proposed major-outage count market about ${statusSources.map(({ name }) => name).join(", ")}, optionally include "dataSource": {"id":"github"} with the matching ID.`,
+  `Allowed IDs: ${statusSources.map(({ id }) => id).join(", ")}. The bot will set the line, counting window and settlement terms.`,
 ].join(" ");
 
 export function dailyMarketConfig(env: NodeJS.ProcessEnv): Config | undefined {
@@ -275,8 +282,20 @@ export function dailyMarketJob(options: Options) {
         finish("skipped", `helper ${response.kind}`);
         return options.mode === "dry";
       }
-      const action = proposal(response.text, now);
-      if (typeof action === "string") return finish("skipped", action);
+      const proposed = proposal(response.text, now);
+      if (typeof proposed === "string") return finish("skipped", proposed);
+      const { dataSource, ...original } = proposed;
+      if (signal.aborted) return finish("skipped", "daily market stopped");
+      let action: Creation = original;
+      if (dataSource) {
+        const started = performance.now();
+        const market = await statusMarket(dataSource, options.now(), options.fetchStatus ?? fetch, signal);
+        const outcome = typeof market === "string" ? market : "applied";
+        options.log(`daily-market status source=${dataSource.id} outcome=${outcome} duration=${Math.round(performance.now() - started)}ms`);
+        if (signal.aborted) return finish("skipped", "daily market stopped");
+        if (typeof market === "string") return finish("skipped", market);
+        action = market;
+      }
       if (open.some((question) => questionKey(question) === questionKey(action.question))) {
         return finish("skipped", "duplicate open question");
       }
