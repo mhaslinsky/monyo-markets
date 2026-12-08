@@ -222,6 +222,38 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     restoreDirectory: writeDirectory,
   });
 
+  await context.test("admin console and market writes enforce membership and the admin role", async adminCase => {
+    adminCase.after(() => { writeDirectory(); writeFileSync(statePath, JSON.stringify(emptyState())); });
+    writeDirectory("C123", authTime, ["U123", "U456", "UMOD"]);
+    const auditLog = ["Earlier correction", "Latest correction"].map((reason, index) => ({
+      adminId: "U123", subject: "U456", action: "editMarket", source: "site", requestId: `audit-${index}`, reason,
+      at: new Date(authTime + index * 1000).toISOString(), changes: [{ field: ["question"], before: "Old", after: "New" }],
+    }));
+    writeFileSync(statePath, JSON.stringify({ ...emptyState(), admins: ["U123"], moderators: ["UMOD"], auditLog }));
+    const moderatorCookie = signer.sign(SESSION_COOKIE, { userId: "UMOD" }, 43_200).split(";")[0];
+    const unsigned = await requestRaw("/admin", { accept: "text/html" });
+    assert.match(await unsigned.text(), /Sign in with Slack/);
+    for (const cookie of [nonmemberCookie, moderatorCookie]) {
+      const denied = await requestRaw("/admin", { cookie, accept: "text/html" });
+      assert.equal(denied.status, 403);
+      assert.match(await denied.text(), /Admin access required/);
+      assert.doesNotMatch(await (await requestRaw("/", { cookie })).text(), /href="\/admin"/);
+    }
+    const admin = await requestRaw("/admin", { cookie: memberCookie });
+    assert.equal(admin.status, 200);
+    const body = await admin.text();
+    assert.match(body, /Admin console/);
+    assert.match(body, /href="\/admin"/);
+    assert.match(body, /Latest correction[\s\S]*Earlier correction/);
+    for (const kind of ["editMarket", "reopenMarket"]) {
+      const payload = new URLSearchParams({ kind, reason: "Correction" }).toString();
+      const response = await requestRaw("/markets/00000000-0000-4000-8000-000000000001/manage",
+        { "content-type": "application/x-www-form-urlencoded", "content-length": String(payload.length), origin: authOrigin },
+        "POST", payload);
+      assert.equal(response.status, 401);
+    }
+  });
+
   for (const [method, cookie] of [["GET", ""], ["GET", memberCookie], ["HEAD", ""], ["POST", ""], ["OPTIONS", ""]]) {
     const url = "/favicon.ico";
     const status = method === "GET" ? 204 : 405;
@@ -1173,6 +1205,21 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   const createHtml = await createPage.text();
   assert.match(createHtml, /action="\/create\/submit"/);
   checkHtml("/create", parse(createHtml));
+
+  await context.test("console Resolve and Void links open the market management panel", async linkCase => {
+    linkCase.after(() => writeFileSync(statePath, JSON.stringify(emptyState())));
+    writeFileSync(statePath, JSON.stringify({ ...marketSnapshot, admins: ["U123"], markets: {
+      [marketId]: { ...market, earlyClosed: true },
+    } }));
+    const admin = await requestRaw("/admin", { cookie: memberCookie });
+    assert.equal(admin.status, 200);
+    const markup = await admin.text();
+    for (const label of ["Resolve", "Void"]) {
+      assert.ok(new RegExp(`<a[^>]+href="${marketPath}\\?manage=1#manage-market"[^>]*>${label}</a>`).test(markup), label);
+    }
+    const detail = await requestRaw(`${marketPath}?manage=1`, { cookie: memberCookie });
+    assert.match(await detail.text(), /<details[^>]*id="manage-market"[^>]*open/);
+  });
 
   const form = await requestRaw(probe, { cookie: memberCookie });
   const html = await form.text();

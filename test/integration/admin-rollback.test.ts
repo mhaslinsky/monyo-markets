@@ -35,10 +35,11 @@ test("67d35c4 preserves admin state, audit, announcement and promos through a ro
     const audit = { reason: "Correction", source: "site" } as const;
     const { id: marketId } = engine.act("UTARGET", { kind: "create", question: "Rain?", criteria: "Weather report",
       closeAt: 1000, decideAt: 2000 });
-    engine.act("UADMIN", { ...audit, kind: "editMarket", marketId, criteria: "Official weather report" }, "edit-request");
+    engine.act("UADMIN", { ...audit, kind: "editMarket", marketId, criteria: "Official weather report", excludedIds: ["UMOD"] },
+      "site:manage:edit-request", "a".repeat(64));
     engine.act("UADMIN", { ...audit, kind: "close", marketId }, "close-request");
     const { settlement } = engine.act("UTARGET", { kind: "resolve", marketId, winner: "YES" });
-    engine.act("UADMIN", { ...audit, kind: "reopenMarket", marketId, expectedSettlement: settlement }, "reopen-request");
+    engine.act("UADMIN", { ...audit, kind: "reopenMarket", marketId, expectedSettlement: settlement }, "site:manage:reopen-request", "b".repeat(64));
     engine.act("UADMIN", { ...audit, kind: "adjustBalance", playerId: "UTARGET", delta: -1000 }, "drain-request");
     engine.act("UTARGET", { kind: "bankrupt" });
     engine.act("UADMIN", { ...audit, kind: "undoBankruptcy", playerId: "UTARGET" }, "undo-request");
@@ -54,16 +55,20 @@ test("67d35c4 preserves admin state, audit, announcement and promos through a ro
   assert.equal(beforeRaw.revision, extraFields.revision + 18);
   assert.equal(before.announcement?.text, "Rollback fixture");
   assert.deepEqual(before.admins, ["UADMIN", "UTARGET"]);
+  const previous = openPrevious(options);
+  try { previous.act("UROLLBACK", { kind: "balance" }); } finally { previous[Symbol.dispose](); }
   assert.deepEqual(before.interactions, {});
+  const edited = Object.values(before.markets)[0];
+  assert.equal(edited.criteria, "Official weather report");
+  assert.deepEqual(edited.excludedIds, ["UMOD"]);
+  assert.equal(edited.settlement, null);
   assert.deepEqual(before.auditLog?.map(({ action, reason, requestId }) => [action, reason, requestId]),
     [["setPromos", undefined, "promos-request"], ["setModerator", "On call", "moderator-request"], ["setAnnouncement", undefined, "announcement-request"],
       ["adjustBalance", "Correction", "final-drain-request"], ["resetPlayer", "Correction", "reset-request"],
       ["undoBankruptcy", "Correction", "undo-request"], ["adjustBalance", "Correction", "drain-request"],
-      ["reopenMarket", "Correction", "reopen-request"], ["close", "Correction", "close-request"],
-      ["editMarket", "Correction", "edit-request"], ["setAdmin", "Backup admin", "grant-request"],
+      ["reopenMarket", "Correction", `site:manage:reopen-request:${"b".repeat(64)}`], ["close", "Correction", "close-request"],
+      ["editMarket", "Correction", `site:manage:edit-request:${"a".repeat(64)}`], ["setAdmin", "Backup admin", "grant-request"],
       ["adjustBalance", "Correction", "adjust-request"]]);
-  const previous = openPrevious(options);
-  try { previous.act("UROLLBACK", { kind: "balance" }); } finally { previous[Symbol.dispose](); }
   const saved = parseState(readFileSync(path));
   assert.ok(saved.players.UROLLBACK);
   assert.deepEqual(saved.promos, promos);
@@ -75,6 +80,15 @@ test("67d35c4 preserves admin state, audit, announcement and promos through a ro
   assert.deepEqual(saved.players.UTARGET, before.players.UTARGET);
   assert.deepEqual(saved.players.UTARGET.lastBankruptcy,
     { delta: 500, priorCount: 0, priorMonth: null, at: new Date(0).toISOString() });
+  const reloaded = openEngine(options);
+  try {
+    assert.deepEqual(reloaded.readSiteManage("UADMIN", "site:manage:edit-request", "a".repeat(64)), { announcementFailed: false });
+    assert.deepEqual(reloaded.readSiteManage("UADMIN", "site:manage:reopen-request", "b".repeat(64)), { announcementFailed: false });
+    assert.deepEqual(reloaded.readSiteManage("UADMIN", "site:manage:reopen-request", "c".repeat(64)), { conflict: true });
+    assert.deepEqual(reloaded.sitePlayerAdmin("UADMIN", "site:manage:reopen-request", "d".repeat(64),
+      { kind: "adjustBalance", playerId: "UTARGET", expectedBalance: before.players.UTARGET.balance, delta: 1, reason: "Correction" }),
+    { conflict: true });
+  } finally { reloaded[Symbol.dispose](); }
   const raw = JSON.parse(readFileSync(path, "utf8"));
   assert.equal(raw.revision, beforeRaw.revision);
   assert.deepEqual(raw.idempotency, extraFields.idempotency);
