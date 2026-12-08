@@ -53,8 +53,9 @@ function serveOffline(worker: WorkerScope, path: string) {
 
   worker.addEventListener("fetch", event => {
     const { request } = event;
-    if (!worker.registration.navigationPreload || request.method !== "GET" || request.mode !== "navigate" ||
-        new URL(request.url).origin !== worker.location.origin) return;
+    if (!worker.registration.navigationPreload || request.method !== "GET" || request.mode !== "navigate") return;
+    const { origin, pathname } = new URL(request.url);
+    if (origin !== worker.location.origin || pathname.startsWith("/auth/")) return;
     event.respondWith(navigate(event));
   });
 }

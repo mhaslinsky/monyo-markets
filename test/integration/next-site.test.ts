@@ -227,9 +227,12 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     network = async request => { assert.equal(request, navigation); return live; };
     findOffline = async () => assert.fail("successful navigation must bypass Cache Storage");
     assert.equal(await dispatchFetch(), live);
-    const preloaded = Response.redirect(authOrigin + "/auth/start");
+    const preloaded = new Response("preloaded member response");
     network = async () => assert.fail("preloaded navigation must bypass the worker fetch");
     assert.equal(await dispatchFetch(navigation, Promise.resolve(preloaded)), preloaded);
+    for (const path of ["/auth/start", "/auth/callback"]) {
+      assert.equal(await dispatchFetch({ ...navigation, url: authOrigin + path }), undefined, path);
+    }
     assert.equal(await dispatchFetch({ ...navigation, mode: "cors", url: authOrigin + "/probe/balance" }), undefined);
     assert.equal(await dispatchFetch({ ...navigation, method: "POST" }), undefined);
   });
@@ -242,6 +245,19 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     const fallback = await dispatchFetch(navigation, Promise.reject(new TypeError("Preload unavailable")));
     assert.equal(fallback, offline);
     assert.match(await fallback?.text() ?? "", /You're offline/);
+  });
+
+  await context.test("OAuth preload is ignored without cookies, redirects or throttle use", async () => {
+    const preload = { "service-worker-navigation-preload": "true", "cf-connecting-ip": "192.0.2.89" };
+    for (const path of ["/auth/start", callback]) {
+      for (let attempt = 0; attempt < 31; attempt++) {
+        const response = await requestRaw(path, { ...callbackHeaders, ...preload });
+        assert.equal(response.status, 204, path.split("?")[0]);
+        assert.deepEqual(response.headers.getSetCookie(), []);
+        assert.equal(response.headers.get("location"), null);
+      }
+    }
+    assert.equal((await requestRaw("/auth/start", { "cf-connecting-ip": "192.0.2.89" })).status, 302);
   });
 
   await context.test("site prerenders keep private chrome out of HTML and flight", () => {

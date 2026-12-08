@@ -86,6 +86,9 @@ export function authRoute(route: "start" | "callback" | "logout" | "refused") {
 
     if (headers.get("host")?.toLowerCase() !== config.host.toLowerCase()) return reject(400);
     if (headers.has("expect")) return reject(417, { Connection: "close" });
+    if (!sessionOnly && headers.has("service-worker-navigation-preload")) {
+      return send({ status: 204, headers: {}, body: "" });
+    }
     const url = new URL(request.url);
     try {
       decodeURI(url.search);
