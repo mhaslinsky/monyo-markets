@@ -6,7 +6,7 @@ test("Bonyo waits eight seconds, then uses gaps from 25 to 60 seconds", ({ mock 
   mock.timers.enable({ apis: ["setTimeout", "Date"] });
   const random = mock.method(Math, "random", () => 0);
   const play = mock.fn();
-  const idle = createBonyoIdleTimer(play, () => 0);
+  const idle = createBonyoIdleTimer(play);
   idle.update(true, false);
   mock.timers.tick(7_999);
   assert.equal(play.mock.callCount(), 0);
@@ -19,14 +19,15 @@ test("Bonyo waits eight seconds, then uses gaps from 25 to 60 seconds", ({ mock 
     mock.timers.tick(gap - 1);
     assert.equal(play.mock.callCount(), calls);
     mock.timers.tick(1);
-    assert.deepEqual(play.mock.calls.slice(calls).map(call => call.arguments), [["idle"]]);
+    assert.deepEqual(play.mock.calls.slice(calls).map(call => call.arguments), [["coin-flip"]]);
   }
 });
 
 test("Bonyo pauses out of view and never starts with reduced motion", ({ mock }) => {
   mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  mock.method(Math, "random", () => 0);
   const play = mock.fn();
-  const idle = createBonyoIdleTimer(play, () => 0);
+  const idle = createBonyoIdleTimer(play);
   idle.update(true, true);
   mock.timers.tick(60_000);
   assert.equal(play.mock.callCount(), 0);
@@ -41,25 +42,24 @@ test("Bonyo pauses out of view and never starts with reduced motion", ({ mock })
   mock.timers.tick(1);
   idle.update(true, true);
   mock.timers.tick(60_000);
-  assert.deepEqual(play.mock.calls.map(call => call.arguments), [["idle"], [null]]);
+  assert.deepEqual(play.mock.calls.map(call => call.arguments), [["coin-flip"], [null]]);
 });
 
-test("disposing Bonyo during a play restores the still", ({ mock }) => {
+test("disposing Bonyo during a coin flip ends the play", ({ mock }) => {
   mock.timers.enable({ apis: ["setTimeout", "Date"] });
   const play = mock.fn();
-  const idle = createBonyoIdleTimer(play, () => 0);
+  const idle = createBonyoIdleTimer(play);
   idle.update(true, false);
   mock.timers.tick(8_000);
   idle.dispose();
-  assert.deepEqual(play.mock.calls.map(call => call.arguments), [["idle"], [null]]);
+  assert.deepEqual(play.mock.calls.map(call => call.arguments), [["coin-flip"], [null]]);
 });
 
-test("Bonyo picks a clip independently for each slot", ({ mock }) => {
+test("Bonyo plays the coin flip in every slot", ({ mock }) => {
   mock.timers.enable({ apis: ["setTimeout", "Date"] });
   mock.method(Math, "random", () => 0);
-  const samples = [0.49, 0.5, 0.5, 0];
   const play = mock.fn();
-  const idle = createBonyoIdleTimer(play, () => samples.shift()!);
+  const idle = createBonyoIdleTimer(play);
   idle.update(true, false);
   mock.timers.tick(8_000);
   for (let slot = 0; slot < 3; slot += 1) {
@@ -67,6 +67,6 @@ test("Bonyo picks a clip independently for each slot", ({ mock }) => {
     mock.timers.tick(25_000);
   }
   assert.deepEqual(play.mock.calls.map(call => call.arguments[0]), [
-    "idle", null, "coin-flip", null, "coin-flip", null, "idle",
+    "coin-flip", null, "coin-flip", null, "coin-flip", null, "coin-flip",
   ]);
 });
