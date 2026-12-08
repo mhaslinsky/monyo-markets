@@ -80,9 +80,9 @@ function ChatPanel({ close }: { close: () => void }) {
     <div className="flex max-h-[inherit] flex-col gap-2 p-3 pb-[max(12px,env(safe-area-inset-bottom))]">
       <div className="flex items-center justify-between">
         <h2 id={title} className="px-1 text-lg font-black">Ask Bonyo</h2>
-        <button type="button" className={`${button} text-text-2 hover:bg-surface-2`} onClick={dismiss}>Close</button>
+        <button type="button" className={`${button} cursor-pointer border-0 bg-transparent text-text-2 hover:bg-surface-2`} onClick={dismiss}>Close</button>
       </div>
-      <div ref={scroll} role="log" aria-label="Conversation" className="min-h-20 space-y-2 overflow-y-auto overscroll-contain">
+      <div ref={scroll} role="log" tabIndex={0} aria-label="Conversation" className="min-h-20 space-y-2 overflow-y-auto overscroll-contain">
         <p className="mr-6 rounded-xl bg-surface-2 px-3 py-2">{greeting}</p>
         {turns.map(({ role, text }, index) => <p key={index} className={`rounded-xl px-3 py-2 whitespace-pre-wrap wrap-anywhere ${role === "player"
           ? "ml-6 bg-hype/15" : "mr-6 bg-surface-2"}`}><span className="sr-only">{role === "player" ? "You: " : "Bonyo: "}</span>{text}</p>)}
@@ -104,7 +104,7 @@ export function BonyoChat({ children }: { children: ReactNode }) {
   const trigger = useRef<HTMLButtonElement>(null);
   return <>
     <button ref={trigger} type="button" aria-label="Ask Bonyo" aria-haspopup="dialog" aria-expanded={open}
-      className="pointer-events-auto absolute right-[var(--bonyo-right)] top-0 h-full min-h-11 w-[calc(var(--bonyo-height)*0.8)] min-w-11 cursor-pointer rounded-lg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-hype"
+      className="pointer-events-auto absolute right-[var(--bonyo-right)] top-0 h-full min-h-11 w-[calc(var(--bonyo-height)*0.8)] min-w-11 cursor-pointer rounded-lg border-0 bg-transparent p-0 focus-visible:outline-2! focus-visible:-outline-offset-2! focus-visible:outline-hype!"
       onClick={() => setOpen(true)}>{children}</button>
     {open && <ChatPanel close={() => { setOpen(false); trigger.current?.focus(); }} />}
   </>;
