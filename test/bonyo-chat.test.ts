@@ -98,7 +98,8 @@ test("Bonyo grounds Haiku in public market fields and shared FAQ and glossary te
   assert.equal(call.maxTokens, 300);
   assert.match(call.system, /\+100 a week.*Play money/);
   assert.match(call.system, /Will the leaves fall.*"label":"YES","percent":"50".*Dec 8, 12:00 AM ET/);
-  assert.equal(call.system.match(/"closes":/g)?.length, 20);
+  const marketData = call.system.split("\nOpen markets: ")[1];
+  assert.equal(JSON.parse(marketData).length, 20);
   assert.doesNotMatch(call.system + call.prompt, /private-|Closed market/);
   assert.deepEqual(JSON.parse(call.prompt), { ...payload, history: [{ role: "player", text: "Hello" }] });
 });
