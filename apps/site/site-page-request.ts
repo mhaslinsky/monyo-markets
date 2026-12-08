@@ -1,4 +1,4 @@
-import { activeTheme, avatarDetails, getEntry, lobbyMarkets, number, view } from "@monyo-markets/contract";
+import { activeTheme, avatarDetails, getEntry, lobbyMarkets, MARKET_BOT_PROFILE, number, view } from "@monyo-markets/contract";
 import { tickerContents } from "@monyo-markets/contract/lobby-display";
 import { CREATE_PATH, renderMarket, TRADE_COOKIE, tradeForms } from "@monyo-markets/site-server";
 import { headers } from "next/headers";
@@ -43,7 +43,9 @@ export const readSitePage = cache(async () => {
   }
   if (request.closed) return empty;
   if (!state) return { ...empty, missing: true };
-  const players = access.directory.profiles;
+  const directory = state.botUserId
+    ? { ...access.directory, profiles: new Map(access.directory.profiles).set(state.botUserId, MARKET_BOT_PROFILE) }
+    : access.directory;
   const summaries = Object.values(state.markets).flatMap(market => renderMarket(market.id, logMarket, () => [view(market, now)]) ?? []);
   const candidates = lobbyMarkets(state, now, summaries);
   const { items, repeatCount } = tickerContents(candidates, logMarket);
@@ -55,8 +57,8 @@ export const readSitePage = cache(async () => {
     stamp, viewerId: access.userId, bonyoChat: config.modelHelper !== undefined, theme: activeTheme(now, state.themeOverride),
     filledBuyPath: panel?.kind === "filled" && panel.quote.trade === "buy" ? pathname ?? undefined : undefined,
     openCount: candidates.filter(({ status }) => status !== "locked").length,
-    wallet: { balance: number.format(getEntry(state.players, access.userId)?.balance ?? 1000), avatar: avatarDetails(access.userId, players, true) },
+    wallet: { balance: number.format(getEntry(state.players, access.userId)?.balance ?? 1000), avatar: avatarDetails(access.userId, directory.profiles, true) },
     ticker: { items: items.map(({ id, question, status, prices }) => ({ id, question, status, prices })), repeatCount },
   };
-  return { pathname, display, access, config, state, market, profile, now, candidates, panel, trade, missing: false };
+  return { pathname, display, access: { ...access, directory }, config, state, market, profile, now, candidates, panel, trade, missing: false };
 });

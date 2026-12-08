@@ -11,9 +11,9 @@ import { Coin, Flame, Icon } from "../site-icons.tsx";
 export { Coin, Flame, Icon } from "../site-icons.tsx";
 
 export function avatar(id: string, profiles: ReadonlyMap<string, SiteProfile>, ring = false) {
-  const { image, initials, classes } = avatarDetails(id, profiles, ring);
+  const { image, initials, classes, alt } = avatarDetails(id, profiles, ring);
   return image
-    ? <img className={classes} src={image} alt="" referrerPolicy="no-referrer" />
+    ? <img className={classes} src={image} alt={alt} referrerPolicy="no-referrer" />
     : <span className={classes} aria-hidden="true">{initials}</span>;
 }
 

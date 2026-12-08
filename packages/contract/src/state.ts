@@ -115,6 +115,7 @@ export type State = {
   schemaVersion: typeof schemaVersion;
   admins?: string[];
   moderators?: string[];
+  botUserId?: string;
   revision?: number;
   auditLog?: AuditLogEntry[];
   players: Record<string, Player>;
@@ -421,7 +422,7 @@ const stateValidators = {
   markets: isMarket,
   quotes: isPendingQuote,
 } satisfies Record<Exclude<keyof State, "schemaVersion" | "trades" | "revision" | "auditLog" | "admins"
-  | "moderators" | "themeOverride" | "announcement" | "dailyMarket" | "interactions">,
+  | "moderators" | "botUserId" | "themeOverride" | "announcement" | "dailyMarket" | "interactions">,
   (value: unknown, players: unknown) => boolean>;
 
 export function parseState(bytes: Buffer): State {
@@ -442,6 +443,10 @@ export function parseState(bytes: Buffer): State {
   if (Object.hasOwn(state, "moderators") && !isAdminIds(state.moderators)) {
     console.warn("Ignoring invalid state field: moderators");
     delete state.moderators;
+  }
+  if (Object.hasOwn(state, "botUserId") && !isAdminId(state.botUserId)) {
+    console.warn("Ignoring invalid state field: botUserId");
+    delete state.botUserId;
   }
   if (!Object.hasOwn(state, "revision")) state.revision = 0;
   if (!isInteger(state.revision, 0)) throw new Error("Invalid state field: revision");

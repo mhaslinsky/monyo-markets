@@ -1,5 +1,6 @@
 import { getEntry } from "./state.ts";
 import type { MarketView, State, TradeRecord } from "./state.ts";
+import { MARKET_BOT_PROFILE } from "./profiles.ts";
 import type { SiteProfile } from "./profiles.ts";
 import { HOUR, remainingParts } from "./countdown.ts";
 import { markets, positions } from "./views.ts";
@@ -124,8 +125,9 @@ export function avatarDetails(id: string, profiles: ReadonlyMap<string, SiteProf
   const initials = (words.length > 1 ? words.slice(0, 2).map((word) => Array.from(word)[0]).join("")
     : Array.from(words[0]).slice(0, 2).join("")).toUpperCase();
   const color = Array.from(id).reduce((sum, letter) => (sum * 31 + letter.codePointAt(0)!) % 10, 0);
+  const bot = profile?.image === MARKET_BOT_PROFILE.image;
   const classes = `av choice-${color + 1}${ring ? " av-ring" : ""}`;
-  return { image: profile?.image, initials, classes };
+  return { image: profile?.image, initials, classes, alt: bot ? MARKET_BOT_PROFILE.name : "" };
 }
 
 export function holdingLabel(holding: ReturnType<typeof positions>[number] | undefined) {

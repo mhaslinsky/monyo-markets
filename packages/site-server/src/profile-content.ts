@@ -60,9 +60,9 @@ function statusPill(status: LobbyMarket["status"]) {
 }
 
 function avatar(id: string, profiles: Profiles, ring = false) {
-  const { image, initials, classes } = avatarDetails(id, profiles, ring);
+  const { image, initials, classes, alt } = avatarDetails(id, profiles, ring);
   return image
-    ? html`<img class="${classes}" src="${image}" alt="" referrerpolicy="no-referrer">`
+    ? html`<img class="${classes}" src="${image}" alt="${alt}" referrerpolicy="no-referrer">`
     : html`<span class="${classes}" aria-hidden="true">${initials}</span>`;
 }
 

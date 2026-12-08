@@ -837,6 +837,24 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     writeDirectory();
     context.diagnostic(`Market prerender bytes: ${Buffer.byteLength(shell)}. Snapshot replacement preserved the market in flight and returned 404 on the next request. One state read. Both members isolated in HTML, RSC and both prefetch segments. Charts passed served-stream CSP.`);
   });
+  await context.test("bot-created markets use the bundled Bonyo avatar", async () => {
+    const previous = readFileSync(statePath);
+    try {
+      writeFileSync(statePath, JSON.stringify({
+        ...marketSnapshot, botUserId: "UBOT", markets: { [marketId]: { ...market, creatorId: "UBOT" } },
+      }));
+      const response = await requestRaw(marketPath, { cookie: memberCookie });
+      assert.equal(response.status, 200);
+      const markup = await response.text();
+      assert.match(markup, /class="mk-creator[^"]*"><img[^>]*src="\/bonyo-idle-still\.webp"[^>]*alt="Monyo Markets"/);
+      const asset = await requestRaw("/bonyo-idle-still.webp", { cookie: memberCookie });
+      assert.equal(asset.status, 200);
+      assert.equal(asset.headers.get("content-type"), "image/webp");
+    } finally {
+      writeFileSync(statePath, previous);
+    }
+  });
+
   await context.test("standalone announcement dismissal validates the form and hides only the matching announcement", async () => {
     const id = "a".repeat(32);
     const announcement = { id, text: '<news "here">', setAt: new Date(authTime).toISOString(), setBy: "U123" };

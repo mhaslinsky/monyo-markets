@@ -764,7 +764,9 @@ export function openEngine(options: EngineOptions) {
     moderatorIds,
     setBotUserId(id: string): void {
       store.assertAvailable();
-      botUserId = text(id, "Bot user ID");
+      if (!isAdminId(id)) throw new Error("Invalid bot user ID");
+      if (current.botUserId !== id) save({ ...current, botUserId: id });
+      botUserId = id;
     },
     dailyMarketState(): NonNullable<State["dailyMarket"]> {
       store.assertAvailable();

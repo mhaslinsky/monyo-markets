@@ -1,3 +1,5 @@
+export const MARKET_BOT_PROFILE = { name: "Monyo Markets", image: "/bonyo-idle-still.webp" } as const;
+
 export type SiteProfile = { name: string; image: string | null };
 
 function record(value: unknown): value is Record<string, unknown> {
