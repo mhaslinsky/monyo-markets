@@ -27,7 +27,9 @@ test("unchanged drafts replay and an edit can create with a fresh ID", async () 
   assert.ok(draft?.request);
   await send(draft.request, "Will it snow?");
   const created = await send(draft.request, "Will it rain?");
+  await send(draft.request, "Will it rain?");
   assert.equal(calls[1], calls[0]);
+  assert.equal(calls[3], calls[2]);
   assert.notEqual(calls[2], calls[0]);
   assert.equal(created.headers.Location, `/markets/${marketId}`);
   assert.equal(created.status, 303);

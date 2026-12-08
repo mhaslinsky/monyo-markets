@@ -53,6 +53,14 @@ export function createMarketRoute(config: Config, readState: Snapshot, now: () =
     return `${payload}.${csrf.token(`create:${session}:${payload}`)}`;
   }
 
+  function editedRequestId(session: string, original: string, digest: string) {
+    const bytes = Buffer.from(csrf.token(`create-edit:${session}:${original}:${digest}`), "hex").subarray(0, 16);
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    const hex = bytes.toString("hex");
+    return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join("-");
+  }
+
   function readDraft(session: string, id?: string) {
     const entry = id && drafts.get(id);
     return entry && entry.owner === owner(session) && entry.expiresAt > now() ? entry.draft : undefined;
@@ -75,8 +83,9 @@ export function createMarketRoute(config: Config, readState: Snapshot, now: () =
     if (!names.every(name => fields.has(name))) return empty(400);
     const values = { ...Object.fromEntries(names.map(name => [name, fields.get(name)])), excludedIds: excludedIds.sort() } as Values;
     const digest = createHash("sha256").update(JSON.stringify(values)).digest("hex");
-    const requestId = previousDigest && previousDigest !== digest ? randomUUID() : id;
-    const retry = requestToken(session, requestId, digest);
+    const originalDigest = previousDigest || digest;
+    const requestId = digest === originalDigest ? id : editedRequestId(session, id, digest);
+    const retry = requestToken(session, id, originalDigest);
 
     function restore(notice: string, request?: string) {
       for (const [id, entry] of drafts) if (entry.expiresAt <= now()) drafts.delete(id);

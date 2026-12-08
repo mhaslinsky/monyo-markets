@@ -3,6 +3,7 @@ import type { AckFn, types, ViewErrorsResponseAction, ViewOutput, ViewUpdateResp
 import type { Action, MarketView, openEngine, SiteTrade } from "../engine/index.ts";
 import { assertCanEditExclusions, assertCanResolveMarket } from "../engine/index.ts";
 import { channelMembership } from "../membership/index.ts";
+import { UnconfirmedSaveError } from "../storage/index.ts";
 import { themeOptions } from "@monyo-markets/contract";
 import { createModal, createStatusModal, creditsLine, escapeSlack, excludeModal, marketList, marketPost, quoteMessage, resolveModal, tradeModal } from "./slack-views.ts";
 import type { BalanceView, TasteAuditAction } from "@monyo-markets/contract";
@@ -353,6 +354,7 @@ export function marketHandlers({
     try {
       return moderation.refusal ?? engine.act(actorId, action, interactionId, digest);
     } catch (error) {
+      if (digest !== undefined && error instanceof UnconfirmedSaveError) throw error;
       return message(error);
     } finally {
       try { moderation.record?.(); } catch (error) { log("Market taste audit failed", error); }
@@ -576,13 +578,11 @@ export function marketHandlers({
 
   async function siteCreate(actorId: string, requestId: string, digest: string, action: Extract<Action, { kind: "create" }>) {
     const interactionId = `site:create:${requestId}`;
-    const refusalId = `${interactionId}:refused`;
     const created = (marketId: string, announcementFailed: boolean) =>
       ({ kind: "created" as const, marketId, announcementFailed, revision: engine.readBalance(actorId).revision });
-    const prior = engine.readSiteCreate(actorId, interactionId, refusalId, digest);
+    const prior = engine.readSiteCreate(actorId, interactionId, digest);
     if (prior) {
       if (prior.conflict) return { conflict: true } as const;
-      if (typeof prior.result === "string") return prior.result;
       return created(prior.result.id, prior.announcementFailed ?? !engine.readMarket(prior.result.id).post);
     }
     if (inFlightCreates.has(actorId)) return "Still checking your last market.";
@@ -596,10 +596,7 @@ export function marketHandlers({
         if (!(error instanceof Error) || Object.getPrototypeOf(error) !== Error.prototype) throw error;
         result = message(error);
       }
-      if (typeof result === "string") {
-        engine.recordCreateRefusal(actorId, refusalId, result, digest);
-        return result;
-      }
+      if (typeof result === "string") return result;
       const announcementFailed = !await writeMarketPost(actorId, result.id);
       if (announcementFailed) engine.recordSiteAnnouncementFailure(interactionId);
       return created(result.id, announcementFailed);

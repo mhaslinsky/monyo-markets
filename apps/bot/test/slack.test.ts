@@ -105,12 +105,14 @@ for (const scenario of [
   { name: "too few choices", fields: { marketKind: "choice", choices: ["Red"] }, status: 422, text: "Enter 2 to 10 unique choices, up to 40 characters each" },
   { name: "too many choices", fields: { marketKind: "choice", choices: Array.from({ length: 11 }, (_, index) => String(index)) }, status: 422, text: "Enter 2 to 10 unique choices, up to 40 characters each" },
   { name: "empty question", fields: { question: "" }, status: 422, text: "Question is required" },
+  { name: "judge recovery", fields: {}, status: 422, text: /paused/ },
   { name: "judge refusal", fields: {}, status: 422, text: /coworker/ },
   { name: "non-member", fields: { actorId: "UOUTSIDE" }, status: 403, text: "Join #monyo-markets to play." },
   { name: "unsigned", fields: {}, status: 401, text: "Invalid signature." },
 ]) test(`site create: ${scenario.name}`, async context => {
+  let judgeDown = scenario.name === "judge recovery";
   const { handlers, engine, posts, failures } = fixture(context, undefined, undefined, {
-    apiKey: tasteKey, fetch: async () => decision(scenario.name === "judge refusal" ? "harassment" : "ok"),
+    apiKey: tasteKey, fetch: async () => judgeDown ? new Response(null, { status: 503 }) : decision(scenario.name === "judge refusal" ? "harassment" : "ok"),
   });
   failures.post = scenario.name === "announcement failure";
   await handlers.verifyMembership();
@@ -153,7 +155,10 @@ for (const scenario of [
     else assert.equal(result.text, scenario.text);
     assert.equal(posts.length, 0);
   }
-  if (scenario.status !== 403) {
+  if (scenario.name === "judge recovery") {
+    judgeDown = false;
+    assert.equal((await send()).status, 200);
+  } else if (scenario.status === 200) {
     const replay = await send();
     assert.equal(replay.status, scenario.status);
     assert.deepEqual(await replay.json(), result);

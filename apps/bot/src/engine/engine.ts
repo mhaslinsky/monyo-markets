@@ -781,12 +781,12 @@ export function openEngine(options: EngineOptions) {
       return structuredClone(getReplay(actorId, "create", interactionId)?.result
         ?? getReplay(actorId, "createRefusal", refusalId)?.result) as MarketView | string | undefined;
     },
-    readSiteCreate(actorId: string, interactionId: string, refusalId: string, digest: string) {
+    readSiteCreate(actorId: string, interactionId: string, digest: string) {
       store.assertAvailable();
-      const prior = getEntry(current.interactions, interactionId) ?? getEntry(current.interactions, refusalId);
+      const prior = getEntry(current.interactions, interactionId);
       if (!prior) return;
-      if (prior.actorId !== actorId || prior.digest !== digest) return { conflict: true } as const;
-      return { result: structuredClone(prior.result) as MarketView | string, announcementFailed: prior.announcementFailed };
+      if (prior.action !== "create" || prior.actorId !== actorId || prior.digest !== digest) return { conflict: true } as const;
+      return { result: structuredClone(prior.result) as MarketView, announcementFailed: prior.announcementFailed };
     },
     recordSiteAnnouncementFailure(interactionId: string): void {
       store.assertAvailable();
@@ -796,11 +796,11 @@ export function openEngine(options: EngineOptions) {
       putEntry(state.interactions, interactionId, { ...prior, announcementFailed: true });
       save(state);
     },
-    recordCreateRefusal(actorId: string, refusalId: string, refusal: string, digest?: string): void {
+    recordCreateRefusal(actorId: string, refusalId: string, refusal: string): void {
       store.assertAvailable();
       if (getReplay(actorId, "createRefusal", refusalId)) return;
       const state = { ...current, interactions: { ...current.interactions } };
-      putEntry(state.interactions, refusalId, { actorId, action: "createRefusal", result: refusal, ...(digest === undefined ? {} : { digest }) });
+      putEntry(state.interactions, refusalId, { actorId, action: "createRefusal", result: refusal });
       pruneCreateRefusals(state.interactions);
       save(state);
     },
