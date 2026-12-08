@@ -998,6 +998,56 @@ test("promo changes require an admin and audit each successful command", async (
     [["setPromos", "slack"], ["setPromos", "slack"]]);
 });
 
+for (const scenario of ["confirmation", "engine refusal", "replay", "another player"]) {
+  test(`site bankruptcy: ${scenario}`, async context => {
+    const { engine, handlers, posts, options } = fixture(context);
+    await handlers.verifyMembership();
+    const secret = "test".repeat(8);
+    const listener = await startActionListener({ secret, port: 0, host: "127.0.0.1" }, {
+      now: () => now, startedAt: now - 5000, checkMember: handlers.checkMember,
+      readBalance: engine.readBalance, trade: handlers.siteTrade, bankrupt: handlers.siteBankrupt,
+    });
+    context.after(() => listener[Symbol.asyncDispose]());
+    const address = listener.address();
+    assert.ok(address && typeof address !== "string");
+    const snapshot = () => parseState(readFileSync(join(options.dataDir, "state.json")));
+    const { createBankruptcyRoute, BANKRUPTCY_COOKIE, parseCookies } = await import("@monyo-markets/site-server");
+    const origin = "https://markets.example";
+    const route = createBankruptcyRoute({ origin, secret, action: { secret, url: new URL(`http://127.0.0.1:${address.port}/action`) } },
+      () => ({ value: snapshot(), fallback: false }), () => now);
+    const viewer = { userId: "UPLAYER", session: "player-session" };
+    const send = (fields: Record<string, string>, who = viewer) => route.submit({
+      method: "POST", origin, fetchSite: "same-origin",
+      body: new Request(origin, { method: "POST", body: new URLSearchParams({ csrf: route.csrf(who.session), ...fields }) }),
+    }, who);
+    const panel = (response: Awaited<ReturnType<typeof send>>) =>
+      route.panel(viewer, parseCookies(response.headers["Set-Cookie"] as string).get(BANKRUPTCY_COOKIE));
+    assert.equal((await send({ confirmation: "forged" })).status, 403);
+    const pending = panel(await send({}));
+    assert.ok(pending && "proof" in pending);
+    assert.equal(posts.length, 0);
+    assert.equal(snapshot().players.UPLAYER, undefined);
+    const fields = { confirmation: pending.proof };
+    if (scenario === "another player") {
+      assert.equal((await send({ ...fields, actorId: "UOTHER" })).status, 400);
+      assert.equal((await send(fields, { userId: "UOTHER", session: "other-session" })).status, 403);
+      assert.deepEqual(snapshot().players, {});
+      return;
+    }
+    if (scenario === "engine refusal") {
+      engine.act("UPLAYER", { kind: "bankrupt" });
+      assert.deepEqual(panel(await send(fields)), { notice: "Bankruptcy already used this month" });
+      assert.equal(posts.length, 0);
+      return;
+    }
+    assert.deepEqual(panel(await send(fields)), { notice: "Balance reset to 500 credits." });
+    if (scenario === "replay") assert.deepEqual(panel(await send(fields)), { notice: "Balance reset to 500 credits." });
+    assert.equal(snapshot().players.UPLAYER.bankruptcyCount, 1);
+    assert.equal(snapshot().players.UPLAYER.balance, 500);
+    assert.deepEqual(posts, [{ channel: location.channel, text: "<@UPLAYER> reset their balance. Bankruptcy count: 1." }]);
+  });
+}
+
 test("website admin grants use current channel membership after the Slack cache expires", async context => {
   const { engine, handlers, advance } = fixture(context, async () => ({ ok: true, members: ["UADMIN", "UOTHER"] }));
   await handlers.verifyMembership();

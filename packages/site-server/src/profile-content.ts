@@ -1,9 +1,12 @@
 import {
-  avatarDetails, DEFAULT_BANKRUPTCY_THRESHOLD, getEntry, isMarketId, leaderboard, lobbyMarkets, relativeTime, view,
+  allowancePeriodStart, avatarDetails, bankruptcyEligibility, DEFAULT_ALLOWANCE_AMOUNT, DEFAULT_ALLOWANCE_PERIOD,
+  DEFAULT_BANKRUPTCY_RESET, DEFAULT_BANKRUPTCY_THRESHOLD, getEntry, isMarketId, leaderboard, lobbyMarkets, relativeTime, view,
 } from "@monyo-markets/contract";
 import type { LeaderboardRow, LobbyMarket, MarketView, State } from "@monyo-markets/contract";
 import { credits, equityGap, holdings, results, settledPositions } from "@monyo-markets/contract/profile-view";
 import type { Holding, Profiles, Settled } from "@monyo-markets/contract/profile-view";
+import { BANKRUPTCY_PATH } from "./bankruptcy-route.ts";
+import type { BankruptcyPanel } from "./bankruptcy-route.ts";
 import { html } from "./site-html.ts";
 
 export { htmlString } from "./site-html.ts";
@@ -153,8 +156,40 @@ const stat = "rounded-[12px] px-3 py-[11px]";
 const plainStat = `${stat} bg-surface-2 [box-shadow:inset_0_0_0_1px_var(--line)]`;
 const cleanRecord = "rounded-[6px] bg-yes-tint px-1.5 py-[3px] font-sans text-[10px] font-black tracking-[.06em] text-yes uppercase";
 
+type BankruptcyControls = { csrf: string; panel?: BankruptcyPanel };
+
+const resetButton = "btn btn-ghost min-h-11 border-0 font-[inherit]";
+const danger = `${resetButton} bg-no-tint! text-no!`;
+const message = "m-0 text-[13px] text-text-2";
+
+function bankruptcyContent(state: State, viewer: string, now: number, { csrf, panel }: BankruptcyControls) {
+  const player = getEntry(state.players, viewer);
+  const prepared = player && player.allowancePeriodStart < allowancePeriodStart(now, DEFAULT_ALLOWANCE_PERIOD)
+    ? { ...player, balance: player.balance + DEFAULT_ALLOWANCE_AMOUNT }
+    : player;
+  const eligibility = bankruptcyEligibility(state, viewer, prepared, now);
+  const token = html`<input type="hidden" name="csrf" value="${csrf}">`;
+  if (panel && "proof" in panel) {
+    return html`<p class="${message}">Reset your balance to ${DEFAULT_BANKRUPTCY_RESET} credits?</p>
+      <div class="flex flex-wrap gap-2">
+        <form method="post" action="${BANKRUPTCY_PATH}">${token}
+          <input type="hidden" name="confirmation" value="${panel.proof}">
+          <button class="${danger}">Confirm reset</button>
+        </form>
+        <form method="post" action="${BANKRUPTCY_PATH}">${token}
+          <button class="${resetButton}" name="cancel" value="yes">Cancel</button>
+        </form>
+      </div>`;
+  }
+  return html`${panel ? html`<p role="status" class="${message} font-bold">${panel.notice}</p>` : ""}
+    ${eligibility.reason ? html`<p class="${message}">${eligibility.reason}.</p>` : html`
+      <form method="post" action="${BANKRUPTCY_PATH}">${token}
+        <button class="${danger}">Reset to ${DEFAULT_BANKRUPTCY_RESET}</button>
+      </form>`}`;
+}
+
 function playerCard(state: State, viewer: string, subject: string, profiles: Profiles, board: LeaderboardRow[] | undefined,
-  history: Settled[], settled: bigint, idPrefix: string) {
+  history: Settled[], settled: bigint, idPrefix: string, bankruptcy?: Markup) {
   const own = viewer === subject;
   const player = getEntry(state.players, subject);
   const balance = player?.balance ?? startingBalance;
@@ -181,8 +216,9 @@ function playerCard(state: State, viewer: string, subject: string, profiles: Pro
       ` : empty}
       <div class="${plainStat}"><dt>Equity</dt><dd>${board ? credits.format(row?.equity ?? startingBalance) : "Unavailable"}</dd></div>
       <div class="${plainStat}"><dt>Settled net</dt><dd class="${netClass(settled)}">${signedCredits.format(settled)}</dd></div>
-      <div${idPrefix === "me" ? html` id="bankruptcy"` : empty} class="${plainStat} scroll-mt-[110px]"><dt>Bankruptcies${idPrefix === "me" ? termInfo("bankruptcy", "me-bankruptcy-info") : empty}</dt><dd>${credits.format(bankruptcies)}
-        ${bankruptcies === 0 ? html`<span class="${cleanRecord}">Clean record</span>` : empty}</dd></div>
+      <div class="${plainStat}${idPrefix === "me" ? " scroll-mt-32" : ""}"${idPrefix === "me" ? html` id="bankruptcy"` : empty}><dt>Bankruptcies${idPrefix === "me" ? termInfo("bankruptcy", "me-bankruptcy-info") : empty}</dt><dd>${credits.format(bankruptcies)}
+        ${bankruptcies === 0 ? html`<span class="${cleanRecord}">Clean record</span>` : empty}</dd>
+        ${bankruptcy ? html`<dd class="grid! gap-2! mt-2! font-sans! text-[13px]! tracking-normal!">${bankruptcy}</dd>` : empty}</div>
     </dl>
     ${own ? html`<p class="${muted}">Weekly credits apply at your next Slack action.</p>` : empty}
     ${formGuide(history)}
@@ -251,6 +287,7 @@ function historyRow({ market, position, result, date }: Settled) {
 export function renderProfileContent(state: State, viewer: string, subject: string, profiles: Profiles, now: number,
   idPrefix: string,
   logError: LogError = (id, error) => console.error("Profile data unavailable", id, error),
+  bankruptcy?: BankruptcyControls,
 ) {
   const own = viewer === subject;
   const byMarket = new Map<MarketView, Holding>();
@@ -277,7 +314,8 @@ export function renderProfileContent(state: State, viewer: string, subject: stri
     logError("leaderboard", error);
   }
   const content = html`
-        <div class="pf-side min-w-0 min-[1000px]:sticky min-[1000px]:top-[122px]">${playerCard(state, viewer, subject, profiles, board, history, settled, idPrefix)}</div>
+        <div class="pf-side min-w-0 min-[1000px]:sticky min-[1000px]:top-[122px]">${playerCard(state, viewer, subject, profiles, board, history, settled, idPrefix,
+          bankruptcy && own && idPrefix === "me" ? bankruptcyContent(state, viewer, now, bankruptcy) : undefined)}</div>
         <div class="min-w-0 [&>section+section]:mt-[22px]">
           ${own ? openPositions(entries, byMarket, idPrefix) : empty}
           <section aria-labelledby="${idPrefix}-history">

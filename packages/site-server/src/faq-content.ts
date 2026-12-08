@@ -1,4 +1,4 @@
-import { DEFAULT_ALLOWANCE } from "@monyo-markets/contract";
+import { DEFAULT_ALLOWANCE_AMOUNT, DEFAULT_ALLOWANCE_PERIOD } from "@monyo-markets/contract";
 import type { GlossaryTerm } from "./profile-content.ts";
 
 type AnswerSpan = string | { bold: string };
@@ -7,12 +7,12 @@ export const faq = {
   credits: {
     title: "Is any of this money?",
     answer: ["No. Credits are play money for this game only. Everyone gets ",
-      { bold: `+${DEFAULT_ALLOWANCE.amount} a ${DEFAULT_ALLOWANCE.period.replace(/ly$/, "")}` }, "."],
+      { bold: `+${DEFAULT_ALLOWANCE_AMOUNT} a ${DEFAULT_ALLOWANCE_PERIOD.replace(/ly$/, "")}` }, "."],
   },
   "weekly-drop": {
     title: "How does the weekly drop work?",
-    answer: ["Everyone gets ", { bold: `+${DEFAULT_ALLOWANCE.amount} credits` },
-      ` every ${DEFAULT_ALLOWANCE.period.replace(/ly$/, "")}, on the house.`],
+    answer: ["Everyone gets ", { bold: `+${DEFAULT_ALLOWANCE_AMOUNT} credits` },
+      ` every ${DEFAULT_ALLOWANCE_PERIOD.replace(/ly$/, "")}, on the house.`],
   },
   shares: {
     title: "What am I buying?",

@@ -18,10 +18,11 @@ export const CREATE_COOKIE = "__Secure-monyo-create";
 export const CREATE_NOTICE_COOKIE = "__Secure-monyo-create-notice";
 
 export const MANAGE_COOKIE = "__Secure-monyo-manage";
+export const BANKRUPTCY_COOKIE = "__Secure-monyo-bankruptcy";
 
 export const PLAYER_ADMIN_COOKIE = "__Secure-monyo-player-admin";
 
-const siteCookieNames = new Set([STATE_COOKIE, SESSION_COOKIE, PROBE_COOKIE, ANNOUNCEMENT_COOKIE, TRADE_COOKIE, CREATE_COOKIE, CREATE_NOTICE_COOKIE, MANAGE_COOKIE, PLAYER_ADMIN_COOKIE]);
+const siteCookieNames = new Set([STATE_COOKIE, SESSION_COOKIE, PROBE_COOKIE, ANNOUNCEMENT_COOKIE, TRADE_COOKIE, CREATE_COOKIE, CREATE_NOTICE_COOKIE, MANAGE_COOKIE, BANKRUPTCY_COOKIE, PLAYER_ADMIN_COOKIE]);
 
 export function parseCookies(header = "") {
   const cookies = new Map<string, string | undefined>();

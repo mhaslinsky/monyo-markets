@@ -1,7 +1,8 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
-  activeTheme, ANNOUNCEMENT_TEXT_LIMIT, appendTrade, AUDIT_REASON_LIMIT, DEFAULT_ALLOWANCE, DEFAULT_BANKRUPTCY_THRESHOLD,
+  activeTheme, allowancePeriodStart, ANNOUNCEMENT_TEXT_LIMIT, appendTrade, AUDIT_REASON_LIMIT, bankruptcyEligibility,
+  DEFAULT_ALLOWANCE_AMOUNT, DEFAULT_ALLOWANCE_PERIOD, DEFAULT_BANKRUPTCY_RESET, DEFAULT_BANKRUPTCY_THRESHOLD,
   getEntry, isAdminId, isAdminIds, isAnnouncementText, isChoiceList, isExcludedIds,
   isKnownInteractionAction, isMarketArt, isPromoList, isThemeOverride, putEntry, themeOptions,
 } from "@monyo-markets/contract";
@@ -102,9 +103,6 @@ const ADMIN_BALANCE_LIMIT = 1_000_000_000;
 const siteRequestHorizonMs = 15 * 60 * 1000;
 
 const weekMs = 7 * 24 * 60 * 60 * 1000;
-const easternMonth = new Intl.DateTimeFormat("en-US", {
-  timeZone: "America/New_York", year: "numeric", month: "2-digit",
-});
 
 function integer(value: number, name: string, minimum = Number.MIN_SAFE_INTEGER): number {
   if (!Number.isSafeInteger(value) || value < minimum) {
@@ -149,7 +147,7 @@ function assertDecisionOrder(closeAt: string, decideAt?: string): void {
 }
 
 function settings(options: EngineOptions) {
-  const allowancePeriod = options.allowancePeriod ?? DEFAULT_ALLOWANCE.period;
+  const allowancePeriod = options.allowancePeriod ?? DEFAULT_ALLOWANCE_PERIOD;
   if (allowancePeriod !== "weekly" && allowancePeriod !== "monthly" && allowancePeriod !== "quarterly") {
     throw new Error("Allowance period must be weekly, monthly or quarterly");
   }
@@ -159,10 +157,10 @@ function settings(options: EngineOptions) {
     liquidity,
     unsettledLimit: integer(options.unsettledLimit ?? 5, "Unsettled limit", 0),
     weeklyCreationLimit: integer(options.weeklyCreationLimit ?? 10, "Weekly creation limit", 0),
-    allowanceAmount: integer(options.allowanceAmount ?? DEFAULT_ALLOWANCE.amount, "Allowance", 0),
+    allowanceAmount: integer(options.allowanceAmount ?? DEFAULT_ALLOWANCE_AMOUNT, "Allowance", 0),
     allowancePeriod,
     bankruptcyThreshold: integer(options.bankruptcyThreshold ?? DEFAULT_BANKRUPTCY_THRESHOLD, "Bankruptcy threshold", 0),
-    bankruptcyReset: integer(options.bankruptcyReset ?? 500, "Bankruptcy reset", 0),
+    bankruptcyReset: integer(options.bankruptcyReset ?? DEFAULT_BANKRUPTCY_RESET, "Bankruptcy reset", 0),
     quoteLifetimeMs: integer(options.quoteLifetimeMs ?? 60_000, "Quote lifetime", 1),
     siteRequestLimit: integer(options.siteRequestLimit ?? 5_000, "Site request limit", 1),
   };
@@ -179,18 +177,6 @@ type ActionContext = {
   requestId?: string;
   source?: "site";
 };
-
-function allowancePeriodStart(now: number, period: Settings["allowancePeriod"]): number {
-  const date = new Date(now);
-  date.setUTCHours(0, 0, 0, 0);
-  if (period === "weekly") {
-    date.setUTCDate(date.getUTCDate() - (date.getUTCDay() + 6) % 7);
-  } else {
-    date.setUTCDate(1);
-    if (period === "quarterly") date.setUTCMonth(date.getUTCMonth() - date.getUTCMonth() % 3);
-  }
-  return date.getTime();
-}
 
 function initialPlayer(periodStart: number): Player {
   return { balance: 1000, allowancePeriodStart: periodStart, bankruptcyCount: 0, bankruptcyMonth: null };
@@ -431,22 +417,8 @@ function effectiveBankruptcyAt(player: Player): string | undefined {
 
 function bankrupt(context: ActionContext): Player {
   const { state, actorId, player, config, now } = context;
-  if (player.balance >= config.bankruptcyThreshold) throw new Error("Balance is above the bankruptcy limit");
-  for (const market of Object.values(state.markets).filter(isUnsettled)) {
-    const position = getEntry(market.positions, actorId);
-    const outcomes = market.choices ?? ["YES", "NO"];
-    if (position && outcomes.some((label) => position.shares[label] > 0)) {
-      throw new Error("Bankruptcy requires no unsettled positions");
-    }
-  }
-
-  const monthParts = easternMonth.formatToParts(now);
-  const year = monthParts.find((part) => part.type === "year")?.value;
-  const month = monthParts.find((part) => part.type === "month")?.value;
-  const period = `${year}-${month}`;
-  if (player.bankruptcyMonth && player.bankruptcyMonth >= period) {
-    throw new Error("Bankruptcy already used this month");
-  }
+  const eligibility = bankruptcyEligibility(state, actorId, player, now, config.bankruptcyThreshold);
+  if (eligibility.reason !== undefined) throw new Error(eligibility.reason);
   const priorAt = effectiveBankruptcyAt(player);
   player.lastBankruptcy = {
     delta: integer(config.bankruptcyReset - player.balance, "Bankruptcy adjustment"),
@@ -454,7 +426,7 @@ function bankrupt(context: ActionContext): Player {
     ...(priorAt === undefined ? {} : { priorAt }),
   };
   player.balance = config.bankruptcyReset;
-  player.bankruptcyMonth = period;
+  player.bankruptcyMonth = eligibility.period;
   player.bankruptcyCount = integer(player.bankruptcyCount + 1, "Bankruptcy count");
   return player;
 }

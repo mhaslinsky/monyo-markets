@@ -11,7 +11,7 @@ export type { Shares, Side } from "./pricing.ts";
 export { MARKET_BOT_PROFILE, parseProfiles } from "./profiles.ts";
 export type { SiteProfile } from "./profiles.ts";
 export {
-  ANNOUNCEMENT_TEXT_LIMIT, appendTrade, DEFAULT_ALLOWANCE, DEFAULT_BANKRUPTCY_THRESHOLD, emptyState, getEntry,
+  ANNOUNCEMENT_TEXT_LIMIT, appendTrade, DEFAULT_BANKRUPTCY_THRESHOLD, emptyState, getEntry,
   isAdminId, isAdminIds, isAnnouncementId, isAnnouncementText, isChoiceList, isExcludedIds,
   isKnownAuditEntry, isKnownInteractionAction, isPromoList, isPromoSlide, PROMO_LIMIT, PROMO_TEXT_LIMITS, isValidRedemption, parseState, putEntry, schemaVersion,
 } from "./state.ts";
@@ -31,4 +31,7 @@ export { redemptionLines } from "./trade-receipt.ts";
 export { findMarket, marketHistory, marketPageEntry, plotWidth, plotY } from "./market-page.ts";
 export { createModelClient } from "./model-client.ts";
 export type { ModelRequest, ModelResult } from "./model-client.ts";
+export {
+  allowancePeriodStart, bankruptcyEligibility, DEFAULT_ALLOWANCE_AMOUNT, DEFAULT_ALLOWANCE_PERIOD, DEFAULT_BANKRUPTCY_RESET,
+} from "./bankruptcy.ts";
 export { isResolvedSettlement } from "./state.ts";

@@ -167,7 +167,6 @@ export type PromoSlide = { kicker: string; headline: string; line: string };
 
 export const PROMO_LIMIT = 5;
 export const PROMO_TEXT_LIMITS = { kicker: 24, headline: 40, line: 80 } as const;
-export const DEFAULT_ALLOWANCE = { amount: 100, period: "weekly" } as const;
 
 export function isPromoSlide(value: unknown): value is PromoSlide {
   return isRecord(value) && Object.entries(PROMO_TEXT_LIMITS).every(([field, limit]) => {
