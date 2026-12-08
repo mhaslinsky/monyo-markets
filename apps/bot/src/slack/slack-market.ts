@@ -265,7 +265,7 @@ export function marketHandlers({
     return enabled ? `Added <@${userId}> as a moderator.` : `Removed <@${userId}> as a moderator.`;
   }
 
-  function promoCommand(actorId: string, interactionId: string, subcommand: string): string {
+  function promoCommand(actorId: string, interactionId: string, subcommand: string): string | Reply {
     if (!isAdmin(actorId)) return "Only an admin can manage promo slides.";
     const usage = [
       "Usage: /market promo add <kicker> | <headline> | <line>",
@@ -276,8 +276,14 @@ export function marketHandlers({
     const [, operation, content] = /^promo(?:\s+(\S+)(?:\s+([\s\S]+))?)?$/.exec(subcommand) ?? [];
     const promos = engine.readPromos();
     if (operation === "list" && !content) {
-      return promos.map(({ kicker, headline, line }, index) =>
-        `${index + 1}. ${[kicker, headline, line].map(escapeSlack).join(" | ")}`).join("\n") || "No custom promo slides.";
+      if (!promos.length) return "No custom promo slides.";
+      return {
+        text: "Custom promo slides",
+        blocks: promos.map(({ kicker, headline, line }, index) => ({
+          type: "section",
+          text: { type: "plain_text", emoji: false, text: `${index + 1}. ${kicker} | ${headline} | ${line}` },
+        })),
+      };
     }
     if (operation === "add" && content) {
       const parts = content.split("|").map(part => part.trim());
@@ -309,7 +315,8 @@ export function marketHandlers({
         return;
       }
       if (/^promo(?:\s|$)/.test(subcommand)) {
-        await reply({ text: promoCommand(actorId, interactionId, subcommand) });
+        const result = promoCommand(actorId, interactionId, subcommand);
+        await reply(typeof result === "string" ? { text: result } : result);
         return;
       }
       const announcementCommand = /^announcement(?:\s+(\S+)(?:\s+([\s\S]+))?)?$/.exec(subcommand);

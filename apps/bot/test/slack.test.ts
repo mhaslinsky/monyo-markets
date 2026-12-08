@@ -952,8 +952,8 @@ test("site moderation audit entries round-trip through the saved snapshot", asyn
 
 test("promo changes require an admin and audit each successful command", async (context) => {
   const { command, engine, options, replies } = fixture(context);
-  const slide = { kicker: "News", headline: "<Update>", line: "New markets." };
-  const add = "promo add News | <Update> | New markets.";
+  const slide = { kicker: "News", headline: "*<Update>*", line: "https://example.com" };
+  const add = "promo add News | *<Update>* | https://example.com";
   const read = () => parseState(readFileSync(join(options.dataDir, "state.json")));
   for (const input of [add, "promo list", "promo remove 1"]) {
     await command(input, "UENV");
@@ -963,7 +963,9 @@ test("promo changes require an admin and audit each successful command", async (
   await command(add, "UADMIN");
   assert.deepEqual(read().promos, [slide]);
   await command("promo list", "UADMIN");
-  assert.deepEqual(replies.at(-1), { response_type: "ephemeral", text: "1. News | &lt;Update&gt; | New markets." });
+  assert.deepEqual(replies.at(-1), { response_type: "ephemeral", text: "Custom promo slides", blocks: [
+    { type: "section", text: { type: "plain_text", emoji: false, text: "1. News | *<Update>* | https://example.com" } },
+  ] });
   for (const invalid of ["promo remove 2", "promo add News | | Empty", "promo add News | Headline | Multi\nline"]) {
     await command(invalid, "UADMIN");
     assert.match(replies.at(-1)?.text ?? "", /Usage/);
