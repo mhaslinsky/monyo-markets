@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { dailyMarketJob } from "../src/daily-market/index.ts";
+import { createModeration, creationPaused } from "../src/slack/create-moderation.ts";
 import type { ModelRequest, ModelResult } from "@monyo-markets/contract";
 
 const monday = Date.parse("2026-12-07T15:00:00Z");
@@ -12,12 +13,16 @@ const valid = {
   closeAt: new Date(monday + 2 * day).toISOString(), decideAt: new Date(monday + 3 * day).toISOString(),
 };
 
-function setup({ second = false, restricted = false, questions = ["Already open?"] } = {}) {
+function setup({ second = false, questions = ["Already open?"] } = {}) {
   let now = monday;
   let result: ModelResult = { kind: "ok", text: JSON.stringify(valid) };
-  let state: ReturnType<Parameters<typeof dailyMarketJob>[0]["state"]> = { notedChannels: [] };
+  let state: ReturnType<Parameters<typeof dailyMarketJob>[0]["state"]> = { notedChannels: ["CLEGACY"] };
   const posts: string[] = [];
-  const notes: string[] = [];
+  const postChannels: string[] = [];
+  const chatClient = { chat: { postMessage: async ({ channel }: { channel: string }) => {
+    postChannels.push(channel);
+    return { ok: true, ts: "1" };
+  } } };
   const requests: ModelRequest[] = [];
   const logs: string[] = [];
   const history: string[] = [];
@@ -28,12 +33,16 @@ function setup({ second = false, restricted = false, questions = ["Already open?
     { type: "message", user: "UALICE", text: "thread reply", ts: String(monday / 1000), thread_ts: "1" },
     { type: "message", user: "UALICE", text: "old message", ts: String((monday - 2 * day) / 1000) },
   ];
-  const newJob = (mode: "on" | "dry" = "on") => dailyMarketJob({
+  const newJob = (mode: "on" | "dry" = "on", overrides: Partial<Parameters<typeof dailyMarketJob>[0]> = {}) => dailyMarketJob({
     mode, hour: 10, botUserId: "UBOT", marketChannel: "CMARKET", now: () => now,
     state: () => structuredClone(state), save: (next) => { state = structuredClone(next); },
     openQuestions: () => questions, log: (line) => logs.push(line),
     ask: async (request) => { requests.push(request); return result; },
-    create: async (actor, id) => { posts.push(`${actor}/${id}`); return undefined; },
+    create: async (actor, id) => {
+      posts.push(`${actor}/${id}`);
+      await chatClient.chat.postMessage({ channel: "CMARKET" });
+      return undefined;
+    },
     client: {
       users: { conversations: async () => ({ ok: true, channels: [
         { id: "CPUBLIC", is_channel: true }, ...(second ? [{ id: "CSECOND", is_channel: true }] : []),
@@ -45,11 +54,10 @@ function setup({ second = false, restricted = false, questions = ["Already open?
         history.push(cursor ? `${channel}:${cursor}` : channel);
         return { ok: !cursor, messages, response_metadata: { next_cursor: second && channel === "CPUBLIC" ? "next" : "" } };
       } },
-      chat: { postMessage: async ({ channel }) => { notes.push(channel); return restricted && channel === "CPUBLIC"
-        ? { ok: false, error: "restricted_action" } : { ok: true, ts: "1" }; } },
-    },
+      ...chatClient,
+    }, ...overrides,
   });
-  return { newJob, posts, notes, history, messages, requests, logs, state: () => state, setNow: (time: number) => { now = time; },
+  return { newJob, posts, postChannels, history, messages, requests, logs, state: () => state, setNow: (time: number) => { now = time; },
     reply: (response: ModelResult) => { result = response; } };
 }
 
@@ -70,7 +78,7 @@ test("daily market runs once after the Eastern hour on weekdays", async () => {
   assert.equal(game.history.length, 1);
 });
 
-test("restarted daily job shares the posting date and channel notices", async () => {
+test("restarted daily job shares the posting date and preserves legacy state", async () => {
   const game = setup();
   await game.newJob().tick();
   await game.newJob().tick(true);
@@ -79,7 +87,7 @@ test("restarted daily job shares the posting date and channel notices", async ()
   game.reply({ kind: "limited" });
   await game.newJob().tick(true);
   assert.equal(game.history.length, 2);
-  assert.deepEqual(game.notes, ["CPUBLIC"]);
+  assert.deepEqual(game.state().notedChannels, ["CLEGACY"]);
 });
 
 test("daily prompt uses recent public human messages and redacts Slack identifiers", async () => {
@@ -89,6 +97,64 @@ test("daily prompt uses recent public human messages and redacts Slack identifie
   const payload = JSON.parse(game.requests[0].prompt);
   assert.deepEqual(payload.openQuestions, ["Already open?"]);
   assert.equal(payload.recent, "snow [mention] [mention] [user]\nolder");
+  assert.match(game.requests[0].system, /topic discussed in the supplied messages.*return skip/i);
+});
+
+const wrapped = JSON.stringify({ ...valid, criteria: 'Check the report for "snow {observed}".' });
+for (const [name, reply, expected] of [
+  ["JSON fence", "```json\n" + wrapped + "\n```", "posted created"],
+  ["plain fence", "```\n" + wrapped + "\n```", "posted created"],
+  ["surrounding prose", `Here is the reply: ${wrapped} Thanks.`, "posted created"],
+  ["two objects", `${wrapped}\n${wrapped}`, "skipped multiple objects"], ["junk", "junk", "skipped not JSON"],
+  ["top-level array", `[${wrapped}]`, "skipped not JSON"],
+]) {
+  test(`daily proposal handles ${name}`, async () => {
+    const game = setup();
+    game.reply({ kind: "ok", text: reply });
+    await game.newJob().tick();
+    assert.equal(game.logs.at(-1), `daily-market 2026-12-07 channels=1 ${expected}`);
+  });
+}
+
+for (const outcome of ["recovered", "paused", "creator limit"]) {
+  test(`daily create handles ${outcome} after moderation`, async () => {
+    const game = setup();
+    const attempts: [string, number][] = [];
+    let time = monday;
+    const moderate = createModeration(async () => attempts.length === 2 && outcome === "recovered"
+      ? { kind: "ok", probabilities: null, confidence: null } : { kind: "unreachable", error: "timeout" },
+    () => time, () => {}, () => {});
+    await game.newJob("on", { now: () => time, wait: async (ms) => { time += ms; },
+      create: async (actor, id, action) => {
+        attempts.push([id, time]);
+        return outcome === "creator limit" ? outcome : (await moderate(actor, action.question, action.criteria!)).refusal;
+      },
+    }).tick();
+    const times = outcome === "creator limit" ? [monday] : [monday, monday + 300_000];
+    assert.deepEqual(attempts, times.map((at) => ["daily-market:2026-12-07", at]));
+    const expected = outcome === "recovered" ? "posted created" : `skipped ${outcome === "paused" ? creationPaused : outcome}`;
+    assert.equal(game.logs.at(-1), `daily-market 2026-12-07 channels=1 ${expected}`);
+  });
+}
+
+test("stopping the daily job cancels a pending judge retry", async () => {
+  const entered = Promise.withResolvers<void>();
+  let attempts = 0;
+  const game = setup();
+  const job = game.newJob("on", {
+    create: async () => { attempts++; return creationPaused; },
+    wait: async (_delayMs, signal: AbortSignal) => {
+      entered.resolve();
+      if (signal) await new Promise<void>((_resolve, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      });
+    },
+  });
+  void job.tick();
+  await entered.promise;
+  assert.equal(await job.stop(), true);
+  assert.equal(attempts, 1);
+  assert.equal(game.logs.at(-1), `daily-market 2026-12-07 channels=1 skipped ${creationPaused}`);
 });
 
 for (const [name, response] of [
@@ -103,6 +169,7 @@ for (const [name, response] of [
     await game.newJob().tick();
     assert.equal(game.requests.length, 1);
     assert.deepEqual(game.posts, []);
+    if (name === "malformed") assert.match(game.logs.at(-1) ?? "", /skipped unknown field$/);
   });
 }
 
@@ -113,11 +180,12 @@ test("daily history starts each channel with a fresh cursor", async () => {
   assert.deepEqual([game.history, game.posts.length], [["CPUBLIC", "CSECOND"], 1]);
 });
 
-test("daily history skips a channel when its notice fails", async () => {
-  const game = setup({ second: true, restricted: true });
+test("daily market reads eligible channels and posts only to the market channel", async () => {
+  const game = setup({ second: true });
+  game.messages[0].text = "snow ".repeat(9_000);
   await game.newJob().tick();
-  assert.deepEqual([game.history, game.state().notedChannels, game.posts.length], [["CSECOND"], ["CSECOND"], 1]);
-  assert.ok(game.logs.includes("CPUBLIC restricted_action"));
+  assert.deepEqual(game.history, ["CPUBLIC", "CSECOND"]);
+  assert.deepEqual(game.postChannels, ["CMARKET"]);
 });
 
 test("daily prompt fits the UTF-8 and serialized request limits", async () => {
@@ -132,14 +200,12 @@ test("daily prompt fits the UTF-8 and serialized request limits", async () => {
   assert.equal(openQuestions[0].length, 11_000);
 });
 
-test("dry mode sends the channel notice and leaves today's posting run available", async () => {
+test("dry mode leaves today's posting run available", async () => {
   const game = setup();
   await game.newJob("dry").tick(true);
   assert.deepEqual(game.posts, []);
-  assert.deepEqual(game.notes, ["CPUBLIC"]);
   await game.newJob().tick(true);
   assert.equal(game.posts.length, 1);
-  assert.deepEqual(game.notes, ["CPUBLIC"]);
 });
 
 test("run-once starts under Node with daily markets disabled", () => {
