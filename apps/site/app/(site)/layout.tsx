@@ -9,6 +9,6 @@ async function ResolvedSite({ children }: { children: ReactNode }) {
   return <SiteFrame display={display} pathname={pathname}>{children}</SiteFrame>;
 }
 
-export default function SiteLayout({ children }: { children: ReactNode }) {
-  return <Suspense fallback={<SiteChrome page="p-markets" />}><ResolvedSite>{children}</ResolvedSite></Suspense>;
+export default function SiteLayout({ children, noScript }: { children: ReactNode; noScript: ReactNode }) {
+  return <Suspense fallback={<SiteChrome page="p-markets">{noScript}</SiteChrome>}><ResolvedSite>{children}</ResolvedSite></Suspense>;
 }
