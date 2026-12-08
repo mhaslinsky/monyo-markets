@@ -781,11 +781,26 @@ export function openEngine(options: EngineOptions) {
       return structuredClone(getReplay(actorId, "create", interactionId)?.result
         ?? getReplay(actorId, "createRefusal", refusalId)?.result) as MarketView | string | undefined;
     },
-    recordCreateRefusal(actorId: string, refusalId: string, refusal: string): void {
+    readSiteCreate(actorId: string, interactionId: string, refusalId: string, digest: string) {
+      store.assertAvailable();
+      const prior = getEntry(current.interactions, interactionId) ?? getEntry(current.interactions, refusalId);
+      if (!prior) return;
+      if (prior.actorId !== actorId || prior.digest !== digest) return { conflict: true } as const;
+      return { result: structuredClone(prior.result) as MarketView | string, announcementFailed: prior.announcementFailed };
+    },
+    recordSiteAnnouncementFailure(interactionId: string): void {
+      store.assertAvailable();
+      const prior = getEntry(current.interactions, interactionId);
+      if (!prior || prior.action !== "create") throw new Error("Missing site create outcome");
+      const state = { ...current, interactions: { ...current.interactions } };
+      putEntry(state.interactions, interactionId, { ...prior, announcementFailed: true });
+      save(state);
+    },
+    recordCreateRefusal(actorId: string, refusalId: string, refusal: string, digest?: string): void {
       store.assertAvailable();
       if (getReplay(actorId, "createRefusal", refusalId)) return;
       const state = { ...current, interactions: { ...current.interactions } };
-      putEntry(state.interactions, refusalId, { actorId, action: "createRefusal", result: refusal });
+      putEntry(state.interactions, refusalId, { actorId, action: "createRefusal", result: refusal, ...(digest === undefined ? {} : { digest }) });
       pruneCreateRefusals(state.interactions);
       save(state);
     },
@@ -859,7 +874,7 @@ export function openEngine(options: EngineOptions) {
       save(state);
       return { ...structuredClone(reply), replayed: false };
     },
-    act<TAction extends Action>(actorId: string, action: TAction, interactionId?: string): Results[TAction["kind"]] {
+    act<TAction extends Action>(actorId: string, action: TAction, interactionId?: string, digest?: string): Results[TAction["kind"]] {
       store.assertAvailable();
       text(actorId, "Acting user ID");
       const actionKind = action.kind;
@@ -904,7 +919,7 @@ export function openEngine(options: EngineOptions) {
           now, requestId: interactionId }, action);
       }
       if (recordInteraction) {
-        putEntry(state.interactions, interactionId, { actorId, action: actionKind, result: structuredClone(result) });
+        putEntry(state.interactions, interactionId, { actorId, action: actionKind, result: structuredClone(result), ...(digest === undefined ? {} : { digest }) });
         if (actionKind === "create") pruneCreateRefusals(state.interactions, interactionId);
       }
       if (changed || recordInteraction || !reads.has(actionKind)) {

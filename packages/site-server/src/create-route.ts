@@ -1,12 +1,12 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { isMarketId } from "@monyo-markets/contract";
 import type { State } from "@monyo-markets/contract";
 import { actionCsrf, actionThrottle, signedAction } from "./actions.ts";
 import { createActionForm } from "./balance-probe.ts";
 import type { siteConfig } from "./config.ts";
 import type { AuthResponse } from "./site-auth-routes.ts";
-import { CREATE_COOKIE } from "./site-auth.ts";
-import { cookie } from "./site-cookies.ts";
+import { CREATE_COOKIE, CREATE_NOTICE_COOKIE } from "./site-auth.ts";
+import { cookie, signedCookies } from "./site-cookies.ts";
 import { marketPath } from "./trade-route.ts";
 
 export const CREATE_PATH = "/create";
@@ -16,6 +16,7 @@ type Values = Record<typeof names[number], string> & { excludedIds: string[] };
 type Draft = { values: Values; notice: string; request?: string };
 const draftSeconds = 300;
 const draftLimit = 128;
+const noticeSeconds = 30;
 const empty = (status: number, headers: AuthResponse["headers"] = {}): AuthResponse => ({ status, headers, body: "" });
 const eastern = new Intl.DateTimeFormat("sv-SE", {
   timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
@@ -29,6 +30,13 @@ function easternInstant(value: string) {
     .find(instant => eastern.format(instant).replace(" ", "T") === value);
 }
 
+export function createAnnouncementNotice(secret: string, now: () => number, value: string | undefined, session: string, marketId: string) {
+  const receipt = signedCookies(secret, now).verify(CREATE_NOTICE_COOKIE, value, noticeSeconds);
+  if (receipt?.owner === actionCsrf(secret).token(session) && receipt.marketId === marketId) {
+    return "Market created. Slack post failed.";
+  }
+}
+
 type Config = Pick<ReturnType<typeof siteConfig>, "action" | "origin" | "secret">;
 type Snapshot = (force: boolean) => { value: State; fallback: boolean };
 type FormRequest = Parameters<ReturnType<typeof createActionForm>["read"]>[0] & { method: string };
@@ -40,9 +48,9 @@ export function createMarketRoute(config: Config, readState: Snapshot, now: () =
   const throttle = actionThrottle(now);
   const drafts = new Map<string, { owner: string; draft: Draft; expiresAt: number }>();
   const owner = (session: string) => csrf.token(session);
-  function requestToken(session: string) {
-    const id = randomUUID();
-    return `${id}.${csrf.token(`${session}:${id}`)}`;
+  function requestToken(session: string, id: string = randomUUID(), digest = "") {
+    const payload = `${id}.${digest}`;
+    return `${payload}.${csrf.token(`create:${session}:${payload}`)}`;
   }
 
   function readDraft(session: string, id?: string) {
@@ -56,8 +64,8 @@ export function createMarketRoute(config: Config, readState: Snapshot, now: () =
     const fields = await form.read(request, session);
     if (!(fields instanceof Map)) return fields;
     const token = fields.get("request") ?? "";
-    const [requestId, signature, extra] = token.split(".");
-    if (extra !== undefined || !isMarketId(requestId) || !csrf.valid(`${session}:${requestId}`, signature)) return empty(403);
+    const [id, previousDigest, signature, extra] = token.split(".");
+    if (extra !== undefined || !isMarketId(id) || !csrf.valid(`create:${session}:${id}.${previousDigest}`, signature)) return empty(403);
     const excludedIds: string[] = [];
     for (const [name, value] of fields) {
       if (name === "csrf" || name === "request" || names.some(field => field === name)) continue;
@@ -65,7 +73,10 @@ export function createMarketRoute(config: Config, readState: Snapshot, now: () =
       excludedIds.push(name.slice("exclude-".length));
     }
     if (!names.every(name => fields.has(name))) return empty(400);
-    const values = { ...Object.fromEntries(names.map(name => [name, fields.get(name)])), excludedIds } as Values;
+    const values = { ...Object.fromEntries(names.map(name => [name, fields.get(name)])), excludedIds: excludedIds.sort() } as Values;
+    const digest = createHash("sha256").update(JSON.stringify(values)).digest("hex");
+    const requestId = previousDigest && previousDigest !== digest ? randomUUID() : id;
+    const retry = requestToken(session, requestId, digest);
 
     function restore(notice: string, request?: string) {
       for (const [id, entry] of drafts) if (entry.expiresAt <= now()) drafts.delete(id);
@@ -81,7 +92,7 @@ export function createMarketRoute(config: Config, readState: Snapshot, now: () =
     const decideAt = easternInstant(values.decide);
     if (closeAt === undefined) return restore("Enter a valid Eastern closing time.");
     if (decideAt === undefined) return restore("Decided by must be a valid date and time.");
-    if (throttle(actorId)) return restore("Too many attempts. Try again in a minute.", token);
+    if (throttle(actorId)) return restore("Too many attempts. Try again in a minute.", retry);
     const choices = marketKind === "choice" ? values.choices.trim().split(/\r?\n/).map(choice => choice.trim()) : [];
     try {
       const response = await post({
@@ -89,17 +100,23 @@ export function createMarketRoute(config: Config, readState: Snapshot, now: () =
       }, AbortSignal.timeout(20_000));
       const result = await response.json();
       if (response.ok && result?.kind === "created" && typeof result.marketId === "string" && isMarketId(result.marketId) &&
-          Number.isSafeInteger(result.revision) && result.revision >= 0) {
+          Number.isSafeInteger(result.revision) && result.revision >= 0 && typeof result.announcementFailed === "boolean") {
         readState(true);
-        return empty(303, { Location: marketPath(result.marketId), "Set-Cookie": cookie(CREATE_COOKIE, "", 0, CREATE_PATH) });
+        const location = marketPath(result.marketId);
+        const cookies = [cookie(CREATE_COOKIE, "", 0, CREATE_PATH)];
+        if (result.announcementFailed) {
+          cookies.push(signedCookies(config.secret, now).sign(CREATE_NOTICE_COOKIE,
+            { owner: owner(session), marketId: result.marketId }, noticeSeconds, location));
+        }
+        return empty(303, { Location: location, "Set-Cookie": cookies });
       }
       if (!response.ok && result?.kind === "refused" && typeof result.text === "string" && result.text.length <= 256) {
-        return restore(result.text, response.status === 409 ? token : undefined);
+        return restore(result.text, retry);
       }
     } catch (error) {
       console.error("Market create outcome unavailable", error instanceof Error ? error.name : "Unknown error");
     }
-    return restore("Check Markets before retrying.", token);
+    return restore("Check Markets before retrying.", retry);
   }
 
   return { submit, requestToken, readDraft };

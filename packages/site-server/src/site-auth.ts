@@ -15,7 +15,9 @@ export const TRADE_COOKIE = "__Secure-monyo-trade";
 
 export const CREATE_COOKIE = "__Secure-monyo-create";
 
-const siteCookieNames = new Set([STATE_COOKIE, SESSION_COOKIE, PROBE_COOKIE, ANNOUNCEMENT_COOKIE, TRADE_COOKIE, CREATE_COOKIE]);
+export const CREATE_NOTICE_COOKIE = "__Secure-monyo-create-notice";
+
+const siteCookieNames = new Set([STATE_COOKIE, SESSION_COOKIE, PROBE_COOKIE, ANNOUNCEMENT_COOKIE, TRADE_COOKIE, CREATE_COOKIE, CREATE_NOTICE_COOKIE]);
 
 export function parseCookies(header = "") {
   const cookies = new Map<string, string | undefined>();

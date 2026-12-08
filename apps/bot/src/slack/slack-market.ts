@@ -21,7 +21,7 @@ type ListUsers = webApi.WebClient["users"]["list"];
 type Options = {
   engine: Pick<ReturnType<typeof openEngine>,
     "act" | "siteTrade" | "auditTaste" | "checkCreate" | "readCreateOutcome" | "recordCreateRefusal" | "readMarket"
-    | "adminIds" | "moderatorIds" | "themeStatus" | "readBalance"
+    | "adminIds" | "moderatorIds" | "themeStatus" | "readBalance" | "readSiteCreate" | "recordSiteAnnouncementFailure"
   >;
   judge: ReturnType<typeof tasteJudge>;
   recordVerdict: ReturnType<typeof tasteVerdictLog>;
@@ -130,7 +130,7 @@ export function marketHandlers({
   const inFlightCreates = new Map<string, string>();
   const postUpdates = new Map<string, Promise<void>>();
 
-  async function syncPost(actorId: string, marketId: string, channel?: string, reportFailure = false): Promise<void> {
+  async function writeMarketPost(actorId: string, marketId: string, channel?: string, reportFailure = false): Promise<boolean> {
     const previous = postUpdates.get(marketId);
     const { promise, resolve } = Promise.withResolvers<void>();
     postUpdates.set(marketId, promise);
@@ -142,6 +142,7 @@ export function marketHandlers({
           await client.chat.update({ ...market.post, ...marketPost(market) });
         } catch (error) {
           log("Market post update failed", error);
+          return false;
         }
       } else {
         try {
@@ -153,12 +154,18 @@ export function marketHandlers({
           if (reportFailure) throw error;
           log("Market announcement failed", error);
           if (channel) await ephemeral(actorId, channel, { text: "Market created. Announcement failed." });
+          return false;
         }
       }
+      return true;
     } finally {
       resolve();
       if (postUpdates.get(marketId) === promise) postUpdates.delete(marketId);
     }
+  }
+
+  async function syncPost(actorId: string, marketId: string, channel?: string, reportFailure = false): Promise<void> {
+    await writeMarketPost(actorId, marketId, channel, reportFailure);
   }
 
   async function sendReply(send: () => Promise<unknown>) {
@@ -333,6 +340,7 @@ export function marketHandlers({
     actorId: string,
     interactionId: string,
     action: Extract<Action, { kind: "create" }>,
+    digest?: string,
   ): Promise<MarketView | string> {
     let moderation: Awaited<ReturnType<typeof moderateCreate>>;
     try {
@@ -343,7 +351,7 @@ export function marketHandlers({
       return creationPaused;
     }
     try {
-      return moderation.refusal ?? engine.act(actorId, action, interactionId);
+      return moderation.refusal ?? engine.act(actorId, action, interactionId, digest);
     } catch (error) {
       return message(error);
     } finally {
@@ -566,31 +574,38 @@ export function marketHandlers({
     return outcome;
   }
 
-  async function siteCreate(actorId: string, requestId: string, action: Extract<Action, { kind: "create" }>) {
+  async function siteCreate(actorId: string, requestId: string, digest: string, action: Extract<Action, { kind: "create" }>) {
     const interactionId = `site:create:${requestId}`;
     const refusalId = `${interactionId}:refused`;
-    let result: MarketView | string | undefined;
+    const created = (marketId: string, announcementFailed: boolean) =>
+      ({ kind: "created" as const, marketId, announcementFailed, revision: engine.readBalance(actorId).revision });
+    const prior = engine.readSiteCreate(actorId, interactionId, refusalId, digest);
+    if (prior) {
+      if (prior.conflict) return { conflict: true } as const;
+      if (typeof prior.result === "string") return prior.result;
+      return created(prior.result.id, prior.announcementFailed ?? !engine.readMarket(prior.result.id).post);
+    }
+    if (inFlightCreates.has(actorId)) return "Still checking your last market.";
+    inFlightCreates.set(actorId, interactionId);
     try {
-      result = engine.readCreateOutcome(actorId, interactionId, refusalId);
-      if (result === undefined) {
-        if (inFlightCreates.has(actorId)) return "Still checking your last market.";
-        engine.checkCreate(actorId, action, interactionId);
-      }
-    } catch (error) {
-      return message(error);
-    }
-    if (result === undefined) {
-      inFlightCreates.set(actorId, interactionId);
+      let result: MarketView | string;
       try {
-        result = await moderateAndCreate(actorId, interactionId, action);
-        if (typeof result === "string") engine.recordCreateRefusal(actorId, refusalId, result);
-      } finally {
-        inFlightCreates.delete(actorId);
+        engine.checkCreate(actorId, action, interactionId);
+        result = await moderateAndCreate(actorId, interactionId, action, digest);
+      } catch (error) {
+        if (!(error instanceof Error) || Object.getPrototypeOf(error) !== Error.prototype) throw error;
+        result = message(error);
       }
+      if (typeof result === "string") {
+        engine.recordCreateRefusal(actorId, refusalId, result, digest);
+        return result;
+      }
+      const announcementFailed = !await writeMarketPost(actorId, result.id);
+      if (announcementFailed) engine.recordSiteAnnouncementFailure(interactionId);
+      return created(result.id, announcementFailed);
+    } finally {
+      inFlightCreates.delete(actorId);
     }
-    if (typeof result === "string") return result;
-    await syncPost(actorId, result.id);
-    return { kind: "created" as const, marketId: result.id, revision: engine.readBalance(actorId).revision };
   }
 
   async function createDailyMarket(actorId: string, interactionId: string, action: Extract<Action, { kind: "create" }>) {

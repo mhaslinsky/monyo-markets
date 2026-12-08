@@ -15,7 +15,7 @@ const path = "/action";
 
 type Config = { secret: string; port: number; host?: string };
 type Create = Extract<EngineAction, { kind: "create" }>;
-type Created = { kind: "created"; marketId: string; revision: number };
+type Created = { kind: "created"; marketId: string; revision: number; announcementFailed: boolean };
 type Balance = { player: Player | null; revision: number };
 type Result = ({ kind: "ok" } & Balance) | SiteReply["body"] | Created | { kind: "refused"; text: string };
 type Base = { actorId: string; requestId: string; at: number };
@@ -26,7 +26,7 @@ type Services = {
   startedAt: number;
   checkMember: (actorId: string) => Promise<"member" | "absent" | "unavailable">;
   readBalance: (actorId: string) => Balance;
-  create?: (actorId: string, requestId: string, action: Create) => Promise<Created | string>;
+  create?: (actorId: string, requestId: string, digest: string, action: Create) => Promise<Created | string | { conflict: true }>;
   trade: (actorId: string, requestId: string, digest: string, action: SiteTrade) => SiteReply | { status: 409 };
 };
 
@@ -99,8 +99,8 @@ function siteTrade(action: Base & SiteTrade): SiteTrade {
 }
 
 /** Binds a stored website result to its actor and payload; `at` and requestId are left out so retries match. */
-export function requestDigest(actorId: string, trade: SiteTrade): string {
-  return createHash("sha256").update(JSON.stringify([actorId, trade])).digest("hex");
+export function requestDigest(actorId: string, action: SiteTrade | Create): string {
+  return createHash("sha256").update(JSON.stringify([actorId, action])).digest("hex");
 }
 
 export async function startActionListener(config: Config, services: Services) {
@@ -174,17 +174,19 @@ export async function startActionListener(config: Config, services: Services) {
       if (action.kind === "balance") return send(200, { kind: "ok", ...services.readBalance(actorId) });
       if (action.kind === "create") {
         if (!services.create) return refuse(404, "Action not found.");
-        const { actorId, requestId, at, ...creation } = action;
-        const outcome = await services.create(actorId, requestId, creation);
-        return typeof outcome === "string" ? refuse(422, outcome) : send(200, outcome);
+        const { question, criteria, closeAt, decideAt, marketKind, choices, excludedIds } = action;
+        const creation = { kind: "create", question, criteria, closeAt, decideAt, marketKind, choices, excludedIds } as const;
+        const outcome = await services.create(actorId, requestId, requestDigest(actorId, creation), creation);
+        if (typeof outcome === "string") return refuse(422, outcome);
+        return "conflict" in outcome ? refuse(409, "Request already used.") : send(200, outcome);
       }
       const trade = siteTrade(action);
       const outcome = services.trade(actorId, requestId, requestDigest(actorId, trade), trade);
       if (outcome.status === 409) return refuse(409, "Request already used.");
       send(outcome.status, outcome.body);
     } finally {
-      // Trades are deduplicated by the stored result, so a finished trade id may be retried.
-      if (action.kind === "quote" || action.kind === "confirm") claims.delete(requestId);
+      // Stored action outcomes can be replayed once the request finishes.
+      if (action.kind !== "balance") claims.delete(requestId);
     }
   }
 

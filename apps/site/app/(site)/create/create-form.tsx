@@ -13,7 +13,7 @@ const card = "min-w-0 overflow-hidden rounded-[17px] border border-line bg-surfa
 const section = "grid gap-3 px-4 py-4 wide:px-5";
 const heading = "text-[18px] font-black tracking-[-.01em] uppercase italic text-text";
 const field = "grid min-w-0 gap-1.5 text-sm font-bold text-text-2";
-const control = "min-h-11 w-full min-w-0 rounded-[10px] border border-line-2 bg-surface-2 px-3 py-2 font-medium text-text focus-visible:outline-2 focus-visible:outline-hype";
+const control = "min-h-11 w-full min-w-0 rounded-[10px] border border-line-2 bg-surface-2 px-3 py-2 [font-family:inherit] font-medium text-text focus-visible:outline-2 focus-visible:outline-hype";
 const segment = "flex min-h-12 cursor-pointer items-center gap-2 rounded-[10px] border border-line-2 px-3 py-2 font-bold has-[:checked]:border-hype has-[:checked]:bg-hype/10";
 const date = new Intl.DateTimeFormat("en-US", {
   timeZone: "UTC", month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
@@ -124,9 +124,9 @@ export function CreateForm({ action, csrf, request, creator, players, draft }: {
           </div>
           {values.criteria && <p className="text-sm whitespace-pre-wrap wrap-anywhere">{values.criteria}</p>}
           <dl className="grid gap-2 border-t border-line pt-3 text-sm">
-            <div><dt className="font-bold">Betting closes</dt><dd className="text-text-2">{previewTime(values.close)}</dd></div>
-            <div><dt className="font-bold">Decided by</dt><dd className="text-text-2">{previewTime(values.decide)}</dd></div>
-            <div><dt className="font-bold">Can’t bet</dt><dd className="text-text-2">{excluded.length ? ["Creator", ...excluded].join(", ") : "Creator only"}</dd></div>
+            <div><dt className="font-bold">Betting closes</dt><dd className="m-0 text-text-2">{previewTime(values.close)}</dd></div>
+            <div><dt className="font-bold">Decided by</dt><dd className="m-0 text-text-2">{previewTime(values.decide)}</dd></div>
+            <div><dt className="font-bold">Can’t bet</dt><dd className="m-0 text-text-2">{excluded.length ? ["Creator", ...excluded].join(", ") : "Creator only"}</dd></div>
           </dl>
         </div>
       </div>
