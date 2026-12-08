@@ -3,6 +3,7 @@ const outlines = {
   results: <path d="M7.5 4h9v5a4.5 4.5 0 0 1-9 0zM7.5 6H4.5a3 3 0 0 0 3 4.2M16.5 6h3a3 3 0 0 1-3 4.2M12 13.5V17M8.5 20.5h7M9.5 17h5" />,
   leaderboard: <path d="M2.5 20.5h19M4 20.5v-6h5v6M9 20.5V9h6v11.5M15 20.5v-8h5v8" />,
   me: <><circle cx="12" cy="8" r="4" /><path d="M4 21c.9-4.3 4.2-6.5 8-6.5s7.1 2.2 8 6.5" /></>,
+  admin: <path d="M12 21s7-3 7-10V5l-7-2-7 2v6c0 7 7 10 7 10ZM9 12l2 2 4-4" />,
   clock: <><circle cx="12" cy="12" r="9" /><path d="M12 7.5V12l3 2" /></>,
   lock: <><rect x="5" y="11" width="14" height="10" rx="2.5" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></>,
   slack: <path d="M9.5 3.5 7.5 20.5M16.5 3.5l-2 17M4 8.5h16.5M3.5 15.5H20" />,

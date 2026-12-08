@@ -22,7 +22,7 @@ const eastern = new Intl.DateTimeFormat("sv-SE", {
   timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
 });
 
-function easternInstant(value: string) {
+export function easternInstant(value: string) {
   if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(value)) return;
   const wall = Date.parse(`${value}Z`);
   if (!Number.isFinite(wall)) return;

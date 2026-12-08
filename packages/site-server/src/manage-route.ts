@@ -1,9 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { isExcludedIds, isMarketId, isUnsettled, status } from "@monyo-markets/contract";
+import { isDeepStrictEqual } from "node:util";
+import { AUDIT_REASON_LIMIT, isResolvedSettlement, isExcludedIds, isMarketId, isUnsettled, status } from "@monyo-markets/contract";
 import type { Market, State } from "@monyo-markets/contract";
 import { actionThrottle, redirectAfterActionWrite, signedAction } from "./actions.ts";
+import { hasAdminAccess } from "./admin-console.ts";
+import { easternInstant } from "./create-route.ts";
 import { createActionForm } from "./balance-probe.ts";
 import type { siteConfig } from "./config.ts";
+import { adminRefusal } from "./site-auth-routes.ts";
 import type { AuthResponse } from "./site-auth-routes.ts";
 import { MANAGE_COOKIE } from "./site-auth.ts";
 import { signedCookies } from "./site-cookies.ts";
@@ -16,6 +20,10 @@ type Config = Pick<ReturnType<typeof siteConfig>, "action" | "origin" | "secret"
 type FormRequest = Parameters<ReturnType<typeof createActionForm>["read"]>[0] & { method: string };
 type Viewer = { session: string; userId: string; marketId: string };
 type Decision = { kind: "resolve"; winner: string } | { kind: "void" };
+type AdminChange =
+  | { kind: "editMarket"; reason: string; question: string; criteria: string; excludedIds?: string[];
+      closeAt: number | null; decideAt: number | null }
+  | { kind: "reopenMarket"; reason: string; expectedSettlement: Extract<Market["settlement"], { status: "resolved" }> };
 type Change = Decision | { kind: "exclude"; excludedIds: string[] } | { kind: "close"; reason: string };
 
 export function marketControls(state: State, market: Market, userId: string, now: number) {
@@ -45,6 +53,41 @@ function parseChange(fields: Map<string, string>): Change | undefined {
   if (kind === "exclude" && keys.every(key => key.startsWith("exclude-") && fields.get(key) === "on")) {
     const excludedIds = keys.map(key => key.slice(8)).sort();
     if (isExcludedIds(excludedIds)) return { kind, excludedIds };
+  }
+}
+
+function parseAdminChange(kind: "editMarket" | "reopenMarket", fields: Map<string, string>): AdminChange | undefined {
+  const reason = fields.get("reason")?.trim();
+  if (!reason || reason.length > AUDIT_REASON_LIMIT) return;
+  const common = ["csrf", "kind", "request", "reason"];
+  if (kind === "reopenMarket") {
+    if ([...fields.keys()].some(key => !common.includes(key) && key !== "expectedSettlement")) return;
+    try {
+      const expectedSettlement: unknown = JSON.parse(fields.get("expectedSettlement") ?? "");
+      if (isResolvedSettlement(expectedSettlement)) return { kind, reason, expectedSettlement };
+    } catch {
+      return;
+    }
+    return;
+  }
+  const question = fields.get("question")?.trim();
+  const criteria = fields.get("criteria")?.trim();
+  if (!question || !criteria) return;
+  const keys = [...fields.keys()].filter(key => ![...common, "question", "criteria", "close", "decide", "originalExcludedIds"].includes(key));
+  if (keys.some(key => !key.startsWith("exclude-") || fields.get(key) !== "on")) return;
+  const excludedIds = keys.map(key => key.slice(8)).sort();
+  const close = fields.get("close");
+  const decide = fields.get("decide");
+  const closeAt = close ? easternInstant(close) : null;
+  const decideAt = decide ? easternInstant(decide) : null;
+  if (closeAt === undefined || decideAt === undefined || !isExcludedIds(excludedIds)) return;
+  try {
+    const original: unknown = JSON.parse(fields.get("originalExcludedIds") ?? "");
+    if (!isExcludedIds(original)) return;
+    const changed = !isDeepStrictEqual(excludedIds, [...new Set(original)].sort());
+    return { kind, reason, question, criteria, closeAt, decideAt, ...(changed && { excludedIds }) };
+  } catch {
+    return;
   }
 }
 
@@ -79,11 +122,18 @@ export function createManageRoute(config: Config, read: (force?: boolean) => { v
       const location = marketPath(viewer.marketId);
       return reply(303, { Location: location, "Set-Cookie": receipts.clear(MANAGE_COOKIE, location) });
     }
-    const change = parseChange(fields);
+    const kind = fields.get("kind");
+    const admin = kind === "editMarket" || kind === "reopenMarket";
+    if (admin) {
+      const snapshot = read(true);
+      if (snapshot.fallback) return reply(503);
+      if (!hasAdminAccess(snapshot.value, viewer.userId)) return adminRefusal();
+    }
+    const change = admin ? parseAdminChange(kind, fields) : parseChange(fields);
     const requestId = fields.get("request");
     if (!change || !requestId || !isMarketId(requestId)) return reply(400);
     const { marketId, userId, session } = viewer;
-    const location = marketPath(marketId);
+    const location = admin ? "/admin" : marketPath(marketId);
     const sign = (data: object) => receipts.sign(MANAGE_COOKIE,
       { ...data, owner: form.token(session), userId, marketId }, receiptSeconds, location);
     const redirect = (data: object) => reply(303, { Location: location, "Set-Cookie": sign(data) });
@@ -107,7 +157,9 @@ export function createManageRoute(config: Config, read: (force?: boolean) => { v
         Number.isSafeInteger(result.revision) && result.revision >= 0) {
         if (result.announcementFailed) return redirect({ notice: "Market updated. Slack update failed." });
         const redirected = await redirectAfterActionWrite(result.revision, read, notice => sign({ notice }), { location });
-        redirected.headers["Set-Cookie"] ??= receipts.clear(MANAGE_COOKIE, location);
+        redirected.headers["Set-Cookie"] ??= admin
+          ? sign({ notice: kind === "reopenMarket" ? "Market reopened." : "Market updated." })
+          : receipts.clear(MANAGE_COOKIE, location);
         return redirected;
       }
     } catch {
@@ -116,5 +168,10 @@ export function createManageRoute(config: Config, read: (force?: boolean) => { v
     return redirect({ notice: "Market update unconfirmed." });
   }
 
-  return { submit, panel, csrf: form.token, requestId: randomUUID };
+  function adminNotice(session: string, value?: string) {
+    const data = receipts.verify(MANAGE_COOKIE, value, receiptSeconds);
+    if (data?.owner === form.token(session) && typeof data.notice === "string") return data.notice;
+  }
+
+  return { submit, panel, adminNotice, csrf: form.token, requestId: randomUUID };
 }

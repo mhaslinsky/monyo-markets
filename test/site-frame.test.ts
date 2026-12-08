@@ -20,3 +20,9 @@ test("the Me tab matches the viewer after one decode", () => {
     assert.equal(siteRoute(path, "U123").tab, undefined);
   }
 });
+
+test("the admin tab uses the site theme", () => {
+  const route = siteRoute("/admin", "UADMIN");
+  assert.equal(route.tab, "admin");
+  assert.ok(route.page.split(" ").includes("p-markets"));
+});

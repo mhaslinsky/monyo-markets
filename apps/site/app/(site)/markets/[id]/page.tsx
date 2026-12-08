@@ -21,7 +21,7 @@ import { ShellData } from "../../../site-frame.tsx";
 import { TermInfo } from "../../term-info.tsx";
 import { PageMain } from "../../page-main.tsx";
 
-type RouteProps = { params: Promise<{ id: string }> };
+type RouteProps = { params: Promise<{ id: string }>; searchParams: Promise<{ manage?: string }> };
 type MarketProps = { id: string };
 
 const readMarketRender = cache(async (id: string) => {
@@ -145,7 +145,7 @@ const hero = ["mk-hero wide:col-1 wide:row-2 wide:rounded-[20px] wide:border wid
   "wide:px-7 wide:pt-[26px] wide:pb-6 wide:[box-shadow:var(--shadow)]"].join(" ");
 const stack = "grid min-w-0 gap-3.5";
 
-async function MarketContent({ params }: RouteProps) {
+async function MarketContent({ params, searchParams }: RouteProps) {
   const { id } = await params;
   const snapshot = await readMarketRender(id);
   if (!snapshot.entry) return <ShellData display={snapshot.display} />;
@@ -156,7 +156,8 @@ async function MarketContent({ params }: RouteProps) {
   const { art, drawing } = cardArtDrawing(market);
   return <><ShellData display={display} />
     <div className={`${crumbs} gap-2`}>{back}<MarketStatus {...entry} />
-      {snapshot.manage && <ManageMarket access={access} market={snapshot.stored} state={snapshot.state} now={snapshot.now} />}
+      {snapshot.manage && <ManageMarket access={access} market={snapshot.stored} state={snapshot.state} now={snapshot.now}
+        initiallyOpen={(await searchParams).manage === "1"} />}
     </div>
     <section className={hero}>
       {snapshot.announcementNotice && <p className="mb-3 rounded-[10px] bg-no-tint px-3 py-2.5 font-bold text-no" role="status">
@@ -191,11 +192,11 @@ async function MarketContent({ params }: RouteProps) {
 
 const layout = "p-market grid gap-3.5 wrap-anywhere wide:grid-cols-[minmax(0,1fr)_minmax(300px,380px)] wide:items-start wide:gap-x-6";
 
-export default function MarketPage({ params }: RouteProps) {
+export default function MarketPage({ params, searchParams }: RouteProps) {
   return <PageMain id="market-shell" className={layout}>
     <RefreshOnShow />
     <Suspense fallback={<>
       <div className={crumbs}>{back}</div><section className={hero}><h1 className={question}>Loading market…</h1></section>
-    </>}><MarketContent params={params} /></Suspense>
+    </>}><MarketContent params={params} searchParams={searchParams} /></Suspense>
   </PageMain>;
 }

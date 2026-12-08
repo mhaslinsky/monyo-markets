@@ -31,3 +31,4 @@ export { redemptionLines } from "./trade-receipt.ts";
 export { findMarket, marketHistory, marketPageEntry, plotWidth, plotY } from "./market-page.ts";
 export { createModelClient } from "./model-client.ts";
 export type { ModelRequest, ModelResult } from "./model-client.ts";
+export { isResolvedSettlement } from "./state.ts";

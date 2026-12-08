@@ -860,7 +860,7 @@ test("run-once reports helper failures to its caller", (context) => {
 for (const [actorId, allowed] of [
   ["UCREATOR", ["close", "exclude", "resolve"]],
   ["UOTHER", ["resolve", "void"]],
-  ["UADMIN", ["close", "exclude", "resolve", "void"]],
+  ["UADMIN", ["close", "exclude", "resolve", "void", "editMarket", "reopenMarket"]],
   ["UPLAYER", []],
 ] as const) test(`signed site management respects the permissions of ${actorId}`, async context => {
   const { engine, handlers, posts } = fixture(context, async () => ({
@@ -884,20 +884,29 @@ for (const [actorId, allowed] of [
     { kind: "exclude", payload: { excludedIds: ["UPLAYER"] }, refusal: "Only the creator or an admin can change who can't bet." },
     { kind: "resolve", payload: { winner: "YES" }, refusal: "Only the creator, an admin, or a moderator can resolve this market." },
     { kind: "void", payload: {}, refusal: "Only an admin or moderator can void a market" },
+    { kind: "editMarket", payload: { reason: "Correction", question: "Corrected question?", criteria: "New criteria",
+      closeAt: now + 90_000, decideAt: now + 180_000, excludedIds: ["UPLAYER"] }, refusal: "Admin access required" },
+    { kind: "reopenMarket", payload: { reason: "Correction" }, refusal: "Admin access required" },
   ] as const) {
     actionTime += 1000;
-    const { id: marketId } = engine.act("UCREATOR", {
+    const creator = scenario.kind === "reopenMarket" ? "UADMIN" : "UCREATOR";
+    const { id: marketId } = engine.act(creator, {
       kind: "create", question: `Will ${scenario.kind} work?`, criteria: "Official record", closeAt: now + 60_000, decideAt: now + 120_000,
     });
     engine.act("UBOT", { kind: "post", marketId, ...location });
-    if (scenario.kind === "resolve" || scenario.kind === "void") {
+    if (scenario.kind === "resolve" || scenario.kind === "void" || scenario.kind === "reopenMarket") {
       const quote = engine.act("UPLAYER", { kind: "quote", marketId, trade: "buy", side: "YES", amount: 100 });
       engine.act("UPLAYER", { kind: "confirm", quoteId: quote.id });
     }
     if (scenario.kind === "resolve") engine.act("UCREATOR", { kind: "close", marketId });
+    const resolved = scenario.kind === "reopenMarket" ? (() => {
+      engine.act(creator, { kind: "close", marketId });
+      return engine.act(creator, { kind: "resolve", marketId, winner: "YES" }).settlement;
+    })() : undefined;
     const count = posts.length;
     const before = engine.readBalance("UPLAYER").player?.balance ?? 0;
-    const payload = { kind: scenario.kind, ...scenario.payload, marketId, actorId, at: actionTime, requestId: randomUUID() };
+    const payload = { kind: scenario.kind, ...scenario.payload, ...(resolved ? { expectedSettlement: resolved } : {}),
+      marketId, actorId, at: actionTime, requestId: randomUUID() };
     function send(change = payload) {
       const body = JSON.stringify(change);
       const signature = createHmac("sha256", key).update("v1\nPOST\n/action\n").update(body).digest("hex");
@@ -916,6 +925,18 @@ for (const [actorId, allowed] of [
     assert.equal(posts.at(-1)?.channel, location.channel);
     const balance = engine.readBalance("UPLAYER").player?.balance ?? 0;
     if (scenario.kind === "resolve" || scenario.kind === "void") assert.ok(balance > before);
+    if (scenario.kind === "editMarket") {
+      const market = engine.readMarket(marketId);
+      assert.equal(market.question, scenario.payload.question);
+      assert.equal(market.criteria, scenario.payload.criteria);
+      assert.equal(Date.parse(market.closeAt), scenario.payload.closeAt);
+      assert.equal(Date.parse(market.decideAt ?? ""), scenario.payload.decideAt);
+      assert.deepEqual(market.excludedIds, ["UPLAYER"]);
+    }
+    if (scenario.kind === "reopenMarket") {
+      assert.ok(balance < before);
+      assert.equal(engine.readMarket(marketId).settlement, null);
+    }
     const replay = await send();
     assert.equal(replay.status, 200);
     assert.deepEqual(await replay.json(), await response.json());

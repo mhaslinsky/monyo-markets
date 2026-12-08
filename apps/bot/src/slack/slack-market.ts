@@ -595,7 +595,12 @@ export function marketHandlers({
     if (prior) return prior.conflict ? { conflict: true } as const : updated(prior.announcementFailed);
     try {
       const { marketId } = action;
-      if (action.kind !== "close") {
+      if (action.kind === "editMarket") {
+        engine.act(actorId, { ...action, closeAt: action.closeAt ?? undefined,
+          decideAt: action.decideAt ?? undefined, source: "site" }, interactionId, digest);
+      } else if (action.kind === "reopenMarket") {
+        engine.act(actorId, { ...action, source: "site" }, interactionId, digest);
+      } else if (action.kind !== "close") {
         engine.act(actorId, action, interactionId, digest);
       } else if (engine.adminIds().includes(actorId) && engine.readMarket(marketId).creatorId !== actorId) {
         engine.act(actorId, { kind: "close", marketId, reason: action.reason, source: "site" }, interactionId, digest);

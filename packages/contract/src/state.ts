@@ -481,3 +481,9 @@ export function parseState(bytes: Buffer): State {
   }
   return state as State;
 }
+
+export function isResolvedSettlement(value: unknown): value is Extract<Market["settlement"], { status: "resolved" }> {
+  return isRecord(value) && value.status === "resolved" && isChoiceLabel(value.winner)
+    && (value.settledAt === undefined || isUtcDate(value.settledAt))
+    && Object.keys(value).every(key => key === "status" || key === "winner" || key === "settledAt");
+}
