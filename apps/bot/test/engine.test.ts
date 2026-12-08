@@ -58,6 +58,16 @@ function setup(context: TestContext, config: Partial<EngineOptions> = {}, initia
   };
 }
 
+test("the bot creates and records a Slack post without becoming a player", (context) => {
+  const game = setup(context, { botUserId: "UBOT" });
+  const market = game.create("UBOT");
+  game.act("UBOT", { kind: "post", marketId: market.id, channel: "CMARKET", ts: "1" });
+  game.restart();
+  assert.equal(game.market(market.id).creatorId, "UBOT");
+  assert.deepEqual(game.market(market.id).post, { channel: "CMARKET", ts: "1" });
+  assert.equal(parseState(readFileSync(game.path)).players.UBOT, undefined);
+});
+
 test("adjust balance validates inputs, skips allowances and saves only the balance diff", (context) => {
   const game = setup(context);
   game.balance("UADMIN");

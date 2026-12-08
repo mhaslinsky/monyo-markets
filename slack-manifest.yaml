@@ -21,6 +21,7 @@ oauth_config:
       - im:write
       - groups:read
       - channels:read
+      - channels:history
       - users:read
 settings:
   interactivity:

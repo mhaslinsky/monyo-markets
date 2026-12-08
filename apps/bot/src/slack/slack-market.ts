@@ -23,6 +23,7 @@ type Options = {
   judge: ReturnType<typeof tasteJudge>;
   recordVerdict: ReturnType<typeof tasteVerdictLog>;
   client: Client;
+  dailyChat?: Pick<Client["chat"], "postMessage">;
   createViews: Pick<webApi.WebClient["views"], "update">;
   marketChannel: string;
   membershipClient: Parameters<typeof channelMembership>[0]["conversations"];
@@ -68,7 +69,7 @@ function createField(error: string): string {
 }
 
 export function marketHandlers({
-  engine, judge, recordVerdict, client, createViews, marketChannel, membershipClient, websiteMembershipClient, monotonicNow, schedule = setTimeout, log,
+  engine, judge, recordVerdict, client, dailyChat = client.chat, createViews, marketChannel, membershipClient, websiteMembershipClient, monotonicNow, schedule = setTimeout, log,
 }: Options) {
   const isAdmin = (actorId: string) => engine.adminIds().includes(actorId);
   const membership = channelMembership({
@@ -79,7 +80,7 @@ export function marketHandlers({
   const inFlightCreates = new Map<string, string>();
   const postUpdates = new Map<string, Promise<void>>();
 
-  async function syncPost(actorId: string, marketId: string, channel?: string): Promise<void> {
+  async function syncPost(actorId: string, marketId: string, channel?: string, reportFailure = false): Promise<void> {
     const previous = postUpdates.get(marketId);
     const { promise, resolve } = Promise.withResolvers<void>();
     postUpdates.set(marketId, promise);
@@ -94,10 +95,12 @@ export function marketHandlers({
         }
       } else {
         try {
-          const post = await client.chat.postMessage({ channel: marketChannel, ...marketPost(market) });
+          const chat = reportFailure ? dailyChat : client.chat;
+          const post = await chat.postMessage({ channel: marketChannel, ...marketPost(market) });
           if (!post.channel || !post.ts) throw new Error("Slack did not return a market post reference");
           engine.act(actorId, { kind: "post", marketId, channel: post.channel, ts: post.ts });
         } catch (error) {
+          if (reportFailure) throw error;
           log("Market announcement failed", error);
           if (channel) await ephemeral(actorId, channel, { text: "Market created. Announcement failed." });
         }
@@ -459,6 +462,14 @@ export function marketHandlers({
     return outcome;
   }
 
-  return { command, siteTrade, submitCreate, submitExclude, submitTrade, submitResolve, press, syncPost,
+  async function createDailyMarket(actorId: string, interactionId: string, action: Extract<Action, { kind: "create" }>) {
+    const prior = engine.readCreateOutcome(actorId, interactionId, interactionId);
+    if (prior) return "already handled";
+    const result = await moderateAndCreate(actorId, interactionId, action);
+    if (typeof result === "string") return result;
+    await syncPost(actorId, result.id, undefined, true);
+  }
+
+  return { createDailyMarket, command, siteTrade, submitCreate, submitExclude, submitTrade, submitResolve, press, syncPost,
     checkMember: membership.checkMember, verifyMembership: membership.verify, isActiveMember: membership.isActiveMember };
 }

@@ -24,6 +24,21 @@ Create a private `.env` file in Docker env-file format (`NAME=value`, one per li
 | `LIQUID_API_KEY` | Required for market creation. Without it, every create is refused. |
 | `ADMIN_USER_IDS` | Required Slack user IDs used to seed market admins and for rollback, separated by commas or spaces |
 | `DATA_DIR` | State directory. Docker defaults to `/data`, so omit it from `.env` when using the commands below. |
+| `DAILY_MARKET` | `off` (default), `on` to post, or `dry` to log a proposal |
+| `DAILY_MARKET_HOUR` | Eastern hour to start on weekdays, from 0 to 23 (default 10) |
+| `MODEL_HELPER_URL` | Model helper URL (default `http://host.docker.internal:48765`) |
+| `MODEL_HELPER_TOKEN` | Required with daily markets enabled |
+
+Daily markets need the `channels:history` scope. Reinstall the Slack app after
+updating its manifest. Invite the bot to each public channel it can read. It
+posts a notice there before reading up to 24 hours of top-level messages for a
+proposal. Remove the bot from a channel to opt out.
+
+Run one pass immediately with `node apps/bot/src/daily-market/run-once.ts`.
+Use a state directory that the running bot has released. The manual run bypasses
+the weekday and hour checks. It shares the posting limit of one run per Eastern
+date. Dry mode still sends channel notices and leaves the date available for a
+posting run.
 
 ## Run with Docker
 

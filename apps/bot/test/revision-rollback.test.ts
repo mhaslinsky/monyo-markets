@@ -55,5 +55,10 @@ test("67d35c4 loads the new state and preserves revision on save", async (contex
     assert.ok(parseState(bytes).trades[1].redeemed);
     assert.deepEqual(parseBeforeRedemption(bytes), parseState(bytes));
     assert.ok(parseBeforeRedemption(bytes).quotes[pending.id].quote.redeemed);
+    const daily = { lastRunDate: "2026-04-01", notedChannels: ["CGENERAL"] };
+    reopened.saveDailyMarket(daily);
+    const withDaily = readFileSync(path);
+    assert.deepEqual(Reflect.get(parseBeforeRedemption(withDaily), "dailyMarket"), daily);
+    assert.deepEqual(parseState(withDaily).dailyMarket, daily);
   } finally { reopened[Symbol.dispose](); }
 });
