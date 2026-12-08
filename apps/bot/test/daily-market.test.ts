@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { dailyMarketJob } from "../src/daily-market/index.ts";
 import type { ModelResult } from "@monyo-markets/contract";
@@ -89,7 +91,7 @@ for (const [name, response] of [
   ["limited", { kind: "limited" }],
   ["error", { kind: "error", reason: "upstream failure" }],
 ] satisfies [string, ModelResult][]) {
-  test(`daily market skips a ${name} model reply`, async () => {
+  test(`daily market skips the ${name} model reply`, async () => {
     const game = setup();
     game.reply(response);
     await game.newJob().tick();
@@ -114,4 +116,11 @@ test("dry mode sends the channel notice and leaves today's posting run available
   await game.newJob().tick(true);
   assert.equal(game.posts.length, 1);
   assert.deepEqual(game.notes, ["CPUBLIC"]);
+});
+
+test("run-once starts under Node with daily markets disabled", () => {
+  const path = fileURLToPath(new URL("../src/daily-market/run-once.ts", import.meta.url));
+  const result = spawnSync(process.execPath, [path], { env: { DAILY_MARKET: "off" }, encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /Daily markets are off/);
 });

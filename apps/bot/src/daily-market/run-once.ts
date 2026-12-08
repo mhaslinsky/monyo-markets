@@ -10,8 +10,11 @@ try {
       rejectRateLimitedCalls: true, retryConfig: { retries: 0 }, timeout: 15_000,
     });
     const { engine, job } = await openConfiguredSlackMarket(config, daily, client, Date.now, () => performance.now());
-    using marketEngine = engine;
-    if (!job || !await job.tick(true)) process.exitCode = 1;
+    try {
+      if (!job || !await job.tick(true)) process.exitCode = 1;
+    } finally {
+      engine[Symbol.dispose]();
+    }
   } else {
     console.info("Daily markets are off");
   }
