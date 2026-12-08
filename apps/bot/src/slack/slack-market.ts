@@ -131,6 +131,19 @@ export function marketHandlers({
   const inFlightCreates = new Map<string, string>();
   const postUpdates = new Map<string, Promise<void>>();
 
+  async function announceBankruptcy(actorId: string, count: number) {
+    try {
+      const post = await client.chat.postMessage({
+        channel: marketChannel, text: `<@${actorId}> reset their balance. Bankruptcy count: ${count}.`,
+      });
+      if (!post.ok) throw new Error("Slack refused the bankruptcy announcement");
+      return true;
+    } catch (error) {
+      log("Bankruptcy announcement failed", error);
+      return false;
+    }
+  }
+
   async function writeMarketPost(actorId: string, marketId: string, channel?: string, reportFailure = false): Promise<boolean> {
     const previous = postUpdates.get(marketId);
     const { promise, resolve } = Promise.withResolvers<void>();
@@ -315,13 +328,7 @@ export function marketHandlers({
       }
       if (subcommand === "bankrupt") {
         const player = engine.act(actorId, { kind: "bankrupt" }, interactionId);
-        try {
-          await client.chat.postMessage({
-            channel: marketChannel, text: `<@${actorId}> reset their balance. Bankruptcy count: ${player.bankruptcyCount}.`,
-          });
-        } catch (error) {
-          log("Bankruptcy announcement failed", error);
-        }
+        await announceBankruptcy(actorId, player.bankruptcyCount);
         await respond({ response_type: "ephemeral", text: `Balance reset to ${player.balance} credits.` });
         return;
       }
@@ -576,6 +583,22 @@ export function marketHandlers({
     return outcome;
   }
 
+  async function siteBankrupt(actorId: string, requestId: string, digest: string) {
+    const interactionId = `site:bankrupt:${requestId}`;
+    const prior = engine.readSiteManage(actorId, interactionId, digest);
+    if (prior?.conflict) return { conflict: true } as const;
+    let player;
+    try {
+      player = engine.act(actorId, { kind: "bankrupt" }, interactionId, digest);
+    } catch (error) {
+      if (!(error instanceof Error) || Object.getPrototypeOf(error) !== Error.prototype) throw error;
+      return error.message;
+    }
+    const announcementFailed = prior?.announcementFailed ?? !await announceBankruptcy(actorId, player.bankruptcyCount);
+    if (!prior && announcementFailed) engine.recordSiteAnnouncementFailure(interactionId);
+    return { kind: "updated" as const, balance: player.balance, announcementFailed, revision: engine.readBalance(actorId).revision };
+  }
+
   async function siteManage(actorId: string, requestId: string, digest: string, action: SiteManage) {
     const interactionId = `site:manage:${requestId}`;
     const updated = (announcementFailed: boolean) =>
@@ -653,6 +676,6 @@ export function marketHandlers({
     await syncPost(actorId, result.id, undefined, true);
   }
 
-  return { createDailyMarket, command, siteCreate, siteManage, siteTrade, submitCreate, submitExclude, submitTrade, submitResolve, press, syncPost,
+  return { createDailyMarket, command, siteCreate, siteBankrupt, siteManage, siteTrade, submitCreate, submitExclude, submitTrade, submitResolve, press, syncPost,
     checkMember: membership.checkMember, verifyMembership: membership.verify, isActiveMember: membership.isActiveMember };
 }

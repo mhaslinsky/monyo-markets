@@ -31,4 +31,7 @@ export { redemptionLines } from "./trade-receipt.ts";
 export { findMarket, marketHistory, marketPageEntry, plotWidth, plotY } from "./market-page.ts";
 export { createModelClient } from "./model-client.ts";
 export type { ModelRequest, ModelResult } from "./model-client.ts";
+export {
+  allowancePeriodStart, bankruptcyEligibility, DEFAULT_ALLOWANCE_AMOUNT, DEFAULT_ALLOWANCE_PERIOD, DEFAULT_BANKRUPTCY_RESET,
+} from "./bankruptcy.ts";
 export { isResolvedSettlement } from "./state.ts";
