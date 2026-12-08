@@ -181,7 +181,7 @@ function playerCard(state: State, viewer: string, subject: string, profiles: Pro
       ` : empty}
       <div class="${plainStat}"><dt>Equity</dt><dd>${board ? credits.format(row?.equity ?? startingBalance) : "Unavailable"}</dd></div>
       <div class="${plainStat}"><dt>Settled net</dt><dd class="${netClass(settled)}">${signedCredits.format(settled)}</dd></div>
-      <div id="${idPrefix === "me" ? "bankruptcy" : `${idPrefix}-bankruptcy`}" class="${plainStat} scroll-mt-[110px]"><dt>Bankruptcies${idPrefix === "me" ? termInfo("bankruptcy", "me-bankruptcy-info") : empty}</dt><dd>${credits.format(bankruptcies)}
+      <div${idPrefix === "me" ? html` id="bankruptcy"` : empty} class="${plainStat} scroll-mt-[110px]"><dt>Bankruptcies${idPrefix === "me" ? termInfo("bankruptcy", "me-bankruptcy-info") : empty}</dt><dd>${credits.format(bankruptcies)}
         ${bankruptcies === 0 ? html`<span class="${cleanRecord}">Clean record</span>` : empty}</dd></div>
     </dl>
     ${own ? html`<p class="${muted}">Weekly credits apply at your next Slack action.</p>` : empty}

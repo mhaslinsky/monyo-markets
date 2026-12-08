@@ -6,7 +6,8 @@ type AnswerSpan = string | { bold: string };
 export const faq = {
   credits: {
     title: "Is any of this money?",
-    answer: ["No. Credits are play money for this game only."],
+    answer: ["No. Credits are play money for this game only. Everyone gets ",
+      { bold: `+${DEFAULT_ALLOWANCE.amount} a ${DEFAULT_ALLOWANCE.period.replace(/ly$/, "")}` }, "."],
   },
   "weekly-drop": {
     title: "How does the weekly drop work?",
