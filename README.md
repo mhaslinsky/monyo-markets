@@ -36,6 +36,15 @@ daily markets can read up to 40 public channels without joining them, starting
 with the largest. Without it, invite the bot to the public channels it should
 read. The job looks back up to 24 hours for top-level messages.
 
+When a proposed count market has a public data source, the bot checks roughly
+30 days of comparable history and picks a threshold with a historical hit rate
+closest to 50%. The criteria include what counts, the source, and a short summary
+of the history. If research is unavailable, the bot uses the original proposal.
+
+The model helper accepts `web: true` for research, with Claude's WebSearch and
+WebFetch as the only available tools. That request contains only the proposed
+market and public counting rules. The bot allows up to two minutes for research.
+
 Run one pass immediately with `node apps/bot/src/daily-market/run-once.ts`.
 Use a state directory that the running bot has released. The manual run bypasses
 the weekday and hour checks. It shares the posting limit of one run per Eastern

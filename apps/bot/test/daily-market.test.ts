@@ -95,6 +95,9 @@ test("daily prompt uses recent public human messages and redacts Slack identifie
   const game = setup();
   await game.newJob().tick();
   assert.deepEqual(game.history, ["CPUBLIC"]);
+  assert.equal(game.requests.length, 1);
+  assert.equal(game.requests[0].web, undefined);
+  assert.equal(game.posts.length, 1);
   const payload = JSON.parse(game.requests[0].prompt);
   assert.deepEqual(payload.openQuestions, ["Already open?"]);
   assert.equal(payload.recent, "snow [mention] [mention] [user]\nolder");
@@ -276,3 +279,44 @@ test("run-once starts under Node with daily markets disabled", () => {
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /Daily markets are off/);
 });
+
+const dataSource = { url: "https://github.com/example/project/pulls", counts: "Pull requests merged on Friday" };
+for (const [name, research, outcome] of [
+  ["applies the line", { threshold: 12, definition: "pull requests merged on Friday", basis: "The average was 12 from Nov 6 to Dec 4." }, "applied"],
+  ["falls back on skip", { skip: true, reason: "No comparable data" }, "skipped"],
+  ["falls back on failure", undefined, "error"],
+  ["rejects a malformed reply", { threshold: -1, definition: "pull requests", basis: "An average" }, "invalid"],
+] as const) {
+  test(`daily market research ${name}`, async () => {
+    const game = setup();
+    const proposed = { ...valid, question: "Will any pull requests merge?", criteria: "Check merges on Friday", dataSource };
+    const created: string[] = [];
+    const researchOptions: { signal?: AbortSignal; timeoutMs?: number }[] = [];
+    const job = game.newJob("on", {
+      ask: async (request, signal, timeoutMs) => {
+        game.requests.push(request);
+        if (game.requests.length === 1) return { kind: "ok", text: JSON.stringify(proposed) };
+        researchOptions.push({ signal, timeoutMs });
+        if (!research) throw new Error("page content");
+        return { kind: "ok", text: JSON.stringify(research) };
+      },
+      create: async (_actor, _id, action) => { created.push(action.question, action.criteria); },
+    });
+    assert.equal(await job.tick(), true);
+    const [proposalCall, researchCall] = game.requests;
+    assert.equal(proposalCall.web, undefined);
+    assert.equal(researchCall?.web, true);
+    assert.equal(researchOptions.length, 1);
+    assert.ok(researchOptions[0].signal);
+    assert.equal(researchOptions[0].timeoutMs, 120_000);
+    assert.deepEqual(JSON.parse(researchCall.prompt), {
+      question: proposed.question, criteria: proposed.criteria, closeAt: valid.closeAt, decideAt: valid.decideAt, dataSource,
+    });
+    if (outcome === "applied") {
+      assert.match(created[0], /at least 12 pull requests merged on Friday/i);
+      assert.match(created[1], /12 pull requests merged on Friday.*average was 12 from Nov 6 to Dec 4/s);
+    } else assert.deepEqual(created, [proposed.question, proposed.criteria]);
+    assert.deepEqual(game.logs.filter(line => line.includes("research")).map(line => line.replace(/\d+ms$/, "Nms")),
+      [`daily-market research host=github.com outcome=${outcome} duration=Nms`]);
+  });
+}

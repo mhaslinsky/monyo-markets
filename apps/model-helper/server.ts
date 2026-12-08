@@ -10,7 +10,8 @@ import type { ModelRequest } from "../../packages/contract/src/model-client.ts";
 const bodyLimit = 64 * 1024;
 
 type ClaudeOutput = { stdout: string; failed: boolean; timedOut?: boolean; outputTooLarge?: boolean };
-type RunClaude = (args: string[], signal: AbortSignal) => Promise<ClaudeOutput>;
+type RunClaude = (args: string[], signal: AbortSignal, timeoutMs: number) => Promise<ClaudeOutput>;
+const webTools = "WebSearch,WebFetch";
 
 function parseRequest(body: unknown): ModelRequest | undefined {
   if (typeof body !== "object" || body === null) return;
@@ -20,7 +21,8 @@ function parseRequest(body: unknown): ModelRequest | undefined {
       typeof input.prompt !== "string" || input.prompt.includes("\0") ||
       ("maxTokens" in input && (typeof input.maxTokens !== "number" ||
         !Number.isSafeInteger(input.maxTokens) || input.maxTokens < 1)) ||
-      Object.keys(input).some(key => !["model", "system", "prompt", "maxTokens"].includes(key))) return;
+      ("web" in input && typeof input.web !== "boolean") ||
+      Object.keys(input).some(key => !["model", "system", "prompt", "maxTokens", "web"].includes(key))) return;
   return input as ModelRequest;
 }
 
@@ -102,11 +104,14 @@ export function createModelServer({
 
       try {
         if (caller.signal.aborted || response.destroyed) return;
+        const tools = input.web
+          ? ["--tools", webTools, "--allowedTools", webTools, "--permission-mode", "dontAsk"]
+          : ["--tools", ""];
         const output = await runClaude([
           "-p", "--output-format", "json", "--model", models[input.model],
-          `--system-prompt=${input.system}`, "--tools", "", "--safe-mode",
+          `--system-prompt=${input.system}`, ...tools, "--safe-mode",
           "--strict-mcp-config", "--no-session-persistence", "--", input.prompt,
-        ], caller.signal);
+        ], caller.signal, input.web ? 115_000 : 60_000);
         if (output.outputTooLarge) return reply(502, { error: "Claude output too large" });
         if (output.timedOut) return reply(502, { error: "Claude timed out" });
         const result = JSON.parse(output.stdout);
@@ -127,13 +132,13 @@ export function createModelServer({
   });
 }
 
-async function runClaude(args: string[], signal: AbortSignal): Promise<ClaudeOutput> {
+async function runClaude(args: string[], signal: AbortSignal, timeoutMs: number): Promise<ClaudeOutput> {
   const cwd = await mkdtemp(join(tmpdir(), "monyo-model-"));
   try {
     signal.throwIfAborted();
     return await new Promise(resolve => {
       const child = execFile(join(homedir(), ".local/bin/claude"), args, {
-        cwd, timeout: 60_000, killSignal: "SIGKILL",
+        cwd, timeout: timeoutMs, killSignal: "SIGKILL",
       }, (error, stdout) => {
         signal.removeEventListener("abort", kill);
         resolve({

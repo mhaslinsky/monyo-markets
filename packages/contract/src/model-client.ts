@@ -2,6 +2,7 @@ export type ModelRequest = {
   model: "haiku" | "sonnet";
   system: string;
   prompt: string;
+  web?: boolean;
   /** The Claude backend ignores this output token limit. */
   maxTokens?: number;
 };
@@ -18,11 +19,11 @@ export function createModelClient({
   token: string;
   fetch?: typeof globalThis.fetch;
   timeoutMs?: number;
-}): { complete(input: ModelRequest, callerSignal?: AbortSignal): Promise<ModelResult> } {
+}): { complete(input: ModelRequest, callerSignal?: AbortSignal, timeoutOverrideMs?: number): Promise<ModelResult> } {
   const url = new URL("/v1/complete", baseUrl);
   return {
-    async complete(input, callerSignal) {
-      const timeout = AbortSignal.timeout(timeoutMs);
+    async complete(input, callerSignal, timeoutOverrideMs) {
+      const timeout = AbortSignal.timeout(timeoutOverrideMs ?? timeoutMs);
       const signal = callerSignal ? AbortSignal.any([callerSignal, timeout]) : timeout;
       try {
         const response = await request(url, {
