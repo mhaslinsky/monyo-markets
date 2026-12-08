@@ -68,7 +68,7 @@ export function ManageMarket({ access, market, state, now }: { access: Access; m
             <label className="grid w-full gap-1 text-sm">Winner
               <select name="winner" required defaultValue="" className={field}>
                 <option value="" disabled>Select a winner</option>
-                {(market.choices ?? ["YES", "NO"]).map(choice => <option key={choice}>{choice}</option>)}
+                {(market.choices ?? ["YES", "NO"]).map(choice => <option key={choice} value={choice}>{choice}</option>)}
               </select>
             </label>
             <button className={button}>Review resolution</button>

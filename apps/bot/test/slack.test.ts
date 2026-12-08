@@ -11,7 +11,7 @@ import type { TestContext } from "node:test";
 import { App, webApi } from "@slack/bolt";
 import type { types, ViewErrorsResponseAction, ViewStateValue, ViewUpdateResponseAction } from "@slack/bolt";
 import { openEngine } from "../src/engine/index.ts";
-import type { Quote, SiteTrade } from "../src/engine/index.ts";
+import type { Quote, SiteManage, SiteTrade } from "../src/engine/index.ts";
 import { themes } from "@monyo-markets/contract";
 import { requestDigest, startActionListener } from "../src/actions/index.ts";
 import { marketHandlers } from "../src/slack/index.ts";
@@ -923,4 +923,29 @@ for (const [actorId, allowed] of [
     assert.equal(posts.length, count + 1);
     assert.equal((await send({ ...payload, marketId: randomUUID() })).status, 409);
   }
+});
+
+test("site moderation audit entries round-trip through the saved snapshot", async context => {
+  const { engine, handlers, options } = fixture(context);
+  const audit = { reason: "On call", source: "site" } as const;
+  await handlers.verifyMembership();
+  engine.act("UADMIN", { ...audit, kind: "setModerator", userId: "UOTHER", enabled: true }, "grant");
+  const create = () => engine.act("UCREATOR", {
+    kind: "create", question: "Will it rain?", criteria: "Official record", closeAt: now + 60_000, decideAt: now + 120_000,
+  }).id;
+  const resolved = create();
+  engine.act("UCREATOR", { kind: "close", marketId: resolved });
+  const actions: [string, SiteManage][] = [
+    ["UOTHER", { kind: "void", marketId: create() }],
+    ["UOTHER", { kind: "resolve", marketId: resolved, winner: "YES" }],
+    ["UADMIN", { kind: "exclude", marketId: create(), excludedIds: ["UPLAYER"] }],
+  ];
+  for (const [actorId, action] of actions) {
+    const result = await handlers.siteManage(actorId, randomUUID(), requestDigest(actorId, action), action);
+    assert.ok(typeof result === "object" && "kind" in result && result.kind === "updated");
+  }
+  const state = parseState(readFileSync(join(options.dataDir, "state.json")));
+  assert.deepEqual(state.auditLog?.slice(0, 3).map(({ action, adminId, source }) => [action, adminId, source]), [
+    ["exclude", "UADMIN", "site"], ["resolve", "UOTHER", "site"], ["void", "UOTHER", "site"],
+  ]);
 });
