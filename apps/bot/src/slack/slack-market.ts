@@ -22,7 +22,7 @@ type ListUsers = webApi.WebClient["users"]["list"];
 type Options = {
   engine: Pick<ReturnType<typeof openEngine>,
     "act" | "siteTrade" | "auditTaste" | "checkCreate" | "readCreateOutcome" | "recordCreateRefusal" | "readMarket"
-    | "adminIds" | "moderatorIds" | "themeStatus" | "readBalance" | "readSiteCreate" | "readSiteManage" | "recordSiteAnnouncementFailure"
+    | "sitePlayerAdmin" | "adminIds" | "moderatorIds" | "themeStatus" | "readBalance" | "readSiteCreate" | "readSiteManage" | "recordSiteAnnouncementFailure"
   >;
   judge: ReturnType<typeof tasteJudge>;
   recordVerdict: ReturnType<typeof tasteVerdictLog>;
@@ -580,6 +580,14 @@ export function marketHandlers({
     const interactionId = `site:manage:${requestId}`;
     const updated = (announcementFailed: boolean) =>
       ({ kind: "updated" as const, announcementFailed, revision: engine.readBalance(actorId).revision });
+    if (!("marketId" in action)) {
+      try {
+        return engine.sitePlayerAdmin(actorId, interactionId, digest, action) ?? updated(false);
+      } catch (error) {
+        if (!(error instanceof Error) || Object.getPrototypeOf(error) !== Error.prototype) throw error;
+        return error.message;
+      }
+    }
     const prior = engine.readSiteManage(actorId, interactionId, digest);
     if (prior) return prior.conflict ? { conflict: true } as const : updated(prior.announcementFailed);
     try {
