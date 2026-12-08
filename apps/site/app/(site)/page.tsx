@@ -57,14 +57,14 @@ const boardEmpty = ["board-empty p-4 group-has-[#filter-all:checked]/lobby:group
   "group-has-[#filter-soon:checked]/lobby:group-has-[.mkt.is-soon]/board:hidden",
   "group-has-[#filter-locked:checked]/lobby:group-has-[.mkt.is-locked]/board:hidden"].join(" ");
 
-function LobbyContent({ announcement, featured, summary, filters, create, children, promos = [] }: {
+function LobbyContent({ announcement, featured, summary, filters, create, children, promos }: {
   promos?: PromoSlide[]; announcement?: ReactNode; featured?: ReactNode; summary?: ReactNode; filters?: ReactNode; create?: boolean; children: ReactNode;
 }) {
   return <>
     {announcement}
     <section className={`mb-1 block ${featured ? "wide:grid wide:gap-5 wide:max-[1100px]:grid-cols-[minmax(0,1fr)_290px] min-[1100px]:grid-cols-[minmax(0,1fr)_372px]" : ""}`}>
       {featured}
-      <PromoCarousel slides={promoSlides(promos)} />
+      {promos && <PromoCarousel slides={promoSlides(promos)} />}
     </section>
     <section className="lobby group/lobby" aria-labelledby="lobby-heading">
       <div className="mt-5 mb-3 flex flex-col gap-3 wide:mt-7 wide:mb-3.5 wide:flex-row wide:items-end wide:justify-between">
@@ -110,7 +110,7 @@ async function MarketList() {
   const openCount = candidates.filter(({ status }) => status !== "locked").length;
   const lockedCount = candidates.length - openCount;
   return <><ShellData display={display} />
-    <LobbyContent promos={state.promos} announcement={banner} featured={featured} create={Boolean(config.action)} filters={<MarketFilters counts={{
+    <LobbyContent promos={state.promos ?? []} announcement={banner} featured={featured} create={Boolean(config.action)} filters={<MarketFilters counts={{
       all: candidates.length, live: openCount, soon: candidates.filter(({ status }) => status === "soon").length,
       locked: lockedCount,
     }} />} summary={<>
@@ -126,6 +126,7 @@ async function MarketList() {
 export default function HomePage() {
   return <PageMain id="lobby-shell">
     <RefreshOnShow />
+    <noscript>{promoSlides([])[0].card}</noscript>
     <Suspense fallback={<LobbyContent><p className={boardEmpty}>Loading markets…</p></LobbyContent>}>
       <MarketList />
     </Suspense>
