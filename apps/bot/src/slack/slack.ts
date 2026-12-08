@@ -20,6 +20,10 @@ export function slackConfig(env: NodeJS.ProcessEnv) {
     return value;
   }
   const token = required("SLACK_BOT_TOKEN");
+  const userToken = env.SLACK_USER_TOKEN?.trim() || undefined;
+  if (userToken && (!userToken.startsWith("xoxp-") || /\s/.test(userToken))) {
+    throw new Error("SLACK_USER_TOKEN must start with xoxp-");
+  }
   const appToken = required("SLACK_APP_TOKEN");
   const marketChannel = required("MARKET_CHANNEL_ID");
   const entries = required("ADMIN_USER_IDS").split(/[\s,]+/).filter(Boolean);
@@ -34,7 +38,7 @@ export function slackConfig(env: NodeJS.ProcessEnv) {
   } catch (cause) {
     throw new Error(`DATA_DIR is not writable: ${dataDir}`, { cause });
   }
-  return { token, appToken, marketChannel, adminIds, dataDir, liquidApiKey: env.LIQUID_API_KEY?.trim() };
+  return { token, userToken, appToken, marketChannel, adminIds, dataDir, liquidApiKey: env.LIQUID_API_KEY?.trim() };
 }
 
 export function openSlackMarket(options: EngineOptions, slack: Omit<Parameters<typeof marketHandlers>[0], "engine" | "recordVerdict">) {
@@ -44,6 +48,7 @@ export function openSlackMarket(options: EngineOptions, slack: Omit<Parameters<t
 }
 
 const membershipOptions = { rejectRateLimitedCalls: true, retryConfig: { retries: 0 } };
+const dailyClientOptions = { ...membershipOptions, timeout: 15_000 };
 
 export function openConfiguredSlackMarket(
   config: ReturnType<typeof slackConfig>,
@@ -53,7 +58,10 @@ export function openConfiguredSlackMarket(
   monotonicNow: () => number,
 ) {
   const membershipClient = new webApi.WebClient(config.token, membershipOptions);
-  const dailyClient = daily && new webApi.WebClient(config.token, { ...membershipOptions, timeout: 15_000 });
+  const dailyClient = daily && new webApi.WebClient(config.token, dailyClientOptions);
+  const userClient = daily && config.userToken
+    ? new webApi.WebClient(config.userToken, dailyClientOptions)
+    : undefined;
   const { engine, handlers } = openSlackMarket({ dataDir: config.dataDir, adminIds: config.adminIds, now }, {
     marketChannel: config.marketChannel, monotonicNow, client, dailyChat: dailyClient?.chat,
     createViews: new webApi.WebClient(config.token, { ...membershipOptions, timeout: 5_000 }).views,
@@ -71,8 +79,8 @@ export function openConfiguredSlackMarket(
     const botUserId = identity.user_id.trim();
     engine.setBotUserId(botUserId);
     return dailyMarketJob({
-      mode: daily.mode, hour: daily.hour, botUserId, marketChannel: config.marketChannel,
-      client: dailyClient, now, state: engine.dailyMarketState, save: engine.saveDailyMarket,
+      mode: daily.mode, hour: daily.hour, botUserId, botTeamId: identity.team_id?.trim(), marketChannel: config.marketChannel,
+      client: dailyClient, userClient, now, state: engine.dailyMarketState, save: engine.saveDailyMarket,
       openQuestions: engine.openMarketQuestions, ask: daily.model.complete, create: handlers.createDailyMarket,
       log: console.info,
     });
@@ -160,7 +168,7 @@ export async function startSlack(env = process.env, now = Date.now, monotonicNow
       console.info("Action listener disabled");
     }
     directory = publishDirectory({
-      ...config, now, monotonicNow,
+      dataDir: config.dataDir, marketChannel: config.marketChannel, now, monotonicNow,
       playerIds: () => engine.playerIds(),
       client: (signal) => {
         const client = new webApi.WebClient(config.token, {

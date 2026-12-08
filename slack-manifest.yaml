@@ -15,6 +15,9 @@ oauth_config:
   redirect_urls:
     - https://monyo-markets.haslinsky.net/auth/callback
   scopes:
+    user:
+      - channels:read
+      - channels:history
     bot:
       - commands
       - chat:write

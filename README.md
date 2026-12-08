@@ -19,6 +19,7 @@ Create a private `.env` file in Docker env-file format (`NAME=value`, one per li
 | Variable | Value |
 | --- | --- |
 | `SLACK_BOT_TOKEN` | Bot User OAuth Token from the workspace installation |
+| `SLACK_USER_TOKEN` | Optional User OAuth Token (`xoxp-`) for daily market reads |
 | `SLACK_APP_TOKEN` | App-level token with `connections:write` |
 | `MARKET_CHANNEL_ID` | Slack channel ID where markets are posted |
 | `LIQUID_API_KEY` | Required for market creation. Without it, every create is refused. |
@@ -29,10 +30,10 @@ Create a private `.env` file in Docker env-file format (`NAME=value`, one per li
 | `MODEL_HELPER_URL` | Model helper URL (default `http://host.docker.internal:48765`) |
 | `MODEL_HELPER_TOKEN` | Required with daily markets enabled |
 
-Daily markets need the `channels:history` scope. Reinstall the Slack app after
-updating its manifest. Invite the bot to the public channels it should read.
-It reads up to 24 hours of top-level messages for a proposal. Remove the bot
-from a channel to opt out.
+Reinstall the Slack app after updating its manifest. With `SLACK_USER_TOKEN`,
+daily markets can read up to 40 public channels without joining them, starting
+with the largest. Without it, invite the bot to the public channels it should
+read. The job looks back up to 24 hours for top-level messages.
 
 Run one pass immediately with `node apps/bot/src/daily-market/run-once.ts`.
 Use a state directory that the running bot has released. The manual run bypasses

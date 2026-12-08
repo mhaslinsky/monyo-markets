@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
+import { webApi } from "@slack/bolt";
 import { dailyMarketJob } from "../src/daily-market/index.ts";
 import { createModeration, creationPaused } from "../src/slack/create-moderation.ts";
 import type { ModelRequest, ModelResult } from "@monyo-markets/contract";
@@ -99,6 +100,67 @@ test("daily prompt uses recent public human messages and redacts Slack identifie
   assert.equal(payload.recent, "snow [mention] [mention] [user]\nolder");
   assert.match(game.requests[0].system, /topic discussed in the supplied messages.*return skip/i);
 });
+
+for (const [name, text, maxReads] of [
+  ["largest 40 eligible channels", "snow", 40],
+  ["shared message budget", "s".repeat(40_000), 1],
+] as const) {
+  test(`user-token daily market reads ${name}`, async () => {
+    const game = setup();
+    const channels = Array.from({ length: 42 }, (_, index) => ({
+      id: `CROOM${index}`, is_channel: true, is_member: false, num_members: index,
+    }));
+    const excluded = [{ id: "CMARKET" }, { id: "CPRIVATE", is_private: true },
+      { id: "CARCHIVED", is_archived: true }, { id: "CDIRECT", is_im: true }, { id: "CGROUP", is_mpim: true }]
+      .map((channel) => ({ is_channel: true, num_members: 100, ...channel }));
+    const read: string[] = [];
+    let listAttempts = 0;
+    const job = game.newJob("dry", { botTeamId: "TWORK", userClient: {
+      auth: { test: async () => ({ ok: true, team_id: "TWORK" }) }, conversations: {
+      list: async ({ cursor, types, exclude_archived } = {}) => {
+        assert.deepEqual([types, exclude_archived], ["public_channel", true]);
+        if (maxReads === 40 && ++listAttempts === 1) throw new webApi.WebAPIRateLimitedError(60);
+        return cursor === "next" ? { ok: true, channels: channels.slice(20) }
+          : { ok: true, channels: [...excluded, ...channels.slice(0, 20)], response_metadata: { next_cursor: "next" } };
+      },
+      history: async ({ channel }) => {
+        read.push(channel);
+        return { ok: true, messages: [{ ...game.messages[0], text }] };
+      },
+    } }, wait: async (delayMs) => { assert.equal(delayMs, 30_000); } });
+    assert.deepEqual([await job.tick(), game.history], [true, []]);
+    assert.deepEqual(read, channels.reverse().slice(0, maxReads).map(({ id }) => id));
+  });
+}
+
+for (const [name, teamId, limit, expectedCalls] of [
+  ["history 429", "TWORK", "throw", 2],
+  ["history ratelimited response", "TWORK", "response", 2],
+  ["history request cap", "TWORK", undefined, 45],
+  ["workspace mismatch", "TOTHER", undefined, 0],
+  ["missing workspace", undefined, undefined, 0],
+] as const) {
+  test(`user-token daily market handles ${name}`, async () => {
+    const game = setup();
+    let calls = 0;
+    let lists = 0;
+    const job = game.newJob("dry", { botTeamId: "TWORK", userClient: {
+      auth: { test: async () => ({ ok: true, team_id: teamId }) },
+      conversations: {
+        list: async () => { lists++; return { ok: true, channels: [{ id: "CREAD", is_channel: true }] }; },
+        history: async () => {
+          if (++calls === 2 && limit === "throw") throw new webApi.WebAPIRateLimitedError(1);
+          if (calls === 2 && limit === "response") return { ok: false, error: "ratelimited" };
+          return { ok: true, messages: calls === 1 ? [game.messages[0]] : [],
+            response_metadata: { next_cursor: calls <= 45 ? "next" : "" } };
+        },
+      },
+    } });
+    assert.deepEqual([await job.tick(), lists, calls], [true, Number(expectedCalls > 0), expectedCalls]);
+    if (expectedCalls) assert.equal(JSON.parse(game.requests[0].prompt).recent, "snow [mention] [mention] [user]");
+    else assert.match(game.logs[0], /skipped user token workspace mismatch$/);
+  });
+}
 
 const wrapped = JSON.stringify({ ...valid, criteria: 'Check the report for "snow {observed}".' });
 for (const [name, reply, expected] of [
