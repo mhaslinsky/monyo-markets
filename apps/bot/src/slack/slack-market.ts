@@ -1,4 +1,4 @@
-import { isAdminId, redemptionLines } from "@monyo-markets/contract";
+import { isAdminId, isPromoSlide, PROMO_LIMIT, PROMO_TEXT_LIMITS, redemptionLines } from "@monyo-markets/contract";
 import type { AckFn, types, ViewErrorsResponseAction, ViewOutput, ViewUpdateResponseAction, webApi } from "@slack/bolt";
 import type { Action, MarketView, openEngine, SiteManage, SiteTrade } from "../engine/index.ts";
 import { assertCanEditExclusions, assertCanResolveMarket } from "../engine/index.ts";
@@ -22,7 +22,7 @@ type ListUsers = webApi.WebClient["users"]["list"];
 type Options = {
   engine: Pick<ReturnType<typeof openEngine>,
     "act" | "siteTrade" | "auditTaste" | "checkCreate" | "readCreateOutcome" | "recordCreateRefusal" | "readMarket"
-    | "adminIds" | "moderatorIds" | "themeStatus" | "readBalance" | "readSiteCreate" | "readSiteManage" | "recordSiteAnnouncementFailure"
+    | "adminIds" | "readPromos" | "moderatorIds" | "themeStatus" | "readBalance" | "readSiteCreate" | "readSiteManage" | "recordSiteAnnouncementFailure"
   >;
   judge: ReturnType<typeof tasteJudge>;
   recordVerdict: ReturnType<typeof tasteVerdictLog>;
@@ -265,6 +265,38 @@ export function marketHandlers({
     return enabled ? `Added <@${userId}> as a moderator.` : `Removed <@${userId}> as a moderator.`;
   }
 
+  function promoCommand(actorId: string, interactionId: string, subcommand: string): string {
+    if (!isAdmin(actorId)) return "Only an admin can manage promo slides.";
+    const usage = [
+      "Usage: /market promo add <kicker> | <headline> | <line>",
+      "/market promo list",
+      "/market promo remove <n>",
+      `Character limits: ${Object.values(PROMO_TEXT_LIMITS).join(" / ")}.`,
+    ].join("\n");
+    const [, operation, content] = /^promo(?:\s+(\S+)(?:\s+([\s\S]+))?)?$/.exec(subcommand) ?? [];
+    const promos = engine.readPromos();
+    if (operation === "list" && !content) {
+      return promos.map(({ kicker, headline, line }, index) =>
+        `${index + 1}. ${[kicker, headline, line].map(escapeSlack).join(" | ")}`).join("\n") || "No custom promo slides.";
+    }
+    if (operation === "add" && content) {
+      const parts = content.split("|").map(part => part.trim());
+      const [kicker, headline, line] = parts;
+      const slide = { kicker, headline, line };
+      if (parts.length !== 3 || !isPromoSlide(slide)) return usage;
+      if (promos.length >= PROMO_LIMIT) return `Limit: ${PROMO_LIMIT} custom slides.\n${usage}`;
+      engine.act(actorId, { kind: "setPromos", promos: [...promos, slide] }, interactionId);
+      return "Promo slide added.";
+    }
+    if (operation === "remove" && content && /^[1-9]\d*$/.test(content)) {
+      const index = Number(content) - 1;
+      if (index >= promos.length) return usage;
+      engine.act(actorId, { kind: "setPromos", promos: promos.filter((_, current) => current !== index) }, interactionId);
+      return "Promo slide removed.";
+    }
+    return usage;
+  }
+
   async function command(input: Interaction & { text: string; ack: () => Promise<void>; respond: Respond }) {
     const { actorId, interactionId, channel, ack } = input;
     const respond: Respond = (reply) => sendReply(() => input.respond(reply));
@@ -274,6 +306,10 @@ export function marketHandlers({
       const reply = (content: Reply) => respond({ response_type: "ephemeral", ...content });
       if (/^moderator(?:\s|$)/.test(subcommand)) {
         await reply({ text: await moderatorCommand(actorId, interactionId, subcommand) });
+        return;
+      }
+      if (/^promo(?:\s|$)/.test(subcommand)) {
+        await reply({ text: promoCommand(actorId, interactionId, subcommand) });
         return;
       }
       const announcementCommand = /^announcement(?:\s+(\S+)(?:\s+([\s\S]+))?)?$/.exec(subcommand);

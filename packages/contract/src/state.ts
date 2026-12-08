@@ -101,10 +101,11 @@ export type Results = {
   leaderboard: LeaderboardRow[];
   setTheme: null;
   setAnnouncement: null;
+  setPromos: null;
 };
 
 type InteractionAction = Exclude<keyof Results, "setArt" | "setTheme" | "adjustBalance" | "setAdmin" | "setModerator"
-  | "editMarket" | "reopenMarket" | "undoBankruptcy" | "resetPlayer" | "setAnnouncement"> | "createRefusal";
+  | "editMarket" | "reopenMarket" | "undoBankruptcy" | "resetPlayer" | "setAnnouncement" | "setPromos"> | "createRefusal";
 
 type UnrecognizedAuditEntry = Pick<AuditEntry, "adminId" | "subject" | "at" | "source" | "requestId" | "reason">
   & { action: string };
@@ -125,6 +126,7 @@ export type State = {
   trades: TradeRecord[];
   themeOverride?: string;
   announcement?: Announcement;
+  promos?: PromoSlide[];
   dailyMarket?: { lastRunDate?: string; notedChannels: string[] };
 };
 
@@ -161,6 +163,24 @@ function isText(value: unknown): value is string {
   return typeof value === "string" && value.trim() !== "";
 }
 
+export type PromoSlide = { kicker: string; headline: string; line: string };
+
+export const PROMO_LIMIT = 5;
+export const PROMO_TEXT_LIMITS = { kicker: 24, headline: 40, line: 80 } as const;
+export const DEFAULT_ALLOWANCE = { amount: 100, period: "weekly" } as const;
+
+export function isPromoSlide(value: unknown): value is PromoSlide {
+  return isRecord(value) && Object.entries(PROMO_TEXT_LIMITS).every(([field, limit]) => {
+    const text = value[field];
+    return isText(text) && text === text.trim() && !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(text)
+      && Array.from(text).length <= limit;
+  });
+}
+
+export function isPromoList(value: unknown): value is PromoSlide[] {
+  return Array.isArray(value) && value.length <= PROMO_LIMIT && Array.from(value).every(isPromoSlide);
+}
+
 export const ANNOUNCEMENT_TEXT_LIMIT = 200;
 
 export function isAnnouncementText(value: unknown): value is string {
@@ -189,7 +209,7 @@ function isAuditValue(value: unknown): boolean {
 
 const adminAuditKinds = new Set<string>(ADMIN_ACTIONS);
 const moderationAuditKinds = new Set(["resolve", "void", "exclude"]);
-const slackAuditKinds = new Set(["setAnnouncement", ...TASTE_AUDIT_ACTIONS]);
+const slackAuditKinds = new Set(["setAnnouncement", "setPromos", ...TASTE_AUDIT_ACTIONS]);
 const reservedAuditKinds = new Set([...adminAuditKinds, ...moderationAuditKinds, ...slackAuditKinds].map((kind) => kind.toLowerCase()));
 
 export function isKnownAuditEntry(entry: AuditLogEntry): entry is AuditEntry {
@@ -375,7 +395,7 @@ const resultValidators = {
 } satisfies Record<InteractionAction, Validator>;
 
 const reservedInteractionActions = new Set(
-  [...Object.keys(resultValidators), ...ADMIN_ACTIONS, "setArt", "setTheme", "setAnnouncement"].map((action) => action.toLowerCase()),
+  [...Object.keys(resultValidators), ...ADMIN_ACTIONS, "setArt", "setTheme", "setAnnouncement", "setPromos"].map((action) => action.toLowerCase()),
 );
 
 export function isKnownInteractionAction(action: string): action is InteractionAction {
@@ -423,7 +443,7 @@ const stateValidators = {
   markets: isMarket,
   quotes: isPendingQuote,
 } satisfies Record<Exclude<keyof State, "schemaVersion" | "trades" | "revision" | "auditLog" | "admins"
-  | "moderators" | "botUserId" | "themeOverride" | "announcement" | "dailyMarket" | "interactions">,
+  | "moderators" | "botUserId" | "themeOverride" | "announcement" | "promos" | "dailyMarket" | "interactions">,
   (value: unknown, players: unknown) => boolean>;
 
 export function parseState(bytes: Buffer): State {
@@ -466,6 +486,10 @@ export function parseState(bytes: Buffer): State {
   if (Object.hasOwn(state, "announcement") && !isAnnouncement(state.announcement)) {
     console.warn("Ignoring invalid state field: announcement");
     delete state.announcement;
+  }
+  if (Object.hasOwn(state, "promos") && !isPromoList(state.promos)) {
+    console.warn("Ignoring invalid state field: promos");
+    delete state.promos;
   }
   const daily = state.dailyMarket;
   if (Object.hasOwn(state, "dailyMarket") && (!isRecord(daily)

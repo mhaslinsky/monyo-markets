@@ -5,13 +5,12 @@ import { Bonyo } from "../../bonyo.tsx";
 import { RefreshOnShow } from "../../refresh-on-show.tsx";
 import { ShellData } from "../../site-frame.tsx";
 import { faq } from "@monyo-markets/site-server";
-import type { GlossaryTerm } from "@monyo-markets/site-server/profile-content";
 import { PageMain } from "../page-main.tsx";
 import { glossary } from "../term-info.tsx";
 
 export const metadata = { title: "FAQ · Monyo Markets" };
 
-const terms = Object.keys(faq) as GlossaryTerm[];
+const terms = Object.keys(faq) as (keyof typeof faq)[];
 const card = "border border-line bg-surface shadow-card";
 const kicker = "block text-[10.5px] font-black tracking-[.14em] uppercase";
 const cell = "rounded-[12px] bg-surface-2 px-3 py-2.5 [box-shadow:inset_0_0_0_1px_var(--line)]";
@@ -81,7 +80,7 @@ export default function FaqPage() {
       <WorkedTrade />
       <BonyoCard />
       {terms.map(term => <article key={term} id={term} className={`${card} scroll-mt-[110px] rounded-[14px] px-4 py-3.5 wide:px-[18px]`}>
-        <span className={`${kicker} text-hype`}>{glossary[term].label}</span>
+        <span className={`${kicker} text-hype`}>{term === "weekly-drop" ? "Weekly drop" : glossary[term].label}</span>
         <h2 className="mt-[3px] text-[17px]/[1.25] font-black tracking-[-.01em]">{faq[term].title}</h2>
         <p className="mt-[5px] text-[14.5px]/[1.5] text-text-2 wide:text-[14px] [&_b]:font-extrabold [&_b]:text-text">{faq[term].answer.map((span, index) => typeof span === "string"
           ? <Fragment key={index}>{span}</Fragment> : <b key={index}>{span.bold}</b>)}</p>

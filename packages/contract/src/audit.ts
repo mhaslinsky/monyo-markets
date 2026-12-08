@@ -14,7 +14,7 @@ export type TasteAuditAction = typeof TASTE_AUDIT_ACTIONS[number];
 export type AuditSource = "slack" | "site";
 export type AuditEntry = {
   adminId: string;
-  action: AdminActionKind | TasteAuditAction | "resolve" | "void" | "exclude" | "setAnnouncement";
+  action: AdminActionKind | TasteAuditAction | "resolve" | "void" | "exclude" | "setAnnouncement" | "setPromos";
   bankruptPlayers?: string[];
   settlementTimeNotRecorded?: true;
   subject: string;

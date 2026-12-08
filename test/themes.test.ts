@@ -114,3 +114,13 @@ for (const { name, dates, expected } of [
     assert.deepEqual(dates.map((date) => pickTheme(themes, Date.parse(date))?.name), expected);
   });
 }
+
+test("malformed promos are dropped with a warning", (context) => {
+  const warn = context.mock.method(console, "warn", () => {});
+  const slide = { kicker: "News", headline: "Update", line: "New markets." };
+  for (const promos of [null, [{}], Array(6).fill(slide), [{ ...slide, headline: "x".repeat(41) }]]) {
+    const state = parseState(Buffer.from(JSON.stringify({ ...emptyState(), promos })));
+    assert.equal(state.promos, undefined);
+  }
+  assert.equal(warn.mock.callCount(), 4);
+});

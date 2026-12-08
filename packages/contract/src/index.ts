@@ -10,13 +10,13 @@ export type { Shares, Side } from "./pricing.ts";
 export { MARKET_BOT_PROFILE, parseProfiles } from "./profiles.ts";
 export type { SiteProfile } from "./profiles.ts";
 export {
-  ANNOUNCEMENT_TEXT_LIMIT, appendTrade, DEFAULT_BANKRUPTCY_THRESHOLD, emptyState, getEntry,
+  ANNOUNCEMENT_TEXT_LIMIT, appendTrade, DEFAULT_ALLOWANCE, DEFAULT_BANKRUPTCY_THRESHOLD, emptyState, getEntry,
   isAdminId, isAdminIds, isAnnouncementId, isAnnouncementText, isChoiceList, isExcludedIds,
-  isKnownAuditEntry, isKnownInteractionAction, isValidRedemption, parseState, putEntry, schemaVersion,
+  isKnownAuditEntry, isKnownInteractionAction, isPromoList, isPromoSlide, PROMO_LIMIT, PROMO_TEXT_LIMITS, isValidRedemption, parseState, putEntry, schemaVersion,
 } from "./state.ts";
 export type {
   BalanceView, JobDeclaration, LeaderboardRow, Market, MarketStatus, MarketView, Player, Position,
-  PositionView, Quote, Results, State, TradeRecord,
+  PositionView, PromoSlide, Quote, Results, State, TradeRecord,
 } from "./state.ts";
 export { activeTheme, allowedThemeTokens, defineThemes, isThemeOverride, pickTheme, themeOptions, themes } from "./themes.ts";
 export type { SiteTheme } from "./themes.ts";

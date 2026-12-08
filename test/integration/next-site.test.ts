@@ -519,6 +519,13 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     assert.match(await (await requestRaw("/results", { cookie: memberCookie })).text(), /No results yet/);
     context.diagnostic("Both populated HTML streams passed CSP with zero style attributes. Both live formats isolated balances and positions, and both prefetch modes omitted them.");
   });
+  await context.test("built-in promos link to their destinations", async () => {
+    const markup = await (await requestRaw("/", { cookie: memberCookie })).text();
+    for (const destination of ["/faq#weekly-drop", "/me#bankruptcy", "/faq"]) {
+      assert.ok(markup.includes(`data-promo-card="" href="${destination}"`), destination);
+    }
+  });
+
   await context.test("lobby islands share one state read", async () => {
     const reads = join(home, "state-reads");
     writeFileSync(reads, "");
