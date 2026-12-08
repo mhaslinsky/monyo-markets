@@ -122,6 +122,7 @@ export type State = {
   trades: TradeRecord[];
   themeOverride?: string;
   announcement?: Announcement;
+  dailyMarket?: { lastRunDate?: string; notedChannels: string[] };
 };
 
 export function emptyState(): State {
@@ -414,7 +415,7 @@ const stateValidators = {
   players: isPlayer,
   markets: isMarket,
   quotes: isPendingQuote,
-} satisfies Record<Exclude<keyof State, "schemaVersion" | "trades" | "revision" | "auditLog" | "admins" | "themeOverride" | "announcement" | "interactions">, (value: unknown, players: unknown) => boolean>;
+} satisfies Record<Exclude<keyof State, "schemaVersion" | "trades" | "revision" | "auditLog" | "admins" | "themeOverride" | "announcement" | "dailyMarket" | "interactions">, (value: unknown, players: unknown) => boolean>;
 
 export function parseState(bytes: Buffer): State {
   const state: unknown = JSON.parse(bytes.toString("utf8"));
@@ -448,6 +449,15 @@ export function parseState(bytes: Buffer): State {
   if (Object.hasOwn(state, "announcement") && !isAnnouncement(state.announcement)) {
     console.warn("Ignoring invalid state field: announcement");
     delete state.announcement;
+  }
+  const daily = state.dailyMarket;
+  if (Object.hasOwn(state, "dailyMarket") && (!isRecord(daily)
+    || (Object.hasOwn(daily, "lastRunDate") && (typeof daily.lastRunDate !== "string"
+      || !/^\d{4}-\d{2}-\d{2}$/.test(daily.lastRunDate)))
+    || !Array.isArray(daily.notedChannels)
+    || !daily.notedChannels.every((channel) => typeof channel === "string" && /^C[A-Z0-9]+$/.test(channel)))) {
+    console.warn("Ignoring invalid state field: dailyMarket");
+    delete state.dailyMarket;
   }
   return state as State;
 }

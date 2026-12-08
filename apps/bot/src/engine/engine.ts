@@ -19,6 +19,7 @@ export type { Side } from "@monyo-markets/contract";
 export type { JobDeclaration, LeaderboardRow, MarketView, Player, PositionView, Quote, Results } from "@monyo-markets/contract";
 
 export type EngineOptions = {
+  botUserId?: string;
   dataDir: string;
   now: () => number;
   adminIds?: readonly string[];
@@ -251,7 +252,7 @@ function validateCreation({ state, actorId, config, now }: Pick<ActionContext, "
   };
 }
 
-function createMarket(context: ActionContext, input: Creation): MarketView {
+function createMarket(context: Pick<ActionContext, "state" | "actorId" | "config" | "now">, input: Creation): MarketView {
   const { state, actorId, config, now } = context;
   const { closeAt, decideAt, choices, excludedIds } = validateCreation(context, input);
   const market: Market = {
@@ -618,15 +619,17 @@ function changeAnnouncement(state: State, actorId: string, value: string | null,
   }, { id: before?.id ?? null, text: before?.text ?? null }, { id: state.announcement?.id ?? null, text: next });
 }
 
+function recordPost(state: State, action: Extract<Action, { kind: "post" }>, now: number): MarketView {
+  const market = findMarket(state, action.marketId);
+  market.post = { channel: text(action.channel, "Post channel"), ts: text(action.ts, "Post timestamp") };
+  return view(market, now);
+}
+
 function applyAction(context: ActionContext, action: Exclude<Action, AdminAction | { kind: "setTheme" | "setAnnouncement" }>): Results[keyof Results] {
   const { state, player, actorId, now } = context;
   switch (action.kind) {
     case "create": return createMarket(context, action);
-    case "post": {
-      const market = findMarket(state, action.marketId);
-      market.post = { channel: text(action.channel, "Post channel"), ts: text(action.ts, "Post timestamp") };
-      return view(market, now);
-    }
+    case "post": return recordPost(state, action, now);
     case "close": {
       const market = findMarket(state, action.marketId);
       if (actorId !== market.creatorId) {
@@ -720,6 +723,20 @@ export function openEngine(options: EngineOptions) {
 
   return {
     adminIds,
+    dailyMarketState(): NonNullable<State["dailyMarket"]> {
+      store.assertAvailable();
+      return structuredClone(current.dailyMarket ?? { notedChannels: [] });
+    },
+    saveDailyMarket(dailyMarket: NonNullable<State["dailyMarket"]>): void {
+      store.assertAvailable();
+      save({ ...current, dailyMarket: structuredClone(dailyMarket) });
+    },
+    openMarketQuestions(): string[] {
+      store.assertAvailable();
+      const now = options.now();
+      return Object.values(current.markets).filter((market) => status(market, now) === "open")
+        .map((market) => market.question);
+    },
     readCreateOutcome(actorId: string, interactionId: string, refusalId: string): MarketView | string | undefined {
       store.assertAvailable();
       // Older state can still hold refusals from before a corrected submission committed.
@@ -837,6 +854,10 @@ export function openEngine(options: EngineOptions) {
         result = null;
       } else if (adminAction) {
         result = applyAdminAction(state, action, actorId, now, interactionId, options.isActiveMember, config);
+      } else if (actorId === options.botUserId) {
+        if (action.kind === "create") result = createMarket({ state, actorId, config, now }, action);
+        else if (action.kind === "post") result = recordPost(state, action, now);
+        else throw new Error("Unsupported bot action");
       } else {
         const prepared = preparePlayer(state, actorId, now, config);
         changed = prepared.changed;

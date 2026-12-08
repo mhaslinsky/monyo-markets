@@ -35,7 +35,7 @@ function fixture(context: TestContext, members: webApi.WebClient["conversations"
   judgeOptions: Pick<Parameters<typeof tasteJudge>[0], "apiKey" | "fetch"> = { apiKey: tasteKey, fetch: async () => decision() }) {
   const dataDir = mkdtempSync(join(tmpdir(), "monyo-slack-"));
   let clock = 0;
-  const options = { dataDir, now: () => now, adminIds: ["UENV"], bankruptcyThreshold: 1001 };
+  const options = { dataDir, now: () => now, adminIds: ["UENV"], bankruptcyThreshold: 1001, botUserId: "UBOT" };
   writeFileSync(join(dataDir, "state.json"), JSON.stringify({ ...emptyState(), admins: ["UADMIN"] }));
   const posts: { text?: string; blocks?: (types.Block | types.KnownBlock)[]; channel: string }[] = [];
   const replies: { text?: string; blocks?: (types.Block | types.KnownBlock)[]; response_type?: string }[] = [];
@@ -93,6 +93,26 @@ function fixture(context: TestContext, members: webApi.WebClient["conversations"
   const command = (text: string, actorId = "UPLAYER") => handlers.command({ ...interaction(actorId), text, respond });
   return { ack, create, quote, confirmValue, press, command, posts, replies, views, errors, handlers, submission, engine, options, logs, loggedErrors, failures, updates, advance: (ms: number) => { clock += ms; } };
 }
+
+test("daily market uses the taste judge and posts through the market handler", async (context) => {
+  let verdict = "harassment";
+  const { handlers, posts, engine, failures } = fixture(context, undefined, undefined, {
+    apiKey: tasteKey, fetch: async () => decision(verdict),
+  });
+  const action = { kind: "create", question: "Will it snow?", criteria: "Official forecast",
+    closeAt: now + 86_400_000, decideAt: now + 172_800_000 } as const;
+  const post = (date: string) => handlers.createDailyMarket("UBOT", `daily-market:${date}`, action);
+  assert.match(await post("2026-12-03") ?? "", /coworker/);
+  assert.equal(posts.length, 0);
+  verdict = "ok";
+  assert.equal(await post("2026-12-04"), undefined);
+  assert.equal(await post("2026-12-04"), "already handled");
+  assert.deepEqual(posts.map(({ channel }) => channel), [location.channel]);
+  assert.deepEqual(engine.playerIds(), []);
+  failures.post = true;
+  await assert.rejects(post("2026-12-05"), /Slack unavailable/);
+  assert.equal(await post("2026-12-05"), "already handled");
+});
 
 test("admin grants require current Slack membership through the startup wiring", async (context) => {
   const { engine, handlers, advance } = fixture(context);

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { App, webApi } from "@slack/bolt";
 import type { BlockButtonAction, ViewSubmitAction } from "@slack/bolt";
 import { actionConfig, startActionListener } from "../actions/index.ts";
+import { dailyMarketConfig, dailyMarketJob } from "../daily-market/index.ts";
 import { publishDirectory } from "../directory/index.ts";
 import { openEngine } from "../engine/index.ts";
 import type { EngineOptions } from "../engine/index.ts";
@@ -41,22 +42,44 @@ export function openSlackMarket(options: EngineOptions, slack: Omit<Parameters<t
   return { engine, handlers };
 }
 
-export async function startSlack(env = process.env, now = Date.now, monotonicNow = () => performance.now()) {
-  const actions = actionConfig(env);
-  const { liquidApiKey, ...config } = slackConfig(env);
-  const app = new App({ token: config.token, appToken: config.appToken, socketMode: true, deferInitialization: true });
-  const membershipOptions = { rejectRateLimitedCalls: true, retryConfig: { retries: 0 } };
+const membershipOptions = { rejectRateLimitedCalls: true, retryConfig: { retries: 0 } };
+
+export async function openConfiguredSlackMarket(
+  config: ReturnType<typeof slackConfig>,
+  daily: ReturnType<typeof dailyMarketConfig>,
+  client: webApi.WebClient,
+  now: () => number,
+  monotonicNow: () => number,
+) {
   const membershipClient = new webApi.WebClient(config.token, membershipOptions);
-  const { engine, handlers } = openSlackMarket({ dataDir: config.dataDir, adminIds: config.adminIds, now }, {
-    marketChannel: config.marketChannel, monotonicNow, client: app.client,
+  const dailyClient = daily && new webApi.WebClient(config.token, { ...membershipOptions, timeout: 15_000 });
+  const botUserId = (await dailyClient?.auth.test())?.user_id;
+  if (daily && !botUserId) throw new Error("Slack did not return the bot user ID");
+  const { engine, handlers } = openSlackMarket({ dataDir: config.dataDir, adminIds: config.adminIds, now, botUserId }, {
+    marketChannel: config.marketChannel, monotonicNow, client, dailyChat: dailyClient?.chat,
     createViews: new webApi.WebClient(config.token, { ...membershipOptions, timeout: 5_000 }).views,
-    judge: tasteJudge({ apiKey: liquidApiKey, monotonicNow }),
+    judge: tasteJudge({ apiKey: config.liquidApiKey, monotonicNow }),
     membershipClient: membershipClient.conversations,
     websiteMembershipClient: (signal) => new webApi.WebClient(config.token, {
       ...membershipOptions, fetch: (url, options) => fetch(url, { ...options, signal }),
     }).conversations,
     log: (message, error) => console.error(message, error),
   });
+  const job = daily && botUserId && dailyClient ? dailyMarketJob({
+    mode: daily.mode, hour: daily.hour, botUserId, marketChannel: config.marketChannel,
+    client: dailyClient, now, state: engine.dailyMarketState, save: engine.saveDailyMarket,
+    openQuestions: engine.openMarketQuestions, ask: daily.model.complete, create: handlers.createDailyMarket,
+    log: console.info,
+  }) : undefined;
+  return { engine, handlers, job };
+}
+
+export async function startSlack(env = process.env, now = Date.now, monotonicNow = () => performance.now()) {
+  const actions = actionConfig(env);
+  const daily = dailyMarketConfig(env);
+  const config = slackConfig(env);
+  const app = new App({ token: config.token, appToken: config.appToken, socketMode: true, deferInitialization: true });
+  const { engine, handlers, job } = await openConfiguredSlackMarket(config, daily, app.client, now, monotonicNow);
   app.command("/market", ({ command, ack, respond }) => handlers.command({
     actorId: command.user_id, channel: command.channel_id, text: command.text,
     interactionId: command.trigger_id, ack, respond,
@@ -99,7 +122,7 @@ export async function startSlack(env = process.env, now = Date.now, monotonicNow
     }, 5000);
     try {
       directory?.stop();
-      await Promise.all([listener?.[Symbol.asyncDispose](), app.stop()]);
+      await Promise.all([job?.stop(), listener?.[Symbol.asyncDispose](), app.stop()]);
     } catch (error) {
       console.error("Slack shutdown failed", error);
       process.exitCode = 1;
@@ -143,6 +166,7 @@ export async function startSlack(env = process.env, now = Date.now, monotonicNow
     });
     await directory.initial;
     await app.start();
+    job?.start();
     process.on("SIGINT", stop);
     process.on("SIGTERM", stop);
   } catch (error) {
