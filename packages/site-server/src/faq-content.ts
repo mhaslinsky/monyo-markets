@@ -29,7 +29,7 @@ export const faq = {
   },
   settled: {
     title: "Who decides the result?",
-    answer: ["The creator or an admin picks the winner, and winning shares pay out. Only an admin can void a market, which cancels it and undoes every trade."],
+    answer: ["The creator, an admin, or a moderator picks the winner. Winning shares pay out. Admins and moderators can void a market and undo every trade."],
   },
   bankruptcy: {
     title: "What if I go broke?",
