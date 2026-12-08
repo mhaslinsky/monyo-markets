@@ -33,7 +33,8 @@ const decision = (choice = "ok") => Response.json({ model: "d1.3-ultra", answers
 } }, usage: { input_tokens: 132, output_tokens: 0, cost: 0.000005544 } });
 
 function fixture(context: TestContext, members: webApi.WebClient["conversations"]["members"] = async () => ({ ok: true, members: channelMembers }), schedule?: Parameters<typeof marketHandlers>[0]["schedule"],
-  judgeOptions: Pick<Parameters<typeof tasteJudge>[0], "apiKey" | "fetch"> = { apiKey: tasteKey, fetch: async () => decision() }) {
+  judgeOptions: Pick<Parameters<typeof tasteJudge>[0], "apiKey" | "fetch"> = { apiKey: tasteKey, fetch: async () => decision() },
+  findUserByName?: (name: string) => string | undefined) {
   const dataDir = mkdtempSync(join(tmpdir(), "monyo-slack-"));
   let clock = 0;
   const options = { dataDir, now: () => now, adminIds: ["UENV"], bankruptcyThreshold: 1001, botUserId: "UBOT" };
@@ -47,6 +48,7 @@ function fixture(context: TestContext, members: webApi.WebClient["conversations"
   const loggedErrors: unknown[] = [];
   const failures = { post: false };
   const { engine, handlers } = openSlackMarket(options, {
+    findUserByName,
     schedule, membershipClient: { members }, monotonicNow: () => clock, marketChannel: location.channel,
     log: (message, error) => { logs.push(message); loggedErrors.push(error); },
     judge: tasteJudge({ ...judgeOptions, monotonicNow: () => clock, log: (message) => logs.push(message) }),
@@ -165,12 +167,16 @@ test("create opens a modal with the market fields", async (context) => {
 });
 
 test("Slack admins can add, list and remove moderators from legacy state", async (context) => {
-  const { command, create, engine, press, replies } = fixture(context);
+  const { command, create, engine, press, replies } = fixture(context, undefined, undefined, undefined,
+    (name) => name === "Player One" ? "UOUTSIDE" : undefined);
   for (const [input, actor, expected] of [
     ["moderator add <@UOUTSIDE>", "UOUTSIDE", "Only an admin can change moderators."],
     ["moderator list", "UADMIN", "No moderators yet."],
     ["moderator add <!channel>", "UADMIN", "Usage: /market moderator add @user, remove @user, or list."],
-    ["moderator add <@UOUTSIDE|player>", "UADMIN", "Added <@UOUTSIDE> as a moderator."],
+    ["moderator add @ambiguous", "UADMIN", "I couldn't find exactly one person named @ambiguous. Use their member ID."],
+    ["moderator add @unknown", "UADMIN", "I couldn't find exactly one person named @unknown. Use their member ID."],
+    ["moderator list", "UADMIN", "No moderators yet."],
+    ["moderator add @Player One", "UADMIN", "Added <@UOUTSIDE> as a moderator."],
     ["moderator list", "UADMIN", "Moderators: <@UOUTSIDE>"],
   ]) {
     await command(input, actor);
@@ -190,6 +196,8 @@ test("Slack admins can add, list and remove moderators from legacy state", async
   assert.equal(replies.at(-1)?.text, "Removed <@UOUTSIDE> as a moderator.");
   await command("moderator list", "UADMIN");
   assert.equal(replies.at(-1)?.text, "No moderators yet.");
+  await command("moderator add <@UOUTSIDE|>", "UADMIN");
+  assert.equal(replies.at(-1)?.text, "Added <@UOUTSIDE> as a moderator.");
 });
 
 test("Slack admins can set and clear an announcement with one audit entry per change", async (context) => {

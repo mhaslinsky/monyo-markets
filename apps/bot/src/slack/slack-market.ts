@@ -29,6 +29,7 @@ type Options = {
   marketChannel: string;
   membershipClient: Parameters<typeof channelMembership>[0]["conversations"];
   websiteMembershipClient?: Parameters<typeof channelMembership>[0]["websiteConversations"];
+  findUserByName?: (name: string) => string | undefined;
   monotonicNow: () => number;
   schedule?: Parameters<typeof channelMembership>[0]["schedule"];
   log: (message: string, error: unknown) => void;
@@ -75,7 +76,8 @@ function createField(error: string): string {
 }
 
 export function marketHandlers({
-  engine, judge, recordVerdict, client, dailyChat = client.chat, createViews, marketChannel, membershipClient, websiteMembershipClient, monotonicNow, schedule = setTimeout, log,
+  engine, judge, recordVerdict, client, dailyChat = client.chat, createViews, marketChannel, membershipClient,
+  websiteMembershipClient, findUserByName, monotonicNow, schedule = setTimeout, log,
 }: Options) {
   const isAdmin = (actorId: string) => engine.adminIds().includes(actorId);
   const isModerator = (actorId: string) => engine.moderatorIds().includes(actorId);
@@ -191,8 +193,15 @@ export function marketHandlers({
     if (!change) return usage;
 
     const [, operation, target] = change;
-    const mention = /^<@([^|<>\s]+)(?:\|[^<>]+)?>$/.exec(target);
-    const userId = mention?.[1] ?? target;
+    const mention = /^<@([^|<>\s]+)(?:\|[^<>]*)?>$/.exec(target);
+    let userId = mention?.[1] ?? target;
+    if (!isAdminId(userId) && target.startsWith("@")) {
+      const match = findUserByName?.(target.slice(1));
+      if (!isAdminId(match)) {
+        return `I couldn't find exactly one person named ${escapeSlack(target)}. Use their member ID.`;
+      }
+      userId = match;
+    }
     if (!isAdminId(userId)) return usage;
     const enabled = operation === "add";
     engine.act(actorId, {

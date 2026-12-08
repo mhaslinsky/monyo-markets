@@ -101,6 +101,8 @@ test("directory adds profiles and preserves membership through profile failures"
   await turn();
   const profiles = { display: { name: "D".repeat(80), image }, real: { name: "Real", image: null }, handle: { name: "handle", image: null } };
   await context.test("normalizes names and images", () => assert.deepEqual(read().profiles, profiles));
+  assert.equal(publisher.findUserByName("d".repeat(81)), "display");
+  assert.deepEqual(["REAL", "HANDLE", "unknown", "d".repeat(80)].map(publisher.findUserByName), Array(4).fill(undefined));
   await context.test("skips Slack while cached", async () => { now = hour - 1; await tick(); assert.equal(calls, 3); });
   failure = "internal_error"; now = hour;
   await tick();
