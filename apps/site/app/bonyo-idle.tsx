@@ -43,7 +43,7 @@ export function BonyoIdle({ children }: { children: ReactNode }) {
       alt="" width={158} height={200} draggable={false} />
     <span className="pointer-events-none absolute inset-0 overflow-hidden">
       {motionAllowed && <img
-        className={`absolute top-0 left-0 h-[3000%] w-full max-w-none ${idleActive ? "motion-safe:animate-bonyo-frames motion-reduce:invisible" : "invisible"} ${visible ? "" : "[animation-play-state:paused]"}`}
+        className={`absolute top-0 left-0 h-[3000%] w-full max-w-none ${idleActive ? "motion-safe:animate-bonyo-frames motion-reduce:invisible" : "invisible"} ${visible ? "" : "[--bonyo-idle-play-state:paused]"}`}
         src="/bonyo-idle-frames.webp" width={158} height={6000} alt="" draggable={false}
         onLoad={() => setIdleLoaded(true)} />}
       {coinLoaded !== undefined && <img
