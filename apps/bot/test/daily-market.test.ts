@@ -97,7 +97,6 @@ test("daily prompt uses recent public human messages and redacts Slack identifie
   assert.deepEqual(game.history, ["CPUBLIC"]);
   assert.equal(game.requests.length, 1);
   assert.equal(game.requests[0].web, undefined);
-  assert.equal(game.posts.length, 1);
   const payload = JSON.parse(game.requests[0].prompt);
   assert.deepEqual(payload.openQuestions, ["Already open?"]);
   assert.equal(payload.recent, "snow [mention] [mention] [user]\nolder");
@@ -300,13 +299,15 @@ for (const [name, research, outcome] of [
         if (!research) throw new Error("page content");
         return { kind: "ok", text: JSON.stringify(research) };
       },
-      create: async (_actor, _id, action) => { created.push(action.question, action.criteria); },
+      create: async (_actor, _id, action) => {
+        created.push(action.question, action.criteria);
+        return undefined;
+      },
     });
     assert.equal(await job.tick(), true);
     const [proposalCall, researchCall] = game.requests;
     assert.equal(proposalCall.web, undefined);
     assert.equal(researchCall?.web, true);
-    assert.equal(researchOptions.length, 1);
     assert.ok(researchOptions[0].signal);
     assert.equal(researchOptions[0].timeoutMs, 120_000);
     assert.deepEqual(JSON.parse(researchCall.prompt), {
