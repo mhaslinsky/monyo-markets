@@ -15,8 +15,13 @@ import { readStateRevision } from "./snapshots.ts";
 import { readStateSnapshot } from "./snapshots.ts";
 import { decodeLocalPath, trailingSlashLocationHeader, trailingSlashRoute } from "./trailing-slash.ts";
 
+import { appIcons, manifestPath, offlinePath, registrationPath, touchIconPath, workerPath } from "./pwa.ts";
+
 const faviconPath = "/favicon.ico";
-const publicPaths = new Set(["/healthz", faviconPath, "/robots.txt", "/plain.css", "/site.js", START_PATH, CALLBACK_PATH, trailingSlashRoute]);
+const publicPaths = new Set([
+  "/healthz", faviconPath, "/robots.txt", "/plain.css", "/site.js", START_PATH, CALLBACK_PATH, trailingSlashRoute,
+  manifestPath, offlinePath, registrationPath, touchIconPath, workerPath, ...appIcons.map(icon => icon.src),
+]);
 const sessionOnly = new Set(["/auth/logout", "/refused"]);
 const unauthorized: AuthResponse = { status: 401, headers: {}, body: "" };
 const marketNotFound = page("Monyo Markets", html`<h1>Market not found</h1><a href="/">Markets</a>`);

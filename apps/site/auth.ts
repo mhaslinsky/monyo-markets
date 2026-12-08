@@ -1,10 +1,19 @@
 import {
-  callbackFailure, createAuthHandlers, createDirectoryMembership, getSession, isNavigation, membershipRefusal,
+  callbackFailure, createAuthHandlers, createDirectoryMembership, getSession, html, isNavigation, membershipRefusal,
   parseCookies, refused, SESSION_COOKIE, signInPage,
 } from "@monyo-markets/site-server";
 import type { AuthResponse } from "@monyo-markets/site-server";
 import { readSiteConfig } from "./config.ts";
 import { callbackSecurityHeaders, privateCacheHeaders, securityHeaders } from "./response-headers.ts";
+
+import { appColor, manifestPath, registrationPath, shortName, touchIconPath } from "./pwa.ts";
+
+const installHead = html`<link rel="manifest" href="${manifestPath}">
+<link rel="apple-touch-icon" href="${touchIconPath}">
+<meta name="theme-color" content="${appColor}">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="${shortName}">
+<script async src="${registrationPath}"></script>`;
 
 const processState = globalThis as typeof globalThis & { monyoSiteAuth?: ReturnType<typeof createAuthHandlers> };
 let membership: ReturnType<typeof createDirectoryMembership> | undefined;
@@ -36,7 +45,7 @@ export function navigationRefusal(request: Pick<Request, "headers" | "method">, 
   const { headers, method } = request;
   if (refusal.status === 401 && method === "GET" && !isBackgroundRequest(headers) &&
       isNavigation(headers.get("sec-fetch-mode"), headers.get("sec-fetch-dest"), headers.get("accept"))) {
-    return signInPage();
+    return signInPage(installHead);
   }
   return refusal;
 }

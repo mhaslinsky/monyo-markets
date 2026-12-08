@@ -40,8 +40,9 @@ export function callbackFailure(status: number, headers: AuthResponse["headers"]
   return { ...failure, headers: { ...failure.headers, ...headers } };
 }
 
-export function signInPage() {
-  return view(200, html`<a href="/auth/start">Sign in with Slack</a>`);
+export function signInPage(head?: ReturnType<typeof html>) {
+  const markup = page("Monyo Markets", html`<a href="/auth/start">Sign in with Slack</a>`, head);
+  return reply(200, markup, { "Content-Type": "text/html; charset=utf-8" });
 }
 
 export function isNavigation(mode: unknown, dest: unknown, accept: string | null | undefined) {
