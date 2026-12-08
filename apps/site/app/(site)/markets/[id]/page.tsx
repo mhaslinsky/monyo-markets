@@ -10,6 +10,7 @@ import { cache, Suspense } from "react";
 import { avatar, Icon, livePill, oddsShine } from "../../lobby-cards.tsx";
 import { LobbyCountdown } from "../../lobby-countdown.tsx";
 import { MarketRules, MarketStats, PositionCard } from "./market-cards.tsx";
+import { ManageMarket } from "./market-manage.tsx";
 import { Flame } from "./market-flame.tsx";
 import { TradePanel, TradeReceipt } from "./market-trade.tsx";
 import { OddsChart } from "./odds-chart.tsx";
@@ -31,7 +32,7 @@ const readMarketRender = cache(async (id: string) => {
   const { state, stored } = market;
   const entry = marketPageEntry(stored, now);
   return {
-    display, access, state, stored, now, entry, workspaceUrl: config.slackWorkspaceUrl,
+    display, access, state, stored, now, entry, manage: Boolean(config.action), workspaceUrl: config.slackWorkspaceUrl,
     announcementNotice: createAnnouncementNotice(config.secret, () => now, access.cookies.get(CREATE_NOTICE_COOKIE), access.session, id),
     trade, panel, open: entry.status !== "locked",
   };
@@ -175,6 +176,7 @@ async function MarketContent({ params }: RouteProps) {
     </section>
     <aside className={`mk-rail ${stack} wide:sticky wide:top-[122px] wide:col-2 wide:row-[1/span_3]`}>
       <Suspense fallback={null}><SlackAction id={id} /></Suspense>
+      {snapshot.manage && <ManageMarket access={access} market={snapshot.stored} state={snapshot.state} now={snapshot.now} />}
       <Suspense fallback={null}><ViewerPositions id={id} /></Suspense>
       <div className={`${stack} max-wide:hidden`}><MarketStats market={market} /></div>
     </aside>

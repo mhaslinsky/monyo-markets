@@ -161,7 +161,7 @@ export async function startSlack(env = process.env, now = Date.now, monotonicNow
     if (actions) {
       listener = await startActionListener(actions, {
         now, startedAt: Math.ceil(performance.timeOrigin),
-        checkMember: handlers.checkMember, readBalance: engine.readBalance, trade: handlers.siteTrade, create: handlers.siteCreate,
+        checkMember: handlers.checkMember, readBalance: engine.readBalance, trade: handlers.siteTrade, create: handlers.siteCreate, manage: handlers.siteManage,
       }).catch((error: unknown) => {
         console.error("Action listener unavailable. Slack will start.", error);
         return undefined;

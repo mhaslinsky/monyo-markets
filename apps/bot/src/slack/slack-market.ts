@@ -1,6 +1,6 @@
 import { isAdminId, redemptionLines } from "@monyo-markets/contract";
 import type { AckFn, types, ViewErrorsResponseAction, ViewOutput, ViewUpdateResponseAction, webApi } from "@slack/bolt";
-import type { Action, MarketView, openEngine, SiteTrade } from "../engine/index.ts";
+import type { Action, MarketView, openEngine, SiteManage, SiteTrade } from "../engine/index.ts";
 import { assertCanEditExclusions, assertCanResolveMarket } from "../engine/index.ts";
 import { channelMembership } from "../membership/index.ts";
 import { UnconfirmedSaveError } from "../storage/index.ts";
@@ -22,7 +22,7 @@ type ListUsers = webApi.WebClient["users"]["list"];
 type Options = {
   engine: Pick<ReturnType<typeof openEngine>,
     "act" | "siteTrade" | "auditTaste" | "checkCreate" | "readCreateOutcome" | "recordCreateRefusal" | "readMarket"
-    | "adminIds" | "moderatorIds" | "themeStatus" | "readBalance" | "readSiteCreate" | "recordSiteAnnouncementFailure"
+    | "adminIds" | "moderatorIds" | "themeStatus" | "readBalance" | "readSiteCreate" | "readSiteManage" | "recordSiteAnnouncementFailure"
   >;
   judge: ReturnType<typeof tasteJudge>;
   recordVerdict: ReturnType<typeof tasteVerdictLog>;
@@ -576,6 +576,30 @@ export function marketHandlers({
     return outcome;
   }
 
+  async function siteManage(actorId: string, requestId: string, digest: string, action: SiteManage) {
+    const interactionId = `site:manage:${requestId}`;
+    const updated = (announcementFailed: boolean) =>
+      ({ kind: "updated" as const, announcementFailed, revision: engine.readBalance(actorId).revision });
+    const prior = engine.readSiteManage(actorId, interactionId, digest);
+    if (prior) return "conflict" in prior ? prior : updated(prior.announcementFailed);
+    try {
+      const { marketId } = action;
+      if (action.kind !== "close") {
+        engine.act(actorId, action, interactionId, digest);
+      } else if (engine.adminIds().includes(actorId) && engine.readMarket(marketId).creatorId !== actorId) {
+        engine.act(actorId, { kind: "close", marketId, reason: action.reason, source: "site" }, interactionId, digest);
+      } else {
+        engine.act(actorId, { kind: "close", marketId }, interactionId, digest);
+      }
+    } catch (error) {
+      if (!(error instanceof Error) || Object.getPrototypeOf(error) !== Error.prototype) throw error;
+      return error.message;
+    }
+    const announcementFailed = !await writeMarketPost(actorId, action.marketId);
+    if (announcementFailed) engine.recordSiteAnnouncementFailure(interactionId);
+    return updated(announcementFailed);
+  }
+
   async function siteCreate(actorId: string, requestId: string, digest: string, action: Extract<Action, { kind: "create" }>) {
     const interactionId = `site:create:${requestId}`;
     const created = (marketId: string, announcementFailed: boolean) =>
@@ -613,6 +637,6 @@ export function marketHandlers({
     await syncPost(actorId, result.id, undefined, true);
   }
 
-  return { createDailyMarket, command, siteCreate, siteTrade, submitCreate, submitExclude, submitTrade, submitResolve, press, syncPost,
+  return { createDailyMarket, command, siteCreate, siteManage, siteTrade, submitCreate, submitExclude, submitTrade, submitResolve, press, syncPost,
     checkMember: membership.checkMember, verifyMembership: membership.verify, isActiveMember: membership.isActiveMember };
 }

@@ -9,7 +9,7 @@ import { readSiteConfig } from "./config.ts";
 export const leaderboardPath = "/leaderboard";
 export const resultsPath = "/results";
 export const marketPathPrefix = "/markets/";
-export const tradeRoute = /^\/markets\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/trade$/;
+export const marketActionRoute = /^\/markets\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/(?:trade|manage)$/;
 const routeMethods = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]);
 type RequestContext = {
   target: string;
@@ -130,10 +130,9 @@ export function registerNodeServer() {
     if (rawMarket) {
       // A multi-segment market ID must reach the proxy before Next redirects or resolves it.
       const marketId = rawPath.slice(marketPathPrefix.length);
-      // The trade route answers the standard methods itself; any other method goes through the proxy.
-      const trade = tradeRoute.test(rawPath);
-      if (/[/\\]/.test(marketId) && !(trade && routeMethods.has(request.method ?? ""))) request.url = "/markets";
-      if (trade && request.method === "TRACE") request.method = "POST";
+      const action = marketActionRoute.test(rawPath);
+      if (/[/\\]/.test(marketId) && !(action && routeMethods.has(request.method ?? ""))) request.url = "/markets";
+      if (action && request.method === "TRACE") request.method = "POST";
     } else if (isResultsRequest(rawPath)) {
       if (rawPath !== resultsPath) request.url = resultsPath + target.slice(rawPath.length);
       if (request.method === "TRACE") request.method = "POST";

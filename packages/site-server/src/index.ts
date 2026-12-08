@@ -5,7 +5,7 @@ export {
 } from "./site-auth-routes.ts";
 export type { AuthResponse } from "./site-auth-routes.ts";
 export {
-  ANNOUNCEMENT_COOKIE, CREATE_COOKIE, CREATE_NOTICE_COOKIE, exchangeSlackCode, getSession, parseCookies, PROBE_COOKIE, SESSION_COOKIE, siteCookies, slackUser, STATE_COOKIE,
+  ANNOUNCEMENT_COOKIE, CREATE_COOKIE, CREATE_NOTICE_COOKIE, exchangeSlackCode, getSession, MANAGE_COOKIE, parseCookies, PROBE_COOKIE, SESSION_COOKIE, siteCookies, slackUser, STATE_COOKIE,
   TRADE_COOKIE,
 } from "./site-auth.ts";
 export { CALLBACK_PATH, DISMISS_ANNOUNCEMENT_PATH, PROBE_PATH, siteConfig, START_PATH } from "./config.ts";
@@ -24,3 +24,4 @@ export { createTradeRoute, marketPath, tradeForms, tradePath } from "./trade-rou
 export type { TradePanelState } from "./trade-route.ts";
 export { createBonyoChat } from "./bonyo-chat.ts";
 export { faq } from "./faq-content.ts";
+export { createManageRoute, marketControls } from "./manage-route.ts";
