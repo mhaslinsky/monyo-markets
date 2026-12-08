@@ -56,17 +56,17 @@ export function openConfiguredSlackMarket(
   client: webApi.WebClient,
   now: () => number,
   monotonicNow: () => number,
-  findUserByName?: Parameters<typeof marketHandlers>[0]["findUserByName"],
 ) {
   const membershipClient = new webApi.WebClient(config.token, membershipOptions);
+  const interactionClient = new webApi.WebClient(config.token, { ...membershipOptions, timeout: 5_000 });
   const dailyClient = daily && new webApi.WebClient(config.token, dailyClientOptions);
   const userClient = daily && config.userToken
     ? new webApi.WebClient(config.userToken, dailyClientOptions)
     : undefined;
   const { engine, handlers } = openSlackMarket({ dataDir: config.dataDir, adminIds: config.adminIds, now }, {
     marketChannel: config.marketChannel, monotonicNow, client, dailyChat: dailyClient?.chat,
-    findUserByName,
-    createViews: new webApi.WebClient(config.token, { ...membershipOptions, timeout: 5_000 }).views,
+    listUsers: interactionClient.users.list,
+    createViews: interactionClient.views,
     judge: tasteJudge({ apiKey: config.liquidApiKey, monotonicNow }),
     membershipClient: membershipClient.conversations,
     websiteMembershipClient: (signal) => new webApi.WebClient(config.token, {
@@ -95,10 +95,7 @@ export async function startSlack(env = process.env, now = Date.now, monotonicNow
   const daily = dailyMarketConfig(env);
   const config = slackConfig(env);
   const app = new App({ token: config.token, appToken: config.appToken, socketMode: true, deferInitialization: true });
-  let directory: ReturnType<typeof publishDirectory> | undefined;
-  const { engine, handlers, resolveDailyJob } = openConfiguredSlackMarket(
-    config, daily, app.client, now, monotonicNow, (name) => directory?.findUserByName(name),
-  );
+  const { engine, handlers, resolveDailyJob } = openConfiguredSlackMarket(config, daily, app.client, now, monotonicNow);
   app.command("/market", ({ command, ack, respond }) => handlers.command({
     actorId: command.user_id, channel: command.channel_id, text: command.text,
     interactionId: command.trigger_id, ack, respond,
@@ -120,6 +117,7 @@ export async function startSlack(env = process.env, now = Date.now, monotonicNow
   app.view<ViewSubmitAction>("market_resolve", ({ body, view, ack }) => handlers.submitResolve({
     actorId: body.user.id, interactionId: view.id, view, ack,
   }));
+  let directory: ReturnType<typeof publishDirectory> | undefined;
   let listener: Awaited<ReturnType<typeof startActionListener>> | undefined;
   let dailyStartup: ReturnType<typeof startDailyJob> | undefined;
   let stopping = false;

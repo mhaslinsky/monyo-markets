@@ -34,7 +34,7 @@ const decision = (choice = "ok") => Response.json({ model: "d1.3-ultra", answers
 
 function fixture(context: TestContext, members: webApi.WebClient["conversations"]["members"] = async () => ({ ok: true, members: channelMembers }), schedule?: Parameters<typeof marketHandlers>[0]["schedule"],
   judgeOptions: Pick<Parameters<typeof tasteJudge>[0], "apiKey" | "fetch"> = { apiKey: tasteKey, fetch: async () => decision() },
-  findUserByName?: (name: string) => string | undefined) {
+  listUsers: webApi.WebClient["users"]["list"] = async () => ({ ok: true, members: [] })) {
   const dataDir = mkdtempSync(join(tmpdir(), "monyo-slack-"));
   let clock = 0;
   const options = { dataDir, now: () => now, adminIds: ["UENV"], bankruptcyThreshold: 1001, botUserId: "UBOT" };
@@ -48,7 +48,7 @@ function fixture(context: TestContext, members: webApi.WebClient["conversations"
   const loggedErrors: unknown[] = [];
   const failures = { post: false };
   const { engine, handlers } = openSlackMarket(options, {
-    findUserByName,
+    listUsers,
     schedule, membershipClient: { members }, monotonicNow: () => clock, marketChannel: location.channel,
     log: (message, error) => { logs.push(message); loggedErrors.push(error); },
     judge: tasteJudge({ ...judgeOptions, monotonicNow: () => clock, log: (message) => logs.push(message) }),
@@ -167,18 +167,29 @@ test("create opens a modal with the market fields", async (context) => {
 });
 
 test("Slack admins can add, list and remove moderators from legacy state", async (context) => {
-  const { command, create, engine, press, replies } = fixture(context, undefined, undefined, undefined,
-    (name) => name === "Player One" ? "UOUTSIDE" : undefined);
+  let failPage = false;
+  const listUsers: webApi.WebClient["users"]["list"] = async ({ cursor }) => {
+    if (!cursor) return { ok: true, response_metadata: { next_cursor: "next" }, members: [
+      { id: "UOTHER", name: "AMBIGUOUS" }, { id: "UDELETED", name: "Player One", deleted: true },
+      { id: "UBOT", name: "Player One", is_bot: true }, { id: "UPLAYER", name: "error" },
+    ] };
+    if (failPage) throw new Error("Slack rate limit");
+    assert.equal(cursor, "next");
+    return { ok: true, members: [{ id: "UOUTSIDE", name: "ambiguous", profile: { real_name: "PLAYER ONE" } }] };
+  };
+  const { command, create, engine, press, replies } = fixture(context, undefined, undefined, undefined, listUsers);
   for (const [input, actor, expected] of [
     ["moderator add <@UOUTSIDE>", "UOUTSIDE", "Only an admin can change moderators."],
     ["moderator list", "UADMIN", "No moderators yet."],
     ["moderator add <!channel>", "UADMIN", "Usage: /market moderator add @user, remove @user, or list."],
     ["moderator add @ambiguous", "UADMIN", "I couldn't find exactly one person named @ambiguous. Use their member ID."],
     ["moderator add @unknown", "UADMIN", "I couldn't find exactly one person named @unknown. Use their member ID."],
+    ["moderator add @error", "UADMIN", "I couldn't find exactly one person named @error. Use their member ID."],
     ["moderator list", "UADMIN", "No moderators yet."],
     ["moderator add @Player One", "UADMIN", "Added <@UOUTSIDE> as a moderator."],
     ["moderator list", "UADMIN", "Moderators: <@UOUTSIDE>"],
   ]) {
+    failPage = input === "moderator add @error";
     await command(input, actor);
     assert.equal(replies.at(-1)?.text, expected);
   }

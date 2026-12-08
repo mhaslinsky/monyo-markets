@@ -16,6 +16,8 @@ type Client = {
   conversations: Pick<webApi.WebClient["conversations"], "open">;
 };
 
+type ListUsers = webApi.WebClient["users"]["list"];
+
 type Options = {
   engine: Pick<ReturnType<typeof openEngine>,
     "act" | "siteTrade" | "auditTaste" | "checkCreate" | "readCreateOutcome" | "recordCreateRefusal" | "readMarket"
@@ -29,7 +31,7 @@ type Options = {
   marketChannel: string;
   membershipClient: Parameters<typeof channelMembership>[0]["conversations"];
   websiteMembershipClient?: Parameters<typeof channelMembership>[0]["websiteConversations"];
-  findUserByName?: (name: string) => string | undefined;
+  listUsers: ListUsers;
   monotonicNow: () => number;
   schedule?: Parameters<typeof channelMembership>[0]["schedule"];
   log: (message: string, error: unknown) => void;
@@ -56,6 +58,36 @@ const moderatorActions = new Set([
   "market_page_prev", "market_page_next",
 ]);
 
+async function findSlackUser(listUsers: ListUsers, name: string): Promise<string | undefined> {
+  const wanted = name.toLowerCase();
+  const cursors = new Set<string>();
+  let cursor: string | undefined;
+  let match: string | undefined;
+
+  try {
+    while (true) {
+      const page = await listUsers({ cursor, limit: 200 });
+      if (!page.ok || !Array.isArray(page.members)) return undefined;
+
+      for (const member of page.members) {
+        if (member.deleted || member.is_bot || member.id === "USLACKBOT") continue;
+        const names = [member.name, member.profile?.display_name, member.profile?.real_name];
+        if (!names.some((candidate) => candidate?.toLowerCase() === wanted)) continue;
+        if (!isAdminId(member.id) || (match !== undefined && match !== member.id)) return undefined;
+        match = member.id;
+      }
+
+      const nextCursor = page.response_metadata?.next_cursor;
+      if (nextCursor === undefined || nextCursor === "") return match;
+      if (typeof nextCursor !== "string" || cursors.has(nextCursor)) return undefined;
+      cursors.add(nextCursor);
+      cursor = nextCursor;
+    }
+  } catch {
+    return undefined;
+  }
+}
+
 function labeledShares(shares: Record<string, number>, labels: string[]): string {
   return labels.map((label) => `${shares[label]} ${escapeSlack(label)}`).join(" · ");
 }
@@ -77,7 +109,7 @@ function createField(error: string): string {
 
 export function marketHandlers({
   engine, judge, recordVerdict, client, dailyChat = client.chat, createViews, marketChannel, membershipClient,
-  websiteMembershipClient, findUserByName, monotonicNow, schedule = setTimeout, log,
+  websiteMembershipClient, listUsers, monotonicNow, schedule = setTimeout, log,
 }: Options) {
   const isAdmin = (actorId: string) => engine.adminIds().includes(actorId);
   const isModerator = (actorId: string) => engine.moderatorIds().includes(actorId);
@@ -178,7 +210,7 @@ export function marketHandlers({
     );
   }
 
-  function moderatorCommand(actorId: string, interactionId: string, subcommand: string): string {
+  async function moderatorCommand(actorId: string, interactionId: string, subcommand: string): Promise<string> {
     if (!isAdmin(actorId)) return "Only an admin can change moderators.";
 
     if (/^moderator\s+list$/.test(subcommand)) {
@@ -196,7 +228,7 @@ export function marketHandlers({
     const mention = /^<@([^|<>\s]+)(?:\|[^<>]*)?>$/.exec(target);
     let userId = mention?.[1] ?? target;
     if (!isAdminId(userId) && target.startsWith("@")) {
-      const match = findUserByName?.(target.slice(1));
+      const match = await findSlackUser(listUsers, target.slice(1));
       if (!isAdminId(match)) {
         return `I couldn't find exactly one person named ${escapeSlack(target)}. Use their member ID.`;
       }
@@ -222,7 +254,7 @@ export function marketHandlers({
       const subcommand = input.text.trim();
       const reply = (content: Reply) => respond({ response_type: "ephemeral", ...content });
       if (/^moderator(?:\s|$)/.test(subcommand)) {
-        await reply({ text: moderatorCommand(actorId, interactionId, subcommand) });
+        await reply({ text: await moderatorCommand(actorId, interactionId, subcommand) });
         return;
       }
       const announcementCommand = /^announcement(?:\s+(\S+)(?:\s+([\s\S]+))?)?$/.exec(subcommand);

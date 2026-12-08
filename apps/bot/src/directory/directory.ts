@@ -13,8 +13,7 @@ const PROFILE_CONCURRENCY = 8;
 type DirectoryClient = Pick<webApi.WebClient["conversations"], "members"> &
   Pick<webApi.WebClient["users"], "info">;
 type Profile = { name: string; image: string | null };
-type SlackProfile = { profile: Profile; names: string[] };
-type CachedProfile = SlackProfile & { expiresAt: number };
+type CachedProfile = { profile: Profile; expiresAt: number };
 type PublishedMembership = {
   updatedAt: string;
   memberIds: string[];
@@ -56,16 +55,17 @@ function profileImage(value: unknown): string | null {
   return null;
 }
 
-function readProfile(result: Awaited<ReturnType<DirectoryClient["info"]>>): SlackProfile | undefined {
+function readProfile(result: Awaited<ReturnType<DirectoryClient["info"]>>): Profile | undefined {
   if (!result.ok || !result.user) return;
   const { profile, name } = result.user;
-  const names = [profile?.display_name, profile?.real_name, result.user.real_name, name]
-    .flatMap((candidate) => typeof candidate === "string" && candidate.trim() ? [candidate.trim()] : []);
-  if (!names.length) return;
-  return {
-    profile: { name: Array.from(names[0]).slice(0, 80).join("").trimEnd(), image: profileImage(profile?.image_72) },
-    names: names.map((candidate) => candidate.toLowerCase()),
-  };
+  for (const candidate of [profile?.display_name, profile?.real_name, result.user.real_name, name]) {
+    if (typeof candidate !== "string") continue;
+    const trimmed = candidate.trim();
+    if (trimmed) {
+      const displayName = Array.from(trimmed).slice(0, 80).join("").trimEnd();
+      return { name: displayName, image: profileImage(profile?.image_72) };
+    }
+  }
 }
 
 function isRateLimited(error: unknown): boolean {
@@ -138,17 +138,6 @@ export function publishDirectory({
     return profiles.length ? Object.fromEntries(profiles) : undefined;
   }
 
-  function findUserByName(name: string): string | undefined {
-    const normalized = name.toLowerCase();
-    let match: string | undefined;
-    for (const userId of latestMembership?.profileIds ?? []) {
-      if (!cache.get(userId)?.names.includes(normalized)) continue;
-      if (match !== undefined) return undefined;
-      match = userId;
-    }
-    return match;
-  }
-
   function writeMembership(membership: PublishedMembership, force = false) {
     const { updatedAt, memberIds, profileIds } = membership;
     const contents = JSON.stringify({
@@ -183,7 +172,7 @@ export function publishDirectory({
           try {
             const found = readProfile(await slack.info({ user: userId }));
             if (found && !signal.aborted) {
-              foundProfiles.set(userId, { ...found, expiresAt: monotonicNow() + PROFILE_TTL_MS });
+              foundProfiles.set(userId, { profile: found, expiresAt: monotonicNow() + PROFILE_TTL_MS });
             }
           } catch (error) {
             if (error instanceof webApi.WebAPIPlatformError && error.data.error === "missing_scope") {
@@ -247,7 +236,6 @@ export function publishDirectory({
   const cancel = schedule(refresh, REFRESH_MS);
   return {
     initial,
-    findUserByName,
     stop() {
       cancel();
       shutdown.abort();
