@@ -1,4 +1,4 @@
-const intervalMs = 30_000;
+const intervalMs = 15_000;
 type PauseReason = "hover" | "focus" | "manual" | "reduced-motion";
 type MotionPreference = Pick<MediaQueryList, "matches" | "addEventListener" | "removeEventListener">;
 

@@ -33,7 +33,7 @@ export function promoSlides(promos: PromoSlide[]) {
   const builtIn = [
     { label: "Bust protection", headline: "Broke? Reset to 500", line: "Under 50 credits, once a month",
       href: "/me#bankruptcy", background: "bg-promo-bust" },
-    { label: "FAQ", headline: "New here? Start here", line: "Learn how markets work.",
+    { label: "FAQ", headline: "Start here", line: "Learn how markets work.",
       href: "/faq", background: "bg-[#263b87]" },
   ];
   return [
