@@ -582,7 +582,10 @@ export function marketHandlers({
       ({ kind: "updated" as const, announcementFailed, revision: engine.readBalance(actorId).revision });
     if (!("marketId" in action)) {
       try {
-        return engine.sitePlayerAdmin(actorId, interactionId, digest, action) ?? updated(false);
+        const target = action.kind === "setAdmin" && action.enabled && isAdmin(actorId)
+          ? await membership.checkMember(action.userId) : undefined;
+        if (target === "unavailable") return "Couldn't check channel membership.";
+        return engine.sitePlayerAdmin(actorId, interactionId, digest, action, target === "member") ?? updated(false);
       } catch (error) {
         if (!(error instanceof Error) || Object.getPrototypeOf(error) !== Error.prototype) throw error;
         return error.message;

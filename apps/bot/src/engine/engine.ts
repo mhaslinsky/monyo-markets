@@ -802,7 +802,7 @@ export function openEngine(options: EngineOptions) {
       if (prior.actorId !== actorId || prior.digest !== digest) return { conflict: true } as const;
       return { announcementFailed: prior.announcementFailed ?? false };
     },
-    sitePlayerAdmin(actorId: string, interactionId: string, digest: string, action: SitePlayerAction) {
+    sitePlayerAdmin(actorId: string, interactionId: string, digest: string, action: SitePlayerAction, targetIsMember = false) {
       store.assertAvailable();
       if (!adminIds().includes(actorId)) throw new Error("Admin access required");
       const prior = getEntry(current.interactions, interactionId);
@@ -814,7 +814,7 @@ export function openEngine(options: EngineOptions) {
         throw new Error("Balance changed. Review again.");
       }
       const state = structuredClone(current);
-      applyAdminAction(state, { ...action, source: "site" }, actorId, options.now(), interactionId, options.isActiveMember, config);
+      applyAdminAction(state, { ...action, source: "site" }, actorId, options.now(), interactionId, () => targetIsMember, config);
       putEntry(state.interactions, interactionId, { actorId, action: "sitePlayerAdmin", result: null, digest });
       save(state);
     },

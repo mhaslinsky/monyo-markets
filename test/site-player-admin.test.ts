@@ -102,3 +102,27 @@ test("player admin rejects stale balance reviews and persists successful request
     { conflict: true });
   assert.equal(engine.readBalance(viewer.userId).player?.balance, 1025);
 });
+
+test("player admin retries a lost balance response with the original request ID", async context => {
+  const dataDir = mkdtempSync(join(tmpdir(), "monyo-player-retry-"));
+  const engine = openEngine({ dataDir, now, adminIds: [viewer.userId] });
+  context.after(() => { engine[Symbol.dispose](); rmSync(dataDir, { recursive: true, force: true }); });
+  engine.act(viewer.userId, { kind: "balance" });
+  const requests: string[] = [];
+  const { send, panel } = fixture(async (_url, init) => {
+    const { actorId, requestId, at: _at, ...change } = JSON.parse(String(init?.body));
+    requests.push(requestId);
+    engine.sitePlayerAdmin(actorId, requestId, requestDigest(actorId, change), change);
+    if (requests.length === 1) throw new TypeError("Response lost after save");
+    return Response.json({ kind: "updated", revision: 0 });
+  });
+  const review = panel(await send({ kind: "adjustBalance", direction: "grant", amount: "25", reason: "Correction" }));
+  assert.ok(review?.pending?.proof);
+  const lost = panel(await send({ confirmation: review.pending.proof }));
+  assert.ok(lost?.pending?.proof);
+  assert.equal(lost.notice, "Update unconfirmed.");
+  assert.equal((await send({ confirmation: lost.pending.proof })).status, 303);
+  assert.equal(requests.length, 2);
+  assert.equal(requests[0], requests[1]);
+  assert.equal(engine.readBalance(viewer.userId).player?.balance, 1025);
+});

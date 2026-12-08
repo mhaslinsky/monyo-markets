@@ -65,12 +65,12 @@ export function createPlayerAdminRoute(config: Config, read: (force?: boolean) =
 
   function panel(viewer: Viewer, value: string | undefined) {
     const data = receipt(viewer, value);
-    if (typeof data?.notice === "string") return { notice: data.notice };
-    if (!value || !data?.pending) return;
+    const notice = typeof data?.notice === "string" ? data.notice : undefined;
+    if (!value || !data?.pending) return notice ? { notice } : undefined;
     const { change } = data.pending as Receipt;
     const balance = change.kind === "adjustBalance"
       ? { before: change.expectedBalance, after: change.expectedBalance + change.delta } : undefined;
-    return { pending: { change, balance, proof: value } };
+    return { notice, pending: { change, balance, proof: value } };
   }
 
   async function submit(request: FormRequest, viewer: Viewer | null): Promise<AuthResponse> {
@@ -102,12 +102,15 @@ export function createPlayerAdminRoute(config: Config, read: (force?: boolean) =
     if (fields.size !== 2) return reply(400);
     const pending = receipt(viewer, proof)?.pending as Receipt | undefined;
     if (!pending) return reply(403);
-    if (throttle(viewer.userId)) return redirect({ notice: "Too many attempts. Try again shortly." });
+    const retry = (notice: string) => redirect({ notice, pending });
+    const unconfirmed = "Update unconfirmed.";
+    if (throttle(viewer.userId)) return retry("Try again shortly.");
 
     try {
       const response = await post({ ...pending.change, actorId: viewer.userId, requestId: pending.requestId }, AbortSignal.timeout(16_000));
       const result = await response.json();
       if (!response.ok && result?.kind === "refused" && typeof result.text === "string" && result.text.length <= 256) {
+        if (response.status === 409 || response.status === 429 || response.status >= 500) return retry(result.text);
         return redirect({ notice: result.text });
       }
       if (response.ok && result?.kind === "updated" && Number.isSafeInteger(result.revision) && result.revision >= 0) {
@@ -116,9 +119,9 @@ export function createPlayerAdminRoute(config: Config, read: (force?: boolean) =
         return redirected;
       }
     } catch {
-      return redirect({ notice: "Player update unconfirmed." });
+      return retry(unconfirmed);
     }
-    return redirect({ notice: "Player update unconfirmed." });
+    return retry(unconfirmed);
   }
 
   return { submit, panel, csrf: form.token };
