@@ -105,7 +105,7 @@ export type Results = {
 };
 
 type InteractionAction = Exclude<keyof Results, "setArt" | "setTheme" | "adjustBalance" | "setAdmin" | "setModerator"
-  | "editMarket" | "reopenMarket" | "undoBankruptcy" | "resetPlayer" | "setAnnouncement" | "setPromos"> | "createRefusal";
+  | "editMarket" | "reopenMarket" | "undoBankruptcy" | "resetPlayer" | "setAnnouncement" | "setPromos"> | "createRefusal" | "sitePlayerAdmin";
 
 type UnrecognizedAuditEntry = Pick<AuditEntry, "adminId" | "subject" | "at" | "source" | "requestId" | "reason">
   & { action: string };
@@ -379,6 +379,7 @@ function isLeaderboardRow(value: unknown): boolean {
 const resultValidators = {
   create: isMarketView,
   createRefusal: isText,
+  sitePlayerAdmin: (value) => value === null,
   post: isMarketView,
   close: isMarketView,
   resolve: isMarketView,
@@ -408,6 +409,8 @@ function validateInteractions(entries: unknown): void {
   let unknown = 0;
   for (const entry of Object.values(entries)) {
     if (!isRecord(entry) || !isText(entry.action)) throw new Error(invalid);
+    if (entry.action === "sitePlayerAdmin" &&
+        (typeof entry.digest !== "string" || !/^[0-9a-f]{64}$/.test(entry.digest))) throw new Error(invalid);
     if ((entry.action === "create" || entry.action === "createRefusal") &&
         ((entry.digest !== undefined && (typeof entry.digest !== "string" || !/^[0-9a-f]{64}$/.test(entry.digest))) ||
           (entry.announcementFailed !== undefined && typeof entry.announcementFailed !== "boolean"))) throw new Error(invalid);
