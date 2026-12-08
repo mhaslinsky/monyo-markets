@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { emptyState } from "@monyo-markets/contract";
+import { createModelClient, emptyState } from "@monyo-markets/contract";
 import type { Market, ModelRequest, ModelResult } from "@monyo-markets/contract";
 import { createBonyoChat } from "@monyo-markets/site-server";
 
@@ -102,4 +102,24 @@ test("Bonyo grounds Haiku in public market fields and shared FAQ and glossary te
   assert.equal(JSON.parse(marketData).length, 20);
   assert.doesNotMatch(call.system + call.prompt, /private-|Closed market/);
   assert.deepEqual(JSON.parse(call.prompt), { ...payload, history: [{ role: "player", text: "Hello" }] });
+});
+
+test("Aborting a Bonyo request aborts the upstream model fetch", async () => {
+  const fetching = Promise.withResolvers<AbortSignal>();
+  const finish = Promise.withResolvers<Response>();
+  const { complete } = createModelClient({ baseUrl: origin, token: "fixture", fetch: async (_url, options) => {
+    fetching.resolve(options?.signal!);
+    return finish.promise;
+  } });
+  const chat = createBonyoChat({ origin, complete, readState: emptyState, identify: () => ({ userId: "viewer" }) });
+  const controller = new AbortController();
+  const pending = chat(new Request(origin + "/bonyo/chat", {
+    method: "POST", headers: { origin, "content-type": "application/json" },
+    body: JSON.stringify(payload), signal: controller.signal,
+  }));
+  const upstream = await fetching.promise;
+  controller.abort();
+  finish.resolve(Response.json({ text: "A leaf." }));
+  await pending;
+  assert.equal(upstream.aborted, true);
 });

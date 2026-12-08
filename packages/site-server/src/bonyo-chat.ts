@@ -89,14 +89,16 @@ export function createBonyoChat({
   origin: string;
   identify: (headers: Headers) => { userId: string } | { status: number };
   readState: () => State | Promise<State>;
-  complete: (input: ModelRequest) => Promise<ModelResult>;
+  complete?: (input: ModelRequest, signal: AbortSignal) => Promise<ModelResult>;
   now?: () => number;
 }) {
   const limit = chatLimit();
   return async (request: Request) => {
-    if (request.headers.get("origin") !== origin) return { status: 403, outcome: "origin" };
     const player = identify(request.headers);
     if ("status" in player) return { status: player.status, outcome: "session" };
+    if (request.method !== "POST") return { status: 405, outcome: "method", headers: { Allow: "POST" } };
+    if (!complete) return { status: 404, outcome: "disabled" };
+    if (request.headers.get("origin") !== origin) return { status: 403, outcome: "origin" };
     if (!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(request.headers.get("content-type") ?? "")) {
       return { status: 415, outcome: "content-type" };
     }
@@ -110,7 +112,7 @@ export function createBonyoChat({
     const wait = limit(player.userId, time);
     if (wait) return { status: 429, outcome: "rate-limit", reply: wait };
 
-    const result = await complete(modelRequest(input, await readState(), time));
+    const result = await complete(modelRequest(input, await readState(), time), request.signal);
     if (result.kind === "ok" && result.text.trim()) {
       return { status: 200, outcome: "ok", reply: result.text.trim().slice(0, bonyoMessageLimit) };
     }

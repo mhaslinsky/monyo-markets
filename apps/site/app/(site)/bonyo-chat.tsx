@@ -104,7 +104,7 @@ export function BonyoChat({ children }: { children: ReactNode }) {
   const trigger = useRef<HTMLButtonElement>(null);
   return <>
     <button ref={trigger} type="button" aria-label="Ask Bonyo" aria-haspopup="dialog" aria-expanded={open}
-      className="pointer-events-auto absolute right-[var(--bonyo-right)] top-0 h-full min-h-11 w-[var(--bonyo-height)] min-w-11 cursor-pointer rounded-lg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-hype"
+      className="pointer-events-auto absolute right-[var(--bonyo-right)] top-0 h-full min-h-11 w-[calc(var(--bonyo-height)*0.8)] min-w-11 cursor-pointer rounded-lg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-hype"
       onClick={() => setOpen(true)}>{children}</button>
     {open && <ChatPanel close={() => { setOpen(false); trigger.current?.focus(); }} />}
   </>;

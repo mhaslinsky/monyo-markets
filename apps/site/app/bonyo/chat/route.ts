@@ -8,7 +8,7 @@ import { readState } from "../../../snapshots.ts";
 
 const processState = globalThis as typeof globalThis & { monyoBonyoChat?: ReturnType<typeof createBonyoChat> };
 
-export async function POST(request: Request) {
+async function handle(request: Request) {
   const config = readSiteConfig();
   const { headers } = request;
   const log = currentSiteRequest()?.bonyoChat;
@@ -22,7 +22,6 @@ export async function POST(request: Request) {
   if (headers.get("host")?.toLowerCase() !== config.host.toLowerCase()) return send(400, "host");
   if (headers.has("expect")) return send(417, "expect", undefined, undefined, { Connection: "close" });
   if (new URL(request.url).search) return send(400, "query");
-  if (!config.modelHelper) return send(404, "disabled");
 
   try {
     const chat = processState.monyoBonyoChat ??= createBonyoChat({
@@ -31,11 +30,21 @@ export async function POST(request: Request) {
         const access = protectedSession(headers, config);
         return access.refusal ? { status: access.refusal.status } : { userId: access.userId };
       },
-      complete: createModelClient(config.modelHelper).complete,
+      complete: config.modelHelper && createModelClient(config.modelHelper).complete,
     });
-    const { status, outcome, reply, nap } = await chat(request);
-    return send(status, outcome, reply, nap);
+    const { status, outcome, reply, nap, headers: extra } = await chat(request);
+    return send(status, outcome, reply, nap, extra);
   } catch {
     return send(200, "error", bonyoFallback);
   }
 }
+
+export {
+  handle as GET,
+  handle as HEAD,
+  handle as POST,
+  handle as PUT,
+  handle as PATCH,
+  handle as DELETE,
+  handle as OPTIONS,
+};

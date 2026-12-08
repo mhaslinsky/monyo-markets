@@ -1073,7 +1073,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       response.setHeader("content-type", "application/json");
       response.end(JSON.stringify({ text: "Leaf it to me." }));
     }).listen(0, host);
-    context.after(() => { helper.close(); });
+    context.after(() => { helper.closeAllConnections(); helper.close(); });
     await once(helper, "listening");
     const address = helper.address();
     assert.ok(address && typeof address === "object");
@@ -1082,6 +1082,13 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       const markup = await (await requestRaw("/faq", { cookie: memberCookie })).text();
       assert.match(markup, /<button[^>]*aria-label="Ask Bonyo"/);
       checkHtml("/faq", parse(markup));
+      for (const method of ["OPTIONS", "GET"]) {
+        const response = await requestRaw("/bonyo/chat", {}, method);
+        assert.equal(response.status, 401);
+        assert.equal(response.headers.get("content-security-policy"), headers["content-security-policy"]);
+      }
+      const signedIn = await requestRaw("/bonyo/chat", { cookie: memberCookie });
+      assert.deepEqual([signedIn.status, signedIn.headers.get("allow")], [405, "POST"]);
       const logStart = stdout.length;
       const response = await requestRaw("/bonyo/chat", {
         cookie: memberCookie, origin: authOrigin, "content-type": "application/json",
@@ -1090,7 +1097,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       assert.equal(response.headers.get("content-security-policy"), headers["content-security-policy"]);
       assert.equal(response.headers.get("cache-control"), "private, no-store");
       assert.deepEqual(JSON.parse(await response.text()), { reply: "Leaf it to me." });
-      while (!/^\{"outcome":.*\}\n/m.test(stdout.slice(logStart))) {
+      while (!/^\{"outcome":"ok","durationMs":\d+\}\n/m.test(stdout.slice(logStart))) {
         await once(enabled.output, "data", { signal: context.signal });
       }
     } finally {
