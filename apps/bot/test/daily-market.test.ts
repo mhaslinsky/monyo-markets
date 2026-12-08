@@ -114,7 +114,7 @@ for (const [name, text, maxReads] of [
       .map((channel) => ({ is_channel: true, num_members: 100, ...channel }));
     const read: string[] = [];
     const job = game.newJob("dry", { userClient: { conversations: {
-      list: async ({ cursor, types, exclude_archived }) => {
+      list: async ({ cursor, types, exclude_archived } = {}) => {
         assert.deepEqual([types, exclude_archived], ["public_channel", true]);
         return cursor === "next" ? { ok: true, channels: channels.slice(20) }
           : { ok: true, channels: [...excluded, ...channels.slice(0, 20)], response_metadata: { next_cursor: "next" } };

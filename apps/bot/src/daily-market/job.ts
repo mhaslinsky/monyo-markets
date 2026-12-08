@@ -123,8 +123,8 @@ async function listChannels({ client, userClient, marketChannel }: Pick<Options,
         || !channel.is_channel || channel.is_private || channel.is_archived
         || channel.is_im || channel.is_mpim) continue;
       if (!userClient && "is_member" in channel && channel.is_member === false) continue;
-      const members = "num_members" in channel ? channel.num_members : undefined;
-      channels.set(channel.id, members ?? 0);
+      const members = "num_members" in channel && typeof channel.num_members === "number" ? channel.num_members : 0;
+      channels.set(channel.id, members);
     }
     cursor = page.response_metadata?.next_cursor || undefined;
   } while (cursor);
