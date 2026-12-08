@@ -239,11 +239,12 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       assert.match(await denied.text(), /Admin access required/);
       assert.doesNotMatch(await (await requestRaw("/", { cookie })).text(), /href="\/admin"/);
     }
-    const admin = await requestRaw("/admin", { cookie: memberCookie });
+    const admin = await requestRaw("/admin?q=U456", { cookie: memberCookie });
     assert.equal(admin.status, 200);
     const body = await admin.text();
     assert.match(body, /Admin console/);
     assert.match(body, /href="\/admin"/);
+    assert.match(body, /<a href="\/admin\/players\/U456"/, "player search row opens the admin player page");
     assert.match(body, /Latest correction[\s\S]*Earlier correction/);
     for (const kind of ["editMarket", "reopenMarket"]) {
       const payload = new URLSearchParams({ kind, reason: "Correction" }).toString();

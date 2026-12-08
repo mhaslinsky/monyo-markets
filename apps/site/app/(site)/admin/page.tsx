@@ -1,6 +1,6 @@
 import { AUDIT_REASON_LIMIT, getEntry, isAdminId, isKnownAuditEntry, isUnsettled, number, status } from "@monyo-markets/contract";
 import type { AuditChange, Market, State } from "@monyo-markets/contract";
-import { hasAdminAccess, MANAGE_COOKIE, marketControls, marketPath, recentAdminAudit } from "@monyo-markets/site-server";
+import { adminPlayerPath, hasAdminAccess, MANAGE_COOKIE, marketControls, marketPath, recentAdminAudit } from "@monyo-markets/site-server";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { marketManagement } from "../../../manage.ts";
@@ -188,7 +188,7 @@ async function Console({ searchParams }: { searchParams: Promise<{ q?: string; e
           {!matches.length && <p className="m-0 text-text-2">No matching players.</p>}
           <ul className="m-0 list-none p-0">
             {matches.map(id => <li key={id} className="border-t border-line">
-              <a href={`/players/${encodeURIComponent(id)}`} className="flex justify-between gap-2 py-2 text-text">
+              <a href={adminPlayerPath(id)} className="flex justify-between gap-2 py-2 text-text">
                 <strong className="break-words">{name(id)}</strong>
                 <span className="shrink-0 text-sm text-text-2">{number.format(getEntry(state.players, id)?.balance ?? 1000)} credits</span>
               </a>
