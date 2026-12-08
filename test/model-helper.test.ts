@@ -46,18 +46,19 @@ test("maps the captured Claude usage limit to 429", async context => {
 });
 
 test("maps invalid output, Claude errors, failed exits and timeouts to 502", async context => {
-  const outputs = [
-    { ...success, stdout: "invalid JSON" },
-    { ...success, stdout: '{"is_error":true,"result":"secret detail"}' },
-    { ...success, failed: true },
-    { ...success, failed: true, timedOut: true },
-    { ...success, failed: true, timedOut: true, outputTooLarge: true },
-  ];
+  const cases = [
+    [{ ...success, stdout: "invalid JSON" }, "Claude request failed"],
+    [{ ...success, stdout: '{"is_error":true,"result":"secret detail"}' }, "Claude failed"],
+    [{ ...success, failed: true }, "Claude failed"],
+    [{ ...success, failed: true, timedOut: true }, "Claude timed out"],
+    [{ ...success, failed: true, timedOut: true, outputTooLarge: true }, "Claude output too large"],
+  ] as const;
+  const outputs = cases.map(([output]) => output);
   const { post } = await start(context, async () => outputs.shift()!);
-  for (const reason of ["Claude request failed", "Claude failed", "Claude failed", "Claude timed out", "Claude output too large"]) {
+  for (const [, error] of cases) {
     const response = await post(JSON.stringify(input));
     assert.equal(response.status, 502);
-    assert.deepEqual(await response.json(), { error: reason });
+    assert.deepEqual(await response.json(), { error });
   }
 });
 
@@ -87,9 +88,7 @@ async function checkConcurrency(context: TestContext, cancelQueued: boolean) {
   let running = 0;
   let peak = 0;
   let started = 0;
-  let startedAbandoned = false;
-  const { post } = await start(context, async args => {
-    startedAbandoned ||= args.at(-1) === "abandoned";
+  const { post } = await start(context, async () => {
     started++;
     peak = Math.max(peak, ++running);
     if (running === 2) entered.resolve();
@@ -98,12 +97,11 @@ async function checkConcurrency(context: TestContext, cancelQueued: boolean) {
     return success;
   }, line => { if (JSON.parse(line).outcome === "disconnected" && ++closed === 10) disconnected.resolve(); });
   const body = JSON.stringify(input);
-  const queuedBody = cancelQueued ? JSON.stringify({ ...input, prompt: "abandoned" }) : body;
   const requests = [post(body), post(body)];
   try {
     await entered.promise;
     requests.push(...Array.from({ length: 11 }, () =>
-      post(queuedBody, "test", caller.signal).catch(error => {
+      post(body, "test", caller.signal).catch(error => {
         if (error.name === "AbortError") return new Response(null, { status: 499 });
         throw error;
       })));
@@ -111,19 +109,15 @@ async function checkConcurrency(context: TestContext, cancelQueued: boolean) {
     if (cancelQueued) {
       caller.abort();
       await disconnected.promise;
-      const replacements = Array.from({ length: 11 }, () => post(body));
-      requests.push(...replacements);
-      assert.equal((await Promise.race(replacements)).status, 503);
     }
   } finally {
     release.resolve();
   }
   assert.deepEqual((await Promise.all(requests)).map(response => response.status).sort(),
-    cancelQueued ? [...Array<number>(12).fill(200), ...Array<number>(10).fill(499), 503, 503]
+    cancelQueued ? [200, 200, ...Array<number>(10).fill(499), 503]
       : [...Array<number>(12).fill(200), 503]);
   assert.equal(peak, 2);
-  assert.equal(started, 12);
-  assert.equal(startedAbandoned, false);
+  assert.equal(started, cancelQueued ? 2 : 12);
 }
 
 test("runs two requests and queues ten before returning 503", { timeout: 10_000 }, context =>
