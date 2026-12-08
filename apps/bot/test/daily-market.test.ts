@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { dailyMarketJob } from "../src/daily-market/index.ts";
+import { createModeration, creationPaused } from "../src/slack/create-moderation.ts";
 import type { ModelRequest, ModelResult } from "@monyo-markets/contract";
 
 const monday = Date.parse("2026-12-07T15:00:00Z");
@@ -28,7 +29,7 @@ function setup({ second = false, restricted = false, questions = ["Already open?
     { type: "message", user: "UALICE", text: "thread reply", ts: String(monday / 1000), thread_ts: "1" },
     { type: "message", user: "UALICE", text: "old message", ts: String((monday - 2 * day) / 1000) },
   ];
-  const newJob = (mode: "on" | "dry" = "on") => dailyMarketJob({
+  const newJob = (mode: "on" | "dry" = "on", overrides: Partial<Parameters<typeof dailyMarketJob>[0]> = {}) => dailyMarketJob({
     mode, hour: 10, botUserId: "UBOT", marketChannel: "CMARKET", now: () => now,
     state: () => structuredClone(state), save: (next) => { state = structuredClone(next); },
     openQuestions: () => questions, log: (line) => logs.push(line),
@@ -47,7 +48,7 @@ function setup({ second = false, restricted = false, questions = ["Already open?
       } },
       chat: { postMessage: async ({ channel }) => { notes.push(channel); return restricted && channel === "CPUBLIC"
         ? { ok: false, error: "restricted_action" } : { ok: true, ts: "1" }; } },
-    },
+    }, ...overrides,
   });
   return { newJob, posts, notes, history, messages, requests, logs, state: () => state, setNow: (time: number) => { now = time; },
     reply: (response: ModelResult) => { result = response; } };
@@ -89,7 +90,45 @@ test("daily prompt uses recent public human messages and redacts Slack identifie
   const payload = JSON.parse(game.requests[0].prompt);
   assert.deepEqual(payload.openQuestions, ["Already open?"]);
   assert.equal(payload.recent, "snow [mention] [mention] [user]\nolder");
+  assert.match(game.requests[0].system, /topic discussed in the supplied messages.*return skip/i);
 });
+
+const wrapped = JSON.stringify({ ...valid, criteria: 'Check the report for "snow {observed}".' });
+for (const [name, reply, expected] of [
+  ["JSON fence", "```json\n" + wrapped + "\n```", "posted created"],
+  ["plain fence", "```\n" + wrapped + "\n```", "posted created"],
+  ["surrounding prose", `Here is the reply: ${wrapped} Thanks.`, "posted created"],
+  ["two objects", `${wrapped}\n${wrapped}`, "skipped multiple objects"], ["junk", "junk", "skipped not JSON"],
+  ["top-level array", `[${wrapped}]`, "skipped not JSON"],
+]) {
+  test(`daily proposal handles ${name}`, async () => {
+    const game = setup();
+    game.reply({ kind: "ok", text: reply });
+    await game.newJob().tick();
+    assert.equal(game.logs.at(-1), `daily-market 2026-12-07 channels=1 ${expected}`);
+  });
+}
+
+for (const outcome of ["recovered", "paused", "creator limit"]) {
+  test(`daily create handles ${outcome} after moderation`, async () => {
+    const game = setup();
+    const attempts: [string, number][] = [];
+    let time = monday;
+    const moderate = createModeration(async () => attempts.length === 2 && outcome === "recovered"
+      ? { kind: "ok", probabilities: null, confidence: null } : { kind: "unreachable", error: "timeout" },
+    () => time, () => {}, () => {});
+    await game.newJob("on", { now: () => time, wait: async (ms) => { time += ms; },
+      create: async (actor, id, action) => {
+        attempts.push([id, time]);
+        return outcome === "creator limit" ? outcome : (await moderate(actor, action.question, action.criteria!)).refusal;
+      },
+    }).tick();
+    const times = outcome === "creator limit" ? [monday] : [monday, monday + 300_000];
+    assert.deepEqual(attempts, times.map((at) => ["daily-market:2026-12-07", at]));
+    const expected = outcome === "recovered" ? "posted created" : `skipped ${outcome === "paused" ? creationPaused : outcome}`;
+    assert.equal(game.logs.at(-1), `daily-market 2026-12-07 channels=1 ${expected}`);
+  });
+}
 
 for (const [name, response] of [
   ["malformed", { kind: "ok", text: JSON.stringify({ ...valid, extra: true }) }],
@@ -103,6 +142,7 @@ for (const [name, response] of [
     await game.newJob().tick();
     assert.equal(game.requests.length, 1);
     assert.deepEqual(game.posts, []);
+    if (name === "malformed") assert.match(game.logs.at(-1) ?? "", /skipped unknown field$/);
   });
 }
 
