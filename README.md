@@ -1,6 +1,7 @@
 # Monyo Markets
 
 Monyo Markets is a Slack prediction market bot. Use `/market` to create markets, trade YES or NO, and check the leaderboard.
+Admins can use `/market moderator add @user`, `/market moderator remove @user`, and `/market moderator list`. Add and remove also accept a Slack member ID.
 
 Play credits. Can never be redeemed (maybe).
 

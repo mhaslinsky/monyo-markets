@@ -164,6 +164,31 @@ test("create opens a modal with the market fields", async (context) => {
   assert.equal((views[0].blocks.find((block) => block.block_id === "close") as types.InputBlock).label.text, "Betting closes");
 });
 
+test("Slack admins can add, list and remove moderators from legacy state", async (context) => {
+  const { command, create, engine, press, replies } = fixture(context);
+  for (const [input, actor, expected] of [
+    ["moderator add <@UOUTSIDE>", "UOUTSIDE", "Only an admin can change moderators."],
+    ["moderator list", "UADMIN", "No moderators yet."],
+    ["moderator add <!channel>", "UADMIN", "Usage: /market moderator add @user, remove @user, or list."],
+    ["moderator add <@UOUTSIDE|player>", "UADMIN", "Added <@UOUTSIDE> as a moderator."],
+    ["moderator list", "UADMIN", "Moderators: <@UOUTSIDE>"],
+  ]) {
+    await command(input, actor);
+    assert.equal(replies.at(-1)?.text, expected);
+  }
+  const { id: marketId } = await create();
+  engine.act("UCREATOR", { kind: "close", marketId });
+  await command("list", "UOUTSIDE");
+  const controls = replies.at(-1)?.blocks?.find((block) => block.type === "actions") as types.ActionsBlock;
+  assert.deepEqual(controls.elements.map((element) => (element as types.Button).action_id), ["market_resolve_yes", "market_resolve_no"]);
+  await press("UOUTSIDE", "market_resolve_yes", marketId);
+  assert.equal(engine.readMarket(marketId).settlement?.winner, "YES");
+  await command("moderator remove UOUTSIDE", "UADMIN");
+  assert.equal(replies.at(-1)?.text, "Removed <@UOUTSIDE> as a moderator.");
+  await command("moderator list", "UADMIN");
+  assert.equal(replies.at(-1)?.text, "No moderators yet.");
+});
+
 test("Slack admins can set and clear an announcement with one audit entry per change", async (context) => {
   const { command, engine, options, replies } = fixture(context);
   const read = () => parseState(readFileSync(join(options.dataDir, "state.json")));
