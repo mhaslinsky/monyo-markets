@@ -159,15 +159,6 @@ for (const scenario of [
     judgeDown = false;
     assert.equal((await send()).status, 200);
   } else if (scenario.status === 200) {
-    if (scenario.kind === "editMarket") {
-      const market = engine.readMarket(marketId);
-      assert.equal(market.question, scenario.payload.question);
-      assert.deepEqual(market.excludedIds, ["UPLAYER"]);
-    }
-    if (scenario.kind === "reopenMarket") {
-      assert.ok(balance < before);
-      assert.equal(engine.readMarket(marketId).settlement, null);
-    }
     const replay = await send();
     assert.equal(replay.status, scenario.status);
     assert.deepEqual(await replay.json(), result);
@@ -934,6 +925,18 @@ for (const [actorId, allowed] of [
     assert.equal(posts.at(-1)?.channel, location.channel);
     const balance = engine.readBalance("UPLAYER").player?.balance ?? 0;
     if (scenario.kind === "resolve" || scenario.kind === "void") assert.ok(balance > before);
+    if (scenario.kind === "editMarket") {
+      const market = engine.readMarket(marketId);
+      assert.equal(market.question, scenario.payload.question);
+      assert.equal(market.criteria, scenario.payload.criteria);
+      assert.equal(Date.parse(market.closeAt), scenario.payload.closeAt);
+      assert.equal(Date.parse(market.decideAt ?? ""), scenario.payload.decideAt);
+      assert.deepEqual(market.excludedIds, ["UPLAYER"]);
+    }
+    if (scenario.kind === "reopenMarket") {
+      assert.ok(balance < before);
+      assert.equal(engine.readMarket(marketId).settlement, null);
+    }
     const replay = await send();
     assert.equal(replay.status, 200);
     assert.deepEqual(await replay.json(), await response.json());
