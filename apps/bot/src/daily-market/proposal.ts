@@ -1,9 +1,10 @@
 import { isChoiceList } from "@monyo-markets/contract";
 import type { Action } from "../engine/index.ts";
+import { statusSource } from "./status-sources.ts";
+import type { StatusSource } from "./status-sources.ts";
 
 type Creation = Extract<Action, { kind: "create" }>;
-type DataSource = { url: string; counts: string };
-export type Proposal = Creation & { dataSource?: DataSource };
+export type Proposal = Creation & { dataSource?: StatusSource };
 export const dayMs = 86_400_000;
 
 export function redact(text: string): string {
@@ -13,7 +14,7 @@ export function redact(text: string): string {
     .replace(/@[\p{L}\p{N}_.-]+/gu, "[mention]");
 }
 
-function utc(value: unknown): number {
+export function utc(value: unknown): number {
   if (typeof value !== "string" || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/.test(value)) return NaN;
   const time = Date.parse(value);
   if (!Number.isFinite(time) || new Date(time).toISOString() !== (value.length === 20 ? value.replace(/Z$/, ".000Z") : value)) return NaN;
@@ -21,23 +22,6 @@ function utc(value: unknown): number {
 }
 
 type JsonObject = Record<string, unknown>;
-
-export function plainText(value: unknown, limit: number): value is string {
-  return typeof value === "string" && value === value.trim() && value.length > 0
-    && value.length <= limit && !/[<>\p{Cc}\p{Cf}\u2028\u2029]/u.test(value);
-}
-
-function publicDataSource(value: unknown): DataSource | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return;
-  const { url, counts } = value as JsonObject;
-  if (Object.keys(value).length !== 2 || !plainText(url, 500) || !plainText(counts, 300)
-    || !url.startsWith("https://") || /[\s\\]/u.test(url)) return;
-  const parsed = URL.parse(url);
-  if (!parsed || parsed.username || parsed.password || parsed.port
-    || !/^(?:[a-z0-9-]+\.)+[a-z][a-z0-9-]*$/i.test(parsed.hostname)
-    || /\.(?:local|localhost|internal|test|invalid|example|onion)$/i.test(parsed.hostname)) return;
-  return { url: parsed.href, counts: redact(counts) };
-}
 
 function replyObject(text: string): JsonObject | "not JSON" | "multiple objects" {
   let object: JsonObject | undefined;
@@ -81,7 +65,7 @@ function replyObject(text: string): JsonObject | "not JSON" | "multiple objects"
 }
 
 type ProposalFailure = "not JSON" | "multiple objects" | "model skipped" | "unknown field"
-  | "bad skip" | "bad question" | "bad criteria" | "bad market kind" | "bad choices" | "bad times" | "bad data source";
+  | "bad skip" | "bad question" | "bad criteria" | "bad market kind" | "bad choices" | "bad times" | "bad counting window";
 
 export function proposal(text: string, now: number): Proposal | ProposalFailure {
   const value = replyObject(text);
@@ -92,19 +76,22 @@ export function proposal(text: string, now: number): Proposal | ProposalFailure 
     if (skip === true && fields.length === 2 && typeof reason === "string" && reason.trim()) return "model skipped";
     return "bad skip";
   }
-  if (fields.some((field) => !["question", "criteria", "marketKind", "choices", "closeAt", "decideAt", "dataSource"].includes(field))) {
+  if (fields.some((field) => !["question", "criteria", "marketKind", "choices", "closeAt", "decideAt", "dataSource", "countWindowStart"].includes(field))) {
     return "unknown field";
   }
   if (typeof question !== "string" || !question.trim() || question.length > 150) return "bad question";
   if (typeof criteria !== "string" || !criteria.trim() || criteria.length > 1200) return "bad criteria";
   if (marketKind !== "binary" && marketKind !== "choice") return "bad market kind";
   if (marketKind === "binary" ? Object.hasOwn(value, "choices") : !isChoiceList(choices)) return "bad choices";
-  const dataSource = publicDataSource(value.dataSource);
-  if (Object.hasOwn(value, "dataSource") && (!dataSource || marketKind !== "binary")) return "bad data source";
+  const dataSource = marketKind === "binary" ? statusSource(value.dataSource) : undefined;
   const closeAt = utc(close);
   const decideAt = utc(decide);
   if (!Number.isFinite(closeAt) || !Number.isFinite(decideAt)
     || closeAt < now + dayMs || closeAt > now + 14 * dayMs || decideAt < closeAt) return "bad times";
+  if (value.countWindowStart !== null) {
+    const windowStart = utc(value.countWindowStart);
+    if (!Number.isFinite(windowStart) || closeAt > windowStart || windowStart >= decideAt) return "bad counting window";
+  }
   const labels = Array.isArray(choices) ? choices.map(redact) : undefined;
   if (labels && !isChoiceList(labels)) return "bad choices";
   return { kind: "create", question: redact(question.trim()), criteria: redact(criteria.trim()), marketKind,

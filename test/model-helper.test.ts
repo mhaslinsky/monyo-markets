@@ -141,21 +141,3 @@ test("client returns ok, limited with reset, and error", async () => {
   assert.deepEqual(await client.complete(input), { kind: "limited", resetsAt: "2026-12-08T02:00:00Z" });
   assert.deepEqual(await client.complete(input), { kind: "error", reason: "Claude timed out" });
 });
-
-test("web requests enable only WebSearch and WebFetch", async context => {
-  const calls: string[][] = [];
-  const timeouts: number[] = [];
-  const { post } = await start(context, async (args, _signal, timeoutMs) => {
-    calls.push(args);
-    timeouts.push(timeoutMs);
-    return success;
-  });
-  assert.equal((await post(JSON.stringify({ ...input, web: "true" }))).status, 400);
-  assert.equal((await post(JSON.stringify({ ...input, web: true }))).status, 200);
-  assert.deepEqual(timeouts, [115_000]);
-  assert.deepEqual(calls, [[
-    "-p", "--output-format", "json", "--model", "claude-haiku-5-5", "--system-prompt=-system",
-    "--tools", "WebSearch,WebFetch", "--allowedTools", "WebSearch,WebFetch", "--permission-mode", "dontAsk",
-    "--safe-mode", "--strict-mcp-config", "--no-session-persistence", "--", "--prompt",
-  ]]);
-});

@@ -11,6 +11,7 @@ const monday = Date.parse("2026-12-07T15:00:00Z");
 const day = 86_400_000;
 const valid = {
   question: "Will it snow?", criteria: "Official weather report", marketKind: "binary",
+  countWindowStart: null,
   closeAt: new Date(monday + 2 * day).toISOString(), decideAt: new Date(monday + 3 * day).toISOString(),
 };
 
@@ -96,7 +97,6 @@ test("daily prompt uses recent public human messages and redacts Slack identifie
   await game.newJob().tick();
   assert.deepEqual(game.history, ["CPUBLIC"]);
   assert.equal(game.requests.length, 1);
-  assert.equal(game.requests[0].web, undefined);
   const payload = JSON.parse(game.requests[0].prompt);
   assert.deepEqual(payload.openQuestions, ["Already open?"]);
   assert.equal(payload.recent, "snow [mention] [mention] [user]\nolder");
@@ -279,45 +279,52 @@ test("run-once starts under Node with daily markets disabled", () => {
   assert.match(result.stdout, /Daily markets are off/);
 });
 
-const dataSource = { url: "https://github.com/example/project/pulls", counts: "Pull requests merged on Friday" };
-for (const [name, research, outcome] of [
-  ["applies the line", { threshold: 12, definition: "pull requests merged on Friday", basis: "The average was 12 from Nov 6 to Dec 4." }, "applied"],
-  ["falls back on skip", { skip: true, reason: "No comparable data" }, "skipped"],
-  ["falls back on failure", undefined, "error"],
-  ["rejects a malformed reply", { threshold: -1, definition: "pull requests", basis: "An average" }, "invalid"],
+for (const [name, dataSource, feed, expected] of [
+  ["sets a line", { id: "github" }, "enough", "status"],
+  ["ignores an unknown id", { id: "constructor" }, "enough", "proposal"],
+  ["skips a failed feed", { id: "github" }, "failed", "skip"],
+  ["skips a short feed", { id: "github" }, "short", "skip"],
 ] as const) {
-  test(`daily market research ${name}`, async () => {
+  test(`status page ${name}`, async () => {
     const game = setup();
-    const proposed = { ...valid, question: "Will any pull requests merge?", criteria: "Check merges on Friday", dataSource };
-    const created: string[] = [];
-    const researchOptions: { signal?: AbortSignal; timeoutMs?: number }[] = [];
-    const job = game.newJob("on", {
-      ask: async (request, signal, timeoutMs) => {
-        game.requests.push(request);
-        if (game.requests.length === 1) return { kind: "ok", text: JSON.stringify(proposed) };
-        researchOptions.push({ signal, timeoutMs });
-        if (!research) throw new Error("page content");
-        return { kind: "ok", text: JSON.stringify(research) };
+    const calls: [string, RequestRedirect | undefined][] = [];
+    const created: { question: string; criteria: string; closeAt: number; decideAt: number }[] = [];
+    const incidents = [[1, "major"], [2, "critical"], [4, "major"], [6, "major"], [7, "minor"], [8, "maintenance"], [12, "major"], [16, "minor"]]
+      .filter(([days]) => feed !== "short" || Number(days) < 12)
+      .map(([days, impact], index) => ({ id: String(index), impact, created_at: new Date(monday - Number(days) * day).toISOString() }));
+    game.reply({ kind: "ok", text: JSON.stringify({ ...valid, dataSource }) });
+    await game.newJob("on", {
+      fetchStatus: async (url, init) => {
+        calls.push([String(url), init?.redirect]);
+        return feed === "failed" ? new Response(null, { status: 503 }) : Response.json({ incidents });
       },
-      create: async (_actor, _id, action) => {
-        created.push(action.question, action.criteria);
-        return undefined;
-      },
-    });
-    assert.equal(await job.tick(), true);
-    const [proposalCall, researchCall] = game.requests;
-    assert.equal(proposalCall.web, undefined);
-    assert.equal(researchCall?.web, true);
-    assert.ok(researchOptions[0].signal);
-    assert.equal(researchOptions[0].timeoutMs, 120_000);
-    assert.deepEqual(JSON.parse(researchCall.prompt), {
-      question: proposed.question, criteria: proposed.criteria, closeAt: valid.closeAt, decideAt: valid.decideAt, dataSource,
-    });
-    if (outcome === "applied") {
-      assert.match(created[0], /at least 12 pull requests merged on Friday/i);
-      assert.match(created[1], /12 pull requests merged on Friday.*average was 12 from Nov 6 to Dec 4/s);
-    } else assert.deepEqual(created, [proposed.question, proposed.criteria]);
-    assert.deepEqual(game.logs.filter(line => line.includes("research")).map(line => line.replace(/\d+ms$/, "Nms")),
-      [`daily-market research host=github.com outcome=${outcome} duration=Nms`]);
+      create: async (_actor, _id, action) => { created.push(action); return undefined; },
+    }).tick();
+    assert.equal(game.requests.length, 1);
+    assert.deepEqual(calls, expected === "proposal" ? [] : [["https://www.githubstatus.com/api/v2/incidents.json", "error"]]);
+    if (expected === "skip") {
+      assert.deepEqual(created, []);
+      assert.match(game.logs.join("\n"), feed === "short" ? /insufficient history/ : /status fetch failed/);
+    } else if (expected === "proposal") {
+      assert.deepEqual(created.map(({ question }) => question), [valid.question]);
+    } else {
+      assert.match(created[0].question, /^Will GitHub have 2 or more major or critical outages from Dec 8, 2026, 10:00 AM ET/);
+      assert.match(created[0].criteria, /githubstatus.com\/history.*orange or red.*averaged 1.8 per 7 days.*2 or more in 50% of windows/s);
+      assert.equal(created[0].closeAt, monday + day);
+      assert.equal(created[0].decideAt, monday + 8 * day + 3_600_000);
+    }
+  });
+}
+
+for (const [name, countWindowStart] of [
+  ["rejects a late close", new Date(monday + day).toISOString()],
+  ["requires a counting window declaration", undefined],
+] as const) {
+  test(`daily timing ${name}`, async () => {
+    const game = setup();
+    game.reply({ kind: "ok", text: JSON.stringify({ ...valid, countWindowStart }) });
+    await game.newJob().tick();
+    assert.deepEqual(game.posts, []);
+    assert.match(game.logs.join("\n"), /bad counting window/);
   });
 }
