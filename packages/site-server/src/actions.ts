@@ -1,3 +1,4 @@
+import { readRequestBody } from "./request-body.ts";
 import { createHmac, hkdfSync, randomUUID, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import { setTimeout as delay } from "node:timers/promises";
@@ -115,7 +116,8 @@ export function readActionForm(request: IncomingMessage | Request): Promise<Form
   if (request instanceof Request) {
     const invalid = formHeaderError(request.headers.get("content-type"), request.headers.get("content-length"));
     if (invalid) return Promise.resolve(invalid);
-    return readWebForm(request.body);
+    return readRequestBody(request.body, FORM_LIMIT, FORM_TIMEOUT)
+      .then(result => typeof result === "number" ? result : formFields(result));
   }
   const invalid = formHeaderError(request.headers["content-type"], request.headers["content-length"]);
   if (invalid) return Promise.resolve(invalid);
@@ -153,38 +155,6 @@ function readNodeForm(request: IncomingMessage): Promise<FormResult> {
 
     request.on("data", collect).once("end", parse).once("close", abort);
   });
-}
-
-async function readWebForm(body: ReadableStream<Uint8Array> | null): Promise<FormResult> {
-  if (!body) return 400;
-  const reader = body.getReader();
-  const bytes = new Uint8Array(FORM_LIMIT);
-  let size = 0;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-
-  async function collect(): Promise<FormResult> {
-    try {
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) return formFields(bytes.subarray(0, size));
-        if (size + value.length > FORM_LIMIT) return 413;
-        bytes.set(value, size);
-        size += value.length;
-      }
-    } catch {
-      return 400;
-    }
-  }
-
-  try {
-    return await Promise.race([
-      collect(),
-      new Promise<408>(resolve => { timer = setTimeout(() => resolve(408), FORM_TIMEOUT); }),
-    ]);
-  } finally {
-    clearTimeout(timer);
-    reader.releaseLock();
-  }
 }
 
 export function actionThrottle(now: () => number) {

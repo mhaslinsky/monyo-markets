@@ -1,6 +1,7 @@
 import Link from "next/link.js";
 import { Fragment } from "react";
 import type { ReactNode } from "react";
+import { BonyoChat } from "./(site)/bonyo-chat.tsx";
 import { Bonyo } from "./bonyo.tsx";
 import { Coin, Flame, Icon } from "./site-icons.tsx";
 import type { AvatarDisplay, ShellDisplay, TickerDisplay } from "./site-display.ts";
@@ -95,8 +96,9 @@ const mascotTicker = "mr-[calc(max(0px,(100%_-_1240px)/2)+var(--bonyo-space)-4px
 export function SiteChrome({ page, current, display, bonyoShades, children }: {
   page: string; current?: SiteTab; display?: ShellDisplay; bonyoShades?: boolean; children?: ReactNode;
 }) {
-  const { theme, openCount = 0, wallet, ticker, viewerId } = display ?? {};
+  const { theme, openCount = 0, wallet, ticker, viewerId, bonyoChat } = display ?? {};
   const snow = theme?.decoration === "snow" || theme?.decoration === "light-snow";
+  const mascot = <Bonyo shades={bonyoShades} className={`bonyo-perch absolute! ${bonyoChat ? "right-0" : "right-[var(--bonyo-right)]"} top-px isolate max-[390px]:top-[14px] before:absolute before:inset-x-[-22%] before:bottom-[-8px] before:-z-10 before:h-[62%] before:rounded-full before:bg-[radial-gradient(closest-side,color-mix(in_srgb,var(--hype)_24%,transparent),transparent)]`} />;
   return <div className={`${page} isolate m-0 min-h-screen bg-page-glow font-sans text-[15px]/[1.45] text-text`} {...(theme ? { "data-theme": theme.name } : {})}>
     <div className={theme ? `theme-fx theme-fx-${theme.name}` : "theme-fx"} hidden={!theme} aria-hidden="true">
       <span className="snow-layer" hidden={!snow} />
@@ -122,9 +124,9 @@ export function SiteChrome({ page, current, display, bonyoShades, children }: {
         {wallet ? <Wallet {...wallet} /> : <LoadingWallet />}
       </div>
       <OddsTicker ticker={ticker} className={viewerId ? mascotTicker : undefined} />
-      {viewerId && <div className="pointer-events-none absolute inset-0 overflow-clip" aria-hidden="true">
+      {viewerId && <div className="pointer-events-none absolute inset-0 overflow-clip">
         <div className="relative mx-auto h-full max-w-[1240px]">
-          <Bonyo shades={bonyoShades} className="bonyo-perch absolute! right-[var(--bonyo-right)] top-px isolate max-[390px]:top-[14px] before:absolute before:inset-x-[-22%] before:bottom-[-8px] before:-z-10 before:h-[62%] before:rounded-full before:bg-[radial-gradient(closest-side,color-mix(in_srgb,var(--hype)_24%,transparent),transparent)]" />
+          {bonyoChat ? <BonyoChat>{mascot}</BonyoChat> : mascot}
         </div>
       </div>}
     </header>

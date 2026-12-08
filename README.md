@@ -81,6 +81,8 @@ Create a separate private `.env.site` file:
 | `SESSION_SECRET` | Random secret at least 32 bytes long |
 | `DATA_DIR` | `/data` |
 | `PORT` | `8080` |
+| `MODEL_HELPER_URL` | Optional. Model helper origin, such as `http://host.docker.internal:48765`. |
+| `MODEL_HELPER_TOKEN` | Optional. Helper bearer token. Set both helper variables to enable Ask Bonyo. |
 
 Set the Cloudflare tunnel's public hostname service to `http://monyo-site:8080` and put its `TUNNEL_TOKEN` in a private `.env.cloudflared` file. The site and cloudflared share a Docker network. The site mounts the bot volume read-only and publishes no host port.
 

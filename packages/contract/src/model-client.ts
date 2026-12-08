@@ -18,11 +18,12 @@ export function createModelClient({
   token: string;
   fetch?: typeof globalThis.fetch;
   timeoutMs?: number;
-}): { complete(input: ModelRequest): Promise<ModelResult> } {
+}): { complete(input: ModelRequest, callerSignal?: AbortSignal): Promise<ModelResult> } {
   const url = new URL("/v1/complete", baseUrl);
   return {
-    async complete(input) {
-      const signal = AbortSignal.timeout(timeoutMs);
+    async complete(input, callerSignal) {
+      const timeout = AbortSignal.timeout(timeoutMs);
+      const signal = callerSignal ? AbortSignal.any([callerSignal, timeout]) : timeout;
       try {
         const response = await request(url, {
           method: "POST",
@@ -45,7 +46,7 @@ export function createModelClient({
         }
         return { kind: "error", reason: "Invalid model response" };
       } catch {
-        return { kind: "error", reason: signal.aborted ? "Model request timed out" : "Model request failed" };
+        return { kind: "error", reason: timeout.aborted ? "Model request timed out" : "Model request failed" };
       }
     },
   };
