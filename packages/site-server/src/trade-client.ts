@@ -1,4 +1,4 @@
-import { createHmac, hkdfSync } from "node:crypto";
+import { signedAction } from "./actions.ts";
 import { isValidRedemption } from "@monyo-markets/contract";
 import type { Quote } from "@monyo-markets/contract";
 import type { siteActionConfig } from "./actions.ts";
@@ -32,23 +32,17 @@ export function tradeClient(
   config: NonNullable<ReturnType<typeof siteActionConfig>>, now: () => number,
   log: (line: string) => void, fetchAction = fetch,
 ) {
-  const key = Buffer.from(hkdfSync("sha256", config.secret, "", "monyo action channel v1", 32));
-  const url = config.url.href;
+  const post = signedAction(config, now, fetchAction);
 
   function recordFailure(type: string, status?: number) {
     log(`Bot trade failed ${type}${status === undefined ? "" : ` status=${status}`}`);
   }
 
   async function send(action: Record<string, unknown>, accepted: TradeResult["kind"][], expectMarket?: string): Promise<TradeResult> {
-    const body = JSON.stringify({ ...action, at: now() });
-    const signature = createHmac("sha256", key).update("v1\nPOST\n/action\n").update(body).digest("hex");
     const signal = AbortSignal.timeout(ACTION_TIMEOUT);
     let response: Response | undefined;
     try {
-      response = await fetchAction(url, {
-        method: "POST", redirect: "error", signal, body,
-        headers: { "Content-Type": "application/json", "X-Action-Signature": signature },
-      });
+      response = await post(action, signal);
       const result = await response.json();
       if (response.ok && accepted.includes(result?.kind) && safe(result.revision) &&
           isQuoteFor(result.quote, action.actorId as string) &&

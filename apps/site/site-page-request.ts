@@ -1,6 +1,6 @@
 import { activeTheme, avatarDetails, getEntry, lobbyMarkets, number, view } from "@monyo-markets/contract";
 import { tickerContents } from "@monyo-markets/contract/lobby-display";
-import { renderMarket, TRADE_COOKIE, tradeForms } from "@monyo-markets/site-server";
+import { CREATE_PATH, renderMarket, TRADE_COOKIE, tradeForms } from "@monyo-markets/site-server";
 import { headers } from "next/headers";
 import { connection } from "next/server.js";
 import { cache } from "react";
@@ -37,7 +37,7 @@ export const readSitePage = cache(async () => {
   const { market, profile, leaderboard, results } = request;
   let state;
   try {
-    state = market?.state ?? profile?.state ?? leaderboard ?? results ?? (pathname === "/" || pathname === "/faq" ? await readState() : undefined);
+    state = market?.state ?? profile?.state ?? leaderboard ?? results ?? (pathname === "/" || pathname === "/faq" || pathname === CREATE_PATH ? await readState() : undefined);
   } catch (error) {
     return { ...empty, error };
   }

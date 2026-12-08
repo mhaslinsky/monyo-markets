@@ -26,6 +26,18 @@ export function siteActionConfig(env: NodeJS.ProcessEnv, sessionSecret: string) 
   return { url: new URL(`http://${host}:${port}/action`), secret };
 }
 
+export function signedAction(config: NonNullable<ReturnType<typeof siteActionConfig>>, now: () => number, fetchAction = fetch) {
+  const key = Buffer.from(hkdfSync("sha256", config.secret, "", "monyo action channel v1", 32));
+  return (action: object, signal: AbortSignal) => {
+    const body = JSON.stringify({ ...action, at: now() });
+    const signature = createHmac("sha256", key).update("v1\nPOST\n/action\n").update(body).digest("hex");
+    return fetchAction(config.url.href, {
+      method: "POST", redirect: "error", signal, body,
+      headers: { "Content-Type": "application/json", "X-Action-Signature": signature },
+    });
+  };
+}
+
 type ActionFailure = "network" | "timeout" | "bad-response" | "refused" | "failed" | "outcome-unknown";
 
 export function balanceClient(
@@ -89,9 +101,9 @@ export function actionCsrf(secret: string) {
 
 type FormResult = Map<string, string> | 400 | 408 | 413 | 415;
 
-function formHeaderError(contentType: string | null | undefined, contentLength: unknown) {
+function formHeaderError(contentType: string | null | undefined, contentLength: unknown, limit: number) {
   if (!/^application\/x-www-form-urlencoded(?:\s*;\s*charset=utf-8)?$/i.test(contentType ?? "")) return 415;
-  if (Number(contentLength) > FORM_LIMIT) return 413;
+  if (Number(contentLength) > limit) return 413;
 }
 
 function formFields(bytes: Uint8Array): Map<string, string> | 400 {
@@ -112,19 +124,19 @@ function formFields(bytes: Uint8Array): Map<string, string> | 400 {
   }
 }
 
-export function readActionForm(request: IncomingMessage | Request): Promise<FormResult> {
+export function readActionForm(request: IncomingMessage | Request, limit = FORM_LIMIT): Promise<FormResult> {
   if (request instanceof Request) {
-    const invalid = formHeaderError(request.headers.get("content-type"), request.headers.get("content-length"));
+    const invalid = formHeaderError(request.headers.get("content-type"), request.headers.get("content-length"), limit);
     if (invalid) return Promise.resolve(invalid);
-    return readRequestBody(request.body, FORM_LIMIT, FORM_TIMEOUT)
+    return readRequestBody(request.body, limit, FORM_TIMEOUT)
       .then(result => typeof result === "number" ? result : formFields(result));
   }
-  const invalid = formHeaderError(request.headers["content-type"], request.headers["content-length"]);
+  const invalid = formHeaderError(request.headers["content-type"], request.headers["content-length"], limit);
   if (invalid) return Promise.resolve(invalid);
-  return readNodeForm(request);
+  return readNodeForm(request, limit);
 }
 
-function readNodeForm(request: IncomingMessage): Promise<FormResult> {
+function readNodeForm(request: IncomingMessage, limit: number): Promise<FormResult> {
   return new Promise((resolve) => {
     const chunks: Buffer[] = [];
     let size = 0;
@@ -143,7 +155,7 @@ function readNodeForm(request: IncomingMessage): Promise<FormResult> {
 
     function collect(chunk: Buffer) {
       size += chunk.length;
-      if (size > FORM_LIMIT) {
+      if (size > limit) {
         request.pause();
         finish(413);
       } else chunks.push(chunk);

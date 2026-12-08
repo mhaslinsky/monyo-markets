@@ -1,6 +1,6 @@
 export function siteRoute(pathname: string | null, viewerId?: string) {
   const path = pathname?.replace(/\/+$/, "") || (pathname?.startsWith("/") ? "/" : "");
-  if (path === "/" || /^\/markets\/[^/]+$/.test(path)) return { page: "p-markets", tab: "markets" } as const;
+  if (path === "/" || path === "/create" || /^\/markets\/[^/]+$/.test(path)) return { page: "p-markets", tab: "markets" } as const;
   if (path === "/results") return { page: "p-markets p-results", tab: "results" } as const;
   if (path === "/leaderboard") return { page: "p-markets p-leaderboard", tab: "leaderboard" } as const;
   if (path === "/faq") return { page: "p-markets", tab: "faq" } as const;

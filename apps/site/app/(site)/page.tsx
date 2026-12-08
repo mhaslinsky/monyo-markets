@@ -1,5 +1,5 @@
 import { positions } from "@monyo-markets/contract";
-import { ANNOUNCEMENT_COOKIE, createActionForm, DISMISS_ANNOUNCEMENT_PATH, renderLobbyMarkets } from "@monyo-markets/site-server";
+import { ANNOUNCEMENT_COOKIE, CREATE_PATH, createActionForm, DISMISS_ANNOUNCEMENT_PATH, renderLobbyMarkets } from "@monyo-markets/site-server";
 import { Suspense } from "react";
 import type { ReactNode } from "react";
 import { Coin, featuredMarket, marketCard } from "./lobby-cards.tsx";
@@ -22,8 +22,8 @@ const boardEmpty = ["board-empty p-4 group-has-[#filter-all:checked]/lobby:group
   "group-has-[#filter-soon:checked]/lobby:group-has-[.mkt.is-soon]/board:hidden",
   "group-has-[#filter-locked:checked]/lobby:group-has-[.mkt.is-locked]/board:hidden"].join(" ");
 
-function LobbyContent({ announcement, featured, summary, filters, children }: {
-  announcement?: ReactNode; featured?: ReactNode; summary?: ReactNode; filters?: ReactNode; children: ReactNode;
+function LobbyContent({ announcement, featured, summary, filters, create, children }: {
+  announcement?: ReactNode; featured?: ReactNode; summary?: ReactNode; filters?: ReactNode; create?: boolean; children: ReactNode;
 }) {
   return <>
     {announcement}
@@ -46,7 +46,10 @@ function LobbyContent({ announcement, featured, summary, filters, children }: {
     </section>
     <section className="lobby group/lobby" aria-labelledby="lobby-heading">
       <div className="mt-5 mb-3 flex flex-col gap-3 wide:mt-7 wide:mb-3.5 wide:flex-row wide:items-end wide:justify-between">
-        <div><h1 className="h1" id="lobby-heading">Markets</h1>{summary}</div>{filters}
+        <div><h1 className="h1" id="lobby-heading">Markets</h1>{summary}</div><div className="flex flex-wrap items-center gap-2">
+          {filters}
+          {create && <a className="btn btn-ghost" href={CREATE_PATH}>+ Create market</a>}
+        </div>
       </div>
       <div className={["group/board flex flex-col gap-3 not-has-[.mkt]:min-h-[54px] wide:gap-0 wide:overflow-hidden wide:rounded-[18px] wide:border",
         "wide:border-line wide:bg-surface wide:[box-shadow:var(--shadow)] wide:max-[1100px]:[--board-cols:136px_minmax(0,1fr)_260px_136px]",
@@ -85,7 +88,7 @@ async function MarketList() {
   const openCount = candidates.filter(({ status }) => status !== "locked").length;
   const lockedCount = candidates.length - openCount;
   return <><ShellData display={display} />
-    <LobbyContent announcement={banner} featured={featured} filters={<MarketFilters counts={{
+    <LobbyContent announcement={banner} featured={featured} create={Boolean(config.action)} filters={<MarketFilters counts={{
       all: candidates.length, live: openCount, soon: candidates.filter(({ status }) => status === "soon").length,
       locked: lockedCount,
     }} />} summary={<>

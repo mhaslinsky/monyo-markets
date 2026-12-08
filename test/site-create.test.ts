@@ -1,0 +1,37 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { emptyState } from "@monyo-markets/contract";
+import { actionCsrf, CREATE_COOKIE, createMarketRoute, parseCookies } from "@monyo-markets/site-server";
+
+test("unchanged drafts replay and an edit can create with a fresh ID", async () => {
+  const origin = "https://monyo.example";
+  const secret = "fixture secret".repeat(4);
+  const session = "fixture-session";
+  const marketId = "6e258f57-8cb0-46ef-a16d-fdd45a55ed2d";
+  const calls: string[] = [];
+  const route = createMarketRoute({ origin, secret, action: { secret, url: new URL("http://127.0.0.1/action") } },
+    () => ({ value: emptyState(), fallback: false }), () => 1_765_000_000_000, async (_url, options) => {
+      calls.push(JSON.parse(String(options?.body)).requestId);
+      return calls.length < 3 ? Response.json({ kind: "refused", text: "Try again." }, { status: 422 })
+        : Response.json({ kind: "created", marketId, announcementFailed: true, revision: 1 });
+    });
+  const send = (request: string, question: string) => route.submit({
+    method: "POST", origin, fetchSite: "same-origin",
+    body: new Request(origin + "/create/submit", { method: "POST", body: new URLSearchParams({
+      csrf: actionCsrf(secret).token(session), request, question, criteria: "Official record",
+      close: "2026-12-19T17:00", decide: "2026-12-20T17:00", marketKind: "binary", choices: "",
+    }) }),
+  }, session, "U123");
+  const first = await send(route.requestToken(session), "Will it snow?");
+  const draft = route.readDraft(session, parseCookies(String(first.headers["Set-Cookie"]).split(";")[0]).get(CREATE_COOKIE));
+  assert.ok(draft?.request);
+  await send(draft.request, "Will it snow?");
+  const created = await send(draft.request, "Will it rain?");
+  await send(draft.request, "Will it rain?");
+  assert.equal(calls[1], calls[0]);
+  assert.equal(calls[3], calls[2]);
+  assert.notEqual(calls[2], calls[0]);
+  assert.equal(created.headers.Location, `/markets/${marketId}`);
+  assert.equal(created.status, 303);
+  assert.match(String(created.headers["Set-Cookie"]), /__Secure-monyo-create-notice=/);
+});

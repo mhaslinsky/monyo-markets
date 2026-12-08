@@ -3,26 +3,30 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Player } from "@monyo-markets/contract";
-import type { SiteReply, SiteTrade } from "../engine/index.ts";
+import type { Action as EngineAction, SiteReply, SiteTrade } from "../engine/index.ts";
 import { UnconfirmedSaveError } from "../storage/index.ts";
 
 const maxBody = 1024;
+const maxCreateBody = 12_288;
 const maxAge = 30_000;
 const futureSkew = 3_000;
 const replayLimit = 2000;
 const path = "/action";
 
-type Config = { secret: string; port: number };
+type Config = { secret: string; port: number; host?: string };
+type Create = Extract<EngineAction, { kind: "create" }>;
+type Created = { kind: "created"; marketId: string; revision: number; announcementFailed: boolean };
 type Balance = { player: Player | null; revision: number };
-type Result = ({ kind: "ok" } & Balance) | SiteReply["body"] | { kind: "refused"; text: string };
+type Result = ({ kind: "ok" } & Balance) | SiteReply["body"] | Created | { kind: "refused"; text: string };
 type Base = { actorId: string; requestId: string; at: number };
-type Action = Base & ({ kind: "balance" } | SiteTrade);
+type Action = Base & ({ kind: "balance" } | SiteTrade | Create);
 
 type Services = {
   now: () => number;
   startedAt: number;
   checkMember: (actorId: string) => Promise<"member" | "absent" | "unavailable">;
   readBalance: (actorId: string) => Balance;
+  create?: (actorId: string, requestId: string, digest: string, action: Create) => Promise<Created | string | { conflict: true }>;
   trade: (actorId: string, requestId: string, digest: string, action: SiteTrade) => SiteReply | { status: 409 };
 };
 
@@ -48,9 +52,20 @@ function signed(request: IncomingMessage, body: Buffer, key: Buffer) {
 }
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
-const payloadFields = { balance: [], quote: ["marketId", "trade", "side", "amount"], confirm: ["quoteId"] } as const;
+const payloadFields = {
+  balance: [], quote: ["marketId", "trade", "side", "amount"], confirm: ["quoteId"],
+  create: ["question", "criteria", "closeAt", "decideAt", "marketKind", "choices", "excludedIds"],
+} as const;
 
 function validPayload(value: Record<string, unknown>) {
+  if (value.kind === "create") {
+    const { question, criteria, closeAt, decideAt, marketKind, choices, excludedIds } = value;
+    const strings = (list: unknown): list is string[] =>
+      Array.isArray(list) && list.every(entry => typeof entry === "string");
+    return typeof question === "string" && typeof criteria === "string" &&
+      Number.isSafeInteger(closeAt) && Number.isSafeInteger(decideAt) &&
+      (marketKind === "binary" || marketKind === "choice") && strings(choices) && strings(excludedIds);
+  }
   if (value.kind === "confirm") return typeof value.quoteId === "string" && uuid.test(value.quoteId);
   if (value.kind !== "quote") return true;
   const { marketId, trade, side, amount } = value;
@@ -77,15 +92,15 @@ function parseAction(body: Buffer): Action | undefined {
   }
 }
 
-function siteTrade(action: Exclude<Action, { kind: "balance" }>): SiteTrade {
+function siteTrade(action: Base & SiteTrade): SiteTrade {
   if (action.kind === "confirm") return { kind: "confirm", quoteId: action.quoteId };
   const { marketId, trade, side, amount } = action;
   return { kind: "quote", marketId, trade, side, amount };
 }
 
 /** Binds a stored website result to its actor and payload; `at` and requestId are left out so retries match. */
-export function requestDigest(actorId: string, trade: SiteTrade): string {
-  return createHash("sha256").update(JSON.stringify([actorId, trade])).digest("hex");
+export function requestDigest(actorId: string, action: SiteTrade | Create): string {
+  return createHash("sha256").update(JSON.stringify([actorId, action])).digest("hex");
 }
 
 export async function startActionListener(config: Config, services: Services) {
@@ -117,13 +132,16 @@ export async function startActionListener(config: Config, services: Services) {
     let bytes = 0;
     for await (const chunk of request.iterator({ destroyOnReturn: false }) as AsyncIterable<Buffer>) {
       bytes += chunk.length;
-      if (bytes > maxBody) return refuse(413, "Request too large.");
+      if (bytes > maxCreateBody) return refuse(413, "Request too large.");
       chunks.push(chunk);
     }
     const body = Buffer.concat(chunks);
-    if (!signed(request, body, key)) return refuse(401, "Invalid signature.");
+    if (!signed(request, body, key)) {
+      return bytes > maxBody ? refuse(413, "Request too large.") : refuse(401, "Invalid signature.");
+    }
     const action = parseAction(body);
-    if (!action) return refuse(400, "Invalid action.");
+    if (!action) return refuse(bytes > maxBody ? 413 : 400, bytes > maxBody ? "Request too large." : "Invalid action.");
+    if (action.kind !== "create" && bytes > maxBody) return refuse(413, "Request too large.");
 
     now = Math.max(now, services.now());
     const { actorId, requestId, at } = action;
@@ -148,17 +166,26 @@ export async function startActionListener(config: Config, services: Services) {
     if (claims.size >= replayLimit) return throttle(maxAge + futureSkew);
     claims.set(requestId, at + maxAge);
 
+    if (action.kind === "create") request.socket.setTimeout(19_000);
     try {
       const member = await services.checkMember(actorId).catch(() => "unavailable");
       if (member === "unavailable") return refuse(503, "Membership unavailable.");
       if (member === "absent") return refuse(403, "Join #monyo-markets to play.");
       if (action.kind === "balance") return send(200, { kind: "ok", ...services.readBalance(actorId) });
+      if (action.kind === "create") {
+        if (!services.create) return refuse(404, "Action not found.");
+        const { question, criteria, closeAt, decideAt, marketKind, choices, excludedIds } = action;
+        const creation = { kind: "create", question, criteria, closeAt, decideAt, marketKind, choices, excludedIds } as const;
+        const outcome = await services.create(actorId, requestId, requestDigest(actorId, creation), creation);
+        if (typeof outcome === "string") return refuse(422, outcome);
+        return "conflict" in outcome ? refuse(409, "Request already used.") : send(200, outcome);
+      }
       const trade = siteTrade(action);
       const outcome = services.trade(actorId, requestId, requestDigest(actorId, trade), trade);
       if (outcome.status === 409) return refuse(409, "Request already used.");
       send(outcome.status, outcome.body);
     } finally {
-      // Trades are deduplicated by the stored result, so a finished trade id may be retried.
+      // Stored action outcomes can be replayed once the request finishes.
       if (action.kind !== "balance") claims.delete(requestId);
     }
   }
@@ -175,7 +202,7 @@ export async function startActionListener(config: Config, services: Services) {
   server.maxConnections = 64;
   server.setTimeout(3000, (socket) => socket.destroy());
   const listening = once(server, "listening");
-  server.listen(config.port);
+  server.listen(config.port, config.host);
   await listening;
   server.on("error", (error) => console.error("Action listener error", error));
   return server;

@@ -120,7 +120,7 @@ export type State = {
   players: Record<string, Player>;
   markets: Record<string, Market>;
   quotes: Record<string, { quote: Quote; shareGap: number | number[] }>;
-  interactions: Record<string, { action: string; actorId?: unknown; result?: unknown }>;
+  interactions: Record<string, { action: string; actorId?: unknown; result?: unknown; digest?: string; announcementFailed?: boolean }>;
   trades: TradeRecord[];
   themeOverride?: string;
   announcement?: Announcement;
@@ -386,6 +386,9 @@ function validateInteractions(entries: unknown): void {
   let unknown = 0;
   for (const entry of Object.values(entries)) {
     if (!isRecord(entry) || !isText(entry.action)) throw new Error(invalid);
+    if ((entry.action === "create" || entry.action === "createRefusal") &&
+        ((entry.digest !== undefined && (typeof entry.digest !== "string" || !/^[0-9a-f]{64}$/.test(entry.digest))) ||
+          (entry.announcementFailed !== undefined && typeof entry.announcementFailed !== "boolean"))) throw new Error(invalid);
     if (!isKnownInteractionAction(entry.action)) {
       if (!/^[a-z][A-Za-z]*$/.test(entry.action) || reservedInteractionActions.has(entry.action.toLowerCase())) {
         throw new Error(invalid);

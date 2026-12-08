@@ -1143,6 +1143,12 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   const enabled = await startServer(actionEnv);
   writeFileSync(statePath, JSON.stringify(emptyState()));
   assert.match(await (await requestRaw("/", { cookie: memberCookie })).text(), /class="board-empty [^"]*">No markets/);
+  const createPage = await requestRaw("/create", { cookie: memberCookie });
+  assert.equal(createPage.status, 200);
+  const createHtml = await createPage.text();
+  assert.match(createHtml, /action="\/create\/submit"/);
+  checkHtml("/create", parse(createHtml));
+
   const form = await requestRaw(probe, { cookie: memberCookie });
   const html = await form.text();
   assert.equal(form.status, 200);

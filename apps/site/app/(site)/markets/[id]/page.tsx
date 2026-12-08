@@ -3,7 +3,7 @@ import {
   oddsPercent, outcomes, payout, ranked, relativeTime,
 } from "@monyo-markets/contract";
 import type { LobbyMarket } from "@monyo-markets/contract";
-import { actionCsrf, tradeForms } from "@monyo-markets/site-server";
+import { actionCsrf, CREATE_NOTICE_COOKIE, createAnnouncementNotice, tradeForms } from "@monyo-markets/site-server";
 import { cardArtDrawing } from "@monyo-markets/site-server/lobby-card-art";
 import Link from "next/link";
 import { cache, Suspense } from "react";
@@ -32,6 +32,7 @@ const readMarketRender = cache(async (id: string) => {
   const entry = marketPageEntry(stored, now);
   return {
     display, access, state, stored, now, entry, workspaceUrl: config.slackWorkspaceUrl,
+    announcementNotice: createAnnouncementNotice(config.secret, () => now, access.cookies.get(CREATE_NOTICE_COOKIE), access.session, id),
     trade, panel, open: entry.status !== "locked",
   };
 });
@@ -155,6 +156,9 @@ async function MarketContent({ params }: RouteProps) {
   return <><ShellData display={display} />
     <div className={crumbs}>{back}<MarketStatus {...entry} /></div>
     <section className={hero}>
+      {snapshot.announcementNotice && <p className="mb-3 rounded-[10px] bg-no-tint px-3 py-2.5 font-bold text-no" role="status">
+        {snapshot.announcementNotice}
+      </p>}
       <div className="market-sleeve wide:-mx-[18px] wide:-mt-4"><h1 className={`${question} text-balance wrap-anywhere`}>{market.question}</h1>
         <svg className="market-art" data-market-art={art} viewBox="0 0 100 100" aria-hidden="true" focusable="false"
           dangerouslySetInnerHTML={{ __html: drawing }} />
