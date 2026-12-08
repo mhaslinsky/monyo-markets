@@ -10,6 +10,7 @@ const button = "btn btn-ghost border-0 font-[inherit]";
 const danger = `${button} bg-no-tint! text-no!`;
 const field = "w-full rounded-[10px] border border-line bg-surface p-2 font-[inherit] text-inherit";
 const summary = "cursor-pointer py-2 text-sm font-bold";
+const sheet = "absolute top-full right-0 z-20 w-[300px] max-w-[calc(100vw-32px)] rounded-[12px] border border-line-2 bg-surface p-3.5 [box-shadow:var(--shadow)]";
 
 export function ManageMarket({ access, market, state, now }: { access: Access; market: Market; state: State; now: number }) {
   const management = marketManagement();
@@ -31,15 +32,17 @@ export function ManageMarket({ access, market, state, now }: { access: Access; m
       .sort((left, right) => left.name.localeCompare(right.name))
     : [];
 
-  return <>
-    {panel?.notice && <p role="status" className="m-0 rounded-[10px] bg-no-tint p-3 text-sm font-bold text-no">{panel.notice}</p>}
-    {hasControls && <details open={Boolean(pending || panel?.notice)}
-      className="rounded-[16px] border border-line bg-surface px-4 py-3">
-      <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-extrabold">
-        <Icon name="lock" />Manage market
-        <span aria-hidden="true" className="ml-auto text-text-2">⌄</span>
-      </summary>
-      {pending?.decision ? <div className="mt-3 grid gap-2 border-t border-line pt-3">
+  const notice = panel?.notice && <p role="status" className="m-0 rounded-[10px] bg-no-tint p-3 text-sm font-bold text-no">{panel.notice}</p>;
+  if (!hasControls) return notice ? <div className="relative"><div className={sheet}>{notice}</div></div> : null;
+
+  return <details open={Boolean(pending || notice)} className="relative shrink-0">
+    <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 text-[12px] font-extrabold text-text-2 wide:text-[13px]">
+      <Icon name="lock" />Manage market
+      <span aria-hidden="true">⌄</span>
+    </summary>
+    <div className={sheet}>
+      {notice}
+      {pending?.decision ? <div className="grid gap-2">
         <p className="m-0 text-sm font-bold">
           {pending.decision.kind === "resolve" ? `Resolve with ${pending.decision.winner} as winner?` : "Void this market?"}
         </p>
@@ -57,7 +60,7 @@ export function ManageMarket({ access, market, state, now }: { access: Access; m
             {csrf}<input type="hidden" name="kind" value="cancel" /><button className={button}>Cancel</button>
           </form>
         </div>
-      </div> : <div className="mt-3 grid gap-2 border-t border-line pt-2">
+      </div> : <div className="grid gap-2">
         {controls.resolve && <details>
           <summary className={summary}>Resolve</summary>
           <form method="post" action={action} className="grid justify-items-start gap-2">
@@ -99,6 +102,6 @@ export function ManageMarket({ access, market, state, now }: { access: Access; m
           {hidden("void")}<button className={danger}>Void market</button>
         </form>}
       </div>}
-    </details>}
-  </>;
+    </div>
+  </details>;
 }

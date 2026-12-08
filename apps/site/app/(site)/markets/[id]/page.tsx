@@ -155,7 +155,9 @@ async function MarketContent({ params }: RouteProps) {
   const name = profiles.get(market.creatorId)?.name ?? market.creatorId;
   const { art, drawing } = cardArtDrawing(market);
   return <><ShellData display={display} />
-    <div className={crumbs}>{back}<MarketStatus {...entry} /></div>
+    <div className={`${crumbs} gap-2`}>{back}<MarketStatus {...entry} />
+      {snapshot.manage && <ManageMarket access={access} market={snapshot.stored} state={snapshot.state} now={snapshot.now} />}
+    </div>
     <section className={hero}>
       {snapshot.announcementNotice && <p className="mb-3 rounded-[10px] bg-no-tint px-3 py-2.5 font-bold text-no" role="status">
         {snapshot.announcementNotice}
@@ -176,7 +178,6 @@ async function MarketContent({ params }: RouteProps) {
     </section>
     <aside className={`mk-rail ${stack} wide:sticky wide:top-[122px] wide:col-2 wide:row-[1/span_3]`}>
       <Suspense fallback={null}><SlackAction id={id} /></Suspense>
-      {snapshot.manage && <ManageMarket access={access} market={snapshot.stored} state={snapshot.state} now={snapshot.now} />}
       <Suspense fallback={null}><ViewerPositions id={id} /></Suspense>
       <div className={`${stack} max-wide:hidden`}><MarketStats market={market} /></div>
     </aside>
