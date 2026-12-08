@@ -999,3 +999,19 @@ for (const scenario of ["confirmation", "engine refusal", "replay", "another pla
     assert.deepEqual(posts, [{ channel: location.channel, text: "<@UPLAYER> reset their balance. Bankruptcy count: 1." }]);
   });
 }
+
+test("website admin grants use current channel membership after the Slack cache expires", async context => {
+  const { engine, handlers, advance } = fixture(context, async () => ({ ok: true, members: ["UADMIN", "UOTHER"] }));
+  await handlers.verifyMembership();
+  assert.equal(handlers.isActiveMember("UOTHER"), true);
+  advance(60_001);
+  assert.equal(await handlers.checkMember("UADMIN"), "member");
+  assert.equal(handlers.isActiveMember("UOTHER"), false);
+
+  for (const [userId, expected] of [["UABSENT", "Admin must be a channel member"], ["UOTHER", "updated"]]) {
+    const action = { kind: "setAdmin", userId, enabled: true, reason: "Market coverage" } as const;
+    const result = await handlers.siteManage("UADMIN", randomUUID(), requestDigest("UADMIN", action), action);
+    assert.equal(typeof result === "string" ? result : "kind" in result ? result.kind : "conflict", expected);
+  }
+  assert.deepEqual(engine.adminIds(), ["UADMIN", "UOTHER"]);
+});
