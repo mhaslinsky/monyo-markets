@@ -1,6 +1,6 @@
 import type { LobbyMarket, SiteTheme } from "@monyo-markets/contract";
 
-export type AvatarDisplay = { image?: string | null; initials: string; classes: string; alt: string };
+export type AvatarDisplay = { image?: string | null; initials: string; classes: string; alt?: string };
 export type TickerDisplay = {
   items: { id: string; question: string; status: LobbyMarket["status"]; prices: { color: string; text: string }[] }[];
   repeatCount: number;
