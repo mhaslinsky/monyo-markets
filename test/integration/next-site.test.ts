@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { text } from "node:stream/consumers";
 import { test } from "node:test";
+import { runInNewContext } from "node:vm";
 import { parse } from "parse5";
 import type { DefaultTreeAdapterTypes } from "parse5";
 import { buyFill, DEFAULT_MARKET_LIQUIDITY, emptyState, MARKET_ART_IDS } from "@monyo-markets/contract";
@@ -26,7 +27,7 @@ const site = join(root, "apps/site");
 const host = "127.0.0.1";
 const timeout = 120_000;
 const headers = {
-  "content-security-policy": "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self' https://*.slack-edge.com https://secure.gravatar.com; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+  "content-security-policy": "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; img-src 'self' https://*.slack-edge.com https://secure.gravatar.com; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
   "x-content-type-options": "nosniff",
   "strict-transport-security": "max-age=31536000",
   "referrer-policy": "same-origin",
@@ -181,6 +182,83 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     const bodyText = await text(incoming);
     return new Response(bodyText || null, { status: incoming.statusCode, headers: responseHeaders });
   }
+
+
+  await context.test("the install manifest and icons are public", async () => {
+    const response = await requestRaw("/manifest.webmanifest");
+    assert.equal(response.status, 200);
+    const manifest = await response.json();
+    assert.deepEqual([manifest.name, manifest.short_name, manifest.start_url, manifest.scope, manifest.display,
+      manifest.theme_color, manifest.background_color], ["Monyo Markets", "Monyo", "/", "/", "standalone", "#eef1f7", "#eef1f7"]);
+    assert.ok(manifest.icons.some((icon: { sizes: string }) => icon.sizes === "192x192"));
+    assert.ok(manifest.icons.some((icon: { sizes: string }) => icon.sizes === "512x512"));
+    assert.ok(manifest.icons.some((icon: { purpose?: string }) => icon.purpose === "maskable"));
+    for (const icon of [...manifest.icons.map((icon: { src: string }) => icon.src), "/pwa/apple-touch-icon.png"]) {
+      const image = await requestRaw(icon);
+      assert.equal(image.status, 200, icon);
+      assert.equal(image.headers.get("content-type"), "image/png", icon);
+    }
+    const signIn = await (await requestRaw("/", { accept: "text/html" })).text();
+    assert.match(signIn, /rel="manifest" href="\/manifest\.webmanifest"/);
+    assert.match(signIn, /src="\/pwa-register\.js"/);
+  });
+
+  let network: typeof fetch;
+  let findOffline: () => Promise<Response | undefined>;
+  const handlers = new Map<string, (event: object) => void>();
+  const navigation = { method: "GET", mode: "navigate", url: authOrigin + "/me" };
+  async function dispatchFetch(request = navigation, preloadResponse?: Promise<Response>) {
+    let result: Promise<Response> | undefined;
+    handlers.get("fetch")?.({ request, preloadResponse, respondWith: (response: Promise<Response>) => { result = response; } });
+    return result;
+  }
+
+  await context.test("the worker uses the network for a successful private navigation and ignores other requests", async () => {
+    const worker = await requestRaw("/sw.js");
+    assert.equal(worker.status, 200);
+    runInNewContext(await worker.text(), {
+      self: { location: { origin: authOrigin }, registration: { navigationPreload: {} },
+        addEventListener: handlers.set.bind(handlers) },
+      fetch: (request: Request) => network(request),
+      caches: { open: () => ({ match: () => findOffline() }) },
+      URL, Response, Request,
+    });
+    const live = new Response("member response");
+    network = async request => { assert.equal(request, navigation); return live; };
+    findOffline = async () => assert.fail("successful navigation must bypass Cache Storage");
+    assert.equal(await dispatchFetch(), live);
+    const preloaded = new Response("preloaded member response");
+    network = async () => assert.fail("preloaded navigation must bypass the worker fetch");
+    assert.equal(await dispatchFetch(navigation, Promise.resolve(preloaded)), preloaded);
+    for (const path of ["/auth/start", "/auth/callback"]) {
+      assert.equal(await dispatchFetch({ ...navigation, url: authOrigin + path }), undefined, path);
+    }
+    assert.equal(await dispatchFetch({ ...navigation, mode: "cors", url: authOrigin + "/probe/balance" }), undefined);
+    assert.equal(await dispatchFetch({ ...navigation, method: "POST" }), undefined);
+  });
+
+  await context.test("the worker serves the public offline page on navigation failure", async () => {
+    network = async () => { throw new TypeError("Network unavailable"); };
+    const offline = await requestRaw("/offline.html");
+    assert.equal(offline.status, 200);
+    findOffline = async () => offline;
+    const fallback = await dispatchFetch(navigation, Promise.reject(new TypeError("Preload unavailable")));
+    assert.equal(fallback, offline);
+    assert.match(await fallback?.text() ?? "", /You're offline/);
+  });
+
+  await context.test("OAuth preload is ignored without cookies, redirects or throttle use", async () => {
+    const preload = { "service-worker-navigation-preload": "true", "cf-connecting-ip": "192.0.2.89" };
+    for (const path of ["/auth/start", callback]) {
+      for (let attempt = 0; attempt < 31; attempt++) {
+        const response = await requestRaw(path, { ...callbackHeaders, ...preload });
+        assert.equal(response.status, 204, path.split("?")[0]);
+        assert.deepEqual(response.headers.getSetCookie(), []);
+        assert.equal(response.headers.get("location"), null);
+      }
+    }
+    assert.equal((await requestRaw("/auth/start", { "cf-connecting-ip": "192.0.2.89" })).status, 302);
+  });
 
   await context.test("site prerenders keep private chrome out of HTML and flight", () => {
     for (const [route, loading] of [
@@ -349,7 +427,8 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     if (authPath) assert.equal(response.headers.get("x-robots-tag"), "noindex", path);
     if ((authPath || path === "/?private-query-marker=secret") && type?.test("text/html")) {
       assert.match(body, /<link rel="stylesheet" href="\/plain\.css">/, path);
-      assert.doesNotMatch(body, /<(?:style|script)\b|\sstyle=/, path);
+      const withoutRegistration = body.replace('<script async src="/pwa-register.js"></script>', "");
+      assert.doesNotMatch(withoutRegistration, /<(?:style|script)\b|\sstyle=/, path);
     }
     if (location !== undefined) assert.equal(response.headers.get("location"), location, path);
     if (allow) assert.equal(response.headers.get("allow"), allow, path);
