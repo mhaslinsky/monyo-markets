@@ -160,7 +160,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     server.stdout.setEncoding("utf8").on("data", chunk => { stdout += chunk; });
     const output = createInterface({ input: server.stdout });
     for await (const line of output) {
-      if (line.includes("Ready in")) { server.stdout.resume(); return { stop, pid: server.pid }; }
+      if (line.includes("Ready in")) { server.stdout.resume(); return { stop, pid: server.pid, output: server.stdout }; }
     }
     assert.fail(stderr);
   }
@@ -1082,6 +1082,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       const markup = await (await requestRaw("/faq", { cookie: memberCookie })).text();
       assert.match(markup, /<button[^>]*aria-label="Ask Bonyo"/);
       checkHtml("/faq", parse(markup));
+      const logStart = stdout.length;
       const response = await requestRaw("/bonyo/chat", {
         cookie: memberCookie, origin: authOrigin, "content-type": "application/json",
       }, "POST", JSON.stringify({ message: "A private question", history: [] }));
@@ -1089,6 +1090,9 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       assert.equal(response.headers.get("content-security-policy"), headers["content-security-policy"]);
       assert.equal(response.headers.get("cache-control"), "private, no-store");
       assert.deepEqual(JSON.parse(await response.text()), { reply: "Leaf it to me." });
+      while (!/^\{"outcome":.*\}\n/m.test(stdout.slice(logStart))) {
+        await once(enabled.output, "data", { signal: context.signal });
+      }
     } finally {
       await enabled.stop();
     }
