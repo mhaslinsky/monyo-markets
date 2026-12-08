@@ -53,7 +53,8 @@ type AdminAction = { reason: string; source: AuditSource } & (
   | { kind: "undoBankruptcy"; playerId: string }
   | { kind: "resetPlayer"; playerId: string }
   | { kind: "adjustBalance"; playerId: string; delta: number }
-  | { kind: "setAdmin" | "setModerator"; userId: string; enabled: boolean }
+  | { kind: "setAdmin"; userId: string; enabled: boolean }
+  | { kind: "setModerator"; userId: string; enabled: boolean }
 );
 type Creation = {
   question: string;
@@ -301,8 +302,7 @@ function resolveMarket(context: ActionContext, market: Market, winner: string): 
 }
 
 function voidMarket(context: ActionContext, market: Market): MarketView {
-  const { isAdmin, now, state } = context;
-  if (!isAdmin) throw new Error("Only an admin can void a market");
+  const { now, state } = context;
   if (market.settlement?.status === "voided") throw new Error("Market is already voided");
 
   for (const [userId, position] of Object.entries(market.positions)) {
@@ -455,12 +455,16 @@ function applyMarketModeration(
   const { state, actorId, now, requestId } = context;
   const market = findMarket(state, action.marketId);
   const settlementAction = action.kind !== "exclude";
-  const canResolveAnyMarket = context.isAdmin || state.moderators?.includes(actorId) === true;
-  if (action.kind === "resolve") assertCanResolveMarket(actorId, canResolveAnyMarket, market);
-  const usesRole =
-    action.kind === "resolve"
-      ? actorId !== market.creatorId
-      : context.isAdmin && (action.kind === "void" || actorId !== market.creatorId);
+  const canSettleAnyMarket = context.isAdmin || state.moderators?.includes(actorId) === true;
+  if (action.kind === "resolve") {
+    assertCanResolveMarket(actorId, canSettleAnyMarket, market);
+  }
+  if (action.kind === "void" && !canSettleAnyMarket) {
+    throw new Error("Only an admin or moderator can void a market");
+  }
+
+  const usesRole = action.kind === "void"
+    || (actorId !== market.creatorId && (action.kind === "resolve" || context.isAdmin));
   const before = usesRole ? auditMarketFields(market, settlementAction) : undefined;
   const payout = usesRole && settlementAction
     ? summarizePayout(market, action.kind === "resolve" ? action.winner : undefined) : undefined;

@@ -68,17 +68,19 @@ test("the bot creates and records a Slack post without becoming a player", (cont
   assert.equal(parseState(readFileSync(game.path)).players.UBOT, undefined);
 });
 
-test("moderators resolve other markets with an audit entry and cannot void them", (context) => {
+test("moderators can resolve and void other markets with an audit trail but cannot edit or reopen them", (context) => {
   const game = setup(context);
   const state = parseState(readFileSync(game.path));
   writeFileSync(game.path, JSON.stringify({ ...state, moderators: ["UMOD"] }));
   game.restart();
   const { id: marketId } = game.close(game.create().id);
-  assert.throws(() => game.act("UMOD", { kind: "void", marketId }), /Only an admin/);
-  game.act("UMOD", { kind: "resolve", marketId, winner: "YES" }, "resolve-market");
-  assert.equal(game.market(marketId).settlement?.winner, "YES");
+  const resolved = game.act("UMOD", { kind: "resolve", marketId, winner: "YES" }, "resolve-market");
+  assert.deepEqual(resolved.settlement, { status: "resolved", winner: "YES", settledAt: new Date(start).toISOString() });
+  assert.throws(() => game.act("UMOD", { ...adminDetails, kind: "editMarket", marketId, question: "Changed?" }, "edit"), /Admin access required/);
+  assert.throws(() => game.act("UMOD", { ...adminDetails, kind: "reopenMarket", marketId, expectedSettlement: resolved.settlement }, "reopen"), /Admin access required/);
+  assert.equal(game.act("UMOD", { kind: "void", marketId }, "void-market").status, "voided");
   assert.deepEqual(parseState(readFileSync(game.path)).auditLog?.map(({ action, adminId, subject }) =>
-    [action, adminId, subject]), [["resolve", "UMOD", marketId]]);
+    [action, adminId, subject]), [["void", "UMOD", marketId], ["resolve", "UMOD", marketId]]);
 });
 
 test("non-admins cannot grant moderator access", (context) => {

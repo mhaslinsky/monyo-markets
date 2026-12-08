@@ -183,7 +183,9 @@ export function marketList(
     if (!market.settlement && canManageMarket) {
       controls.push(button("Who can't bet", "market_exclude", market.id));
     }
-    if (admin && market.status !== "voided") controls.push(button("Void", "market_void", market.id));
+    if ((admin || moderator) && market.status !== "voided") {
+      controls.push(button("Void", "market_void", market.id));
+    }
     if (controls.length) blocks.push({ type: "actions", elements: controls });
   }
   const navigation = [];

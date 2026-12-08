@@ -180,9 +180,12 @@ test("Slack admins can add, list and remove moderators from legacy state", async
   engine.act("UCREATOR", { kind: "close", marketId });
   await command("list", "UOUTSIDE");
   const controls = replies.at(-1)?.blocks?.find((block) => block.type === "actions") as types.ActionsBlock;
-  assert.deepEqual(controls.elements.map((element) => (element as types.Button).action_id), ["market_resolve_yes", "market_resolve_no"]);
+  assert.deepEqual(controls.elements.map((element) => (element as types.Button).action_id),
+    ["market_resolve_yes", "market_resolve_no", "market_void"]);
   await press("UOUTSIDE", "market_resolve_yes", marketId);
-  assert.equal(engine.readMarket(marketId).settlement?.winner, "YES");
+  assert.equal(engine.readMarket(marketId).status, "resolved");
+  await press("UOUTSIDE", "market_void", marketId);
+  assert.equal(engine.readMarket(marketId).status, "voided");
   await command("moderator remove UOUTSIDE", "UADMIN");
   assert.equal(replies.at(-1)?.text, "Removed <@UOUTSIDE> as a moderator.");
   await command("moderator list", "UADMIN");

@@ -50,8 +50,10 @@ type Submission = Omit<Interaction, "channel"> & {
 
 const message = (error: unknown) => error instanceof Error ? error.message : "Market action failed.";
 const marketPosted = "Market posted.";
-const resolveActions = new Set(["market_resolve_choice", "market_resolve_yes", "market_resolve_no"]);
-const marketListActions = new Set(["market_page_prev", "market_page_next"]);
+const moderatorActions = new Set([
+  "market_resolve_choice", "market_resolve_yes", "market_resolve_no", "market_void",
+  "market_page_prev", "market_page_next",
+]);
 
 function labeledShares(shares: Record<string, number>, labels: string[]): string {
   return labels.map((label) => `${shares[label]} ${escapeSlack(label)}`).join(" · ");
@@ -442,7 +444,7 @@ export function marketHandlers({
     await ack();
     try {
       const opensForm = ["market_buy", "market_sell", "market_exclude", "market_resolve_choice"].includes(actionId);
-      const moderatorAction = (resolveActions.has(actionId) || marketListActions.has(actionId)) && isModerator(actorId);
+      const moderatorAction = moderatorActions.has(actionId) && isModerator(actorId);
       if (!moderatorAction && !await admitted(actorId, reply, opensForm)) return;
       switch (actionId) {
         case "market_exclude": {
