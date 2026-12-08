@@ -2,8 +2,8 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
-import { bonyoBodyLimit, bonyoFallback, bonyoHistoryLimit, bonyoMessageLimit } from "../../../packages/site-server/src/bonyo-chat-shared.ts";
-import type { BonyoTurn } from "../../../packages/site-server/src/bonyo-chat-shared.ts";
+import { bonyoBodyLimit, bonyoFallback, bonyoHistoryLimit, bonyoMessageLimit } from "../../../../packages/site-server/src/bonyo-chat-shared.ts";
+import type { BonyoTurn } from "../../../../packages/site-server/src/bonyo-chat-shared.ts";
 
 const button = "min-h-11 min-w-11 rounded-lg px-3 font-bold focus-visible:outline-2 focus-visible:outline-hype";
 const greeting = "Hey, bud. What's growing on?";

@@ -1,7 +1,7 @@
 import Link from "next/link.js";
 import { Fragment } from "react";
 import type { ReactNode } from "react";
-import { BonyoChat } from "./bonyo-chat.tsx";
+import { BonyoChat } from "./(site)/bonyo-chat.tsx";
 import { Bonyo } from "./bonyo.tsx";
 import { Coin, Flame, Icon } from "./site-icons.tsx";
 import type { AvatarDisplay, ShellDisplay, TickerDisplay } from "./site-display.ts";
