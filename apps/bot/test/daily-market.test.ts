@@ -130,6 +130,26 @@ for (const outcome of ["recovered", "paused", "creator limit"]) {
   });
 }
 
+test("stopping the daily job cancels a pending judge retry", async () => {
+  const entered = Promise.withResolvers<void>();
+  let attempts = 0;
+  const game = setup();
+  const job = game.newJob("on", {
+    create: async () => { attempts++; return creationPaused; },
+    wait: async (_delayMs, signal: AbortSignal) => {
+      entered.resolve();
+      if (signal) await new Promise<void>((_resolve, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      });
+    },
+  });
+  void job.tick();
+  await entered.promise;
+  assert.equal(await job.stop(), true);
+  assert.equal(attempts, 1);
+  assert.equal(game.logs.at(-1), `daily-market 2026-12-07 channels=1 skipped ${creationPaused}`);
+});
+
 for (const [name, response] of [
   ["malformed", { kind: "ok", text: JSON.stringify({ ...valid, extra: true }) }],
   ["skip", { kind: "ok", text: '{"skip":true,"reason":"quiet day"}' }],

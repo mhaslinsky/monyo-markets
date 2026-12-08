@@ -27,7 +27,7 @@ type Options = {
   create: (actorId: string, interactionId: string, action: Creation) => Promise<string | undefined>;
   log: (line: string) => void;
   schedule?: typeof setInterval;
-  wait?: (delayMs: number) => Promise<void>;
+  wait?: (delayMs: number, signal: AbortSignal) => Promise<void>;
 };
 
 const judgeRetryMs = 5 * 60_000;
@@ -121,11 +121,11 @@ function questionKey(question: string): string {
 
 export function dailyMarketJob(options: Options) {
   const { client, marketChannel, botUserId } = options;
-  let active: Promise<boolean> | undefined;
+  let active: { result: Promise<boolean>; retryController: AbortController } | undefined;
   let timer: ReturnType<typeof setInterval> | undefined;
   let dryDate: string | undefined;
 
-  async function run(force = false): Promise<boolean> {
+  async function run(force: boolean, signal: AbortSignal): Promise<boolean> {
     const now = options.now();
     const { weekday, hour, year, month, day } = Object.fromEntries(
       eastern.formatToParts(now).map(({ type, value }) => [type, value]),
@@ -224,7 +224,15 @@ export function dailyMarketJob(options: Options) {
       const interactionId = `daily-market:${date}`;
       let refusal = await options.create(botUserId, interactionId, action);
       if (refusal === creationPaused) {
-        await (options.wait ?? waitFor)(judgeRetryMs);
+        if (signal.aborted) return finish("skipped", refusal);
+        options.log(`daily-market ${date} taste check paused, retrying in 5 minutes`);
+        try {
+          if (options.wait) await options.wait(judgeRetryMs, signal);
+          else await waitFor(judgeRetryMs, undefined, { signal });
+        } catch (error) {
+          if (!signal.aborted) throw error;
+        }
+        if (signal.aborted) return finish("skipped", refusal);
         refusal = await options.create(botUserId, interactionId, action);
       }
       return refusal ? finish("skipped", refusal) : finish("posted", "created");
@@ -234,8 +242,12 @@ export function dailyMarketJob(options: Options) {
   }
 
   function tick(force = false) {
-    active ??= run(force).finally(() => { active = undefined; });
-    return active;
+    if (!active) {
+      const retryController = new AbortController();
+      const result = run(force, retryController.signal).finally(() => { active = undefined; });
+      active = { result, retryController };
+    }
+    return active.result;
   }
 
   return {
@@ -247,7 +259,8 @@ export function dailyMarketJob(options: Options) {
     stop() {
       if (timer !== undefined) clearInterval(timer);
       timer = undefined;
-      return active;
+      active?.retryController.abort();
+      return active?.result;
     },
   };
 }
