@@ -65,7 +65,8 @@ function replyObject(text: string): JsonObject | "not JSON" | "multiple objects"
 }
 
 type ProposalFailure = "not JSON" | "multiple objects" | "model skipped" | "unknown field"
-  | "bad skip" | "bad question" | "bad criteria" | "bad market kind" | "bad choices" | "bad times" | "bad counting window";
+  | "bad skip" | "bad question" | "bad criteria" | "bad market kind" | "bad choices" | "bad times" | "bad counting window"
+  | "bad data source";
 
 export function proposal(text: string, now: number): Proposal | ProposalFailure {
   const value = replyObject(text);
@@ -84,6 +85,7 @@ export function proposal(text: string, now: number): Proposal | ProposalFailure 
   if (marketKind !== "binary" && marketKind !== "choice") return "bad market kind";
   if (marketKind === "binary" ? Object.hasOwn(value, "choices") : !isChoiceList(choices)) return "bad choices";
   const dataSource = marketKind === "binary" ? statusSource(value.dataSource) : undefined;
+  if (Object.hasOwn(value, "dataSource") && !dataSource) return "bad data source";
   const closeAt = utc(close);
   const decideAt = utc(decide);
   if (!Number.isFinite(closeAt) || !Number.isFinite(decideAt)

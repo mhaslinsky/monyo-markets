@@ -5,6 +5,7 @@ const windowDays = 7;
 const windowMs = windowDays * dayMs;
 const minHistoryMs = 2 * windowMs;
 const fetchTimeoutMs = 10_000;
+const maxFeedBytes = 1024 * 1024;
 const minuteMs = 60_000;
 const hourMs = 60 * minuteMs;
 const easternDate = new Intl.DateTimeFormat("en-US", {
@@ -71,19 +72,48 @@ function historicalLine(oldest: number, outages: number[], now: number) {
   };
 }
 
+async function readFeed(response: Response) {
+  if (!response.body) return { error: "invalid status history" } as const;
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  const parts: string[] = [];
+  let bytes = 0;
+  try {
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      bytes += chunk.value.byteLength;
+      if (bytes > maxFeedBytes) {
+        void reader.cancel().catch(() => {});
+        return { error: "status feed too large" } as const;
+      }
+      parts.push(decoder.decode(chunk.value, { stream: true }));
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  parts.push(decoder.decode());
+  const body: unknown = JSON.parse(parts.join(""));
+  return { body } as const;
+}
+
 export async function statusMarket(source: StatusSource, now: number, fetchStatus: typeof fetch, caller: AbortSignal) {
-  let body: unknown;
+  let feed: Awaited<ReturnType<typeof readFeed>>;
   try {
     const response = await fetchStatus(`${source.apiBase}/api/v2/incidents.json`, {
       redirect: "error", signal: AbortSignal.any([caller, AbortSignal.timeout(fetchTimeoutMs)]),
     });
-    if (!response.ok) return "status fetch failed";
-    body = await response.json();
+    if (!response.ok) {
+      void response.body?.cancel().catch(() => {});
+      return "status fetch failed";
+    }
+    feed = await readFeed(response);
   } catch {
     return "status fetch failed";
   }
 
-  const covered = history(body, now);
+  if (feed.error) return feed.error;
+  const covered = history(feed.body, now);
   if (!covered) return "invalid status history";
   const line = historicalLine(covered.oldest, covered.outages, now);
   if (!line) return "insufficient history";

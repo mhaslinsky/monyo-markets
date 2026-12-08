@@ -281,14 +281,21 @@ test("run-once starts under Node with daily markets disabled", () => {
 
 for (const [name, dataSource, feed, expected] of [
   ["sets a line", { id: "github" }, "enough", "status"],
-  ["ignores an unknown id", { id: "constructor" }, "enough", "proposal"],
-  ["skips a failed feed", { id: "github" }, "failed", "skip"],
-  ["skips a short feed", { id: "github" }, "short", "skip"],
+  ["skips an unknown id", { id: "status.openai.com" }, "enough", "bad data source"],
+  ["skips a failed feed", { id: "github" }, "failed", "status fetch failed"],
+  ["skips a short feed", { id: "github" }, "short", "insufficient history"],
+  ["skips an oversized feed", { id: "github" }, "oversized", "status feed too large"],
 ] as const) {
-  test(`status page ${name}`, async () => {
+  test(`status page ${name}`, { timeout: 10_000 }, async () => {
     const game = setup();
     const calls: [string, RequestRedirect | undefined][] = [];
     const created: { question: string; criteria: string; closeAt: number; decideAt: number }[] = [];
+    let canceled = false;
+    const oversized = new ReadableStream({
+      start: (controller) => { controller.enqueue(new Uint8Array(2 ** 20)); controller.enqueue(new Uint8Array(1)); controller.enqueue(new Uint8Array(1)); },
+      pull: (controller) => { if (!controller.desiredSize) return; controller.close(); },
+      cancel: () => { canceled = true; },
+    });
     const incidents = [[1, "major"], [2, "critical"], [4, "major"], [6, "major"], [7, "minor"], [8, "maintenance"], [12, "major"], [16, "minor"]]
       .filter(([days]) => feed !== "short" || Number(days) < 12)
       .map(([days, impact], index) => ({ id: String(index), impact, created_at: new Date(monday - Number(days) * day).toISOString() }));
@@ -296,17 +303,17 @@ for (const [name, dataSource, feed, expected] of [
     await game.newJob("on", {
       fetchStatus: async (url, init) => {
         calls.push([String(url), init?.redirect]);
+        if (feed === "oversized") return new Response(oversized);
         return feed === "failed" ? new Response(null, { status: 503 }) : Response.json({ incidents });
       },
       create: async (_actor, _id, action) => { created.push(action); return undefined; },
     }).tick();
     assert.equal(game.requests.length, 1);
-    assert.deepEqual(calls, expected === "proposal" ? [] : [["https://www.githubstatus.com/api/v2/incidents.json", "error"]]);
-    if (expected === "skip") {
+    assert.deepEqual(calls, expected === "bad data source" ? [] : [["https://www.githubstatus.com/api/v2/incidents.json", "error"]]);
+    if (expected !== "status") {
       assert.deepEqual(created, []);
-      assert.match(game.logs.join("\n"), feed === "short" ? /insufficient history/ : /status fetch failed/);
-    } else if (expected === "proposal") {
-      assert.deepEqual(created.map(({ question }) => question), [valid.question]);
+      assert.ok(game.logs.at(-1)?.endsWith(`skipped ${expected}`));
+      if (feed === "oversized") assert.equal(canceled, true);
     } else {
       assert.match(created[0].question, /^Will GitHub have 2 or more major or critical outages from Dec 8, 2026, 10:00 AM ET/);
       assert.match(created[0].criteria, /githubstatus.com\/history.*orange or red.*averaged 1.8 per 7 days.*2 or more in 50% of windows/s);
