@@ -12,7 +12,7 @@ const card = "min-w-0 rounded-[16px] border border-line bg-surface p-4 [box-shad
 const heading = "m-0 text-lg font-extrabold";
 const field = "w-full rounded-[10px] border border-line bg-surface p-2 font-[inherit] text-inherit";
 const button = "btn btn-ghost border-0 bg-transparent p-0 font-[inherit]";
-const primary = `${button} bg-link! px-3! text-white!`;
+const primary = `${button} bg-hype/15! px-3! text-text!`;
 const muted = "m-0 text-sm text-text-2";
 const time = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short", timeZone: "America/New_York" });
 const auditNames: Record<string, string> = {
@@ -87,7 +87,7 @@ async function PlayerAdmin({ params }: { params: Promise<{ id: string }> }) {
         </form>
       </div>
     </section> : <div className="grid gap-4 md:grid-cols-2 md:items-start">
-      {player && <section className={`${card} border-t-2 border-t-link`}>
+      {player && <section className={`${card} border-t-2 border-t-hype`}>
         <h2 className={heading}>Adjust credits</h2>
         <form method="post" action={action} className="mt-3 grid gap-3">
           {csrf}<input type="hidden" name="kind" value="adjustBalance" />
@@ -120,7 +120,7 @@ async function PlayerAdmin({ params }: { params: Promise<{ id: string }> }) {
         <h2 className={heading}>Positions</h2>
         {!held.length && <p className={muted}>No positions</p>}
         {held.map(position => <div key={position.marketId} className="mt-2 grid gap-1 border-t border-line pt-2">
-          <a href={`/markets/${encodeURIComponent(position.marketId)}`} className="wrap-anywhere font-bold text-link">
+          <a href={`/markets/${encodeURIComponent(position.marketId)}`} className="wrap-anywhere font-bold text-text underline">
             {findMarket(state, position.marketId)?.question ?? position.marketId}
           </a>
           <span className={muted}>{position.status} · {Object.entries(position.shares).filter(([, shares]) => shares > 0)

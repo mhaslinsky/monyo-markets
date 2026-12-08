@@ -24,6 +24,10 @@ function refusal(status: number, message: string, signedIn: boolean, retry = fal
   return view(status, html`<p>${message}</p>${retryLink}${signOut}`);
 }
 
+export function adminRefusal() {
+  return refusal(403, "Admin access required.", true);
+}
+
 export function membershipRefusal(status: 403 | 503, signedIn: boolean, retry = false) {
   const message = status === 403 ? "You need to be in #monyo-markets to see this."
     : "Couldn't check channel membership. Try again.";

@@ -4,15 +4,15 @@ import type { SitePlayerAction, State } from "@monyo-markets/contract";
 import { actionThrottle, redirectAfterActionWrite, signedAction } from "./actions.ts";
 import { createActionForm } from "./balance-probe.ts";
 import type { siteConfig } from "./config.ts";
+import { adminRefusal } from "./site-auth-routes.ts";
 import type { AuthResponse } from "./site-auth-routes.ts";
 import { PLAYER_ADMIN_COOKIE } from "./site-auth.ts";
 import { signedCookies } from "./site-cookies.ts";
-import { html, page } from "./site-html.ts";
 
 export const adminPlayerPath = (playerId: string) => `/admin/players/${encodeURIComponent(playerId)}`;
 
 const receiptSeconds = 300;
-const reply = (status: number, headers: AuthResponse["headers"] = {}, body = ""): AuthResponse => ({ status, headers, body });
+const reply = (status: number, headers: AuthResponse["headers"] = {}): AuthResponse => ({ status, headers, body: "" });
 
 type Config = Pick<ReturnType<typeof siteConfig>, "action" | "origin" | "secret">;
 type FormRequest = Parameters<ReturnType<typeof createActionForm>["read"]>[0] & { method: string };
@@ -23,10 +23,7 @@ type Receipt = { change: SitePlayerAction; requestId: string };
 export function playerAdminRefusal(snapshot: Snapshot, userId: string) {
   if (snapshot.fallback) return reply(503);
   if (snapshot.value.admins?.includes(userId)) return;
-  return reply(403, { "Content-Type": "text/html; charset=utf-8" }, page("Monyo Markets", html`
-    <p>Admin access required.</p>
-    <p><a href="/">Back to markets</a></p>
-    <form method="post" action="/auth/logout"><button>Sign out</button></form>`));
+  return adminRefusal();
 }
 
 function parseChange(fields: Map<string, string>, playerId: string, state: State): SitePlayerAction | undefined {
