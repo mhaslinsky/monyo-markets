@@ -54,6 +54,7 @@ type AdminAction = { reason: string; source: AuditSource } & (
   | { kind: "resetPlayer"; playerId: string }
   | { kind: "adjustBalance"; playerId: string; delta: number }
   | { kind: "setAdmin"; userId: string; enabled: boolean }
+  | { kind: "setModerator"; userId: string; enabled: boolean }
 );
 type Creation = {
   question: string;
@@ -277,11 +278,18 @@ function recordCredits(player: Player, position: Position, credits: number): voi
   position.netCredits = integer(position.netCredits + credits, "Net credits");
 }
 
-function resolveMarket(context: ActionContext, market: Market, winner: string): MarketView {
-  const { actorId, isAdmin, now, state } = context;
-  if (actorId !== market.creatorId && !isAdmin) {
-    throw new Error("Only the creator or an admin can resolve this market");
+export function assertCanResolveMarket(
+  actorId: string,
+  canResolveAnyMarket: boolean,
+  market: Pick<Market, "creatorId">,
+): void {
+  if (actorId !== market.creatorId && !canResolveAnyMarket) {
+    throw new Error("Only the creator, an admin, or a moderator can resolve this market.");
   }
+}
+
+function resolveMarket(context: ActionContext, market: Market, winner: string): MarketView {
+  const { now, state } = context;
   outcome(market, winner);
   if (status(market, now) !== "closed") throw new Error("Only a closed market can be resolved");
   for (const [userId, position] of Object.entries(market.positions)) {
@@ -294,8 +302,7 @@ function resolveMarket(context: ActionContext, market: Market, winner: string): 
 }
 
 function voidMarket(context: ActionContext, market: Market): MarketView {
-  const { isAdmin, now, state } = context;
-  if (!isAdmin) throw new Error("Only an admin can void a market");
+  const { now, state } = context;
   if (market.settlement?.status === "voided") throw new Error("Market is already voided");
 
   for (const [userId, position] of Object.entries(market.positions)) {
@@ -448,9 +455,18 @@ function applyMarketModeration(
   const { state, actorId, now, requestId } = context;
   const market = findMarket(state, action.marketId);
   const settlementAction = action.kind !== "exclude";
-  const usesAdminPower = context.isAdmin && (action.kind === "void" || actorId !== market.creatorId);
-  const before = usesAdminPower ? auditMarketFields(market, settlementAction) : undefined;
-  const payout = usesAdminPower && settlementAction
+  const canSettleAnyMarket = context.isAdmin || state.moderators?.includes(actorId) === true;
+  if (action.kind === "resolve") {
+    assertCanResolveMarket(actorId, canSettleAnyMarket, market);
+  }
+  if (action.kind === "void" && !canSettleAnyMarket) {
+    throw new Error("Only an admin or moderator can void a market");
+  }
+
+  const usesRole = action.kind === "void"
+    || (actorId !== market.creatorId && (action.kind === "resolve" || context.isAdmin));
+  const before = usesRole ? auditMarketFields(market, settlementAction) : undefined;
+  const payout = usesRole && settlementAction
     ? summarizePayout(market, action.kind === "resolve" ? action.winner : undefined) : undefined;
   let result: MarketView;
   switch (action.kind) {
@@ -594,6 +610,17 @@ function applyAdminAction(
   }
 
   const { userId, enabled } = action;
+  if (kind === "setModerator") {
+    if (!isAdminId(userId) || typeof enabled !== "boolean") {
+      throw new Error("Invalid moderator change");
+    }
+    const moderators = state.moderators ?? [];
+    const wasModerator = moderators.includes(userId);
+    if (enabled === wasModerator) throw new Error("Moderator status is unchanged");
+    state.moderators = enabled ? [...moderators, userId] : moderators.filter((id) => id !== userId);
+    appendAudit(state, { ...entry, subject: userId }, { moderator: wasModerator }, { moderator: enabled });
+    return state.moderators;
+  }
   if (!isAdminId(userId) || typeof enabled !== "boolean") throw new Error("Invalid admin change");
   const wasAdmin = admins.includes(userId);
   if (enabled === wasAdmin) throw new Error("Admin status is unchanged");
@@ -712,6 +739,11 @@ export function openEngine(options: EngineOptions) {
     return [...(current.admins ?? [])];
   }
 
+  function moderatorIds(): readonly string[] {
+    store.assertAvailable();
+    return [...(current.moderators ?? [])];
+  }
+
   function getReplay(actorId: string, action: Action["kind"] | "createRefusal", interactionId: string) {
     text(interactionId, "Interaction ID");
     const prior = getEntry(current.interactions, interactionId);
@@ -724,6 +756,7 @@ export function openEngine(options: EngineOptions) {
 
   return {
     adminIds,
+    moderatorIds,
     setBotUserId(id: string): void {
       store.assertAvailable();
       botUserId = text(id, "Bot user ID");
@@ -831,7 +864,8 @@ export function openEngine(options: EngineOptions) {
       text(actorId, "Acting user ID");
       const actionKind = action.kind;
       const adminAction = actionKind === "adjustBalance" || actionKind === "setAdmin" || actionKind === "editMarket"
-        || actionKind === "reopenMarket" || actionKind === "undoBankruptcy" || actionKind === "resetPlayer"
+        || actionKind === "setModerator" || actionKind === "reopenMarket"
+        || actionKind === "undoBankruptcy" || actionKind === "resetPlayer"
         || (actionKind === "close" && ("reason" in action || "source" in action));
       const recordInteraction = !adminAction && actionKind !== "setArt" && actionKind !== "setTheme"
         && actionKind !== "setAnnouncement" && interactionId !== undefined;

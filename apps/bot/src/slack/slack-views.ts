@@ -160,7 +160,7 @@ export function quoteMessage(market: MarketView, quote: Quote, moved = false) {
 }
 
 export function marketList(
-  markets: MarketView[], actorId: string, admin: boolean, page: number,
+  markets: MarketView[], actorId: string, admin: boolean, page: number, moderator = false,
 ): { text: string; blocks?: types.KnownBlock[] } {
   const pageSize = 15;
   const first = page * pageSize;
@@ -173,7 +173,7 @@ export function marketList(
     if (market.status === "open" && market.creatorId === actorId) {
       controls.push(button("Close", "market_close", market.id));
     }
-    if (market.status === "closed" && canManageMarket) {
+    if (market.status === "closed" && (canManageMarket || moderator)) {
       if (market.choices) controls.push(button("Resolve", "market_resolve_choice", market.id));
       else {
         controls.push(button("Resolve YES", "market_resolve_yes", market.id));
@@ -183,7 +183,9 @@ export function marketList(
     if (!market.settlement && canManageMarket) {
       controls.push(button("Who can't bet", "market_exclude", market.id));
     }
-    if (admin && market.status !== "voided") controls.push(button("Void", "market_void", market.id));
+    if ((admin || moderator) && market.status !== "voided") {
+      controls.push(button("Void", "market_void", market.id));
+    }
     if (controls.length) blocks.push({ type: "actions", elements: controls });
   }
   const navigation = [];

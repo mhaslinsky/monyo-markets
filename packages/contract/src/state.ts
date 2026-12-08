@@ -89,6 +89,7 @@ export type Results = {
   undoBankruptcy: Player;
   resetPlayer: Player;
   setAdmin: string[];
+  setModerator: string[];
   void: MarketView;
   quote: Quote;
   confirm: { kind: "requoted"; quote: Quote } | { kind: "filled"; quote: Quote; balance: number };
@@ -102,7 +103,7 @@ export type Results = {
   setAnnouncement: null;
 };
 
-type InteractionAction = Exclude<keyof Results, "setArt" | "setTheme" | "adjustBalance" | "setAdmin"
+type InteractionAction = Exclude<keyof Results, "setArt" | "setTheme" | "adjustBalance" | "setAdmin" | "setModerator"
   | "editMarket" | "reopenMarket" | "undoBankruptcy" | "resetPlayer" | "setAnnouncement"> | "createRefusal";
 
 type UnrecognizedAuditEntry = Pick<AuditEntry, "adminId" | "subject" | "at" | "source" | "requestId" | "reason">
@@ -113,6 +114,7 @@ type Announcement = { id: string; text: string; setAt: string; setBy: string };
 export type State = {
   schemaVersion: typeof schemaVersion;
   admins?: string[];
+  moderators?: string[];
   revision?: number;
   auditLog?: AuditLogEntry[];
   players: Record<string, Player>;
@@ -415,7 +417,9 @@ const stateValidators = {
   players: isPlayer,
   markets: isMarket,
   quotes: isPendingQuote,
-} satisfies Record<Exclude<keyof State, "schemaVersion" | "trades" | "revision" | "auditLog" | "admins" | "themeOverride" | "announcement" | "dailyMarket" | "interactions">, (value: unknown, players: unknown) => boolean>;
+} satisfies Record<Exclude<keyof State, "schemaVersion" | "trades" | "revision" | "auditLog" | "admins"
+  | "moderators" | "themeOverride" | "announcement" | "dailyMarket" | "interactions">,
+  (value: unknown, players: unknown) => boolean>;
 
 export function parseState(bytes: Buffer): State {
   const state: unknown = JSON.parse(bytes.toString("utf8"));
@@ -431,6 +435,10 @@ export function parseState(bytes: Buffer): State {
   validateInteractions(state.interactions);
   if (Object.hasOwn(state, "admins") && !isAdminIds(state.admins)) {
     throw new Error("Invalid state field: admins");
+  }
+  if (Object.hasOwn(state, "moderators") && !isAdminIds(state.moderators)) {
+    console.warn("Ignoring invalid state field: moderators");
+    delete state.moderators;
   }
   if (!Object.hasOwn(state, "revision")) state.revision = 0;
   if (!isInteger(state.revision, 0)) throw new Error("Invalid state field: revision");

@@ -1,7 +1,7 @@
-import { redemptionLines } from "@monyo-markets/contract";
+import { isAdminId, redemptionLines } from "@monyo-markets/contract";
 import type { AckFn, types, ViewErrorsResponseAction, ViewOutput, ViewUpdateResponseAction, webApi } from "@slack/bolt";
 import type { Action, MarketView, openEngine, SiteTrade } from "../engine/index.ts";
-import { assertCanEditExclusions } from "../engine/index.ts";
+import { assertCanEditExclusions, assertCanResolveMarket } from "../engine/index.ts";
 import { channelMembership } from "../membership/index.ts";
 import { themeOptions } from "@monyo-markets/contract";
 import { createModal, createStatusModal, creditsLine, escapeSlack, excludeModal, marketList, marketPost, quoteMessage, resolveModal, tradeModal } from "./slack-views.ts";
@@ -16,9 +16,12 @@ type Client = {
   conversations: Pick<webApi.WebClient["conversations"], "open">;
 };
 
+type ListUsers = webApi.WebClient["users"]["list"];
+
 type Options = {
   engine: Pick<ReturnType<typeof openEngine>,
-    "act" | "siteTrade" | "auditTaste" | "checkCreate" | "readCreateOutcome" | "recordCreateRefusal" | "readMarket" | "adminIds" | "themeStatus"
+    "act" | "siteTrade" | "auditTaste" | "checkCreate" | "readCreateOutcome" | "recordCreateRefusal" | "readMarket"
+    | "adminIds" | "moderatorIds" | "themeStatus"
   >;
   judge: ReturnType<typeof tasteJudge>;
   recordVerdict: ReturnType<typeof tasteVerdictLog>;
@@ -28,6 +31,7 @@ type Options = {
   marketChannel: string;
   membershipClient: Parameters<typeof channelMembership>[0]["conversations"];
   websiteMembershipClient?: Parameters<typeof channelMembership>[0]["websiteConversations"];
+  listUsers: ListUsers;
   monotonicNow: () => number;
   schedule?: Parameters<typeof channelMembership>[0]["schedule"];
   log: (message: string, error: unknown) => void;
@@ -49,6 +53,50 @@ type Submission = Omit<Interaction, "channel"> & {
 
 const message = (error: unknown) => error instanceof Error ? error.message : "Market action failed.";
 const marketPosted = "Market posted.";
+const moderatorActions = new Set([
+  "market_resolve_choice", "market_resolve_yes", "market_resolve_no", "market_void",
+  "market_page_prev", "market_page_next",
+]);
+
+async function findSlackUser(listUsers: ListUsers, name: string): Promise<string | undefined> {
+  const wanted = name.toLowerCase();
+  const cursors = new Set<string>();
+  let cursor: string | undefined;
+  let match: string | undefined;
+
+  try {
+    while (true) {
+      const page = await listUsers({ cursor, limit: 200 });
+      if (!page.ok || !Array.isArray(page.members)) return undefined;
+
+      for (const member of page.members) {
+        if (member.deleted || member.is_bot || member.id === "USLACKBOT") continue;
+        const names = [
+          member.name,
+          member.real_name,
+          member.profile?.display_name,
+          member.profile?.real_name,
+        ];
+        const matches = names.some((candidate) => {
+          const trimmed = candidate?.trim();
+          return !!trimmed && trimmed.toLowerCase() === wanted;
+        });
+        if (!matches) continue;
+        if (!isAdminId(member.id) || (match !== undefined && match !== member.id)) return undefined;
+        match = member.id;
+      }
+
+      const nextCursor = page.response_metadata?.next_cursor;
+      if (nextCursor === undefined || nextCursor === "") return match;
+      if (typeof nextCursor !== "string" || cursors.has(nextCursor)) return undefined;
+      cursors.add(nextCursor);
+      cursor = nextCursor;
+    }
+  } catch {
+    return undefined;
+  }
+}
+
 function labeledShares(shares: Record<string, number>, labels: string[]): string {
   return labels.map((label) => `${shares[label]} ${escapeSlack(label)}`).join(" · ");
 }
@@ -69,9 +117,11 @@ function createField(error: string): string {
 }
 
 export function marketHandlers({
-  engine, judge, recordVerdict, client, dailyChat = client.chat, createViews, marketChannel, membershipClient, websiteMembershipClient, monotonicNow, schedule = setTimeout, log,
+  engine, judge, recordVerdict, client, dailyChat = client.chat, createViews, marketChannel, membershipClient,
+  websiteMembershipClient, listUsers, monotonicNow, schedule = setTimeout, log,
 }: Options) {
   const isAdmin = (actorId: string) => engine.adminIds().includes(actorId);
+  const isModerator = (actorId: string) => engine.moderatorIds().includes(actorId);
   const membership = channelMembership({
     conversations: membershipClient, websiteConversations: websiteMembershipClient, marketChannel, isAdmin, monotonicNow, schedule, log,
   });
@@ -160,7 +210,51 @@ export function marketHandlers({
   }
 
   function list(actorId: string, page = 0) {
-    return marketList(engine.act(actorId, { kind: "markets" }), actorId, isAdmin(actorId), page);
+    return marketList(
+      engine.act(actorId, { kind: "markets" }),
+      actorId,
+      isAdmin(actorId),
+      page,
+      isModerator(actorId),
+    );
+  }
+
+  async function moderatorCommand(actorId: string, interactionId: string, subcommand: string): Promise<string> {
+    if (!isAdmin(actorId)) return "Only an admin can change moderators.";
+
+    if (/^moderator\s+list$/.test(subcommand)) {
+      const moderators = engine.moderatorIds();
+      return moderators.length
+        ? `Moderators: ${moderators.map((userId) => `<@${userId}>`).join(", ")}`
+        : "No moderators yet.";
+    }
+
+    const usage = "Usage: /market moderator add @user, remove @user, or list.";
+    const change = /^moderator\s+(add|remove)\s+(.+)$/.exec(subcommand);
+    if (!change) return usage;
+
+    const [, operation, target] = change;
+    const mention = /^<@([^|<>\s]+)(?:\|[^<>]*)?>$/.exec(target);
+    let userId = mention?.[1] ?? target;
+    if (!isAdminId(userId) && target.startsWith("@")) {
+      const handle = target.slice(1).trim();
+      if (!handle) return usage;
+      const match = await findSlackUser(listUsers, handle);
+      if (!isAdminId(match)) {
+        return `I couldn't find exactly one person named ${escapeSlack(target)}. Use their member ID.`;
+      }
+      userId = match;
+    }
+    if (!isAdminId(userId)) return usage;
+    const enabled = operation === "add";
+    engine.act(actorId, {
+      kind: "setModerator",
+      userId,
+      enabled,
+      reason: "Slack moderator command",
+      source: "slack",
+    }, interactionId);
+    return enabled ? `Added <@${userId}> as a moderator.` : `Removed <@${userId}> as a moderator.`;
   }
 
   async function command(input: Interaction & { text: string; ack: () => Promise<void>; respond: Respond }) {
@@ -170,6 +264,10 @@ export function marketHandlers({
     try {
       const subcommand = input.text.trim();
       const reply = (content: Reply) => respond({ response_type: "ephemeral", ...content });
+      if (/^moderator(?:\s|$)/.test(subcommand)) {
+        await reply({ text: await moderatorCommand(actorId, interactionId, subcommand) });
+        return;
+      }
       const announcementCommand = /^announcement(?:\s+(\S+)(?:\s+([\s\S]+))?)?$/.exec(subcommand);
       if (announcementCommand) {
         const [, operation, content] = announcementCommand;
@@ -195,7 +293,10 @@ export function marketHandlers({
         await reply({ text: `Theme: ${name ?? "off"} (${source})\n${themeOptions}` });
         return;
       }
-      if (!await admitted(actorId, reply, subcommand === "create")) return;
+      const moderatorListing = subcommand === "list" && isModerator(actorId);
+      if (!moderatorListing && !await admitted(actorId, reply, subcommand === "create")) {
+        return;
+      }
       if (subcommand === "create") {
         await client.views.open({ trigger_id: interactionId, view: createModal(channel) });
         return;
@@ -219,7 +320,9 @@ export function marketHandlers({
       const details = personal(actorId, subcommand);
       await respond({
         response_type: "ephemeral",
-        text: details === undefined ? "/market create | list | balance | positions | leaderboard | bankrupt | theme | announcement" : `${details}\n${creditsLine}`,
+        text: details === undefined
+          ? "/market create | list | balance | positions | leaderboard | bankrupt | theme | announcement | moderator"
+          : `${details}\n${creditsLine}`,
       });
     } catch (error) {
       await respond({ response_type: "ephemeral", text: escapeSlack(message(error)) });
@@ -354,7 +457,9 @@ export function marketHandlers({
   }
 
   async function submitResolve({ actorId, interactionId, view, ack }: Submission) {
-    if (!await admitted(actorId, (reply) => fieldError(ack, "winner", reply.text))) return;
+    if (!isModerator(actorId) && !await admitted(actorId, (reply) => fieldError(ack, "winner", reply.text))) {
+      return;
+    }
     const marketId = view.private_metadata;
     const winner = view.state.values.winner?.value?.selected_option?.value ?? "";
     try {
@@ -391,7 +496,8 @@ export function marketHandlers({
     await ack();
     try {
       const opensForm = ["market_buy", "market_sell", "market_exclude", "market_resolve_choice"].includes(actionId);
-      if (!await admitted(actorId, reply, opensForm)) return;
+      const moderatorAction = moderatorActions.has(actionId) && isModerator(actorId);
+      if (!moderatorAction && !await admitted(actorId, reply, opensForm)) return;
       switch (actionId) {
         case "market_exclude": {
           const market = engine.readMarket(value);
@@ -407,9 +513,7 @@ export function marketHandlers({
           return;
         case "market_resolve_choice": {
           const market = engine.readMarket(value);
-          if (actorId !== market.creatorId && !isAdmin(actorId)) {
-            throw new Error("Only the creator or an admin can resolve this market");
-          }
+          assertCanResolveMarket(actorId, isAdmin(actorId) || isModerator(actorId), market);
           if (!market.choices || market.status !== "closed") throw new Error("Market is unavailable for resolution");
           await client.views.open({ trigger_id: triggerId, view: resolveModal(value, market.choices) });
           return;

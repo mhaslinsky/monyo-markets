@@ -45,15 +45,17 @@ test("67d35c4 preserves admin state, audit and the announcement through a rollba
     engine.act("UADMIN", { ...audit, kind: "adjustBalance", playerId: "UTARGET", delta: -1000 }, "final-drain-request");
     engine.act("UTARGET", { kind: "bankrupt" });
     engine.act("UADMIN", { kind: "setAnnouncement", text: "Rollback fixture" }, "announcement-request");
+    engine.act("UADMIN", { kind: "setModerator", userId: "UMOD", enabled: true, reason: "On call", source: "slack" }, "moderator-request");
   } finally { engine[Symbol.dispose](); }
   const before = snapshotReader(path, parseState)();
   const beforeRaw = JSON.parse(readFileSync(path, "utf8"));
-  assert.equal(beforeRaw.revision, extraFields.revision + 16);
+  assert.equal(beforeRaw.revision, extraFields.revision + 17);
   assert.equal(before.announcement?.text, "Rollback fixture");
   assert.deepEqual(before.admins, ["UADMIN", "UTARGET"]);
   assert.deepEqual(before.interactions, {});
   assert.deepEqual(before.auditLog?.map(({ action, reason, requestId }) => [action, reason, requestId]),
-    [["setAnnouncement", undefined, "announcement-request"], ["adjustBalance", "Correction", "final-drain-request"], ["resetPlayer", "Correction", "reset-request"],
+    [["setModerator", "On call", "moderator-request"], ["setAnnouncement", undefined, "announcement-request"],
+      ["adjustBalance", "Correction", "final-drain-request"], ["resetPlayer", "Correction", "reset-request"],
       ["undoBankruptcy", "Correction", "undo-request"], ["adjustBalance", "Correction", "drain-request"],
       ["reopenMarket", "Correction", "reopen-request"], ["close", "Correction", "close-request"],
       ["editMarket", "Correction", "edit-request"], ["setAdmin", "Backup admin", "grant-request"],
@@ -63,6 +65,7 @@ test("67d35c4 preserves admin state, audit and the announcement through a rollba
   const saved = parseState(readFileSync(path));
   assert.ok(saved.players.UROLLBACK);
   assert.deepEqual(saved.admins, before.admins);
+  assert.deepEqual(saved.moderators, ["UMOD"]);
   assert.deepEqual(saved.auditLog, before.auditLog);
   assert.deepEqual(saved.announcement, before.announcement);
   assert.deepEqual(saved.markets, before.markets);

@@ -68,6 +68,33 @@ test("the bot creates and records a Slack post without becoming a player", (cont
   assert.equal(parseState(readFileSync(game.path)).players.UBOT, undefined);
 });
 
+test("moderators can resolve and void other markets with an audit trail but cannot edit or reopen them", (context) => {
+  const game = setup(context);
+  const state = parseState(readFileSync(game.path));
+  writeFileSync(game.path, JSON.stringify({ ...state, moderators: ["UMOD"] }));
+  game.restart();
+  const { id: marketId } = game.close(game.create().id);
+  const resolved = game.act("UMOD", { kind: "resolve", marketId, winner: "YES" }, "resolve-market");
+  assert.deepEqual(resolved.settlement, { status: "resolved", winner: "YES", settledAt: new Date(start).toISOString() });
+  assert.throws(() => game.act("UMOD", { ...adminDetails, kind: "editMarket", marketId, question: "Changed?" }, "edit"), /Admin access required/);
+  assert.throws(() => game.act("UMOD", { ...adminDetails, kind: "reopenMarket", marketId, expectedSettlement: resolved.settlement }, "reopen"), /Admin access required/);
+  assert.equal(game.act("UMOD", { kind: "void", marketId }, "void-market").status, "voided");
+  assert.deepEqual(parseState(readFileSync(game.path)).auditLog?.map(({ action, adminId, subject }) =>
+    [action, adminId, subject]), [["void", "UMOD", marketId], ["resolve", "UMOD", marketId]]);
+});
+
+test("non-admins cannot grant moderator access", (context) => {
+  const action = { kind: "setModerator", userId: "UMOD", enabled: true, reason: "On call", source: "slack" } as const;
+  assert.throws(() => setup(context).act("UMOD", action, "self-grant"), /Admin access required/);
+});
+
+test("invalid moderator data is warned about and dropped", (context) => {
+  const warn = context.mock.method(console, "warn", () => {});
+  const invalid = Buffer.from(JSON.stringify({ ...emptyState(), moderators: ["UMOD", "UMOD"] }));
+  assert.equal(parseState(invalid).moderators, undefined);
+  assert.deepEqual(warn.mock.calls[0].arguments, ["Ignoring invalid state field: moderators"]);
+});
+
 test("adjust balance validates inputs, skips allowances and saves only the balance diff", (context) => {
   const game = setup(context);
   game.balance("UADMIN");
@@ -403,7 +430,7 @@ test("creator and admin permissions apply within the engine", (context) => {
   assert.throws(() => replace("ALICE", []), /Only the creator or an admin/);
   assert.throws(() => game.act("OWNER", { kind: "void", marketId: market.id }), /Only an admin/);
   game.setTime(Date.parse(market.closeAt));
-  assert.throws(() => game.act("BOB", { kind: "resolve", marketId: market.id, winner: "YES" }), /creator or an admin/);
+  assert.throws(() => game.act("BOB", { kind: "resolve", marketId: market.id, winner: "YES" }), /creator, an admin, or a moderator/);
   game.resolve(market.id);
   assert.throws(() => replace("OWNER", []), /already settled/);
   assert.deepEqual(game.market(market.id).excludedIds, ["BOB"]);
