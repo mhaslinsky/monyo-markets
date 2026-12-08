@@ -971,6 +971,33 @@ test("site moderation audit entries round-trip through the saved snapshot", asyn
   ]);
 });
 
+test("promo changes require an admin and audit each successful command", async (context) => {
+  const { command, engine, options, replies } = fixture(context);
+  const slide = { kicker: "News", headline: "*<Update>*", line: "https://example.com" };
+  const add = "promo add News | *<Update>* | https://example.com";
+  const read = () => parseState(readFileSync(join(options.dataDir, "state.json")));
+  for (const input of [add, "promo list", "promo remove 1"]) {
+    await command(input, "UENV");
+    assert.match(replies.at(-1)?.text ?? "", /Only an admin/);
+  }
+  assert.throws(() => engine.act("UENV", { kind: "setPromos", promos: [slide] }), /Only an admin/);
+  await command(add, "UADMIN");
+  assert.deepEqual(read().promos, [slide]);
+  await command("promo list", "UADMIN");
+  assert.deepEqual(replies.at(-1), { response_type: "ephemeral", text: "1. News | *<Update>* | https://example.com", mrkdwn: false, blocks: [
+    { type: "section", text: { type: "plain_text", emoji: false, text: "1. News | *<Update>* | https://example.com" } },
+  ] });
+  for (const invalid of ["promo remove 2", "promo add News | | Empty", "promo add News | Headline | Multi\nline"]) {
+    await command(invalid, "UADMIN");
+    assert.match(replies.at(-1)?.text ?? "", /Usage/);
+    assert.deepEqual(read().promos, [slide]);
+  }
+  await command("promo remove 1", "UADMIN");
+  assert.equal(read().promos, undefined);
+  assert.deepEqual(read().auditLog?.map(({ action, source }) => [action, source]),
+    [["setPromos", "slack"], ["setPromos", "slack"]]);
+});
+
 for (const scenario of ["confirmation", "engine refusal", "replay", "another player"]) {
   test(`site bankruptcy: ${scenario}`, async context => {
     const { engine, handlers, posts, options } = fixture(context);

@@ -4,10 +4,10 @@ import {
   activeTheme, allowancePeriodStart, ANNOUNCEMENT_TEXT_LIMIT, appendTrade, AUDIT_REASON_LIMIT, bankruptcyEligibility,
   DEFAULT_ALLOWANCE_AMOUNT, DEFAULT_ALLOWANCE_PERIOD, DEFAULT_BANKRUPTCY_RESET, DEFAULT_BANKRUPTCY_THRESHOLD,
   getEntry, isAdminId, isAdminIds, isAnnouncementText, isChoiceList, isExcludedIds,
-  isKnownInteractionAction, isMarketArt, isThemeOverride, putEntry, themeOptions,
+  isKnownInteractionAction, isMarketArt, isPromoList, isThemeOverride, putEntry, themeOptions,
 } from "@monyo-markets/contract";
 import type {
-  AuditEntry, AuditSource, Market, MarketArt, MarketView, Player, Position, Quote, Results, SitePlayerAction, State, TasteAuditAction,
+  AuditEntry, AuditSource, Market, MarketArt, MarketView, Player, Position, PromoSlide, Quote, Results, SitePlayerAction, State, TasteAuditAction,
 } from "@monyo-markets/contract";
 import { appendAudit, auditMarketFields, summarizePayout } from "../admin/index.ts";
 import { assertChoiceLimit, buyFill, DEFAULT_MARKET_LIQUIDITY, choiceBuyFill, choiceSellProceeds, opposite, sellProceeds } from "@monyo-markets/contract";
@@ -80,6 +80,7 @@ export type Action =
   | { kind: "confirm"; quoteId: string }
   | { kind: "setTheme"; selection: string }
   | { kind: "setAnnouncement"; text: string | null }
+  | { kind: "setPromos"; promos: PromoSlide[] }
   | { kind: "bankrupt" | "balance" | "positions" | "markets" | "leaderboard" }
   | AdminAction;
 
@@ -630,13 +631,24 @@ function changeAnnouncement(state: State, actorId: string, value: string | null,
   }, { id: before?.id ?? null, text: before?.text ?? null }, { id: state.announcement?.id ?? null, text: next });
 }
 
+function changePromos(state: State, actorId: string, promos: PromoSlide[], at: string, requestId?: string) {
+  if (!isPromoList(promos)) throw new Error("Invalid promo slides.");
+  const before = state.promos ?? [];
+  const next = promos.map(({ kicker, headline, line }) => ({ kicker, headline, line }));
+  if (next.length) state.promos = next;
+  else delete state.promos;
+  const auditSlides = (slides: PromoSlide[]) => ({ promos: slides.map(slide => JSON.stringify(slide)) });
+  appendAudit(state, { adminId: actorId, action: "setPromos", subject: "lobby", source: "slack", at, requestId },
+    auditSlides(before), auditSlides(next));
+}
+
 function recordPost(state: State, action: Extract<Action, { kind: "post" }>, now: number): MarketView {
   const market = findMarket(state, action.marketId);
   market.post = { channel: text(action.channel, "Post channel"), ts: text(action.ts, "Post timestamp") };
   return view(market, now);
 }
 
-function applyAction(context: ActionContext, action: Exclude<Action, AdminAction | { kind: "setTheme" | "setAnnouncement" }>): Results[keyof Results] {
+function applyAction(context: ActionContext, action: Exclude<Action, AdminAction | { kind: "setTheme" | "setAnnouncement" | "setPromos" }>): Results[keyof Results] {
   const { state, player, actorId, now } = context;
   switch (action.kind) {
     case "create": return createMarket(context, action);
@@ -747,6 +759,10 @@ export function openEngine(options: EngineOptions) {
   return {
     adminIds,
     moderatorIds,
+    readPromos(): PromoSlide[] {
+      store.assertAvailable();
+      return structuredClone(current.promos ?? []);
+    },
     setBotUserId(id: string): void {
       store.assertAvailable();
       if (!isAdminId(id)) throw new Error("Invalid bot user ID");
@@ -916,9 +932,17 @@ export function openEngine(options: EngineOptions) {
         || (actionKind === "close" && ("reason" in action || "source" in action));
       const siteClose = actionKind === "close" && digest !== undefined;
       const recordInteraction = interactionId !== undefined && (siteClose || (!adminAction && actionKind !== "setArt"
-        && actionKind !== "setTheme" && actionKind !== "setAnnouncement"));
+        && actionKind !== "setTheme" && actionKind !== "setAnnouncement" && actionKind !== "setPromos"));
       if (actionKind === "setTheme" && !adminIds().includes(actorId)) {
         throw new Error("Only an admin can change the theme.");
+      }
+      if (actionKind === "setPromos") {
+        if (!adminIds().includes(actorId)) throw new Error("Only an admin can manage promo slides.");
+        if (interactionId !== undefined) {
+          text(interactionId, "Interaction ID");
+          if (current.auditLog?.some(entry => entry.action === actionKind &&
+            entry.adminId === actorId && entry.requestId === interactionId)) return null as Results[TAction["kind"]];
+        }
       }
       if (recordInteraction) {
         const prior = getReplay(actorId, actionKind, interactionId);
@@ -938,6 +962,9 @@ export function openEngine(options: EngineOptions) {
       } else if (action.kind === "setAnnouncement") {
         if (!adminIds().includes(actorId)) throw new Error("Only an admin can change the announcement.");
         changeAnnouncement(state, actorId, action.text, at, interactionId);
+        result = null;
+      } else if (action.kind === "setPromos") {
+        changePromos(state, actorId, action.promos, at, interactionId);
         result = null;
       } else if (adminAction) {
         const auditRequestId = interactionId && digest && (actionKind === "editMarket" || actionKind === "reopenMarket")

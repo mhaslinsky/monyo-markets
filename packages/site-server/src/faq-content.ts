@@ -1,3 +1,4 @@
+import { DEFAULT_ALLOWANCE_AMOUNT, DEFAULT_ALLOWANCE_PERIOD } from "@monyo-markets/contract";
 import type { GlossaryTerm } from "./profile-content.ts";
 
 type AnswerSpan = string | { bold: string };
@@ -5,7 +6,13 @@ type AnswerSpan = string | { bold: string };
 export const faq = {
   credits: {
     title: "Is any of this money?",
-    answer: ["No. Credits are play money for this game only. Everyone gets ", { bold: "+100 a week" }, "."],
+    answer: ["No. Credits are play money for this game only. Everyone gets ",
+      { bold: `+${DEFAULT_ALLOWANCE_AMOUNT} a ${DEFAULT_ALLOWANCE_PERIOD.replace(/ly$/, "")}` }, "."],
+  },
+  "weekly-drop": {
+    title: "How does the weekly drop work?",
+    answer: ["Everyone gets ", { bold: `+${DEFAULT_ALLOWANCE_AMOUNT} credits` },
+      ` every ${DEFAULT_ALLOWANCE_PERIOD.replace(/ly$/, "")}, on the house.`],
   },
   shares: {
     title: "What am I buying?",
@@ -35,4 +42,4 @@ export const faq = {
     title: "What if I go broke?",
     answer: ["You can ", { bold: "reset to 500" }, " once a month if you have under 50 credits and hold no shares in markets still waiting for a result. It adds a skull on the leaderboard."],
   },
-} satisfies Record<GlossaryTerm, { title: string; answer: AnswerSpan[] }>;
+} satisfies Record<GlossaryTerm | "weekly-drop", { title: string; answer: AnswerSpan[] }>;

@@ -1,48 +1,33 @@
 import { positions } from "@monyo-markets/contract";
+import type { PromoSlide } from "@monyo-markets/contract";
 import { ANNOUNCEMENT_COOKIE, CREATE_PATH, createActionForm, DISMISS_ANNOUNCEMENT_PATH, renderLobbyMarkets } from "@monyo-markets/site-server";
 import { Suspense } from "react";
 import type { ReactNode } from "react";
-import { Coin, featuredMarket, marketCard } from "./lobby-cards.tsx";
+import { featuredMarket, marketCard } from "./lobby-cards.tsx";
 import { MarketFilters } from "./lobby-controls.tsx";
 import { readSitePage } from "../../site-page-request.ts";
 import { RefreshOnShow } from "../refresh-on-show.tsx";
 import { ShellData } from "../site-frame.tsx";
 import { TermInfo } from "./term-info.tsx";
 import { PageMain } from "./page-main.tsx";
+import { PromoCarousel } from "./promo-carousel.tsx";
+import { promoSlides } from "./promo-cards.tsx";
 
 export const metadata = { title: "Markets · Monyo Markets" };
 
-const promo = "relative flex min-w-0 flex-[1_1_0] flex-col justify-center overflow-hidden rounded-[16px] px-4 py-3.5 text-white no-underline [box-shadow:0_10px_26px_rgba(70,20,160,.22)] max-[600px]:p-3 wide:min-w-auto";
-const promoBig = "relative z-1 mt-1.5 leading-none font-black tracking-[-.02em] uppercase italic [text-shadow:0_2px_14px_rgba(0,0,0,.25)]";
-const promoText = "relative z-1 mt-1.5 max-w-[78%] text-[12.5px] opacity-92 max-[600px]:max-w-none max-[600px]:text-[11.5px]";
-const promoKicker = "inline-flex items-center gap-1.5 text-[10.5px] font-black tracking-[.18em] uppercase opacity-95 max-[600px]:text-[9px] max-[600px]:tracking-[.12em] [&_.i]:size-[15px]";
-const coin = "absolute size-11 rounded-[50%] bg-promo-coin [box-shadow:inset_0_0_0_2px_#e0a000,0_6px_14px_rgba(0,0,0,.3)]";
 const boardEmpty = ["board-empty p-4 group-has-[#filter-all:checked]/lobby:group-has-[.mkt]/board:hidden",
   "group-has-[#filter-live:checked]/lobby:group-has-[.mkt:not(.is-locked)]/board:hidden",
   "group-has-[#filter-soon:checked]/lobby:group-has-[.mkt.is-soon]/board:hidden",
   "group-has-[#filter-locked:checked]/lobby:group-has-[.mkt.is-locked]/board:hidden"].join(" ");
 
-function LobbyContent({ announcement, featured, summary, filters, create, children }: {
-  announcement?: ReactNode; featured?: ReactNode; summary?: ReactNode; filters?: ReactNode; create?: boolean; children: ReactNode;
+function LobbyContent({ announcement, featured, summary, filters, create, children, promos }: {
+  promos?: PromoSlide[]; announcement?: ReactNode; featured?: ReactNode; summary?: ReactNode; filters?: ReactNode; create?: boolean; children: ReactNode;
 }) {
   return <>
     {announcement}
     <section className={`mb-1 block ${featured ? "wide:grid wide:gap-5 wide:max-[1100px]:grid-cols-[minmax(0,1fr)_290px] min-[1100px]:grid-cols-[minmax(0,1fr)_372px]" : ""}`}>
       {featured}
-      <div className={`flex gap-2 wide:gap-3.5 ${featured ? "wide:flex-col" : ""}`} aria-label="Credits">
-        <div className={`${promo} min-h-[114px] bg-promo-drop max-[600px]:flex-[.9_1_0] ${featured ? "wide:min-h-0" : "wide:min-h-[104px]"}`}>
-          <span className={promoKicker}><Coin />Weekly drop</span>
-          <span className={`${promoBig} text-[length:clamp(17px,5.2vw,21px)] max-[600px]:max-w-[104px] max-[600px]:text-[20px] wide:text-[30px]`}>+100 credits</span><span className={promoText}>Every week. On the house.</span>
-          <span className={["absolute top-1/2 right-3 h-[84px] w-[92px] [transform:translateY(-50%)]",
-            "max-[600px]:-top-1 max-[600px]:-right-1.5 max-[600px]:origin-top-right max-[600px]:[transform:scale(.5)]"].join(" ")} aria-hidden="true">
-            <i className={`${coin} top-0 right-0`} /><i className={`${coin} top-5 right-[30px]`} /><i className={`${coin} top-[38px] right-1`} />
-          </span>
-        </div>
-        <div className={`${promo} min-h-[114px] bg-promo-bust ${featured ? "wide:min-h-0" : "wide:min-h-[104px]"}`}>
-          <span className={promoKicker}>Bust protection</span><span className={`${promoBig} text-[23px] max-[600px]:text-[17px] wide:text-[25px]`}>Broke? Reset to 500</span>
-          <span className={promoText}>Under 50 credits, once a month</span>
-        </div>
-      </div>
+      {promos && <PromoCarousel slides={promoSlides(promos)} />}
     </section>
     <section className="lobby group/lobby" aria-labelledby="lobby-heading">
       <div className="mt-5 mb-3 flex flex-col gap-3 wide:mt-7 wide:mb-3.5 wide:flex-row wide:items-end wide:justify-between">
@@ -88,7 +73,7 @@ async function MarketList() {
   const openCount = candidates.filter(({ status }) => status !== "locked").length;
   const lockedCount = candidates.length - openCount;
   return <><ShellData display={display} />
-    <LobbyContent announcement={banner} featured={featured} create={Boolean(config.action)} filters={<MarketFilters counts={{
+    <LobbyContent promos={state.promos ?? []} announcement={banner} featured={featured} create={Boolean(config.action)} filters={<MarketFilters counts={{
       all: candidates.length, live: openCount, soon: candidates.filter(({ status }) => status === "soon").length,
       locked: lockedCount,
     }} />} summary={<>

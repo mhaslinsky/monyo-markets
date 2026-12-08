@@ -11,7 +11,7 @@ import { emptyState, parseState } from "@monyo-markets/contract";
 
 const rollbackCommit = "67d35c4c504373f3b38b7ef43458b60518edf189";
 
-test("67d35c4 preserves admin state, audit and the announcement through a rollback save", async (context) => {
+test("67d35c4 preserves admin state, audit, announcement and promos through a rollback save", async (context) => {
   const root = execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd: import.meta.dirname, encoding: "utf8" }).trim();
   const check = spawnSync("git", ["cat-file", "-e", `${rollbackCommit}^{commit}`], { cwd: root });
   if (check.error) throw check.error;
@@ -26,6 +26,7 @@ test("67d35c4 preserves admin state, audit and the announcement through a rollba
   const extraFields = { revision: 9, idempotency: { "earlier-request": { result: "fixture" } } };
   writeFileSync(path, JSON.stringify({ ...emptyState(), admins: [], ...extraFields }));
   const options = { dataDir, now: () => 0, adminIds: ["UADMIN"], isActiveMember: (id: string) => id === "UTARGET" };
+  const promos = [{ kicker: "News", headline: "New markets", line: "See what’s live." }];
   const engine = openEngine(options);
   try {
     engine.act("UTARGET", { kind: "balance" });
@@ -47,10 +48,11 @@ test("67d35c4 preserves admin state, audit and the announcement through a rollba
     engine.act("UTARGET", { kind: "bankrupt" });
     engine.act("UADMIN", { kind: "setAnnouncement", text: "Rollback fixture" }, "announcement-request");
     engine.act("UADMIN", { kind: "setModerator", userId: "UMOD", enabled: true, reason: "On call", source: "slack" }, "moderator-request");
+    engine.act("UADMIN", { kind: "setPromos", promos }, "promos-request");
   } finally { engine[Symbol.dispose](); }
   const before = snapshotReader(path, parseState)();
   const beforeRaw = JSON.parse(readFileSync(path, "utf8"));
-  assert.equal(beforeRaw.revision, extraFields.revision + 17);
+  assert.equal(beforeRaw.revision, extraFields.revision + 18);
   assert.equal(before.announcement?.text, "Rollback fixture");
   assert.deepEqual(before.admins, ["UADMIN", "UTARGET"]);
   const previous = openPrevious(options);
@@ -61,7 +63,7 @@ test("67d35c4 preserves admin state, audit and the announcement through a rollba
   assert.deepEqual(edited.excludedIds, ["UMOD"]);
   assert.equal(edited.settlement, null);
   assert.deepEqual(before.auditLog?.map(({ action, reason, requestId }) => [action, reason, requestId]),
-    [["setModerator", "On call", "moderator-request"], ["setAnnouncement", undefined, "announcement-request"],
+    [["setPromos", undefined, "promos-request"], ["setModerator", "On call", "moderator-request"], ["setAnnouncement", undefined, "announcement-request"],
       ["adjustBalance", "Correction", "final-drain-request"], ["resetPlayer", "Correction", "reset-request"],
       ["undoBankruptcy", "Correction", "undo-request"], ["adjustBalance", "Correction", "drain-request"],
       ["reopenMarket", "Correction", `site:manage:reopen-request:${"b".repeat(64)}`], ["close", "Correction", "close-request"],
@@ -69,6 +71,7 @@ test("67d35c4 preserves admin state, audit and the announcement through a rollba
       ["adjustBalance", "Correction", "adjust-request"]]);
   const saved = parseState(readFileSync(path));
   assert.ok(saved.players.UROLLBACK);
+  assert.deepEqual(saved.promos, promos);
   assert.deepEqual(saved.admins, before.admins);
   assert.deepEqual(saved.moderators, ["UMOD"]);
   assert.deepEqual(saved.auditLog, before.auditLog);
