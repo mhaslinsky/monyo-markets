@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { AUDIT_REASON_LIMIT, isResolvedSettlement, isExcludedIds, isMarketId, isUnsettled, status } from "@monyo-markets/contract";
 import type { Market, State } from "@monyo-markets/contract";
 import { actionThrottle, redirectAfterActionWrite, signedAction } from "./actions.ts";
@@ -20,7 +21,7 @@ type FormRequest = Parameters<ReturnType<typeof createActionForm>["read"]>[0] & 
 type Viewer = { session: string; userId: string; marketId: string };
 type Decision = { kind: "resolve"; winner: string } | { kind: "void" };
 type AdminChange =
-  | { kind: "editMarket"; reason: string; question: string; criteria: string; excludedIds: string[];
+  | { kind: "editMarket"; reason: string; question: string; criteria: string; excludedIds?: string[];
       closeAt: number | null; decideAt: number | null }
   | { kind: "reopenMarket"; reason: string; expectedSettlement: Extract<Market["settlement"], { status: "resolved" }> };
 type Change = Decision | { kind: "exclude"; excludedIds: string[] } | { kind: "close"; reason: string };
@@ -72,15 +73,21 @@ function parseAdminChange(kind: "editMarket" | "reopenMarket", fields: Map<strin
   const question = fields.get("question")?.trim();
   const criteria = fields.get("criteria")?.trim();
   if (!question || !criteria) return;
-  const keys = [...fields.keys()].filter(key => ![...common, "question", "criteria", "close", "decide"].includes(key));
+  const keys = [...fields.keys()].filter(key => ![...common, "question", "criteria", "close", "decide", "originalExcludedIds"].includes(key));
   if (keys.some(key => !key.startsWith("exclude-") || fields.get(key) !== "on")) return;
   const excludedIds = keys.map(key => key.slice(8)).sort();
   const close = fields.get("close");
   const decide = fields.get("decide");
   const closeAt = close ? easternInstant(close) : null;
   const decideAt = decide ? easternInstant(decide) : null;
-  if (closeAt !== undefined && decideAt !== undefined && isExcludedIds(excludedIds)) {
-    return { kind, reason, question, criteria, closeAt, decideAt, excludedIds };
+  if (closeAt === undefined || decideAt === undefined || !isExcludedIds(excludedIds)) return;
+  try {
+    const original: unknown = JSON.parse(fields.get("originalExcludedIds") ?? "");
+    if (!isExcludedIds(original)) return;
+    const changed = !isDeepStrictEqual(excludedIds, [...new Set(original)].sort());
+    return { kind, reason, question, criteria, closeAt, decideAt, ...(changed && { excludedIds }) };
+  } catch {
+    return;
   }
 }
 

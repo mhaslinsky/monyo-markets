@@ -12,7 +12,9 @@ const field = "w-full rounded-[10px] border border-line bg-surface p-2 font-[inh
 const summary = "cursor-pointer py-2 text-sm font-bold";
 const sheet = "absolute top-full right-0 z-20 w-[300px] max-w-[calc(100vw-32px)] rounded-[12px] border border-line-2 bg-surface p-3.5 [box-shadow:var(--shadow)]";
 
-export function ManageMarket({ access, market, state, now }: { access: Access; market: Market; state: State; now: number }) {
+export function ManageMarket({ access, market, state, now, initiallyOpen }: {
+  access: Access; market: Market; state: State; now: number; initiallyOpen: boolean;
+}) {
   const management = marketManagement();
   const viewer = { session: access.session, userId: access.userId, marketId: market.id };
   const panel = management.panel(viewer, access.cookies.get(MANAGE_COOKIE));
@@ -35,7 +37,7 @@ export function ManageMarket({ access, market, state, now }: { access: Access; m
   const notice = panel?.notice && <p role="status" className="m-0 rounded-[10px] bg-no-tint p-3 text-sm font-bold text-no">{panel.notice}</p>;
   if (!hasControls) return notice ? <div className="relative"><div className={sheet}>{notice}</div></div> : null;
 
-  return <details open={Boolean(pending || notice)} className="relative shrink-0">
+  return <details id="manage-market" open={initiallyOpen || Boolean(pending || notice)} className="relative shrink-0 scroll-mt-28">
     <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 text-[12px] font-extrabold text-text-2 wide:text-[13px]">
       <Icon name="lock" />Manage market
       <span aria-hidden="true">⌄</span>

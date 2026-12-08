@@ -86,7 +86,7 @@ export type SiteManage = { marketId: string } & (
   { kind: "close"; reason: string } | { kind: "resolve"; winner: string } |
   { kind: "void" } | { kind: "exclude"; excludedIds: string[] } |
   { kind: "editMarket"; reason: string; question: string; criteria: string;
-    closeAt: number | null; decideAt: number | null; excludedIds: string[] } |
+    closeAt: number | null; decideAt: number | null; excludedIds?: string[] } |
   { kind: "reopenMarket"; reason: string; expectedSettlement: Extract<Market["settlement"], { status: "resolved" }> }
 );
 export type SiteTrade = ({ kind: "quote" } & Trade) | { kind: "confirm"; quoteId: string };
@@ -756,6 +756,12 @@ export function openEngine(options: EngineOptions) {
     return [...(current.moderators ?? [])];
   }
 
+  function siteManageAuditIndex(interactionId: string) {
+    return current.auditLog?.findIndex(entry => entry.source === "site"
+      && (entry.action === "editMarket" || entry.action === "reopenMarket")
+      && entry.requestId?.startsWith(`${interactionId}:`)) ?? -1;
+  }
+
   function getReplay(actorId: string, action: Action["kind"] | "createRefusal", interactionId: string) {
     text(interactionId, "Interaction ID");
     const prior = getEntry(current.interactions, interactionId);
@@ -805,14 +811,30 @@ export function openEngine(options: EngineOptions) {
     readSiteManage(actorId: string, interactionId: string, digest: string) {
       store.assertAvailable();
       const prior = getEntry(current.interactions, interactionId);
-      if (!prior) return;
+      if (!prior) {
+        const entry = current.auditLog?.[siteManageAuditIndex(interactionId)];
+        if (!entry) return;
+        const key = `${interactionId}:${digest}`;
+        const announcementFailed = entry.requestId === `${key}:failed`;
+        if (entry.adminId !== actorId || (!announcementFailed && entry.requestId !== key)) return { conflict: true } as const;
+        return { announcementFailed };
+      }
       if (prior.actorId !== actorId || prior.digest !== digest) return { conflict: true } as const;
       return { announcementFailed: prior.announcementFailed ?? false };
     },
     recordSiteAnnouncementFailure(interactionId: string): void {
       store.assertAvailable();
       const prior = getEntry(current.interactions, interactionId);
-      if (!prior?.digest) throw new Error("Missing site action outcome");
+      if (!prior) {
+        const auditLog = current.auditLog?.slice();
+        const index = siteManageAuditIndex(interactionId);
+        const entry = auditLog?.[index];
+        if (!auditLog || !entry?.requestId) throw new Error("Missing site action outcome");
+        auditLog[index] = { ...entry, requestId: `${entry.requestId}:failed` };
+        save({ ...current, auditLog });
+        return;
+      }
+      if (!prior.digest) throw new Error("Missing site action outcome");
       const state = { ...current, interactions: { ...current.interactions } };
       putEntry(state.interactions, interactionId, { ...prior, announcementFailed: true });
       save(state);
@@ -903,9 +925,8 @@ export function openEngine(options: EngineOptions) {
         || actionKind === "setModerator" || actionKind === "reopenMarket"
         || actionKind === "undoBankruptcy" || actionKind === "resetPlayer"
         || (actionKind === "close" && ("reason" in action || "source" in action));
-      const siteManagement = digest !== undefined &&
-        (actionKind === "close" || actionKind === "editMarket" || actionKind === "reopenMarket");
-      const recordInteraction = interactionId !== undefined && (siteManagement || (!adminAction && actionKind !== "setArt"
+      const siteClose = actionKind === "close" && digest !== undefined;
+      const recordInteraction = interactionId !== undefined && (siteClose || (!adminAction && actionKind !== "setArt"
         && actionKind !== "setTheme" && actionKind !== "setAnnouncement"));
       if (actionKind === "setTheme" && !adminIds().includes(actorId)) {
         throw new Error("Only an admin can change the theme.");
@@ -930,7 +951,9 @@ export function openEngine(options: EngineOptions) {
         changeAnnouncement(state, actorId, action.text, at, interactionId);
         result = null;
       } else if (adminAction) {
-        result = applyAdminAction(state, action, actorId, now, interactionId, options.isActiveMember, config);
+        const auditRequestId = interactionId && digest && (actionKind === "editMarket" || actionKind === "reopenMarket")
+          ? `${interactionId}:${digest}` : interactionId;
+        result = applyAdminAction(state, action, actorId, now, auditRequestId, options.isActiveMember, config);
       } else if (actorId === botUserId) {
         if (action.kind === "create") result = createMarket({ state, actorId, config, now }, action);
         else if (action.kind === "post") result = recordPost(state, action, now);

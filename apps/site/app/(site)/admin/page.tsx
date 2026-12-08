@@ -41,25 +41,11 @@ function Reason() {
 function MarketActions({ market, controls, queue }: { market: Market; controls: Controls; queue?: boolean }) {
   const allowed = marketControls(controls.state, market, controls.userId, controls.now);
   const path = `${marketPath(market.id)}/manage`;
+  const manage = `${marketPath(market.id)}?manage=1#manage-market`;
   return <div className="flex flex-wrap items-start gap-x-4">
     {!queue && isUnsettled(market) && <a className={action} href={`?edit=${market.id}#market-editor`}>Edit</a>}
-    {allowed.resolve && <details>
-      <summary className={action}>Resolve</summary>
-      <form method="post" action={path} className="grid gap-2">
-        <ManageFields csrf={controls.csrf} kind="resolve" />
-        <label className="grid gap-1">Winner
-          <select className={field} name="winner" required>
-            <option value="">Select a winner</option>
-            {(market.choices ?? ["YES", "NO"]).map(choice => <option key={choice} value={choice}>{choice}</option>)}
-          </select>
-        </label>
-        <button className={action}>Review resolution</button>
-      </form>
-    </details>}
-    {!queue && allowed.void && <form method="post" action={path}>
-      <ManageFields csrf={controls.csrf} kind="void" />
-      <button className={action}>Void</button>
-    </form>}
+    {allowed.resolve && <a className={action} href={manage}>Resolve</a>}
+    {!queue && allowed.void && <a className={action} href={manage}>Void</a>}
     {!queue && market.settlement?.status === "resolved" && <details>
       <summary className={action}>Reopen</summary>
       <form method="post" action={path} className="grid gap-2">
@@ -79,6 +65,7 @@ function MarketEditor({ market, csrf, players, name }: { market: Market; csrf: s
     <h2 className={heading}>Edit market</h2>
     <form method="post" action={`${marketPath(market.id)}/manage`} className="grid gap-3">
       <ManageFields csrf={csrf} kind="editMarket" />
+      <input type="hidden" name="originalExcludedIds" value={JSON.stringify(market.excludedIds)} />
       <label className="grid gap-1 font-bold">Question
         <input className={field} name="question" defaultValue={market.question} required />
       </label>

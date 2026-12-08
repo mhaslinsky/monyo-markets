@@ -104,7 +104,7 @@ export type Results = {
 };
 
 type InteractionAction = Exclude<keyof Results, "setArt" | "setTheme" | "adjustBalance" | "setAdmin" | "setModerator"
-  | "undoBankruptcy" | "resetPlayer" | "setAnnouncement"> | "createRefusal";
+  | "editMarket" | "reopenMarket" | "undoBankruptcy" | "resetPlayer" | "setAnnouncement"> | "createRefusal";
 
 type UnrecognizedAuditEntry = Pick<AuditEntry, "adminId" | "subject" | "at" | "source" | "requestId" | "reason">
   & { action: string };
@@ -361,8 +361,6 @@ const resultValidators = {
   createRefusal: isText,
   post: isMarketView,
   close: isMarketView,
-  editMarket: isMarketView,
-  reopenMarket: isMarketView,
   resolve: isMarketView,
   exclude: isMarketView,
   void: isMarketView,

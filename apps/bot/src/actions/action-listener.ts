@@ -59,7 +59,7 @@ const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const payloadFields = {
   balance: [], quote: ["marketId", "trade", "side", "amount"], confirm: ["quoteId"],
   close: ["marketId", "reason"], resolve: ["marketId", "winner"], void: ["marketId"], exclude: ["marketId", "excludedIds"],
-  editMarket: ["marketId", "reason", "question", "criteria", "closeAt", "decideAt", "excludedIds"],
+  editMarket: ["marketId", "reason", "question", "criteria", "closeAt", "decideAt"],
   reopenMarket: ["marketId", "reason", "expectedSettlement"],
   create: ["question", "criteria", "closeAt", "decideAt", "marketKind", "choices", "excludedIds"],
 } as const;
@@ -71,7 +71,7 @@ function management(action: Action): SiteManage | undefined {
     case "void": return { kind: action.kind, marketId: action.marketId };
     case "editMarket": {
       const { kind, marketId, reason, question, criteria, closeAt, decideAt, excludedIds } = action;
-      return { kind, marketId, reason, question, criteria, closeAt, decideAt, excludedIds };
+      return { kind, marketId, reason, question, criteria, closeAt, decideAt, ...(excludedIds && { excludedIds }) };
     }
     case "reopenMarket": {
       const { kind, marketId, reason, expectedSettlement } = action;
@@ -89,7 +89,7 @@ function validPayload(value: Record<string, unknown>) {
     if (value.kind === "reopenMarket") return isResolvedSettlement(value.expectedSettlement);
     return typeof question === "string" && typeof criteria === "string" &&
       (closeAt === null || Number.isSafeInteger(closeAt)) && (decideAt === null || Number.isSafeInteger(decideAt)) &&
-      isExcludedIds(excludedIds);
+      (!Object.hasOwn(value, "excludedIds") || isExcludedIds(excludedIds));
   }
   if (value.kind === "create") {
     const { question, criteria, closeAt, decideAt, marketKind, choices, excludedIds } = value;
@@ -121,6 +121,7 @@ function parseAction(body: Buffer): Action | undefined {
     const record = value as Record<string, unknown>;
     if (typeof record.kind !== "string" || !Object.hasOwn(payloadFields, record.kind)) return;
     const fields = ["kind", "actorId", "requestId", "at", ...payloadFields[record.kind as Action["kind"]]];
+    if (record.kind === "editMarket" && Object.hasOwn(record, "excludedIds")) fields.push("excludedIds");
     if (Object.keys(record).length !== fields.length || !fields.every((field) => Object.hasOwn(record, field))) return;
     if (typeof record.actorId === "string" && /^[UW][A-Z0-9]{1,31}$/.test(record.actorId)
       && typeof record.requestId === "string" && uuid.test(record.requestId)

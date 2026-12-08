@@ -39,7 +39,7 @@ for (const payload of [{ kind: "resolve", winner: "YES" }, { kind: "void" }] as 
 }
 
 for (const payload of [
-  { kind: "editMarket", question: "Updated question?", criteria: "Check the result", "exclude-UPLAYER": "on" },
+  { kind: "editMarket", question: "Updated question?", criteria: "Check the result", originalExcludedIds: "[]", "exclude-UPLAYER": "on" },
   { kind: "reopenMarket", expectedSettlement: '{"status":"resolved","winner":"YES"}' },
 ] as Record<string, string>[]) {
   test(`site ${payload.kind} requires an admin and a reason`, async () => {
@@ -52,9 +52,10 @@ for (const payload of [
         return Response.json({ kind: "updated", revision: 0, announcementFailed: false });
       });
     const request = route.requestId();
-    function send(userId: string, reason: string) {
+    function send(userId: string, reason: string, extra = {}, clear = false) {
       const body = new Request(origin, { method: "POST", body: new URLSearchParams({
-        ...payload, request, csrf: route.csrf(viewer.session), reason,
+        ...(clear ? { kind: payload.kind, question: payload.question, criteria: payload.criteria } : payload),
+        request, csrf: route.csrf(viewer.session), reason, ...extra,
       }) });
       return route.submit({ method: "POST", body, origin, fetchSite: "same-origin" }, { ...viewer, userId });
     }
@@ -69,6 +70,12 @@ for (const payload of [
       : { expectedSettlement: JSON.parse(payload.expectedSettlement) };
     assert.deepEqual(posted, [{ kind: payload.kind, ...expected, reason: "Correction", marketId: viewer.marketId,
       actorId: viewer.userId, requestId: request, at: 1000 }]);
+    if (payload.kind === "editMarket") {
+      assert.equal((await send(viewer.userId, "Question only", { originalExcludedIds: '["UPLAYER"]' })).status, 303);
+      assert.equal(Object.hasOwn(posted[1], "excludedIds"), false);
+      assert.equal((await send(viewer.userId, "Clear list", { originalExcludedIds: '["UPLAYER"]' }, true)).status, 303);
+      assert.deepEqual(Object.getOwnPropertyDescriptor(posted[2], "excludedIds")?.value, []);
+    }
   });
 }
 
