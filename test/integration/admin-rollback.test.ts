@@ -82,6 +82,9 @@ test("67d35c4 preserves admin state, audit and the announcement through a rollba
     assert.deepEqual(reloaded.readSiteManage("UADMIN", "site:manage:edit-request", "a".repeat(64)), { announcementFailed: false });
     assert.deepEqual(reloaded.readSiteManage("UADMIN", "site:manage:reopen-request", "b".repeat(64)), { announcementFailed: false });
     assert.deepEqual(reloaded.readSiteManage("UADMIN", "site:manage:reopen-request", "c".repeat(64)), { conflict: true });
+    assert.deepEqual(reloaded.sitePlayerAdmin("UADMIN", "site:manage:reopen-request", "d".repeat(64),
+      { kind: "adjustBalance", playerId: "UTARGET", expectedBalance: before.players.UTARGET.balance, delta: 1, reason: "Correction" }),
+    { conflict: true });
   } finally { reloaded[Symbol.dispose](); }
   const raw = JSON.parse(readFileSync(path, "utf8"));
   assert.equal(raw.revision, beforeRaw.revision);

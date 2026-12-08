@@ -1,5 +1,6 @@
 import {
   CALLBACK_PATH, callbackFailure, getSession, html, legacySiteHeaders, page, requestUrl, START_PATH,
+  playerAdminRefusal,
 } from "@monyo-markets/site-server";
 import { adminRefusal, hasAdminAccess } from "@monyo-markets/site-server";
 import type { AuthResponse } from "@monyo-markets/site-server";
@@ -21,7 +22,7 @@ const unauthorized: AuthResponse = { status: 401, headers: {}, body: "" };
 const marketNotFound = page("Monyo Markets", html`<h1>Market not found</h1><a href="/">Markets</a>`);
 
 // Next buffers proxy bodies before calling route handlers, which would delay the form upload limits.
-export const config = { matcher: ["/((?!probe/balance$|bonyo/chat$|announcement/dismiss$|create/submit$|markets/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/(?:trade|manage)$).*)"] };
+export const config = { matcher: ["/((?!probe/balance$|bonyo/chat$|announcement/dismiss$|create/submit$|admin/players/[UW][A-Z0-9]+/submit$|markets/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/(?:trade|manage)$).*)"] };
 
 const errorDocument = `<!doctype html>
 <html lang="en">
@@ -103,6 +104,11 @@ export function proxy(request: NextRequest) {
       headers.set("Content-Type", "text/html; charset=utf-8");
       return new NextResponse(errorDocument, { status: 500, headers });
     }
+  } else if (/^\/admin\/players\/[^/]+$/.test(decoded?.replace(/\/+$/, "") ?? "")) {
+    const access = protectedSession(incoming, config);
+    if (access.refusal) return authResponse(navigationRefusal(request, access.refusal));
+    const refusal = playerAdminRefusal(readStateRevision(), access.userId);
+    if (refusal) return authResponse(refusal);
   } else {
     const refusal = accessRefusal(request, routePath, config);
     if (refusal) return authResponse(refusal);

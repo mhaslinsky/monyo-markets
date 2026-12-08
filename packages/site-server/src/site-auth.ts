@@ -19,7 +19,9 @@ export const CREATE_NOTICE_COOKIE = "__Secure-monyo-create-notice";
 
 export const MANAGE_COOKIE = "__Secure-monyo-manage";
 
-const siteCookieNames = new Set([STATE_COOKIE, SESSION_COOKIE, PROBE_COOKIE, ANNOUNCEMENT_COOKIE, TRADE_COOKIE, CREATE_COOKIE, CREATE_NOTICE_COOKIE, MANAGE_COOKIE]);
+export const PLAYER_ADMIN_COOKIE = "__Secure-monyo-player-admin";
+
+const siteCookieNames = new Set([STATE_COOKIE, SESSION_COOKIE, PROBE_COOKIE, ANNOUNCEMENT_COOKIE, TRADE_COOKIE, CREATE_COOKIE, CREATE_NOTICE_COOKIE, MANAGE_COOKIE, PLAYER_ADMIN_COOKIE]);
 
 export function parseCookies(header = "") {
   const cookies = new Map<string, string | undefined>();

@@ -27,3 +27,9 @@ export type AuditEntry = {
 };
 
 export type { AuditChange, AuditValue };
+
+export type SitePlayerAction = { reason: string } & (
+  | { kind: "undoBankruptcy" | "resetPlayer"; playerId: string }
+  | { kind: "adjustBalance"; playerId: string; delta: number; expectedBalance: number }
+  | { kind: "setAdmin" | "setModerator"; userId: string; enabled: boolean }
+);

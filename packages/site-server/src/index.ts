@@ -25,5 +25,7 @@ export type { TradePanelState } from "./trade-route.ts";
 export { createBonyoChat } from "./bonyo-chat.ts";
 export { faq } from "./faq-content.ts";
 export { createManageRoute, marketControls } from "./manage-route.ts";
+export { adminPlayerPath, createPlayerAdminRoute, playerAdminRefusal } from "./player-admin-route.ts";
+export { PLAYER_ADMIN_COOKIE } from "./site-auth.ts";
 export { hasAdminAccess, recentAdminAudit } from "./admin-console.ts";
 export { adminRefusal } from "./site-auth-routes.ts";
