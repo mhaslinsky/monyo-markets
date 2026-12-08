@@ -1,7 +1,7 @@
 import { setTimeout as waitFor } from "node:timers/promises";
 import { createModelClient } from "@monyo-markets/contract";
 import type { ModelRequest, ModelResult, State } from "@monyo-markets/contract";
-import { webApi } from "@slack/bolt";
+import type { webApi } from "@slack/bolt";
 import type { Action } from "../engine/index.ts";
 import { dayMs, proposal, redact } from "./proposal.ts";
 
@@ -9,7 +9,6 @@ type Config = { mode: "on" | "dry"; hour: number; model: ReturnType<typeof creat
 type Client = {
   users: Pick<webApi.WebClient["users"], "conversations">;
   conversations: Pick<webApi.WebClient["conversations"], "history">;
-  chat: Pick<webApi.WebClient["chat"], "postMessage">;
 };
 type DailyState = NonNullable<State["dailyMarket"]>;
 type Creation = Extract<Action, { kind: "create" }>;
@@ -101,20 +100,6 @@ function modelRequest(now: number, open: string[], recent: string): ModelRequest
   return best;
 }
 
-async function sendNotice(chat: Client["chat"], channel: string, marketChannel: string): Promise<string | undefined> {
-  let reason: unknown;
-  try {
-    const note = await chat.postMessage({ channel,
-      text: `I read this channel's messages from the last day to pick a daily bet for <#${marketChannel}>. Remove me to opt out.` });
-    if (note.ok && note.ts) return undefined;
-    reason = note.error;
-  } catch (error) {
-    if (error instanceof webApi.WebAPIPlatformError) reason = error.data.error;
-  }
-  return typeof reason === "string" && /^[a-z][a-z0-9_]{0,63}$/.test(reason)
-    ? reason : "notice_failed";
-}
-
 function questionKey(question: string): string {
   return redact(question).toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 }
@@ -140,13 +125,12 @@ export function dailyMarketJob(options: Options) {
     }
 
     try {
-      let state = options.state();
+      const state = options.state();
       if (options.mode === "dry" ? dryDate === date : (state.lastRunDate ?? "") >= date) return true;
       if (options.mode === "dry") dryDate = date;
       else {
         // Claim the day before any outbound work so a crash cannot publish twice.
-        state = { ...state, lastRunDate: date };
-        options.save(state);
+        options.save({ ...state, lastRunDate: date });
       }
 
       failure = "Slack channel listing failed";
@@ -168,16 +152,6 @@ export function dailyMarketJob(options: Options) {
       const oldest = (now - dayMs) / 1000;
       const latest = now / 1000;
       for (const channel of channels) {
-        if (!state.notedChannels.includes(channel)) {
-          const reason = await sendNotice(client.chat, channel, marketChannel);
-          if (reason) {
-            options.log(`${channel} ${reason}`);
-            continue;
-          }
-          failure = "channel notice state save failed";
-          state = { ...state, notedChannels: [...state.notedChannels, channel] };
-          options.save(state);
-        }
         failure = "Slack history read failed";
         let channelBytes = 0;
         let historyCursor: string | undefined;

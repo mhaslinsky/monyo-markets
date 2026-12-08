@@ -13,12 +13,16 @@ const valid = {
   closeAt: new Date(monday + 2 * day).toISOString(), decideAt: new Date(monday + 3 * day).toISOString(),
 };
 
-function setup({ second = false, restricted = false, questions = ["Already open?"] } = {}) {
+function setup({ second = false, questions = ["Already open?"] } = {}) {
   let now = monday;
   let result: ModelResult = { kind: "ok", text: JSON.stringify(valid) };
-  let state: ReturnType<Parameters<typeof dailyMarketJob>[0]["state"]> = { notedChannels: [] };
+  let state: ReturnType<Parameters<typeof dailyMarketJob>[0]["state"]> = { notedChannels: ["CLEGACY"] };
   const posts: string[] = [];
-  const notes: string[] = [];
+  const postChannels: string[] = [];
+  const chatClient = { chat: { postMessage: async ({ channel }: { channel: string }) => {
+    postChannels.push(channel);
+    return { ok: true, ts: "1" };
+  } } };
   const requests: ModelRequest[] = [];
   const logs: string[] = [];
   const history: string[] = [];
@@ -34,7 +38,11 @@ function setup({ second = false, restricted = false, questions = ["Already open?
     state: () => structuredClone(state), save: (next) => { state = structuredClone(next); },
     openQuestions: () => questions, log: (line) => logs.push(line),
     ask: async (request) => { requests.push(request); return result; },
-    create: async (actor, id) => { posts.push(`${actor}/${id}`); return undefined; },
+    create: async (actor, id) => {
+      posts.push(`${actor}/${id}`);
+      await chatClient.chat.postMessage({ channel: "CMARKET" });
+      return undefined;
+    },
     client: {
       users: { conversations: async () => ({ ok: true, channels: [
         { id: "CPUBLIC", is_channel: true }, ...(second ? [{ id: "CSECOND", is_channel: true }] : []),
@@ -46,11 +54,10 @@ function setup({ second = false, restricted = false, questions = ["Already open?
         history.push(cursor ? `${channel}:${cursor}` : channel);
         return { ok: !cursor, messages, response_metadata: { next_cursor: second && channel === "CPUBLIC" ? "next" : "" } };
       } },
-      chat: { postMessage: async ({ channel }) => { notes.push(channel); return restricted && channel === "CPUBLIC"
-        ? { ok: false, error: "restricted_action" } : { ok: true, ts: "1" }; } },
+      ...chatClient,
     }, ...overrides,
   });
-  return { newJob, posts, notes, history, messages, requests, logs, state: () => state, setNow: (time: number) => { now = time; },
+  return { newJob, posts, postChannels, history, messages, requests, logs, state: () => state, setNow: (time: number) => { now = time; },
     reply: (response: ModelResult) => { result = response; } };
 }
 
@@ -71,7 +78,7 @@ test("daily market runs once after the Eastern hour on weekdays", async () => {
   assert.equal(game.history.length, 1);
 });
 
-test("restarted daily job shares the posting date and channel notices", async () => {
+test("restarted daily job shares the posting date and preserves legacy state", async () => {
   const game = setup();
   await game.newJob().tick();
   await game.newJob().tick(true);
@@ -80,7 +87,7 @@ test("restarted daily job shares the posting date and channel notices", async ()
   game.reply({ kind: "limited" });
   await game.newJob().tick(true);
   assert.equal(game.history.length, 2);
-  assert.deepEqual(game.notes, ["CPUBLIC"]);
+  assert.deepEqual(game.state().notedChannels, ["CLEGACY"]);
 });
 
 test("daily prompt uses recent public human messages and redacts Slack identifiers", async () => {
@@ -173,11 +180,12 @@ test("daily history starts each channel with a fresh cursor", async () => {
   assert.deepEqual([game.history, game.posts.length], [["CPUBLIC", "CSECOND"], 1]);
 });
 
-test("daily history skips a channel when its notice fails", async () => {
-  const game = setup({ second: true, restricted: true });
+test("daily market reads eligible channels and posts only to the market channel", async () => {
+  const game = setup({ second: true });
+  game.messages[0].text = "snow ".repeat(9_000);
   await game.newJob().tick();
-  assert.deepEqual([game.history, game.state().notedChannels, game.posts.length], [["CSECOND"], ["CSECOND"], 1]);
-  assert.ok(game.logs.includes("CPUBLIC restricted_action"));
+  assert.deepEqual(game.history, ["CPUBLIC", "CSECOND"]);
+  assert.deepEqual(game.postChannels, ["CMARKET"]);
 });
 
 test("daily prompt fits the UTF-8 and serialized request limits", async () => {
@@ -192,14 +200,12 @@ test("daily prompt fits the UTF-8 and serialized request limits", async () => {
   assert.equal(openQuestions[0].length, 11_000);
 });
 
-test("dry mode sends the channel notice and leaves today's posting run available", async () => {
+test("dry mode leaves today's posting run available", async () => {
   const game = setup();
   await game.newJob("dry").tick(true);
   assert.deepEqual(game.posts, []);
-  assert.deepEqual(game.notes, ["CPUBLIC"]);
   await game.newJob().tick(true);
   assert.equal(game.posts.length, 1);
-  assert.deepEqual(game.notes, ["CPUBLIC"]);
 });
 
 test("run-once starts under Node with daily markets disabled", () => {

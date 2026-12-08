@@ -30,15 +30,14 @@ Create a private `.env` file in Docker env-file format (`NAME=value`, one per li
 | `MODEL_HELPER_TOKEN` | Required with daily markets enabled |
 
 Daily markets need the `channels:history` scope. Reinstall the Slack app after
-updating its manifest. Invite the bot to each public channel it can read. It
-posts a notice there before reading up to 24 hours of top-level messages for a
-proposal. Remove the bot from a channel to opt out.
+updating its manifest. Invite the bot to the public channels it should read.
+It reads up to 24 hours of top-level messages for a proposal. Remove the bot
+from a channel to opt out.
 
 Run one pass immediately with `node apps/bot/src/daily-market/run-once.ts`.
 Use a state directory that the running bot has released. The manual run bypasses
 the weekday and hour checks. It shares the posting limit of one run per Eastern
-date. Dry mode still sends channel notices and leaves the date available for a
-posting run.
+date. Dry mode leaves the date available for a posting run.
 
 ## Run with Docker
 
