@@ -1,6 +1,6 @@
 import { createModelClient, isChoiceList } from "@monyo-markets/contract";
 import type { ModelRequest, ModelResult, State } from "@monyo-markets/contract";
-import type { webApi } from "@slack/bolt";
+import { webApi } from "@slack/bolt";
 import type { Action } from "../engine/index.ts";
 
 type Config = { mode: "on" | "dry"; hour: number; model: ReturnType<typeof createModelClient> };
@@ -28,7 +28,8 @@ type Options = {
 };
 
 const dayMs = 86_400_000;
-const textLimit = 30_000;
+const messageByteLimit = 40_000;
+const requestByteLimit = 64 * 1024;
 const eastern = new Intl.DateTimeFormat("en-US", {
   timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit",
   weekday: "short", hour: "2-digit", hourCycle: "h23",
@@ -63,6 +64,55 @@ function redact(text: string): string {
     .replace(/<[@!][^>\n]*>/g, "[mention]")
     .replace(/\b[UW][A-Z0-9]{8,}\b/g, "[user]")
     .replace(/@[\p{L}\p{N}_.-]+/gu, "[mention]");
+}
+
+function utf8Prefix(bytes: Buffer, limit: number): string {
+  let end = Math.min(bytes.length, limit);
+  while (end < bytes.length && (bytes[end] & 0xc0) === 0x80) end--;
+  return bytes.toString("utf8", 0, end);
+}
+
+function modelRequest(now: number, open: string[], recent: string): ModelRequest | undefined {
+  const openQuestions = open.map(redact);
+  const timestamp = new Date(now).toISOString();
+  const requestFor = (text: string): ModelRequest => ({
+    model: "sonnet", system, prompt: JSON.stringify({ now: timestamp, openQuestions, recent: text }),
+  });
+  const fits = (request: ModelRequest) => Buffer.byteLength(JSON.stringify(request)) < requestByteLimit;
+  const bytes = Buffer.from(recent);
+  let low = 0;
+  let high = Math.min(bytes.length, messageByteLimit);
+  const full = requestFor(utf8Prefix(bytes, high));
+  if (fits(full)) return full;
+
+  // The request encodes the prompt as JSON twice, so escaped text can exceed its raw byte count.
+  let best: ModelRequest | undefined;
+  while (low <= high) {
+    const middle = Math.floor((low + high) / 2);
+    const text = utf8Prefix(bytes, middle);
+    const request = requestFor(text);
+    if (fits(request)) {
+      if (text) best = request;
+      low = middle + 1;
+    } else {
+      high = middle - 1;
+    }
+  }
+  return best;
+}
+
+async function sendNotice(chat: Client["chat"], channel: string, marketChannel: string): Promise<string | undefined> {
+  let reason: unknown;
+  try {
+    const note = await chat.postMessage({ channel,
+      text: `I read this channel's messages from the last day to pick a daily bet for <#${marketChannel}>. Remove me to opt out.` });
+    if (note.ok && note.ts) return undefined;
+    reason = note.error;
+  } catch (error) {
+    if (error instanceof webApi.WebAPIPlatformError) reason = error.data.error;
+  }
+  return typeof reason === "string" && /^[a-z][a-z0-9_]{0,63}$/.test(reason)
+    ? reason : "notice_failed";
 }
 
 function utc(value: unknown): number {
@@ -150,19 +200,21 @@ export function dailyMarketJob(options: Options) {
       const latest = now / 1000;
       for (const channel of channels) {
         if (!state.notedChannels.includes(channel)) {
-          failure = "Slack channel notice failed";
-          const note = await client.chat.postMessage({ channel,
-            text: `I read this channel's messages from the last day to pick a daily bet for <#${marketChannel}>. Remove me to opt out.` });
-          if (!note.ok || !note.ts) throw new Error(failure);
+          const reason = await sendNotice(client.chat, channel, marketChannel);
+          if (reason) {
+            options.log(`${channel} ${reason}`);
+            continue;
+          }
           failure = "channel notice state save failed";
           state = { ...state, notedChannels: [...state.notedChannels, channel] };
           options.save(state);
         }
         failure = "Slack history read failed";
-        let channelChars = 0;
+        let channelBytes = 0;
+        let historyCursor: string | undefined;
         do {
           const page = await client.conversations.history({
-            channel, oldest: String(oldest), latest: String(latest), inclusive: true, limit: 100, cursor,
+            channel, oldest: String(oldest), latest: String(latest), inclusive: true, limit: 100, cursor: historyCursor,
           });
           if (!page.ok) throw new Error(failure);
           for (const item of page.messages ?? []) {
@@ -170,13 +222,13 @@ export function dailyMarketJob(options: Options) {
             if (!item.user || item.user === botUserId || item.bot_id || item.bot_profile || item.subtype || item.type !== "message"
               || (item.thread_ts && item.thread_ts !== item.ts) || !(time >= oldest && time <= latest)
               || !item.text?.trim()) continue;
-            const text = redact(item.text).slice(0, textLimit);
+            const text = utf8Prefix(Buffer.from(redact(item.text)), messageByteLimit);
             messages.push({ time, text });
-            channelChars += text.length + 1;
-            if (channelChars >= textLimit) break;
+            channelBytes += Buffer.byteLength(text) + 1;
+            if (channelBytes >= messageByteLimit) break;
           }
-          cursor = page.response_metadata?.next_cursor || undefined;
-        } while (cursor && channelChars < textLimit);
+          historyCursor = page.response_metadata?.next_cursor || undefined;
+        } while (historyCursor && channelBytes < messageByteLimit);
         channelsRead++;
       }
       if (!messages.length) return finish("skipped", "no recent human messages");
@@ -184,11 +236,11 @@ export function dailyMarketJob(options: Options) {
       failure = "open market lookup failed";
       const open = options.openQuestions();
       const recent = messages.sort((first, second) => second.time - first.time)
-        .map(({ text }) => text).join("\n").slice(0, textLimit);
+        .map(({ text }) => text).join("\n");
+      const request = modelRequest(now, open, recent);
+      if (!request) return finish("skipped", "open questions leave no room for messages");
       failure = "model request failed";
-      const response = await options.ask({ model: "sonnet", system, prompt: JSON.stringify({
-        now: new Date(now).toISOString(), openQuestions: open.map(redact), recent,
-      }) });
+      const response = await options.ask(request);
       if (response.kind !== "ok") return finish("skipped", `helper ${response.kind}`);
       const action = proposal(response.text, now);
       if (typeof action === "string") return finish("skipped", action);
