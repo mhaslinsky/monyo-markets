@@ -207,9 +207,9 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   let findOffline: () => Promise<Response | undefined>;
   const handlers = new Map<string, (event: object) => void>();
   const navigation = { method: "GET", mode: "navigate", url: authOrigin + "/me" };
-  async function dispatchFetch(request = navigation) {
+  async function dispatchFetch(request = navigation, preloadResponse?: Promise<Response>) {
     let result: Promise<Response> | undefined;
-    handlers.get("fetch")?.({ request, respondWith: (response: Promise<Response>) => { result = response; } });
+    handlers.get("fetch")?.({ request, preloadResponse, respondWith: (response: Promise<Response>) => { result = response; } });
     return result;
   }
 
@@ -217,7 +217,8 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     const worker = await requestRaw("/sw.js");
     assert.equal(worker.status, 200);
     runInNewContext(await worker.text(), {
-      self: { location: { origin: authOrigin }, addEventListener: handlers.set.bind(handlers) },
+      self: { location: { origin: authOrigin }, registration: { navigationPreload: {} },
+        addEventListener: handlers.set.bind(handlers) },
       fetch: (request: Request) => network(request),
       caches: { open: () => ({ match: () => findOffline() }) },
       URL, Response, Request,
@@ -226,6 +227,9 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     network = async request => { assert.equal(request, navigation); return live; };
     findOffline = async () => assert.fail("successful navigation must bypass Cache Storage");
     assert.equal(await dispatchFetch(), live);
+    const preloaded = Response.redirect(authOrigin + "/auth/start");
+    network = async () => assert.fail("preloaded navigation must bypass the worker fetch");
+    assert.equal(await dispatchFetch(navigation, Promise.resolve(preloaded)), preloaded);
     assert.equal(await dispatchFetch({ ...navigation, mode: "cors", url: authOrigin + "/probe/balance" }), undefined);
     assert.equal(await dispatchFetch({ ...navigation, method: "POST" }), undefined);
   });
@@ -235,7 +239,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     const offline = await requestRaw("/offline.html");
     assert.equal(offline.status, 200);
     findOffline = async () => offline;
-    const fallback = await dispatchFetch();
+    const fallback = await dispatchFetch(navigation, Promise.reject(new TypeError("Preload unavailable")));
     assert.equal(fallback, offline);
     assert.match(await fallback?.text() ?? "", /You're offline/);
   });

@@ -1,9 +1,14 @@
 import { offlinePath } from "../../pwa.ts";
 
 type LifetimeEvent = Event & { waitUntil(task: Promise<unknown>): void };
-type NavigationEvent = Event & { request: Request; respondWith(response: Promise<Response>): void };
+type NavigationEvent = Event & {
+  request: Request;
+  preloadResponse: Promise<Response | undefined>;
+  respondWith(response: Promise<Response>): void;
+};
 type WorkerScope = {
   location: Location;
+  registration: { navigationPreload?: { enable(): Promise<void> } };
   clients: { claim(): Promise<void> };
   addEventListener(type: "install" | "activate", listener: (event: LifetimeEvent) => void): void;
   addEventListener(type: "fetch", listener: (event: NavigationEvent) => void): void;
@@ -11,7 +16,7 @@ type WorkerScope = {
 
 function serveOffline(worker: WorkerScope, path: string) {
   const cachePrefix = "monyo-offline-";
-  const cacheName = cachePrefix + "v1";
+  const cacheName = cachePrefix + "v2";
   const offlineUrl = new URL(path, worker.location.origin).href;
 
   worker.addEventListener("install", event => {
@@ -32,13 +37,14 @@ function serveOffline(worker: WorkerScope, path: string) {
       const names = await caches.keys();
       await Promise.all(names.filter(name => name.startsWith(cachePrefix) && name !== cacheName)
         .map(name => caches.delete(name)));
+      await worker.registration.navigationPreload?.enable();
       await worker.clients.claim();
     })());
   });
 
-  async function navigate(request: Request) {
+  async function navigate(event: NavigationEvent) {
     try {
-      return await fetch(request);
+      return await event.preloadResponse ?? await fetch(event.request);
     } catch {
       const cache = await caches.open(cacheName);
       return await cache.match(offlineUrl) ?? Response.error();
@@ -47,9 +53,9 @@ function serveOffline(worker: WorkerScope, path: string) {
 
   worker.addEventListener("fetch", event => {
     const { request } = event;
-    if (request.method !== "GET" || request.mode !== "navigate" ||
+    if (!worker.registration.navigationPreload || request.method !== "GET" || request.mode !== "navigate" ||
         new URL(request.url).origin !== worker.location.origin) return;
-    event.respondWith(navigate(request));
+    event.respondWith(navigate(event));
   });
 }
 
