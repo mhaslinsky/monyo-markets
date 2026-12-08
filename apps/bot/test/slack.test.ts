@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHmac, hkdfSync, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
@@ -13,7 +13,7 @@ import type { types, ViewErrorsResponseAction, ViewStateValue, ViewUpdateRespons
 import { openEngine } from "../src/engine/index.ts";
 import type { Quote, SiteTrade } from "../src/engine/index.ts";
 import { themes } from "@monyo-markets/contract";
-import { requestDigest } from "../src/actions/index.ts";
+import { requestDigest, startActionListener } from "../src/actions/index.ts";
 import { marketHandlers } from "../src/slack/index.ts";
 import { marketList, marketPost } from "../src/slack/index.ts";
 import { openSlackMarket, slackConfig, startSlack } from "../src/slack/index.ts";
@@ -96,6 +96,62 @@ function fixture(context: TestContext, members: webApi.WebClient["conversations"
   const command = (text: string, actorId = "UPLAYER") => handlers.command({ ...interaction(actorId), text, respond });
   return { ack, create, quote, confirmValue, press, command, posts, replies, views, errors, handlers, submission, engine, options, logs, loggedErrors, failures, updates, advance: (ms: number) => { clock += ms; } };
 }
+
+for (const scenario of [
+  { name: "YES/NO", fields: {}, status: 200 },
+  { name: "multiple choice", fields: { marketKind: "choice", choices: ["Red", "Blue"] }, status: 200 },
+  { name: "past close", fields: { closeAt: now - 1 }, status: 422, text: "Betting must close in the future." },
+  { name: "too few choices", fields: { marketKind: "choice", choices: ["Red"] }, status: 422, text: "Enter 2 to 10 unique choices, up to 40 characters each" },
+  { name: "too many choices", fields: { marketKind: "choice", choices: Array.from({ length: 11 }, (_, index) => String(index)) }, status: 422, text: "Enter 2 to 10 unique choices, up to 40 characters each" },
+  { name: "empty question", fields: { question: "" }, status: 422, text: "Question is required" },
+  { name: "judge refusal", fields: {}, status: 422, text: /coworker/ },
+  { name: "non-member", fields: { actorId: "UOUTSIDE" }, status: 403, text: "Join #monyo-markets to play." },
+  { name: "unsigned", fields: {}, status: 401, text: "Invalid signature." },
+]) test(`site create: ${scenario.name}`, async context => {
+  const { handlers, engine, posts } = fixture(context, undefined, undefined, {
+    apiKey: tasteKey, fetch: async () => decision(scenario.name === "judge refusal" ? "harassment" : "ok"),
+  });
+  await handlers.verifyMembership();
+  const secret = "test".repeat(8);
+  const listener = await startActionListener({ secret, port: 0, host: "127.0.0.1" }, {
+    now: () => now, startedAt: now - 5000, checkMember: handlers.checkMember,
+    readBalance: engine.readBalance, trade: handlers.siteTrade, create: handlers.siteCreate,
+  });
+  context.after(() => listener[Symbol.asyncDispose]());
+  const address = listener.address();
+  assert.ok(address && typeof address !== "string");
+  const body = JSON.stringify({
+    kind: "create", actorId: "UCREATOR", requestId: randomUUID(), at: now,
+    question: "Will it snow?", criteria: "Official record", closeAt: now + 60_000, decideAt: now + 120_000,
+    marketKind: "binary", choices: [], excludedIds: ["UOTHER"], ...scenario.fields,
+  });
+  const key = Buffer.from(hkdfSync("sha256", secret, "", "monyo action channel v1", 32));
+  const headers = new Headers({ "Content-Type": "application/json" });
+  const send = () => fetch(`http://127.0.0.1:${address.port}/action`, { method: "POST", body, headers });
+  if (scenario.name === "unsigned") {
+    const unsigned = await send();
+    assert.equal(unsigned.status, 401);
+    assert.equal((await unsigned.json()).text, scenario.text);
+    assert.equal(posts.length, 0);
+  }
+  headers.set("X-Action-Signature", createHmac("sha256", key).update("v1\nPOST\n/action\n").update(body).digest("hex"));
+  const response = await send();
+  assert.equal(response.status, scenario.name === "unsigned" ? 200 : scenario.status);
+  const result = await response.json();
+  if (scenario.name === "unsigned") return;
+  if (scenario.status === 200) {
+    const market = engine.readMarket(result.marketId);
+    assert.equal(market.kind, scenario.fields.marketKind === "choice" ? "choice" : undefined);
+    assert.deepEqual(market.excludedIds, ["UOTHER"]);
+    assert.deepEqual(posts.map(post => post.channel), [location.channel]);
+    assert.equal((await send()).status, 409);
+    assert.equal(posts.length, 1);
+  } else {
+    if (scenario.text instanceof RegExp) assert.match(result.text, scenario.text);
+    else assert.equal(result.text, scenario.text);
+    assert.equal(posts.length, 0);
+  }
+});
 
 test("daily market uses the taste judge and posts through the market handler", async (context) => {
   let verdict = "harassment";

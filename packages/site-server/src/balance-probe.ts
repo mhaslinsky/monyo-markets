@@ -24,7 +24,7 @@ function reply(status: number, headers: AuthResponse["headers"] = {}, body = "")
   return { status, headers, body };
 }
 
-export function createActionForm({ origin, secret }: ActionFormConfig) {
+export function createActionForm({ origin, secret }: ActionFormConfig, limit?: number) {
   const csrf = actionCsrf(secret);
   return {
     token: csrf.token,
@@ -34,7 +34,7 @@ export function createActionForm({ origin, secret }: ActionFormConfig) {
         return reply(403, close);
       }
       if (!request.body) return reply(400, close);
-      const fields = await readActionForm(request.body);
+      const fields = await readActionForm(request.body, limit);
       if (typeof fields === "number") return reply(fields, close);
       return csrf.valid(session, fields.get("csrf")) ? fields : reply(403);
     },

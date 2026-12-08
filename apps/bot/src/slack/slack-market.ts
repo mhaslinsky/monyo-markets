@@ -21,7 +21,7 @@ type ListUsers = webApi.WebClient["users"]["list"];
 type Options = {
   engine: Pick<ReturnType<typeof openEngine>,
     "act" | "siteTrade" | "auditTaste" | "checkCreate" | "readCreateOutcome" | "recordCreateRefusal" | "readMarket"
-    | "adminIds" | "moderatorIds" | "themeStatus"
+    | "adminIds" | "moderatorIds" | "themeStatus" | "readBalance"
   >;
   judge: ReturnType<typeof tasteJudge>;
   recordVerdict: ReturnType<typeof tasteVerdictLog>;
@@ -566,6 +566,33 @@ export function marketHandlers({
     return outcome;
   }
 
+  async function siteCreate(actorId: string, requestId: string, action: Extract<Action, { kind: "create" }>) {
+    const interactionId = `site:create:${requestId}`;
+    const refusalId = `${interactionId}:refused`;
+    let result: MarketView | string | undefined;
+    try {
+      result = engine.readCreateOutcome(actorId, interactionId, refusalId);
+      if (result === undefined) {
+        if (inFlightCreates.has(actorId)) return "Still checking your last market.";
+        engine.checkCreate(actorId, action, interactionId);
+      }
+    } catch (error) {
+      return message(error);
+    }
+    if (result === undefined) {
+      inFlightCreates.set(actorId, interactionId);
+      try {
+        result = await moderateAndCreate(actorId, interactionId, action);
+        if (typeof result === "string") engine.recordCreateRefusal(actorId, refusalId, result);
+      } finally {
+        inFlightCreates.delete(actorId);
+      }
+    }
+    if (typeof result === "string") return result;
+    await syncPost(actorId, result.id);
+    return { kind: "created" as const, marketId: result.id, revision: engine.readBalance(actorId).revision };
+  }
+
   async function createDailyMarket(actorId: string, interactionId: string, action: Extract<Action, { kind: "create" }>) {
     const prior = engine.readCreateOutcome(actorId, interactionId, interactionId);
     if (prior) return "already handled";
@@ -574,6 +601,6 @@ export function marketHandlers({
     await syncPost(actorId, result.id, undefined, true);
   }
 
-  return { createDailyMarket, command, siteTrade, submitCreate, submitExclude, submitTrade, submitResolve, press, syncPost,
+  return { createDailyMarket, command, siteCreate, siteTrade, submitCreate, submitExclude, submitTrade, submitResolve, press, syncPost,
     checkMember: membership.checkMember, verifyMembership: membership.verify, isActiveMember: membership.isActiveMember };
 }
