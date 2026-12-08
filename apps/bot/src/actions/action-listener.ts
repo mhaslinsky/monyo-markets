@@ -18,10 +18,12 @@ type Config = { secret: string; port: number; host?: string };
 type Create = Extract<EngineAction, { kind: "create" }>;
 type Created = { kind: "created"; marketId: string; revision: number; announcementFailed: boolean };
 type Updated = { kind: "updated"; revision: number; announcementFailed: boolean };
+type Bankrupt = { kind: "bankrupt" };
+type Reset = Updated & { balance: number };
 type Balance = { player: Player | null; revision: number };
-type Result = ({ kind: "ok" } & Balance) | SiteReply["body"] | Created | Updated | { kind: "refused"; text: string };
+type Result = ({ kind: "ok" } & Balance) | SiteReply["body"] | Created | Updated | Reset | { kind: "refused"; text: string };
 type Base = { actorId: string; requestId: string; at: number };
-type Action = Base & ({ kind: "balance" } | SiteTrade | Create | SiteManage);
+type Action = Base & ({ kind: "balance" } | SiteTrade | Create | SiteManage | Bankrupt);
 
 type Services = {
   now: () => number;
@@ -30,6 +32,7 @@ type Services = {
   readBalance: (actorId: string) => Balance;
   create?: (actorId: string, requestId: string, digest: string, action: Create) => Promise<Created | string | { conflict: true }>;
   manage?: (actorId: string, requestId: string, digest: string, action: SiteManage) => Promise<Updated | string | { conflict: true }>;
+  bankrupt?: (actorId: string, requestId: string, digest: string) => Promise<Reset | string | { conflict: true }>;
   trade: (actorId: string, requestId: string, digest: string, action: SiteTrade) => SiteReply | { status: 409 };
 };
 
@@ -56,6 +59,7 @@ function signed(request: IncomingMessage, body: Buffer, key: Buffer) {
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const payloadFields = {
+  bankrupt: [],
   balance: [], quote: ["marketId", "trade", "side", "amount"], confirm: ["quoteId"],
   close: ["marketId", "reason"], resolve: ["marketId", "winner"], void: ["marketId"], exclude: ["marketId", "excludedIds"],
   create: ["question", "criteria", "closeAt", "decideAt", "marketKind", "choices", "excludedIds"],
@@ -119,7 +123,7 @@ function siteTrade(action: Base & SiteTrade): SiteTrade {
 }
 
 /** Binds a stored website result to its actor and payload; `at` and requestId are left out so retries match. */
-export function requestDigest(actorId: string, action: SiteTrade | Create | SiteManage): string {
+export function requestDigest(actorId: string, action: SiteTrade | Create | SiteManage | Bankrupt): string {
   return createHash("sha256").update(JSON.stringify([actorId, action])).digest("hex");
 }
 
@@ -187,12 +191,18 @@ export async function startActionListener(config: Config, services: Services) {
     if (claims.size >= replayLimit) return throttle(maxAge + futureSkew);
     claims.set(requestId, at + maxAge);
 
-    if (action.kind === "create" || change) request.socket.setTimeout(19_000);
+    if (action.kind === "create" || action.kind === "bankrupt" || change) request.socket.setTimeout(19_000);
     try {
       const member = await services.checkMember(actorId).catch(() => "unavailable");
       if (member === "unavailable") return refuse(503, "Membership unavailable.");
       if (member === "absent") return refuse(403, "Join #monyo-markets to play.");
       if (action.kind === "balance") return send(200, { kind: "ok", ...services.readBalance(actorId) });
+      if (action.kind === "bankrupt") {
+        if (!services.bankrupt) return refuse(404, "Action not found.");
+        const outcome = await services.bankrupt(actorId, requestId, requestDigest(actorId, { kind: "bankrupt" }));
+        if (typeof outcome === "string") return refuse(422, outcome);
+        return "conflict" in outcome ? refuse(409, "Request already used.") : send(200, outcome);
+      }
       if (action.kind === "create") {
         if (!services.create) return refuse(404, "Action not found.");
         const { question, criteria, closeAt, decideAt, marketKind, choices, excludedIds } = action;

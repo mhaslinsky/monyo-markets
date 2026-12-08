@@ -1,4 +1,6 @@
 import { htmlString, renderProfileContent } from "@monyo-markets/site-server/profile-content";
+import { BANKRUPTCY_COOKIE } from "@monyo-markets/site-server";
+import { bankruptcyRoute } from "../../../bankruptcy.ts";
 import { cache, Suspense } from "react";
 import { readSitePage } from "../../../site-page-request.ts";
 import { RefreshOnShow } from "../../refresh-on-show.tsx";
@@ -7,11 +9,11 @@ import { PageMain } from "../page-main.tsx";
 import { ProfileLinks } from "./profile-links.tsx";
 
 const readProfile = cache(async () => {
-  const { access, profile, now, display, missing } = await readSitePage();
+  const { access, profile, now, display, missing, config } = await readSitePage();
   if (missing) throw new Error("Missing profile snapshot checked by proxy");
   if (!access) return { display };
   if (!profile || profile.viewer !== access.userId) throw new Error("Missing profile snapshot checked by proxy");
-  return { profile: { ...profile, profiles: access.directory.profiles, now }, display };
+  return { profile: { ...profile, profiles: access.directory.profiles, now }, display, access, config };
 });
 
 export async function profileMetadata() {
@@ -24,11 +26,16 @@ export async function profileMetadata() {
 const layout = "grid gap-[18px] min-[1000px]:grid-cols-[384px_minmax(0,1fr)] min-[1000px]:items-start min-[1000px]:gap-6";
 
 async function ProfileIsland({ ownRoute }: { ownRoute: boolean }) {
-  const { profile, display } = await readProfile();
+  const { profile, display, access, config } = await readProfile();
   if (!profile) return <ShellData display={display} />;
   const { state, viewer, subject, profiles, now } = profile;
+  const route = ownRoute && viewer === subject && config?.action && access ? bankruptcyRoute() : undefined;
+  const bankruptcy = route && access ? {
+    csrf: route.csrf(access.session),
+    panel: route.panel(access, access.cookies.get(BANKRUPTCY_COOKIE)),
+  } : undefined;
   const { content } = renderProfileContent(state, viewer, subject, profiles, now,
-    ownRoute ? "me" : `player-${subject}`);
+    ownRoute ? "me" : `player-${subject}`, undefined, bankruptcy);
   return <>
     <ShellData display={display} />
     <ProfileLinks className={layout} html={htmlString(content)} />

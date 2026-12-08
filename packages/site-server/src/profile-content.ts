@@ -4,6 +4,8 @@ import {
 import type { LeaderboardRow, LobbyMarket, MarketView, State } from "@monyo-markets/contract";
 import { credits, equityGap, holdings, results, settledPositions } from "@monyo-markets/contract/profile-view";
 import type { Holding, Profiles, Settled } from "@monyo-markets/contract/profile-view";
+import { bankruptcyContent } from "./bankruptcy-content.ts";
+import type { BankruptcyControls } from "./bankruptcy-content.ts";
 import { html } from "./site-html.ts";
 
 export { htmlString } from "./site-html.ts";
@@ -154,7 +156,7 @@ const plainStat = `${stat} bg-surface-2 [box-shadow:inset_0_0_0_1px_var(--line)]
 const cleanRecord = "rounded-[6px] bg-yes-tint px-1.5 py-[3px] font-sans text-[10px] font-black tracking-[.06em] text-yes uppercase";
 
 function playerCard(state: State, viewer: string, subject: string, profiles: Profiles, board: LeaderboardRow[] | undefined,
-  history: Settled[], settled: bigint, idPrefix: string) {
+  history: Settled[], settled: bigint, idPrefix: string, bankruptcy?: Markup) {
   const own = viewer === subject;
   const player = getEntry(state.players, subject);
   const balance = player?.balance ?? startingBalance;
@@ -181,8 +183,9 @@ function playerCard(state: State, viewer: string, subject: string, profiles: Pro
       ` : empty}
       <div class="${plainStat}"><dt>Equity</dt><dd>${board ? credits.format(row?.equity ?? startingBalance) : "Unavailable"}</dd></div>
       <div class="${plainStat}"><dt>Settled net</dt><dd class="${netClass(settled)}">${signedCredits.format(settled)}</dd></div>
-      <div class="${plainStat}"><dt>Bankruptcies${idPrefix === "me" ? termInfo("bankruptcy", "me-bankruptcy-info") : empty}</dt><dd>${credits.format(bankruptcies)}
-        ${bankruptcies === 0 ? html`<span class="${cleanRecord}">Clean record</span>` : empty}</dd></div>
+      <div class="${plainStat}"${idPrefix === "me" ? html` id="bankruptcy"` : empty}><dt>Bankruptcies${idPrefix === "me" ? termInfo("bankruptcy", "me-bankruptcy-info") : empty}</dt><dd>${credits.format(bankruptcies)}
+        ${bankruptcies === 0 ? html`<span class="${cleanRecord}">Clean record</span>` : empty}</dd>
+        ${bankruptcy ? html`<dd class="grid! gap-2! mt-2! font-sans! tracking-normal!">${bankruptcy}</dd>` : empty}</div>
     </dl>
     ${own ? html`<p class="${muted}">Weekly credits apply at your next Slack action.</p>` : empty}
     ${formGuide(history)}
@@ -251,6 +254,7 @@ function historyRow({ market, position, result, date }: Settled) {
 export function renderProfileContent(state: State, viewer: string, subject: string, profiles: Profiles, now: number,
   idPrefix: string,
   logError: LogError = (id, error) => console.error("Profile data unavailable", id, error),
+  bankruptcy?: BankruptcyControls,
 ) {
   const own = viewer === subject;
   const byMarket = new Map<MarketView, Holding>();
@@ -277,7 +281,8 @@ export function renderProfileContent(state: State, viewer: string, subject: stri
     logError("leaderboard", error);
   }
   const content = html`
-        <div class="pf-side min-w-0 min-[1000px]:sticky min-[1000px]:top-[122px]">${playerCard(state, viewer, subject, profiles, board, history, settled, idPrefix)}</div>
+        <div class="pf-side min-w-0 min-[1000px]:sticky min-[1000px]:top-[122px]">${playerCard(state, viewer, subject, profiles, board, history, settled, idPrefix,
+          bankruptcy && own && idPrefix === "me" ? bankruptcyContent(state, viewer, now, bankruptcy) : undefined)}</div>
         <div class="min-w-0 [&>section+section]:mt-[22px]">
           ${own ? openPositions(entries, byMarket, idPrefix) : empty}
           <section aria-labelledby="${idPrefix}-history">
