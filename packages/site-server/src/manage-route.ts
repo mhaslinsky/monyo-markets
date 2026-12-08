@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { isAdminId, isMarketId, isUnsettled, status } from "@monyo-markets/contract";
+import { isExcludedIds, isMarketId, isUnsettled, status } from "@monyo-markets/contract";
 import type { Market, State } from "@monyo-markets/contract";
 import { actionThrottle, redirectAfterActionWrite, signedAction } from "./actions.ts";
 import { createActionForm } from "./balance-probe.ts";
@@ -36,13 +36,15 @@ function parseChange(fields: Map<string, string>): Change | undefined {
   const kind = fields.get("kind");
   const common = ["csrf", "kind", "request"];
   const keys = [...fields.keys()].filter(key => !common.includes(key));
-  if (kind === "resolve" && fields.get("winner") && keys.every(key => key === "winner" || key === "confirmation")) {
-    return { kind, winner: fields.get("winner")! };
+  const winner = fields.get("winner");
+  if (kind === "resolve" && winner && winner.length <= 40 && keys.every(key => key === "winner" || key === "confirmation")) {
+    return { kind, winner };
   }
   if (kind === "void" && keys.every(key => key === "confirmation")) return { kind };
   if (kind === "close" && keys.every(key => key === "reason")) return { kind, reason: fields.get("reason")?.trim() ?? "" };
-  if (kind === "exclude" && keys.every(key => key.startsWith("exclude-") && isAdminId(key.slice(8)) && fields.get(key) === "on")) {
-    return { kind, excludedIds: keys.map(key => key.slice(8)).sort() };
+  if (kind === "exclude" && keys.every(key => key.startsWith("exclude-") && fields.get(key) === "on")) {
+    const excludedIds = keys.map(key => key.slice(8)).sort();
+    if (isExcludedIds(excludedIds)) return { kind, excludedIds };
   }
 }
 

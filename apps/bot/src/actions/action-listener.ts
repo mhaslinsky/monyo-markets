@@ -2,6 +2,7 @@ import { createHash, createHmac, hkdfSync, timingSafeEqual } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { isExcludedIds } from "@monyo-markets/contract";
 import type { Player } from "@monyo-markets/contract";
 import type { Action as EngineAction, SiteManage, SiteReply, SiteTrade } from "../engine/index.ts";
 import { UnconfirmedSaveError } from "../storage/index.ts";
@@ -82,8 +83,7 @@ function validPayload(value: Record<string, unknown>) {
     if (typeof value.marketId !== "string" || !uuid.test(value.marketId)) return false;
     if (value.kind === "close") return typeof value.reason === "string";
     if (value.kind === "resolve") return typeof value.winner === "string";
-    if (value.kind === "exclude") return Array.isArray(value.excludedIds) && value.excludedIds.every(
-      id => typeof id === "string" && /^[UW][A-Z0-9]{1,31}$/.test(id));
+    if (value.kind === "exclude") return isExcludedIds(value.excludedIds);
     return true;
   }
   if (value.kind === "confirm") return typeof value.quoteId === "string" && uuid.test(value.quoteId);

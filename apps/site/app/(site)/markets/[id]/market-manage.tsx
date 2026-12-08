@@ -26,7 +26,7 @@ export function ManageMarket({ access, market, state, now }: { access: Access; m
   const pending = panel?.decision && controls[panel.decision.kind] ? panel : undefined;
   const { profiles, members } = access.directory;
   const people = controls.exclude
-    ? [...new Set([...members, ...market.excludedIds])].filter(isAdminId)
+    ? [...new Set([...members].filter(isAdminId).concat(market.excludedIds))]
       .map(id => ({ id, name: profiles.get(id)?.name ?? id }))
       .sort((left, right) => left.name.localeCompare(right.name))
     : [];
