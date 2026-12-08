@@ -10,15 +10,15 @@ const input = { model: "haiku", system: "-system", prompt: "--prompt", maxTokens
 const success = { stdout: JSON.stringify({ is_error: false, result: "ok" }), failed: false };
 type RunClaude = Parameters<typeof createModelServer>[0]["runClaude"];
 
-async function start(context: TestContext, runClaude: RunClaude) {
-  const server = createModelServer({ token: "test", runClaude, log: () => {} }).listen(0, "127.0.0.1");
+async function start(context: TestContext, runClaude: RunClaude, log = (_line: string) => {}) {
+  const server = createModelServer({ token: "test", runClaude, log }).listen(0, "127.0.0.1");
   context.after(() => { server.close(); server.closeAllConnections(); });
   await once(server, "listening");
   const address = server.address();
   assert(address && typeof address === "object");
   const url = `http://127.0.0.1:${address.port}/v1/complete`;
-  return { url, post: (body: string, token = "test") =>
-    fetch(url, { method: "POST", headers: { authorization: `Bearer ${token}` }, body }) };
+  return { url, post: (body: string, token = "test", signal?: AbortSignal) =>
+    fetch(url, { method: "POST", headers: { authorization: `Bearer ${token}` }, body, signal }) };
 }
 
 test("authenticates, validates and maps requests to Claude arguments", async context => {
@@ -51,40 +51,85 @@ test("maps invalid output, Claude errors, failed exits and timeouts to 502", asy
     { ...success, stdout: '{"is_error":true,"result":"secret detail"}' },
     { ...success, failed: true },
     { ...success, failed: true, timedOut: true },
+    { ...success, failed: true, timedOut: true, outputTooLarge: true },
   ];
   const { post } = await start(context, async () => outputs.shift()!);
-  for (const reason of ["Claude request failed", "Claude failed", "Claude failed", "Claude timed out"]) {
+  for (const reason of ["Claude request failed", "Claude failed", "Claude failed", "Claude timed out", "Claude output too large"]) {
     const response = await post(JSON.stringify(input));
     assert.equal(response.status, 502);
     assert.deepEqual(await response.json(), { error: reason });
   }
 });
 
-test("runs two requests and queues ten before returning 503", { timeout: 10_000 }, async context => {
+test("disconnect cancels a running Claude call", { timeout: 10_000 }, async context => {
+  const entered = Promise.withResolvers<AbortSignal>();
+  const disconnected = Promise.withResolvers<void>();
+  const caller = new AbortController();
+  const { post } = await start(context, async (_args, signal) => {
+    entered.resolve(signal);
+    await disconnected.promise;
+    return success;
+  }, line => { if (JSON.parse(line).outcome === "disconnected") disconnected.resolve(); });
+  const request = post(JSON.stringify(input), "test", caller.signal);
+  const signal = await entered.promise;
+  caller.abort();
+  await assert.rejects(request, { name: "AbortError" });
+  await disconnected.promise;
+  assert.equal(signal.aborted, true);
+});
+
+async function checkConcurrency(context: TestContext, cancelQueued: boolean) {
   const entered = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
+  const caller = new AbortController();
+  const disconnected = Promise.withResolvers<void>();
+  let closed = 0;
   let running = 0;
   let peak = 0;
-  const { post } = await start(context, async () => {
+  let started = 0;
+  let startedAbandoned = false;
+  const { post } = await start(context, async args => {
+    startedAbandoned ||= args.at(-1) === "abandoned";
+    started++;
     peak = Math.max(peak, ++running);
     if (running === 2) entered.resolve();
     await release.promise;
     running--;
     return success;
-  });
+  }, line => { if (JSON.parse(line).outcome === "disconnected" && ++closed === 10) disconnected.resolve(); });
   const body = JSON.stringify(input);
+  const queuedBody = cancelQueued ? JSON.stringify({ ...input, prompt: "abandoned" }) : body;
   const requests = [post(body), post(body)];
   try {
     await entered.promise;
-    requests.push(...Array.from({ length: 11 }, () => post(body)));
+    requests.push(...Array.from({ length: 11 }, () =>
+      post(queuedBody, "test", caller.signal).catch(error => {
+        if (error.name === "AbortError") return new Response(null, { status: 499 });
+        throw error;
+      })));
     assert.equal((await Promise.race(requests)).status, 503);
+    if (cancelQueued) {
+      caller.abort();
+      await disconnected.promise;
+      const replacements = Array.from({ length: 11 }, () => post(body));
+      requests.push(...replacements);
+      assert.equal((await Promise.race(replacements)).status, 503);
+    }
   } finally {
     release.resolve();
   }
   assert.deepEqual((await Promise.all(requests)).map(response => response.status).sort(),
-    [...Array<number>(12).fill(200), 503]);
+    cancelQueued ? [...Array<number>(12).fill(200), ...Array<number>(10).fill(499), 503, 503]
+      : [...Array<number>(12).fill(200), 503]);
   assert.equal(peak, 2);
-});
+  assert.equal(started, 12);
+  assert.equal(startedAbandoned, false);
+}
+
+test("runs two requests and queues ten before returning 503", { timeout: 10_000 }, context =>
+  checkConcurrency(context, false));
+test("disconnect removes queued work before Claude starts", { timeout: 10_000 }, context =>
+  checkConcurrency(context, true));
 
 test("client returns ok, limited with reset, and error", async () => {
   const responses = [

@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 const label = "net.monyo.model-helper";
@@ -36,6 +37,19 @@ writeFileSync(plist, template.replace(/@([A-Z_]+)@/g, (_match, key: string) =>
   values[key].replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")));
 
 const target = `${domain}/${label}`;
-const loaded = spawnSync("launchctl", ["print", target], { stdio: "ignore" }).status === 0;
-const args = loaded ? ["kickstart", "-k", target] : ["bootstrap", domain, plist];
-execFileSync("launchctl", args, { stdio: "inherit" });
+const launchctl = "/bin/launchctl";
+function loaded() {
+  const result = spawnSync(launchctl, ["print", target], { stdio: "ignore" });
+  if (result.status === null) throw result.error ?? new Error("launchctl print failed");
+  return result.status === 0;
+}
+
+if (loaded()) {
+  execFileSync(launchctl, ["bootout", target], { stdio: "inherit" });
+  const deadline = performance.now() + 10_000;
+  while (loaded()) {
+    if (performance.now() >= deadline) throw new Error("Model helper did not unload");
+    await delay(100);
+  }
+}
+execFileSync(launchctl, ["bootstrap", domain, plist], { stdio: "inherit" });

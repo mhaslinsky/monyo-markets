@@ -2,6 +2,7 @@ export type ModelRequest = {
   model: "haiku" | "sonnet";
   system: string;
   prompt: string;
+  /** The Claude backend ignores this output token limit. */
   maxTokens?: number;
 };
 
@@ -11,7 +12,7 @@ export type ModelResult =
   | { kind: "error"; reason: string };
 
 export function createModelClient({
-  baseUrl, token, fetch: request = globalThis.fetch, timeoutMs = 20_000,
+  baseUrl, token, fetch: request = globalThis.fetch, timeoutMs = 75_000,
 }: {
   baseUrl: string;
   token: string;

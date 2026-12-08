@@ -9,8 +9,8 @@ import type { ModelRequest } from "../../packages/contract/src/model-client.ts";
 
 const bodyLimit = 64 * 1024;
 
-type ClaudeOutput = { stdout: string; failed: boolean; timedOut?: boolean };
-type RunClaude = (args: string[]) => Promise<ClaudeOutput>;
+type ClaudeOutput = { stdout: string; failed: boolean; timedOut?: boolean; outputTooLarge?: boolean };
+type RunClaude = (args: string[], signal: AbortSignal) => Promise<ClaudeOutput>;
 
 function parseRequest(body: unknown): ModelRequest | undefined {
   if (typeof body !== "object" || body === null) return;
@@ -51,7 +51,16 @@ export function createModelServer({
   return createServer(async (request, response) => {
     const start = performance.now();
     let model = "unknown";
+    let replied = false;
+    const caller = new AbortController();
+    response.once("close", () => {
+      if (replied) return;
+      caller.abort();
+      log(JSON.stringify({ model, durationMs: Math.round(performance.now() - start), outcome: "disconnected" }));
+    });
     const reply = (status: number, body: object) => {
+      if (caller.signal.aborted || response.destroyed) return;
+      replied = true;
       response.writeHead(status, { "content-type": "application/json" });
       response.end(JSON.stringify(body));
       log(JSON.stringify({ model, durationMs: Math.round(performance.now() - start), outcome: status }));
@@ -71,19 +80,34 @@ export function createModelServer({
       }
       if (!input) return reply(400, { error: "Invalid request" });
       model = input.model;
+      if (response.destroyed) return;
       if (active < 2) {
         active++;
       } else {
         if (waiting.length >= 10) return reply(503, { error: "Queue full" });
-        await new Promise<void>(resolve => waiting.push(resolve));
+        const admitted = await new Promise<boolean>(resolve => {
+          const cancel = () => {
+            waiting.splice(waiting.indexOf(admit), 1);
+            resolve(false);
+          };
+          const admit = () => {
+            caller.signal.removeEventListener("abort", cancel);
+            resolve(true);
+          };
+          waiting.push(admit);
+          caller.signal.addEventListener("abort", cancel, { once: true });
+        });
+        if (!admitted) return;
       }
 
       try {
+        if (caller.signal.aborted || response.destroyed) return;
         const output = await runClaude([
           "-p", "--output-format", "json", "--model", models[input.model],
           `--system-prompt=${input.system}`, "--tools", "", "--safe-mode",
           "--strict-mcp-config", "--no-session-persistence", "--", input.prompt,
-        ]);
+        ], caller.signal);
+        if (output.outputTooLarge) return reply(502, { error: "Claude output too large" });
         if (output.timedOut) return reply(502, { error: "Claude timed out" });
         const result = JSON.parse(output.stdout);
         if (result?.is_error === true && typeof result.result === "string" &&
@@ -103,13 +127,22 @@ export function createModelServer({
   });
 }
 
-async function runClaude(args: string[]): Promise<ClaudeOutput> {
+async function runClaude(args: string[], signal: AbortSignal): Promise<ClaudeOutput> {
   const cwd = await mkdtemp(join(tmpdir(), "monyo-model-"));
   try {
+    signal.throwIfAborted();
     return await new Promise(resolve => {
       const child = execFile(join(homedir(), ".local/bin/claude"), args, {
         cwd, timeout: 60_000, killSignal: "SIGKILL",
-      }, (error, stdout) => resolve({ stdout, failed: error !== null, timedOut: error?.killed }));
+      }, (error, stdout) => {
+        signal.removeEventListener("abort", kill);
+        resolve({
+          stdout, failed: error !== null, timedOut: error?.killed,
+          outputTooLarge: error?.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER",
+        });
+      });
+      const kill = () => child.kill("SIGKILL");
+      signal.addEventListener("abort", kill, { once: true });
       child.stdin?.on("error", () => {});
       child.stdin?.end();
     });
