@@ -10,6 +10,9 @@ type Client = {
   users: Pick<webApi.WebClient["users"], "conversations">;
   conversations: Pick<webApi.WebClient["conversations"], "history">;
 };
+type UserClient = {
+  conversations: Pick<webApi.WebClient["conversations"], "list" | "history">;
+};
 type DailyState = NonNullable<State["dailyMarket"]>;
 type Creation = Extract<Action, { kind: "create" }>;
 type Options = {
@@ -18,6 +21,7 @@ type Options = {
   botUserId: string;
   marketChannel: string;
   client: Client;
+  userClient?: UserClient;
   now: () => number;
   state: () => DailyState;
   save: (state: DailyState) => void;
@@ -33,6 +37,7 @@ const judgeRetryMs = 5 * 60_000;
 // The create callback returns Slack's refusal text across the feature boundary.
 const creationPaused = "Market creation is paused for a moment. Try again shortly.";
 const messageByteLimit = 40_000;
+const publicChannelLimit = 40;
 const requestByteLimit = 64 * 1024;
 const eastern = new Intl.DateTimeFormat("en-US", {
   timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit",
@@ -104,8 +109,36 @@ function questionKey(question: string): string {
   return redact(question).toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 }
 
+async function listChannels({ client, userClient, marketChannel }: Pick<Options, "client" | "userClient" | "marketChannel">) {
+  const channels = new Map<string, number>();
+  let cursor: string | undefined;
+  do {
+    const args = { types: "public_channel", exclude_archived: true, limit: 200, cursor };
+    const page = userClient
+      ? await userClient.conversations.list(args)
+      : await client.users.conversations(args);
+    if (!page.ok) throw new Error("Slack channel listing failed");
+    for (const channel of page.channels ?? []) {
+      if (!channel.id || !/^C[A-Z0-9]+$/.test(channel.id) || channel.id === marketChannel
+        || !channel.is_channel || channel.is_private || channel.is_archived
+        || channel.is_im || channel.is_mpim) continue;
+      if (!userClient && "is_member" in channel && channel.is_member === false) continue;
+      const members = "num_members" in channel ? channel.num_members : undefined;
+      channels.set(channel.id, members ?? 0);
+    }
+    cursor = page.response_metadata?.next_cursor || undefined;
+  } while (cursor);
+
+  if (!userClient) return [...channels.keys()];
+  return [...channels.entries()]
+    .sort(([, firstCount], [, secondCount]) => secondCount - firstCount)
+    .slice(0, publicChannelLimit)
+    .map(([id]) => id);
+}
+
 export function dailyMarketJob(options: Options) {
-  const { client, marketChannel, botUserId } = options;
+  const { client, userClient, botUserId } = options;
+  const history = (userClient ?? client).conversations;
   let active: { result: Promise<boolean>; retryController: AbortController } | undefined;
   let timer: ReturnType<typeof setInterval> | undefined;
   let dryDate: string | undefined;
@@ -134,29 +167,20 @@ export function dailyMarketJob(options: Options) {
       }
 
       failure = "Slack channel listing failed";
-      const channels = new Set<string>();
-      let cursor: string | undefined;
-      do {
-        const page = await client.users.conversations({ types: "public_channel",
-          exclude_archived: true, limit: 200, cursor });
-        if (!page.ok) throw new Error(failure);
-        for (const channel of page.channels ?? []) {
-          if (channel.id && /^C[A-Z0-9]+$/.test(channel.id) && channel.id !== marketChannel
-            && channel.is_channel && !channel.is_private && !channel.is_archived
-            && !channel.is_im && !channel.is_mpim && !("is_member" in channel && channel.is_member === false)) channels.add(channel.id);
-        }
-        cursor = page.response_metadata?.next_cursor || undefined;
-      } while (cursor);
+      const channels = await listChannels(options);
 
       const messages: { time: number; text: string }[] = [];
       const oldest = (now - dayMs) / 1000;
       const latest = now / 1000;
+      let remainingBytes = messageByteLimit;
       for (const channel of channels) {
+        if (remainingBytes <= 0) break;
         failure = "Slack history read failed";
+        const channelLimit = userClient ? remainingBytes : messageByteLimit;
         let channelBytes = 0;
         let historyCursor: string | undefined;
         do {
-          const page = await client.conversations.history({
+          const page = await history.history({
             channel, oldest: String(oldest), latest: String(latest), inclusive: true, limit: 100, cursor: historyCursor,
           });
           if (!page.ok) throw new Error(failure);
@@ -165,13 +189,16 @@ export function dailyMarketJob(options: Options) {
             if (!item.user || item.user === botUserId || item.bot_id || item.bot_profile || item.subtype || item.type !== "message"
               || (item.thread_ts && item.thread_ts !== item.ts) || !(time >= oldest && time <= latest)
               || !item.text?.trim()) continue;
-            const text = utf8Prefix(Buffer.from(redact(item.text)), messageByteLimit);
-            messages.push({ time, text });
-            channelBytes += Buffer.byteLength(text) + 1;
-            if (channelBytes >= messageByteLimit) break;
+            const bytes = Buffer.from(redact(item.text));
+            const limit = userClient ? channelLimit - channelBytes : messageByteLimit;
+            const text = utf8Prefix(bytes, limit);
+            if (text || !userClient) messages.push({ time, text });
+            channelBytes += (userClient ? Math.min(bytes.length, limit) : Buffer.byteLength(text)) + 1;
+            if (channelBytes >= channelLimit) break;
           }
           historyCursor = page.response_metadata?.next_cursor || undefined;
-        } while (historyCursor && channelBytes < messageByteLimit);
+        } while (historyCursor && channelBytes < channelLimit);
+        if (userClient) remainingBytes -= channelBytes;
         channelsRead++;
       }
       if (!messages.length) return finish("skipped", "no recent human messages");
