@@ -10,14 +10,18 @@ const tabs = [
   ["markets", "Markets", "/"], ["results", "Results", "/results"],
   ["leaderboard", "Leaderboard", "/leaderboard"], ["me", "Me", "/me"],
 ] as const;
-export type SiteTab = (typeof tabs)[number][0] | "faq";
+export type SiteTab = (typeof tabs)[number][0] | "faq" | "admin";
 const desktopTabs = [...tabs, ["faq", "FAQ", "/faq"]] as const;
 
-function Navigation({ mobile = false, current, openCount }: { mobile?: boolean; current?: SiteTab; openCount: number }) {
+function Navigation({ mobile = false, current, openCount, isAdmin }: {
+  mobile?: boolean; current?: SiteTab; openCount: number; isAdmin?: boolean;
+}) {
+  const baseTabs = mobile ? tabs : desktopTabs;
+  const visibleTabs = isAdmin ? [...baseTabs, ["admin", "Admin", "/admin"] as const] : baseTabs;
   return <nav className={mobile
-    ? "fixed inset-x-0 bottom-0 z-30 grid grid-cols-[repeat(4,1fr)] border-t border-line bg-tab-bg pb-[env(safe-area-inset-bottom)] backdrop-blur-[14px] wide:hidden"
+    ? `fixed inset-x-0 bottom-0 z-30 grid ${isAdmin ? "grid-cols-5" : "grid-cols-4"} border-t border-line bg-tab-bg pb-[env(safe-area-inset-bottom)] backdrop-blur-[14px] wide:hidden`
     : "hidden wide:ml-[30px] wide:flex wide:gap-[2px] wide:self-stretch"} aria-label="Main">
-    {(mobile ? tabs : desktopTabs).map(([name, label, path]) => {
+    {visibleTabs.map(([name, label, path]) => {
       const on = name === current;
       const tab = mobile
         ? `relative flex min-h-[62px] flex-col items-center justify-center gap-[3px] text-[12px] font-extrabold tracking-[.02em] no-underline [&_.i]:size-[23px] ${on
@@ -96,7 +100,7 @@ const mascotTicker = "mr-[calc(max(0px,(100%_-_1240px)/2)+var(--bonyo-space)-4px
 export function SiteChrome({ page, current, display, bonyoShades, children }: {
   page: string; current?: SiteTab; display?: ShellDisplay; bonyoShades?: boolean; children?: ReactNode;
 }) {
-  const { theme, openCount = 0, wallet, ticker, viewerId, bonyoChat } = display ?? {};
+  const { theme, openCount = 0, wallet, ticker, viewerId, isAdmin, bonyoChat } = display ?? {};
   const snow = theme?.decoration === "snow" || theme?.decoration === "light-snow";
   const mascot = <Bonyo shades={bonyoShades} className={`bonyo-perch absolute! ${bonyoChat ? "right-0" : "right-[var(--bonyo-right)]"} top-px isolate max-[390px]:top-[14px] before:absolute before:inset-x-[-22%] before:bottom-[-8px] before:-z-10 before:h-[62%] before:rounded-full before:bg-[radial-gradient(closest-side,color-mix(in_srgb,var(--hype)_24%,transparent),transparent)]`} />;
   return <div className={`${page} isolate m-0 min-h-screen bg-page-glow font-sans text-[15px]/[1.45] text-text`} {...(theme ? { "data-theme": theme.name } : {})}>
@@ -114,7 +118,7 @@ export function SiteChrome({ page, current, display, bonyoShades, children }: {
             <em className="mt-1 bg-[linear-gradient(90deg,var(--hype),var(--hype-2))] bg-clip-text text-[9.5px] max-[521px]:text-[8px] font-black tracking-[.36em] text-transparent not-italic">MARKETS</em>
           </span>
         </Link>
-        <Navigation current={current} openCount={openCount} />
+        <Navigation current={current} openCount={openCount} isAdmin={isAdmin} />
         <Link href="/faq" aria-label="FAQ" {...(current === "faq" ? { "aria-current": "page" as const } : {})}
           className={`ml-auto grid size-11 shrink-0 place-items-center rounded-full border bg-surface no-underline max-wide:[&+.wallet]:ml-0 wide:hidden ${current === "faq" ? "border-hype text-hype" : "border-line text-text-2"}`}>
           <svg className="size-[21px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
@@ -131,6 +135,6 @@ export function SiteChrome({ page, current, display, bonyoShades, children }: {
       </div>}
     </header>
     {children}
-    <Navigation mobile current={current} openCount={openCount} />
+    <Navigation mobile current={current} openCount={openCount} isAdmin={isAdmin} />
   </div>;
 }

@@ -29,3 +29,5 @@ export { BANKRUPTCY_PATH, createBankruptcyRoute } from "./bankruptcy-route.ts";
 export { BANKRUPTCY_COOKIE } from "./site-auth.ts";
 export { adminPlayerPath, createPlayerAdminRoute, playerAdminRefusal } from "./player-admin-route.ts";
 export { PLAYER_ADMIN_COOKIE } from "./site-auth.ts";
+export { hasAdminAccess, recentAdminAudit } from "./admin-console.ts";
+export { adminRefusal } from "./site-auth-routes.ts";

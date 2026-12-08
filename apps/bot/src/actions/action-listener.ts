@@ -2,6 +2,7 @@ import { createHash, createHmac, hkdfSync, timingSafeEqual } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { isResolvedSettlement } from "@monyo-markets/contract";
 import { isExcludedIds } from "@monyo-markets/contract";
 import { AUDIT_REASON_LIMIT, isAdminId } from "@monyo-markets/contract";
 import type { Player } from "@monyo-markets/contract";
@@ -66,6 +67,8 @@ const payloadFields = {
   adjustBalance: ["playerId", "delta", "expectedBalance", "reason"],
   undoBankruptcy: ["playerId", "reason"], resetPlayer: ["playerId", "reason"],
   setAdmin: ["userId", "enabled", "reason"], setModerator: ["userId", "enabled", "reason"],
+  editMarket: ["marketId", "reason", "question", "criteria", "closeAt", "decideAt"],
+  reopenMarket: ["marketId", "reason", "expectedSettlement"],
   create: ["question", "criteria", "closeAt", "decideAt", "marketKind", "choices", "excludedIds"],
 } as const;
 
@@ -80,11 +83,28 @@ function management(action: Action): SiteManage | undefined {
     case "resetPlayer": return { kind: action.kind, playerId: action.playerId, reason: action.reason };
     case "setAdmin":
     case "setModerator": return { kind: action.kind, userId: action.userId, enabled: action.enabled, reason: action.reason };
+    case "editMarket": {
+      const { kind, marketId, reason, question, criteria, closeAt, decideAt, excludedIds } = action;
+      return { kind, marketId, reason, question, criteria, closeAt, decideAt, ...(excludedIds && { excludedIds }) };
+    }
+    case "reopenMarket": {
+      const { kind, marketId, reason, expectedSettlement } = action;
+      return { kind, marketId, reason, expectedSettlement };
+    }
     case "exclude": return { kind: action.kind, marketId: action.marketId, excludedIds: action.excludedIds };
   }
 }
 
 function validPayload(value: Record<string, unknown>) {
+  if (value.kind === "editMarket" || value.kind === "reopenMarket") {
+    const { marketId, reason, question, criteria, closeAt, decideAt, excludedIds } = value;
+    if (typeof marketId !== "string" || !uuid.test(marketId) || typeof reason !== "string" ||
+        !reason.trim() || reason.trim().length > AUDIT_REASON_LIMIT) return false;
+    if (value.kind === "reopenMarket") return isResolvedSettlement(value.expectedSettlement);
+    return typeof question === "string" && typeof criteria === "string" &&
+      (closeAt === null || Number.isSafeInteger(closeAt)) && (decideAt === null || Number.isSafeInteger(decideAt)) &&
+      (!Object.hasOwn(value, "excludedIds") || isExcludedIds(excludedIds));
+  }
   if (value.kind === "create") {
     const { question, criteria, closeAt, decideAt, marketKind, choices, excludedIds } = value;
     const strings = (list: unknown): list is string[] =>
@@ -125,6 +145,7 @@ function parseAction(body: Buffer): Action | undefined {
     const record = value as Record<string, unknown>;
     if (typeof record.kind !== "string" || !Object.hasOwn(payloadFields, record.kind)) return;
     const fields = ["kind", "actorId", "requestId", "at", ...payloadFields[record.kind as Action["kind"]]];
+    if (record.kind === "editMarket" && Object.hasOwn(record, "excludedIds")) fields.push("excludedIds");
     if (Object.keys(record).length !== fields.length || !fields.every((field) => Object.hasOwn(record, field))) return;
     if (typeof record.actorId === "string" && /^[UW][A-Z0-9]{1,31}$/.test(record.actorId)
       && typeof record.requestId === "string" && uuid.test(record.requestId)

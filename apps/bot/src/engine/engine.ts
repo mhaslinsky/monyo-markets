@@ -47,6 +47,7 @@ type AdminMarketAction =
       criteria?: string;
       closeAt?: number;
       decideAt?: number;
+      excludedIds?: string[];
     }
   | { kind: "reopenMarket"; marketId: string; expectedSettlement: Market["settlement"] };
 type AdminAction = { reason: string; source: AuditSource } & (
@@ -84,7 +85,10 @@ export type Action =
 
 export type SiteManage = SitePlayerAction | ({ marketId: string } & (
   { kind: "close"; reason: string } | { kind: "resolve"; winner: string } |
-  { kind: "void" } | { kind: "exclude"; excludedIds: string[] }
+  { kind: "void" } | { kind: "exclude"; excludedIds: string[] } |
+  { kind: "editMarket"; reason: string; question: string; criteria: string;
+    closeAt: number | null; decideAt: number | null; excludedIds?: string[] } |
+  { kind: "reopenMarket"; reason: string; expectedSettlement: Extract<Market["settlement"], { status: "resolved" }> }
 ));
 export type SiteTrade = ({ kind: "quote" } & Trade) | { kind: "confirm"; quoteId: string };
 export type SiteReply =
@@ -495,6 +499,7 @@ function applyAdminMarket(state: State, action: AdminMarketAction, entry: AuditD
       closeAt: market.closeAt,
       decideAt: market.decideAt ?? null,
       earlyClosed: market.earlyClosed,
+      excludedIds: market.excludedIds,
     });
     const before = fields();
     if (action.kind === "close") closeMarket(market, now);
@@ -509,13 +514,15 @@ function applyAdminMarket(state: State, action: AdminMarketAction, entry: AuditD
       }
       if (action.decideAt !== undefined) market.decideAt = decisionInstant(action.decideAt);
       assertDecisionOrder(market.closeAt, market.decideAt);
+      if (action.excludedIds !== undefined) market.excludedIds = copyExcludedIds(action.excludedIds);
     }
     const after = fields();
     if (isDeepStrictEqual(before, after)) throw new Error("Market is unchanged");
     const invalidatesQuotes = before.question !== after.question
       || before.criteria !== after.criteria
       || before.closeAt !== after.closeAt
-      || before.earlyClosed !== after.earlyClosed;
+      || before.earlyClosed !== after.earlyClosed
+      || !isDeepStrictEqual(before.excludedIds, after.excludedIds);
     if (action.kind === "editMarket" && invalidatesQuotes) {
       for (const [quoteId, pending] of Object.entries(state.quotes)) {
         if (pending.quote.marketId === market.id) delete state.quotes[quoteId];
@@ -721,6 +728,12 @@ export function openEngine(options: EngineOptions) {
     return [...(current.moderators ?? [])];
   }
 
+  function siteManageAuditIndex(interactionId: string) {
+    return current.auditLog?.findIndex(entry => entry.source === "site"
+      && (entry.action === "editMarket" || entry.action === "reopenMarket")
+      && entry.requestId?.startsWith(`${interactionId}:`)) ?? -1;
+  }
+
   function getReplay(actorId: string, action: Action["kind"] | "createRefusal", interactionId: string) {
     text(interactionId, "Interaction ID");
     const prior = getEntry(current.interactions, interactionId);
@@ -770,7 +783,14 @@ export function openEngine(options: EngineOptions) {
     readSiteManage(actorId: string, interactionId: string, digest: string) {
       store.assertAvailable();
       const prior = getEntry(current.interactions, interactionId);
-      if (!prior) return;
+      if (!prior) {
+        const entry = current.auditLog?.[siteManageAuditIndex(interactionId)];
+        if (!entry) return;
+        const key = `${interactionId}:${digest}`;
+        const announcementFailed = entry.requestId === `${key}:failed`;
+        if (entry.adminId !== actorId || (!announcementFailed && entry.requestId !== key)) return { conflict: true } as const;
+        return { announcementFailed };
+      }
       if (prior.actorId !== actorId || prior.digest !== digest) return { conflict: true } as const;
       return { announcementFailed: prior.announcementFailed ?? false };
     },
@@ -782,6 +802,7 @@ export function openEngine(options: EngineOptions) {
         return prior.action === "sitePlayerAdmin" && prior.actorId === actorId && prior.digest === digest
           ? undefined : { conflict: true } as const;
       }
+      if (siteManageAuditIndex(interactionId) !== -1) return { conflict: true } as const;
       if (action.kind === "adjustBalance" && getEntry(current.players, action.playerId)?.balance !== action.expectedBalance) {
         throw new Error("Balance changed. Review again.");
       }
@@ -793,7 +814,16 @@ export function openEngine(options: EngineOptions) {
     recordSiteAnnouncementFailure(interactionId: string): void {
       store.assertAvailable();
       const prior = getEntry(current.interactions, interactionId);
-      if (!prior?.digest) throw new Error("Missing site action outcome");
+      if (!prior) {
+        const auditLog = current.auditLog?.slice();
+        const index = siteManageAuditIndex(interactionId);
+        const entry = auditLog?.[index];
+        if (!auditLog || !entry?.requestId) throw new Error("Missing site action outcome");
+        auditLog[index] = { ...entry, requestId: `${entry.requestId}:failed` };
+        save({ ...current, auditLog });
+        return;
+      }
+      if (!prior.digest) throw new Error("Missing site action outcome");
       const state = { ...current, interactions: { ...current.interactions } };
       putEntry(state.interactions, interactionId, { ...prior, announcementFailed: true });
       save(state);
@@ -910,7 +940,9 @@ export function openEngine(options: EngineOptions) {
         changeAnnouncement(state, actorId, action.text, at, interactionId);
         result = null;
       } else if (adminAction) {
-        result = applyAdminAction(state, action, actorId, now, interactionId, options.isActiveMember, config);
+        const auditRequestId = interactionId && digest && (actionKind === "editMarket" || actionKind === "reopenMarket")
+          ? `${interactionId}:${digest}` : interactionId;
+        result = applyAdminAction(state, action, actorId, now, auditRequestId, options.isActiveMember, config);
       } else if (actorId === botUserId) {
         if (action.kind === "create") result = createMarket({ state, actorId, config, now }, action);
         else if (action.kind === "post") result = recordPost(state, action, now);

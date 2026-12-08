@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { emptyState } from "@monyo-markets/contract";
-import { createManageRoute, MANAGE_COOKIE, parseCookies } from "@monyo-markets/site-server";
+import { createManageRoute, MANAGE_COOKIE, parseCookies, recentAdminAudit } from "@monyo-markets/site-server";
 
 const origin = "https://markets.example";
 const viewer = { userId: "UADMIN", session: "session", marketId: "00000000-0000-4000-8000-000000000001" };
@@ -37,3 +37,54 @@ for (const payload of [{ kind: "resolve", winner: "YES" }, { kind: "void" }] as 
     assert.deepEqual(posted, [{ ...payload, marketId: viewer.marketId, actorId: viewer.userId, requestId, at: 1000 }]);
   });
 }
+
+for (const payload of [
+  { kind: "editMarket", question: "Updated question?", criteria: "Check the result", originalExcludedIds: "[]", "exclude-UPLAYER": "on" },
+  { kind: "reopenMarket", expectedSettlement: '{"status":"resolved","winner":"YES"}' },
+] as Record<string, string>[]) {
+  test(`site ${payload.kind} requires an admin and a reason`, async () => {
+    const state = { ...emptyState(), admins: [viewer.userId], moderators: ["UMOD"] };
+    const posted: object[] = [];
+    const secret = "test".repeat(8);
+    const route = createManageRoute({ origin, secret, action: { secret, url: new URL("http://127.0.0.1/action") } },
+      () => ({ value: state, fallback: false }), () => 1000, async (_url, init) => {
+        posted.push(JSON.parse(String(init?.body)));
+        return Response.json({ kind: "updated", revision: 0, announcementFailed: false });
+      });
+    const request = route.requestId();
+    function send(userId: string, reason: string, extra = {}, clear = false) {
+      const body = new Request(origin, { method: "POST", body: new URLSearchParams({
+        ...(clear ? { kind: payload.kind, question: payload.question, criteria: payload.criteria } : payload),
+        request, csrf: route.csrf(viewer.session), reason, ...extra,
+      }) });
+      return route.submit({ method: "POST", body, origin, fetchSite: "same-origin" }, { ...viewer, userId });
+    }
+    for (const userId of ["UPLAYER", "UMOD"]) assert.equal((await send(userId, "Correction")).status, 403);
+    assert.equal((await send(viewer.userId, "  ")).status, 400);
+    assert.equal(posted.length, 0);
+    const response = await send(viewer.userId, " Correction ");
+    assert.equal(response.status, 303);
+    assert.equal(response.headers.Location, "/admin");
+    const expected = payload.kind === "editMarket"
+      ? { question: payload.question, criteria: payload.criteria, excludedIds: ["UPLAYER"], closeAt: null, decideAt: null }
+      : { expectedSettlement: JSON.parse(payload.expectedSettlement) };
+    assert.deepEqual(posted, [{ kind: payload.kind, ...expected, reason: "Correction", marketId: viewer.marketId,
+      actorId: viewer.userId, requestId: request, at: 1000 }]);
+    if (payload.kind === "editMarket") {
+      assert.equal((await send(viewer.userId, "Question only", { originalExcludedIds: '["UPLAYER"]' })).status, 303);
+      assert.equal(Object.hasOwn(posted[1], "excludedIds"), false);
+      assert.equal((await send(viewer.userId, "Clear list", { originalExcludedIds: '["UPLAYER"]' }, true)).status, 303);
+      assert.deepEqual(Object.getOwnPropertyDescriptor(posted[2], "excludedIds")?.value, []);
+    }
+  });
+}
+
+test("admin audit shows the 30 most recent entries in descending time order", () => {
+  const auditLog = Array.from({ length: 32 }, (_, index) => ({
+    at: new Date(index * 1000).toISOString(), action: "editMarket" as const, source: "site" as const,
+    adminId: viewer.userId, subject: String(index), changes: [], reason: "Correction",
+  }));
+  const ordered = recentAdminAudit({ ...emptyState(), auditLog: auditLog.toReversed() });
+  assert.equal(ordered.length, 30);
+  assert.deepEqual([ordered.at(0)?.subject, ordered.at(-1)?.subject], ["31", "2"]);
+});
