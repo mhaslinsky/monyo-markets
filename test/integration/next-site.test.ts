@@ -837,6 +837,24 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     writeDirectory();
     context.diagnostic(`Market prerender bytes: ${Buffer.byteLength(shell)}. Snapshot replacement preserved the market in flight and returned 404 on the next request. One state read. Both members isolated in HTML, RSC and both prefetch segments. Charts passed served-stream CSP.`);
   });
+  await context.test("bot-created markets use the bundled Bonyo avatar", async () => {
+    const previous = readFileSync(statePath);
+    try {
+      writeFileSync(statePath, JSON.stringify({
+        ...marketSnapshot, botUserId: "UBOT", markets: { [marketId]: { ...market, creatorId: "UBOT" } },
+      }));
+      const response = await requestRaw(marketPath, { cookie: memberCookie });
+      assert.equal(response.status, 200);
+      const markup = await response.text();
+      assert.match(markup, /class="mk-creator[^"]*"><img[^>]*src="\/bonyo-idle-still\.webp"[^>]*alt="Monyo Markets"/);
+      const asset = await requestRaw("/bonyo-idle-still.webp", { cookie: memberCookie });
+      assert.equal(asset.status, 200);
+      assert.equal(asset.headers.get("content-type"), "image/webp");
+    } finally {
+      writeFileSync(statePath, previous);
+    }
+  });
+
   await context.test("standalone announcement dismissal validates the form and hides only the matching announcement", async () => {
     const id = "a".repeat(32);
     const announcement = { id, text: '<news "here">', setAt: new Date(authTime).toISOString(), setBy: "U123" };
@@ -1276,8 +1294,21 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     assert.match(open, new RegExp(`<form class="[^"]*" action="${tradeRoute}" method="post">`));
     assert.doesNotMatch(open, /Bet in Slack/);
     assert.match(open, /<form[\s\S]*href="https:\/\/fixture\.slack\.com\/archives\/C123\/p1001"[^>]*>[\s\S]*?Open in Slack<\/a>/);
-    const field = (html: string, name: string) => new RegExp(`name="${name}" value="([^"]+)"`).exec(html)?.[1] ?? "";
-    const order = `csrf=${field(open, "csrf")}&request=${encodeURIComponent(field(open, "request"))}&trade=buy&side=NO&amount=50`;
+    const fields = new Map<string, string>();
+    function readTradeFields(node: DefaultTreeAdapterTypes.Node, inTrade = false) {
+      if ("tagName" in node) {
+        const attrs = new Map(node.attrs.map(({ name, value }) => [name, value]));
+        if (node.tagName === "form") inTrade = attrs.get("action") === tradeRoute;
+        const name = attrs.get("name");
+        const value = attrs.get("value");
+        if (inTrade && node.tagName === "input" && name && value !== undefined) fields.set(name, value);
+      }
+      if ("content" in node) readTradeFields(node.content, inTrade);
+      if ("childNodes" in node) for (const child of node.childNodes) readTradeFields(child, inTrade);
+    }
+    readTradeFields(parse(open));
+    assert.ok(fields.get("csrf") && fields.get("request"));
+    const order = new URLSearchParams({ csrf: fields.get("csrf")!, request: fields.get("request")!, trade: "buy", side: "NO", amount: "50" }).toString();
     for (const [headers, method, status, allow = null, path = tradeRoute] of [[{ origin: "" }, "POST", 403],
       [{ cookie: "" }, "POST", 401], [{ cookie: "" }, "OPTIONS", 401], [{}, "GET", 405, "POST"], [{}, "TRACE", 405, "POST"],
       [{}, "POST", 405, "GET", "/x/../markets/not-a-uuid/trade"]] as const) {

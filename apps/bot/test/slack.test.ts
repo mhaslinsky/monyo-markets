@@ -11,7 +11,7 @@ import type { TestContext } from "node:test";
 import { App, webApi } from "@slack/bolt";
 import type { types, ViewErrorsResponseAction, ViewStateValue, ViewUpdateResponseAction } from "@slack/bolt";
 import { openEngine } from "../src/engine/index.ts";
-import type { Quote, SiteTrade } from "../src/engine/index.ts";
+import type { Quote, SiteManage, SiteTrade } from "../src/engine/index.ts";
 import { themes } from "@monyo-markets/contract";
 import { requestDigest, startActionListener } from "../src/actions/index.ts";
 import { marketHandlers } from "../src/slack/index.ts";
@@ -855,4 +855,97 @@ test("run-once reports helper failures to its caller", (context) => {
       { env, encoding: "utf8" });
     assert.equal(result.status, exit, result.stdout + result.stderr);
   }
+});
+
+for (const [actorId, allowed] of [
+  ["UCREATOR", ["close", "exclude", "resolve"]],
+  ["UOTHER", ["resolve", "void"]],
+  ["UADMIN", ["close", "exclude", "resolve", "void"]],
+  ["UPLAYER", []],
+] as const) test(`signed site management respects the permissions of ${actorId}`, async context => {
+  const { engine, handlers, posts } = fixture(context, async () => ({
+    ok: true, members: [...channelMembers, "UADMIN"],
+  }));
+  await handlers.verifyMembership();
+  engine.act("UADMIN", { kind: "setModerator", userId: "UOTHER", enabled: true, reason: "On call", source: "site" }, "grant");
+  const secret = "test".repeat(8);
+  let actionTime = now;
+  const listener = await startActionListener({ secret, port: 0, host: "127.0.0.1" }, {
+    now: () => actionTime, startedAt: now - 5000, checkMember: handlers.checkMember,
+    readBalance: engine.readBalance, trade: handlers.siteTrade, manage: handlers.siteManage,
+  });
+  context.after(() => listener[Symbol.asyncDispose]());
+  const address = listener.address();
+  assert.ok(address && typeof address !== "string");
+  const url = `http://127.0.0.1:${address.port}/action`;
+  const key = Buffer.from(hkdfSync("sha256", secret, "", "monyo action channel v1", 32));
+  for (const scenario of [
+    { kind: "close", payload: { reason: "Closing early" }, refusal: "Only the creator or an admin can close this market" },
+    { kind: "exclude", payload: { excludedIds: ["UPLAYER"] }, refusal: "Only the creator or an admin can change who can't bet." },
+    { kind: "resolve", payload: { winner: "YES" }, refusal: "Only the creator, an admin, or a moderator can resolve this market." },
+    { kind: "void", payload: {}, refusal: "Only an admin or moderator can void a market" },
+  ] as const) {
+    actionTime += 1000;
+    const { id: marketId } = engine.act("UCREATOR", {
+      kind: "create", question: `Will ${scenario.kind} work?`, criteria: "Official record", closeAt: now + 60_000, decideAt: now + 120_000,
+    });
+    engine.act("UBOT", { kind: "post", marketId, ...location });
+    if (scenario.kind === "resolve" || scenario.kind === "void") {
+      const quote = engine.act("UPLAYER", { kind: "quote", marketId, trade: "buy", side: "YES", amount: 100 });
+      engine.act("UPLAYER", { kind: "confirm", quoteId: quote.id });
+    }
+    if (scenario.kind === "resolve") engine.act("UCREATOR", { kind: "close", marketId });
+    const count = posts.length;
+    const before = engine.readBalance("UPLAYER").player?.balance ?? 0;
+    const payload = { kind: scenario.kind, ...scenario.payload, marketId, actorId, at: actionTime, requestId: randomUUID() };
+    function send(change = payload) {
+      const body = JSON.stringify(change);
+      const signature = createHmac("sha256", key).update("v1\nPOST\n/action\n").update(body).digest("hex");
+      return fetch(url, {
+        method: "POST", body, headers: { "Content-Type": "application/json", "X-Action-Signature": signature },
+      });
+    }
+    const response = await send();
+    if (!(allowed as readonly string[]).includes(scenario.kind)) {
+      assert.equal(response.status, 422);
+      assert.equal((await response.json()).text, scenario.refusal);
+      assert.equal(posts.length, count);
+      continue;
+    }
+    assert.equal(response.status, 200);
+    assert.equal(posts.at(-1)?.channel, location.channel);
+    const balance = engine.readBalance("UPLAYER").player?.balance ?? 0;
+    if (scenario.kind === "resolve" || scenario.kind === "void") assert.ok(balance > before);
+    const replay = await send();
+    assert.equal(replay.status, 200);
+    assert.deepEqual(await replay.json(), await response.json());
+    assert.equal(engine.readBalance("UPLAYER").player?.balance ?? 0, balance);
+    assert.equal(posts.length, count + 1);
+    assert.equal((await send({ ...payload, marketId: randomUUID() })).status, 409);
+  }
+});
+
+test("site moderation audit entries round-trip through the saved snapshot", async context => {
+  const { engine, handlers, options } = fixture(context);
+  const audit = { reason: "On call", source: "site" } as const;
+  await handlers.verifyMembership();
+  engine.act("UADMIN", { ...audit, kind: "setModerator", userId: "UOTHER", enabled: true }, "grant");
+  const create = () => engine.act("UCREATOR", {
+    kind: "create", question: "Will it rain?", criteria: "Official record", closeAt: now + 60_000, decideAt: now + 120_000,
+  }).id;
+  const resolved = create();
+  engine.act("UCREATOR", { kind: "close", marketId: resolved });
+  const actions: [string, SiteManage][] = [
+    ["UOTHER", { kind: "void", marketId: create() }],
+    ["UOTHER", { kind: "resolve", marketId: resolved, winner: "YES" }],
+    ["UADMIN", { kind: "exclude", marketId: create(), excludedIds: ["UPLAYER"] }],
+  ];
+  for (const [actorId, action] of actions) {
+    const result = await handlers.siteManage(actorId, randomUUID(), requestDigest(actorId, action), action);
+    assert.ok(typeof result === "object" && "kind" in result && result.kind === "updated");
+  }
+  const state = parseState(readFileSync(join(options.dataDir, "state.json")));
+  assert.deepEqual(state.auditLog?.slice(0, 3).map(({ action, adminId, source }) => [action, adminId, source]), [
+    ["exclude", "UADMIN", "site"], ["resolve", "UOTHER", "site"], ["void", "UOTHER", "site"],
+  ]);
 });

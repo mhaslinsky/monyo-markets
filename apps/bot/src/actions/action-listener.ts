@@ -2,8 +2,9 @@ import { createHash, createHmac, hkdfSync, timingSafeEqual } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { isExcludedIds } from "@monyo-markets/contract";
 import type { Player } from "@monyo-markets/contract";
-import type { Action as EngineAction, SiteReply, SiteTrade } from "../engine/index.ts";
+import type { Action as EngineAction, SiteManage, SiteReply, SiteTrade } from "../engine/index.ts";
 import { UnconfirmedSaveError } from "../storage/index.ts";
 
 const maxBody = 1024;
@@ -16,10 +17,11 @@ const path = "/action";
 type Config = { secret: string; port: number; host?: string };
 type Create = Extract<EngineAction, { kind: "create" }>;
 type Created = { kind: "created"; marketId: string; revision: number; announcementFailed: boolean };
+type Updated = { kind: "updated"; revision: number; announcementFailed: boolean };
 type Balance = { player: Player | null; revision: number };
-type Result = ({ kind: "ok" } & Balance) | SiteReply["body"] | Created | { kind: "refused"; text: string };
+type Result = ({ kind: "ok" } & Balance) | SiteReply["body"] | Created | Updated | { kind: "refused"; text: string };
 type Base = { actorId: string; requestId: string; at: number };
-type Action = Base & ({ kind: "balance" } | SiteTrade | Create);
+type Action = Base & ({ kind: "balance" } | SiteTrade | Create | SiteManage);
 
 type Services = {
   now: () => number;
@@ -27,6 +29,7 @@ type Services = {
   checkMember: (actorId: string) => Promise<"member" | "absent" | "unavailable">;
   readBalance: (actorId: string) => Balance;
   create?: (actorId: string, requestId: string, digest: string, action: Create) => Promise<Created | string | { conflict: true }>;
+  manage?: (actorId: string, requestId: string, digest: string, action: SiteManage) => Promise<Updated | string | { conflict: true }>;
   trade: (actorId: string, requestId: string, digest: string, action: SiteTrade) => SiteReply | { status: 409 };
 };
 
@@ -54,8 +57,18 @@ function signed(request: IncomingMessage, body: Buffer, key: Buffer) {
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const payloadFields = {
   balance: [], quote: ["marketId", "trade", "side", "amount"], confirm: ["quoteId"],
+  close: ["marketId", "reason"], resolve: ["marketId", "winner"], void: ["marketId"], exclude: ["marketId", "excludedIds"],
   create: ["question", "criteria", "closeAt", "decideAt", "marketKind", "choices", "excludedIds"],
 } as const;
+
+function management(action: Action): SiteManage | undefined {
+  switch (action.kind) {
+    case "close": return { kind: action.kind, marketId: action.marketId, reason: action.reason };
+    case "resolve": return { kind: action.kind, marketId: action.marketId, winner: action.winner };
+    case "void": return { kind: action.kind, marketId: action.marketId };
+    case "exclude": return { kind: action.kind, marketId: action.marketId, excludedIds: action.excludedIds };
+  }
+}
 
 function validPayload(value: Record<string, unknown>) {
   if (value.kind === "create") {
@@ -65,6 +78,13 @@ function validPayload(value: Record<string, unknown>) {
     return typeof question === "string" && typeof criteria === "string" &&
       Number.isSafeInteger(closeAt) && Number.isSafeInteger(decideAt) &&
       (marketKind === "binary" || marketKind === "choice") && strings(choices) && strings(excludedIds);
+  }
+  if (value.kind === "close" || value.kind === "resolve" || value.kind === "void" || value.kind === "exclude") {
+    if (typeof value.marketId !== "string" || !uuid.test(value.marketId)) return false;
+    if (value.kind === "close") return typeof value.reason === "string";
+    if (value.kind === "resolve") return typeof value.winner === "string";
+    if (value.kind === "exclude") return isExcludedIds(value.excludedIds);
+    return true;
   }
   if (value.kind === "confirm") return typeof value.quoteId === "string" && uuid.test(value.quoteId);
   if (value.kind !== "quote") return true;
@@ -99,7 +119,7 @@ function siteTrade(action: Base & SiteTrade): SiteTrade {
 }
 
 /** Binds a stored website result to its actor and payload; `at` and requestId are left out so retries match. */
-export function requestDigest(actorId: string, action: SiteTrade | Create): string {
+export function requestDigest(actorId: string, action: SiteTrade | Create | SiteManage): string {
   return createHash("sha256").update(JSON.stringify([actorId, action])).digest("hex");
 }
 
@@ -141,7 +161,8 @@ export async function startActionListener(config: Config, services: Services) {
     }
     const action = parseAction(body);
     if (!action) return refuse(bytes > maxBody ? 413 : 400, bytes > maxBody ? "Request too large." : "Invalid action.");
-    if (action.kind !== "create" && bytes > maxBody) return refuse(413, "Request too large.");
+    const change = management(action);
+    if (action.kind !== "create" && !change && bytes > maxBody) return refuse(413, "Request too large.");
 
     now = Math.max(now, services.now());
     const { actorId, requestId, at } = action;
@@ -166,7 +187,7 @@ export async function startActionListener(config: Config, services: Services) {
     if (claims.size >= replayLimit) return throttle(maxAge + futureSkew);
     claims.set(requestId, at + maxAge);
 
-    if (action.kind === "create") request.socket.setTimeout(19_000);
+    if (action.kind === "create" || change) request.socket.setTimeout(19_000);
     try {
       const member = await services.checkMember(actorId).catch(() => "unavailable");
       if (member === "unavailable") return refuse(503, "Membership unavailable.");
@@ -180,10 +201,16 @@ export async function startActionListener(config: Config, services: Services) {
         if (typeof outcome === "string") return refuse(422, outcome);
         return "conflict" in outcome ? refuse(409, "Request already used.") : send(200, outcome);
       }
-      const trade = siteTrade(action);
-      const outcome = services.trade(actorId, requestId, requestDigest(actorId, trade), trade);
-      if (outcome.status === 409) return refuse(409, "Request already used.");
-      send(outcome.status, outcome.body);
+      if (action.kind === "quote" || action.kind === "confirm") {
+        const trade = siteTrade(action);
+        const outcome = services.trade(actorId, requestId, requestDigest(actorId, trade), trade);
+        if (outcome.status === 409) return refuse(409, "Request already used.");
+        return send(outcome.status, outcome.body);
+      }
+      if (!change || !services.manage) return refuse(404, "Action not found.");
+      const outcome = await services.manage(actorId, requestId, requestDigest(actorId, change), change);
+      if (typeof outcome === "string") return refuse(422, outcome);
+      return "conflict" in outcome ? refuse(409, "Request already used.") : send(200, outcome);
     } finally {
       // Stored action outcomes can be replayed once the request finishes.
       if (action.kind !== "balance") claims.delete(requestId);

@@ -81,6 +81,10 @@ export type Action =
   | { kind: "bankrupt" | "balance" | "positions" | "markets" | "leaderboard" }
   | AdminAction;
 
+export type SiteManage = { marketId: string } & (
+  { kind: "close"; reason: string } | { kind: "resolve"; winner: string } |
+  { kind: "void" } | { kind: "exclude"; excludedIds: string[] }
+);
 export type SiteTrade = ({ kind: "quote" } & Trade) | { kind: "confirm"; quoteId: string };
 export type SiteReply =
   | { status: 200; body: { kind: "quoted"; quote: Quote; revision: number } | (Results["confirm"] & { revision: number }) }
@@ -168,6 +172,7 @@ type ActionContext = {
   player: Player;
   now: number;
   requestId?: string;
+  source?: "site";
 };
 
 function allowancePeriodStart(now: number, period: Settings["allowancePeriod"]): number {
@@ -479,7 +484,7 @@ function applyMarketModeration(
       break;
   }
   if (before) {
-    appendAudit(state, { adminId: actorId, action: action.kind, subject: market.id, source: "slack", requestId,
+    appendAudit(state, { adminId: actorId, action: action.kind, subject: market.id, source: context.source ?? "slack", requestId,
       at: instant(now), payout }, before, auditMarketFields(market, settlementAction));
   }
   return result;
@@ -759,7 +764,9 @@ export function openEngine(options: EngineOptions) {
     moderatorIds,
     setBotUserId(id: string): void {
       store.assertAvailable();
-      botUserId = text(id, "Bot user ID");
+      if (!isAdminId(id)) throw new Error("Invalid bot user ID");
+      if (current.botUserId !== id) save({ ...current, botUserId: id });
+      botUserId = id;
     },
     dailyMarketState(): NonNullable<State["dailyMarket"]> {
       store.assertAvailable();
@@ -788,10 +795,17 @@ export function openEngine(options: EngineOptions) {
       if (prior.action !== "create" || prior.actorId !== actorId || prior.digest !== digest) return { conflict: true } as const;
       return { result: structuredClone(prior.result) as MarketView, announcementFailed: prior.announcementFailed };
     },
+    readSiteManage(actorId: string, interactionId: string, digest: string) {
+      store.assertAvailable();
+      const prior = getEntry(current.interactions, interactionId);
+      if (!prior) return;
+      if (prior.actorId !== actorId || prior.digest !== digest) return { conflict: true } as const;
+      return { announcementFailed: prior.announcementFailed ?? false };
+    },
     recordSiteAnnouncementFailure(interactionId: string): void {
       store.assertAvailable();
       const prior = getEntry(current.interactions, interactionId);
-      if (!prior || prior.action !== "create") throw new Error("Missing site create outcome");
+      if (!prior?.digest) throw new Error("Missing site action outcome");
       const state = { ...current, interactions: { ...current.interactions } };
       putEntry(state.interactions, interactionId, { ...prior, announcementFailed: true });
       save(state);
@@ -882,8 +896,9 @@ export function openEngine(options: EngineOptions) {
         || actionKind === "setModerator" || actionKind === "reopenMarket"
         || actionKind === "undoBankruptcy" || actionKind === "resetPlayer"
         || (actionKind === "close" && ("reason" in action || "source" in action));
-      const recordInteraction = !adminAction && actionKind !== "setArt" && actionKind !== "setTheme"
-        && actionKind !== "setAnnouncement" && interactionId !== undefined;
+      const siteClose = actionKind === "close" && digest !== undefined;
+      const recordInteraction = interactionId !== undefined && (siteClose || (!adminAction && actionKind !== "setArt"
+        && actionKind !== "setTheme" && actionKind !== "setAnnouncement"));
       if (actionKind === "setTheme" && !adminIds().includes(actorId)) {
         throw new Error("Only an admin can change the theme.");
       }
@@ -916,7 +931,7 @@ export function openEngine(options: EngineOptions) {
         const prepared = preparePlayer(state, actorId, now, config);
         changed = prepared.changed;
         result = applyAction({ state, config, actorId, isAdmin: adminIds().includes(actorId), player: prepared.player,
-          now, requestId: interactionId }, action);
+          now, requestId: interactionId, source: digest === undefined ? undefined : "site" }, action);
       }
       if (recordInteraction) {
         putEntry(state.interactions, interactionId, { actorId, action: actionKind, result: structuredClone(result), ...(digest === undefined ? {} : { digest }) });

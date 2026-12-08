@@ -7,7 +7,7 @@ export {
   DEFAULT_MARKET_LIQUIDITY, opposite, priceBasisPoints, sellProceeds,
 } from "./pricing.ts";
 export type { Shares, Side } from "./pricing.ts";
-export { parseProfiles } from "./profiles.ts";
+export { MARKET_BOT_PROFILE, parseProfiles } from "./profiles.ts";
 export type { SiteProfile } from "./profiles.ts";
 export {
   ANNOUNCEMENT_TEXT_LIMIT, appendTrade, DEFAULT_BANKRUPTCY_THRESHOLD, emptyState, getEntry,

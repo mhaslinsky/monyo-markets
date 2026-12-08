@@ -115,6 +115,7 @@ export type State = {
   schemaVersion: typeof schemaVersion;
   admins?: string[];
   moderators?: string[];
+  botUserId?: string;
   revision?: number;
   auditLog?: AuditLogEntry[];
   players: Record<string, Player>;
@@ -187,11 +188,12 @@ function isAuditValue(value: unknown): boolean {
 }
 
 const adminAuditKinds = new Set<string>(ADMIN_ACTIONS);
-const slackAuditKinds = new Set(["resolve", "void", "exclude", "setAnnouncement", ...TASTE_AUDIT_ACTIONS]);
-const reservedAuditKinds = new Set([...adminAuditKinds, ...slackAuditKinds].map((kind) => kind.toLowerCase()));
+const moderationAuditKinds = new Set(["resolve", "void", "exclude"]);
+const slackAuditKinds = new Set(["setAnnouncement", ...TASTE_AUDIT_ACTIONS]);
+const reservedAuditKinds = new Set([...adminAuditKinds, ...moderationAuditKinds, ...slackAuditKinds].map((kind) => kind.toLowerCase()));
 
 export function isKnownAuditEntry(entry: AuditLogEntry): entry is AuditEntry {
-  return adminAuditKinds.has(entry.action) || slackAuditKinds.has(entry.action);
+  return adminAuditKinds.has(entry.action) || moderationAuditKinds.has(entry.action) || slackAuditKinds.has(entry.action);
 }
 
 function isAuditEntry(value: unknown): boolean {
@@ -200,7 +202,7 @@ function isAuditEntry(value: unknown): boolean {
   if (typeof action !== "string" || !/^[a-z][A-Za-z]*$/.test(action)) return false;
   const requiresReason = adminAuditKinds.has(action);
   const slackOnly = slackAuditKinds.has(action);
-  const known = requiresReason || slackOnly;
+  const known = requiresReason || slackOnly || moderationAuditKinds.has(action);
   if (!known && reservedAuditKinds.has(action.toLowerCase())) return false;
   if (source !== "slack" && (source !== "site" || slackOnly)) return false;
   if (requiresReason || reason !== undefined) {
@@ -421,7 +423,7 @@ const stateValidators = {
   markets: isMarket,
   quotes: isPendingQuote,
 } satisfies Record<Exclude<keyof State, "schemaVersion" | "trades" | "revision" | "auditLog" | "admins"
-  | "moderators" | "themeOverride" | "announcement" | "dailyMarket" | "interactions">,
+  | "moderators" | "botUserId" | "themeOverride" | "announcement" | "dailyMarket" | "interactions">,
   (value: unknown, players: unknown) => boolean>;
 
 export function parseState(bytes: Buffer): State {
@@ -442,6 +444,10 @@ export function parseState(bytes: Buffer): State {
   if (Object.hasOwn(state, "moderators") && !isAdminIds(state.moderators)) {
     console.warn("Ignoring invalid state field: moderators");
     delete state.moderators;
+  }
+  if (Object.hasOwn(state, "botUserId") && !isAdminId(state.botUserId)) {
+    console.warn("Ignoring invalid state field: botUserId");
+    delete state.botUserId;
   }
   if (!Object.hasOwn(state, "revision")) state.revision = 0;
   if (!isInteger(state.revision, 0)) throw new Error("Invalid state field: revision");

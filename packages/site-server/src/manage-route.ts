@@ -1,0 +1,120 @@
+import { randomUUID } from "node:crypto";
+import { isExcludedIds, isMarketId, isUnsettled, status } from "@monyo-markets/contract";
+import type { Market, State } from "@monyo-markets/contract";
+import { actionThrottle, redirectAfterActionWrite, signedAction } from "./actions.ts";
+import { createActionForm } from "./balance-probe.ts";
+import type { siteConfig } from "./config.ts";
+import type { AuthResponse } from "./site-auth-routes.ts";
+import { MANAGE_COOKIE } from "./site-auth.ts";
+import { signedCookies } from "./site-cookies.ts";
+import { marketPath } from "./trade-route.ts";
+
+const receiptSeconds = 300;
+const reply = (status: number, headers: AuthResponse["headers"] = {}): AuthResponse => ({ status, headers, body: "" });
+
+type Config = Pick<ReturnType<typeof siteConfig>, "action" | "origin" | "secret">;
+type FormRequest = Parameters<ReturnType<typeof createActionForm>["read"]>[0] & { method: string };
+type Viewer = { session: string; userId: string; marketId: string };
+type Decision = { kind: "resolve"; winner: string } | { kind: "void" };
+type Change = Decision | { kind: "exclude"; excludedIds: string[] } | { kind: "close"; reason: string };
+
+export function marketControls(state: State, market: Market, userId: string, now: number) {
+  const admin = state.admins?.includes(userId) === true;
+  const moderator = state.moderators?.includes(userId) === true;
+  const creator = market.creatorId === userId;
+  const phase = status(market, now);
+  return {
+    resolve: phase === "closed" && (creator || admin || moderator),
+    void: phase !== "voided" && (admin || moderator),
+    close: phase === "open" && (creator || admin),
+    exclude: isUnsettled(market) && (creator || admin),
+    closeReason: admin && !creator,
+  };
+}
+
+function parseChange(fields: Map<string, string>): Change | undefined {
+  const kind = fields.get("kind");
+  const common = ["csrf", "kind", "request"];
+  const keys = [...fields.keys()].filter(key => !common.includes(key));
+  const winner = fields.get("winner");
+  if (kind === "resolve" && winner && winner.length <= 40 && keys.every(key => key === "winner" || key === "confirmation")) {
+    return { kind, winner };
+  }
+  if (kind === "void" && keys.every(key => key === "confirmation")) return { kind };
+  if (kind === "close" && keys.every(key => key === "reason")) return { kind, reason: fields.get("reason")?.trim() ?? "" };
+  if (kind === "exclude" && keys.every(key => key.startsWith("exclude-") && fields.get(key) === "on")) {
+    const excludedIds = keys.map(key => key.slice(8)).sort();
+    if (isExcludedIds(excludedIds)) return { kind, excludedIds };
+  }
+}
+
+export function createManageRoute(config: Config, read: (force?: boolean) => { value: State; fallback: boolean },
+  now: () => number, fetchAction = fetch) {
+  const post = config.action && signedAction(config.action, now, fetchAction);
+  const form = createActionForm(config, 24_576);
+  const receipts = signedCookies(config.secret, now);
+  const throttle = actionThrottle(now);
+
+  function receipt(viewer: Viewer, value: string | undefined) {
+    const data = receipts.verify(MANAGE_COOKIE, value, receiptSeconds);
+    if (data?.owner === form.token(viewer.session) && data.marketId === viewer.marketId && data.userId === viewer.userId) return data;
+  }
+
+  function panel(viewer: Viewer, value: string | undefined) {
+    const data = receipt(viewer, value);
+    if (typeof data?.notice === "string") return { notice: data.notice };
+    if (!data || typeof data.requestId !== "string" || !isMarketId(data.requestId) || !value) return;
+    if (data.kind === "resolve" && typeof data.winner === "string") {
+      return { decision: { kind: data.kind, winner: data.winner } as const, requestId: data.requestId, proof: value };
+    }
+    if (data.kind === "void") return { decision: { kind: data.kind } as const, requestId: data.requestId, proof: value };
+  }
+
+  async function submit(request: FormRequest, viewer: Viewer): Promise<AuthResponse> {
+    if (!post) return reply(404);
+    if (request.method !== "POST") return reply(405, { Allow: "POST" });
+    const fields = await form.read(request, viewer.session);
+    if (!(fields instanceof Map)) return fields;
+    if (fields.get("kind") === "cancel" && fields.size === 2) {
+      const location = marketPath(viewer.marketId);
+      return reply(303, { Location: location, "Set-Cookie": receipts.clear(MANAGE_COOKIE, location) });
+    }
+    const change = parseChange(fields);
+    const requestId = fields.get("request");
+    if (!change || !requestId || !isMarketId(requestId)) return reply(400);
+    const { marketId, userId, session } = viewer;
+    const location = marketPath(marketId);
+    const sign = (data: object) => receipts.sign(MANAGE_COOKIE,
+      { ...data, owner: form.token(session), userId, marketId }, receiptSeconds, location);
+    const redirect = (data: object) => reply(303, { Location: location, "Set-Cookie": sign(data) });
+    if (change.kind === "resolve" || change.kind === "void") {
+      const proof = fields.get("confirmation");
+      if (proof === undefined) return redirect({ ...change, requestId });
+      const pending = receipt(viewer, proof);
+      if (pending?.requestId !== requestId || pending.kind !== change.kind ||
+        (change.kind === "resolve" && pending.winner !== change.winner)) return reply(403);
+    }
+    const retryAfter = throttle(userId);
+    if (retryAfter) return redirect({ notice: "Too many attempts. Try again shortly." });
+
+    try {
+      const response = await post({ ...change, marketId, actorId: userId, requestId }, AbortSignal.timeout(16_000));
+      const result = await response.json();
+      if (!response.ok && result?.kind === "refused" && typeof result.text === "string" && result.text.length <= 256) {
+        return redirect({ notice: result.text });
+      }
+      if (response.ok && result?.kind === "updated" && typeof result.announcementFailed === "boolean" &&
+        Number.isSafeInteger(result.revision) && result.revision >= 0) {
+        if (result.announcementFailed) return redirect({ notice: "Market updated. Slack update failed." });
+        const redirected = await redirectAfterActionWrite(result.revision, read, notice => sign({ notice }), { location });
+        redirected.headers["Set-Cookie"] ??= receipts.clear(MANAGE_COOKIE, location);
+        return redirected;
+      }
+    } catch {
+      return redirect({ notice: "Market update unconfirmed." });
+    }
+    return redirect({ notice: "Market update unconfirmed." });
+  }
+
+  return { submit, panel, csrf: form.token, requestId: randomUUID };
+}

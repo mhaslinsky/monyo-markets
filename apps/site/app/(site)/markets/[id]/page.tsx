@@ -10,6 +10,7 @@ import { cache, Suspense } from "react";
 import { avatar, Icon, livePill, oddsShine } from "../../lobby-cards.tsx";
 import { LobbyCountdown } from "../../lobby-countdown.tsx";
 import { MarketRules, MarketStats, PositionCard } from "./market-cards.tsx";
+import { ManageMarket } from "./market-manage.tsx";
 import { Flame } from "./market-flame.tsx";
 import { TradePanel, TradeReceipt } from "./market-trade.tsx";
 import { OddsChart } from "./odds-chart.tsx";
@@ -31,7 +32,7 @@ const readMarketRender = cache(async (id: string) => {
   const { state, stored } = market;
   const entry = marketPageEntry(stored, now);
   return {
-    display, access, state, stored, now, entry, workspaceUrl: config.slackWorkspaceUrl,
+    display, access, state, stored, now, entry, manage: Boolean(config.action), workspaceUrl: config.slackWorkspaceUrl,
     announcementNotice: createAnnouncementNotice(config.secret, () => now, access.cookies.get(CREATE_NOTICE_COOKIE), access.session, id),
     trade, panel, open: entry.status !== "locked",
   };
@@ -154,7 +155,9 @@ async function MarketContent({ params }: RouteProps) {
   const name = profiles.get(market.creatorId)?.name ?? market.creatorId;
   const { art, drawing } = cardArtDrawing(market);
   return <><ShellData display={display} />
-    <div className={crumbs}>{back}<MarketStatus {...entry} /></div>
+    <div className={`${crumbs} gap-2`}>{back}<MarketStatus {...entry} />
+      {snapshot.manage && <ManageMarket access={access} market={snapshot.stored} state={snapshot.state} now={snapshot.now} />}
+    </div>
     <section className={hero}>
       {snapshot.announcementNotice && <p className="mb-3 rounded-[10px] bg-no-tint px-3 py-2.5 font-bold text-no" role="status">
         {snapshot.announcementNotice}
