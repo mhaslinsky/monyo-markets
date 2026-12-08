@@ -129,8 +129,8 @@ async function Console({ searchParams }: { searchParams: Promise<{ q?: string; e
   if ("error" in request) throw request.error;
   const { access, config, display, state, now } = request;
   if (!access || !state || !hasAdminAccess(state, access.userId)) notFound();
-  const { q, edit } = await searchParams;
-  const query = typeof q === "string" ? q.trim().slice(0, 120) : "";
+  const { q: playerSearch, edit } = await searchParams;
+  const query = typeof playerSearch === "string" ? playerSearch.trim().slice(0, 120) : "";
   const name = (id: string) => access.directory.profiles.get(id)?.name ?? id;
   const players = [...new Set([...access.directory.members, ...Object.keys(state.players)])].filter(isAdminId)
     .sort((left, right) => name(left).localeCompare(name(right)));
