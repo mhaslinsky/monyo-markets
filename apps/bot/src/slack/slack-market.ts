@@ -581,7 +581,7 @@ export function marketHandlers({
     const updated = (announcementFailed: boolean) =>
       ({ kind: "updated" as const, announcementFailed, revision: engine.readBalance(actorId).revision });
     const prior = engine.readSiteManage(actorId, interactionId, digest);
-    if (prior) return "conflict" in prior ? prior : updated(prior.announcementFailed);
+    if (prior) return prior.conflict ? { conflict: true } as const : updated(prior.announcementFailed);
     try {
       const { marketId } = action;
       if (action.kind !== "close") {
