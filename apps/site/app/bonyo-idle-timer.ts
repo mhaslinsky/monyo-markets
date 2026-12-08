@@ -2,11 +2,8 @@ const firstDelay = 8_000;
 const minGap = 25_000;
 const maxGap = 60_000;
 
-export type BonyoClip = "idle" | "coin-flip";
-
 export function createBonyoIdleTimer(
-  setPlaying: (clip: BonyoClip | null) => void,
-  pick = Math.random,
+  setPlaying: (clip: "coin-flip" | null) => void,
 ) {
   let remaining = firstDelay;
   let due = 0;
@@ -19,7 +16,7 @@ export function createBonyoIdleTimer(
     timer = setTimeout(() => {
       timer = undefined;
       playing = true;
-      setPlaying(pick() < 0.5 ? "idle" : "coin-flip");
+      setPlaying("coin-flip");
     }, remaining);
   }
 

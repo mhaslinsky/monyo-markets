@@ -1480,7 +1480,7 @@ button {
 }
 
 @utility animate-bonyo-frames {
-  animation: bonyo-frames 2010ms steps(30, jump-none) both;
+  animation: bonyo-frames 2010ms steps(30, jump-none) infinite;
 }
 
 [data-playing="coin-flip"] {
