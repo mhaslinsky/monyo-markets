@@ -1,7 +1,7 @@
 import { setTimeout as waitFor } from "node:timers/promises";
 import { createModelClient } from "@monyo-markets/contract";
 import type { ModelRequest, ModelResult, State } from "@monyo-markets/contract";
-import type { webApi } from "@slack/bolt";
+import { webApi } from "@slack/bolt";
 import type { Action } from "../engine/index.ts";
 import { dayMs, proposal, redact } from "./proposal.ts";
 
@@ -11,6 +11,7 @@ type Client = {
   conversations: Pick<webApi.WebClient["conversations"], "history">;
 };
 type UserClient = {
+  auth: Pick<webApi.WebClient["auth"], "test">;
   conversations: Pick<webApi.WebClient["conversations"], "list" | "history">;
 };
 type DailyState = NonNullable<State["dailyMarket"]>;
@@ -19,6 +20,7 @@ type Options = {
   mode: Config["mode"];
   hour: number;
   botUserId: string;
+  botTeamId?: string;
   marketChannel: string;
   client: Client;
   userClient?: UserClient;
@@ -38,6 +40,8 @@ const judgeRetryMs = 5 * 60_000;
 const creationPaused = "Market creation is paused for a moment. Try again shortly.";
 const messageByteLimit = 40_000;
 const publicChannelLimit = 40;
+const historyRequestLimit = 45;
+const maxListWaitMs = 30_000;
 const requestByteLimit = 64 * 1024;
 const eastern = new Intl.DateTimeFormat("en-US", {
   timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit",
@@ -109,14 +113,43 @@ function questionKey(question: string): string {
   return redact(question).toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 }
 
-async function listChannels({ client, userClient, marketChannel }: Pick<Options, "client" | "userClient" | "marketChannel">) {
+async function slackPage<TPage extends { ok: boolean; error?: string }>(request: () => Promise<TPage>) {
+  try {
+    const page = await request();
+    if (!page.ok && page.error === "ratelimited") return { kind: "limited", retryAfterMs: 1_000 } as const;
+    return { kind: "page", page } as const;
+  } catch (error) {
+    if (error instanceof webApi.WebAPIRateLimitedError) {
+      const retryAfterMs = Math.min(maxListWaitMs, Math.max(0, error.retryAfter * 1_000));
+      return { kind: "limited", retryAfterMs } as const;
+    }
+    if (error instanceof webApi.WebAPIPlatformError && error.data.error === "ratelimited") {
+      return { kind: "limited", retryAfterMs: 1_000 } as const;
+    }
+    throw error;
+  }
+}
+
+async function listChannels(
+  { client, userClient, marketChannel }: Pick<Options, "client" | "userClient" | "marketChannel">,
+  pause: (delayMs: number) => Promise<void>,
+) {
   const channels = new Map<string, number>();
   let cursor: string | undefined;
+  let retried = false;
   do {
     const args = { types: "public_channel", exclude_archived: true, limit: 200, cursor };
-    const page = userClient
-      ? await userClient.conversations.list(args)
-      : await client.users.conversations(args);
+    const request = userClient
+      ? () => userClient.conversations.list(args)
+      : () => client.users.conversations(args);
+    let result = await slackPage(request);
+    if (result.kind === "limited" && !retried) {
+      retried = true;
+      await pause(result.retryAfterMs);
+      result = await slackPage(request);
+    }
+    if (result.kind === "limited") throw new Error("Slack channel listing rate limited");
+    const { page } = result;
     if (!page.ok) throw new Error("Slack channel listing failed");
     for (const channel of page.channels ?? []) {
       if (!channel.id || !/^C[A-Z0-9]+$/.test(channel.id) || channel.id === marketChannel
@@ -144,6 +177,11 @@ export function dailyMarketJob(options: Options) {
   let dryDate: string | undefined;
 
   async function run(force: boolean, signal: AbortSignal): Promise<boolean> {
+    async function pause(delayMs: number) {
+      if (options.wait) await options.wait(delayMs, signal);
+      else await waitFor(delayMs, undefined, { signal });
+      signal.throwIfAborted();
+    }
     const now = options.now();
     const { weekday, hour, year, month, day } = Object.fromEntries(
       eastern.formatToParts(now).map(({ type, value }) => [type, value]),
@@ -166,13 +204,25 @@ export function dailyMarketJob(options: Options) {
         options.save({ ...state, lastRunDate: date });
       }
 
+      if (userClient) {
+        failure = "Slack user token identity check failed";
+        const identity = await userClient.auth.test();
+        if (!identity.ok || !options.botTeamId || identity.team_id !== options.botTeamId) {
+          return finish("skipped", "user token workspace mismatch");
+        }
+        if (signal.aborted) return finish("skipped", "daily market stopped");
+      }
+
       failure = "Slack channel listing failed";
-      const channels = await listChannels(options);
+      const channels = await listChannels(options, pause);
 
       const messages: { time: number; text: string }[] = [];
       const oldest = (now - dayMs) / 1000;
       const latest = now / 1000;
       let remainingBytes = messageByteLimit;
+      let historyRequests = 0;
+      let historyRateLimited = false;
+      readHistory:
       for (const channel of channels) {
         if (remainingBytes <= 0) break;
         failure = "Slack history read failed";
@@ -180,9 +230,16 @@ export function dailyMarketJob(options: Options) {
         let channelBytes = 0;
         let historyCursor: string | undefined;
         do {
-          const page = await history.history({
+          if (historyRequests >= historyRequestLimit) break readHistory;
+          historyRequests++;
+          const result = await slackPage(() => history.history({
             channel, oldest: String(oldest), latest: String(latest), inclusive: true, limit: 100, cursor: historyCursor,
-          });
+          }));
+          if (result.kind === "limited") {
+            historyRateLimited = true;
+            break readHistory;
+          }
+          const { page } = result;
           if (!page.ok) throw new Error(failure);
           for (const item of page.messages ?? []) {
             const time = Number(item.ts);
@@ -201,7 +258,9 @@ export function dailyMarketJob(options: Options) {
         if (userClient) remainingBytes -= channelBytes;
         channelsRead++;
       }
-      if (!messages.length) return finish("skipped", "no recent human messages");
+      if (!messages.length) {
+        return finish("skipped", historyRateLimited ? "Slack history rate limited" : "no recent human messages");
+      }
 
       failure = "open market lookup failed";
       const open = options.openQuestions();
@@ -228,8 +287,7 @@ export function dailyMarketJob(options: Options) {
         if (signal.aborted) return finish("skipped", refusal);
         options.log(`daily-market ${date} taste check paused, retrying in 5 minutes`);
         try {
-          if (options.wait) await options.wait(judgeRetryMs, signal);
-          else await waitFor(judgeRetryMs, undefined, { signal });
+          await pause(judgeRetryMs);
         } catch (error) {
           if (!signal.aborted) throw error;
         }

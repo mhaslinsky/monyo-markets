@@ -21,7 +21,7 @@ export function slackConfig(env: NodeJS.ProcessEnv) {
   }
   const token = required("SLACK_BOT_TOKEN");
   const userToken = env.SLACK_USER_TOKEN?.trim() || undefined;
-  if (userToken && !userToken.startsWith("xoxp-")) {
+  if (userToken && (!userToken.startsWith("xoxp-") || /\s/.test(userToken))) {
     throw new Error("SLACK_USER_TOKEN must start with xoxp-");
   }
   const appToken = required("SLACK_APP_TOKEN");
@@ -79,7 +79,7 @@ export function openConfiguredSlackMarket(
     const botUserId = identity.user_id.trim();
     engine.setBotUserId(botUserId);
     return dailyMarketJob({
-      mode: daily.mode, hour: daily.hour, botUserId, marketChannel: config.marketChannel,
+      mode: daily.mode, hour: daily.hour, botUserId, botTeamId: identity.team_id?.trim(), marketChannel: config.marketChannel,
       client: dailyClient, userClient, now, state: engine.dailyMarketState, save: engine.saveDailyMarket,
       openQuestions: engine.openMarketQuestions, ask: daily.model.complete, create: handlers.createDailyMarket,
       log: console.info,
