@@ -3,6 +3,7 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isExcludedIds } from "@monyo-markets/contract";
+import { AUDIT_REASON_LIMIT, isAdminId } from "@monyo-markets/contract";
 import type { Player } from "@monyo-markets/contract";
 import type { Action as EngineAction, SiteManage, SiteReply, SiteTrade } from "../engine/index.ts";
 import { UnconfirmedSaveError } from "../storage/index.ts";
@@ -58,6 +59,9 @@ const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const payloadFields = {
   balance: [], quote: ["marketId", "trade", "side", "amount"], confirm: ["quoteId"],
   close: ["marketId", "reason"], resolve: ["marketId", "winner"], void: ["marketId"], exclude: ["marketId", "excludedIds"],
+  adjustBalance: ["playerId", "delta", "expectedBalance", "reason"],
+  undoBankruptcy: ["playerId", "reason"], resetPlayer: ["playerId", "reason"],
+  setAdmin: ["userId", "enabled", "reason"], setModerator: ["userId", "enabled", "reason"],
   create: ["question", "criteria", "closeAt", "decideAt", "marketKind", "choices", "excludedIds"],
 } as const;
 
@@ -66,6 +70,12 @@ function management(action: Action): SiteManage | undefined {
     case "close": return { kind: action.kind, marketId: action.marketId, reason: action.reason };
     case "resolve": return { kind: action.kind, marketId: action.marketId, winner: action.winner };
     case "void": return { kind: action.kind, marketId: action.marketId };
+    case "adjustBalance": return { kind: action.kind, playerId: action.playerId, delta: action.delta,
+      expectedBalance: action.expectedBalance, reason: action.reason };
+    case "undoBankruptcy":
+    case "resetPlayer": return { kind: action.kind, playerId: action.playerId, reason: action.reason };
+    case "setAdmin":
+    case "setModerator": return { kind: action.kind, userId: action.userId, enabled: action.enabled, reason: action.reason };
     case "exclude": return { kind: action.kind, marketId: action.marketId, excludedIds: action.excludedIds };
   }
 }
@@ -85,6 +95,16 @@ function validPayload(value: Record<string, unknown>) {
     if (value.kind === "resolve") return typeof value.winner === "string";
     if (value.kind === "exclude") return isExcludedIds(value.excludedIds);
     return true;
+  }
+  if (value.kind === "adjustBalance" || value.kind === "undoBankruptcy" || value.kind === "resetPlayer" ||
+      value.kind === "setAdmin" || value.kind === "setModerator") {
+    const { reason } = value;
+    if (typeof reason !== "string" || !reason.trim() || reason.length > AUDIT_REASON_LIMIT) return false;
+    if (value.kind === "setAdmin" || value.kind === "setModerator") {
+      return isAdminId(value.userId) && value.userId.length <= 32 && typeof value.enabled === "boolean";
+    }
+    return isAdminId(value.playerId) && value.playerId.length <= 32 && (value.kind !== "adjustBalance" ||
+      (Number.isSafeInteger(value.delta) && value.delta !== 0 && Number.isSafeInteger(value.expectedBalance)));
   }
   if (value.kind === "confirm") return typeof value.quoteId === "string" && uuid.test(value.quoteId);
   if (value.kind !== "quote") return true;

@@ -6,7 +6,7 @@ import {
   isKnownInteractionAction, isMarketArt, isThemeOverride, putEntry, themeOptions,
 } from "@monyo-markets/contract";
 import type {
-  AuditEntry, AuditSource, Market, MarketArt, MarketView, Player, Position, Quote, Results, State, TasteAuditAction,
+  AuditEntry, AuditSource, Market, MarketArt, MarketView, Player, Position, Quote, Results, SitePlayerAction, State, TasteAuditAction,
 } from "@monyo-markets/contract";
 import { appendAudit, auditMarketFields, summarizePayout } from "../admin/index.ts";
 import { assertChoiceLimit, buyFill, DEFAULT_MARKET_LIQUIDITY, choiceBuyFill, choiceSellProceeds, opposite, sellProceeds } from "@monyo-markets/contract";
@@ -81,10 +81,10 @@ export type Action =
   | { kind: "bankrupt" | "balance" | "positions" | "markets" | "leaderboard" }
   | AdminAction;
 
-export type SiteManage = { marketId: string } & (
+export type SiteManage = SitePlayerAction | ({ marketId: string } & (
   { kind: "close"; reason: string } | { kind: "resolve"; winner: string } |
   { kind: "void" } | { kind: "exclude"; excludedIds: string[] }
-);
+));
 export type SiteTrade = ({ kind: "quote" } & Trade) | { kind: "confirm"; quoteId: string };
 export type SiteReply =
   | { status: 200; body: { kind: "quoted"; quote: Quote; revision: number } | (Results["confirm"] & { revision: number }) }
@@ -801,6 +801,22 @@ export function openEngine(options: EngineOptions) {
       if (!prior) return;
       if (prior.actorId !== actorId || prior.digest !== digest) return { conflict: true } as const;
       return { announcementFailed: prior.announcementFailed ?? false };
+    },
+    sitePlayerAdmin(actorId: string, interactionId: string, digest: string, action: SitePlayerAction, targetIsMember = false) {
+      store.assertAvailable();
+      if (!adminIds().includes(actorId)) throw new Error("Admin access required");
+      const prior = getEntry(current.interactions, interactionId);
+      if (prior) {
+        return prior.action === "sitePlayerAdmin" && prior.actorId === actorId && prior.digest === digest
+          ? undefined : { conflict: true } as const;
+      }
+      if (action.kind === "adjustBalance" && getEntry(current.players, action.playerId)?.balance !== action.expectedBalance) {
+        throw new Error("Balance changed. Review again.");
+      }
+      const state = structuredClone(current);
+      applyAdminAction(state, { ...action, source: "site" }, actorId, options.now(), interactionId, () => targetIsMember, config);
+      putEntry(state.interactions, interactionId, { actorId, action: "sitePlayerAdmin", result: null, digest });
+      save(state);
     },
     recordSiteAnnouncementFailure(interactionId: string): void {
       store.assertAvailable();

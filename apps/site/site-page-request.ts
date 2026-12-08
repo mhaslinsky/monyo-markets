@@ -7,7 +7,7 @@ import { cache } from "react";
 import { protectedSession } from "./auth.ts";
 import { readSiteConfig } from "./config.ts";
 import { currentSiteRequest } from "./instrumentation-node.ts";
-import { readState } from "./snapshots.ts";
+import { readState, readStateRevision } from "./snapshots.ts";
 import type { ShellDisplay } from "./app/site-display.ts";
 
 const globalState = globalThis as typeof globalThis & {
@@ -37,7 +37,9 @@ export const readSitePage = cache(async () => {
   const { market, profile, leaderboard, results } = request;
   let state;
   try {
-    state = market?.state ?? profile?.state ?? leaderboard ?? results ?? (pathname === "/" || pathname === "/faq" || pathname === CREATE_PATH ? await readState() : undefined);
+    const adminPlayer = /^\/admin\/players\/[^/]+$/.test(pathname ?? "") ? readStateRevision() : undefined;
+    if (adminPlayer?.fallback || (adminPlayer && !adminPlayer.value.admins?.includes(access.userId))) return empty;
+    state = adminPlayer?.value ?? market?.state ?? profile?.state ?? leaderboard ?? results ?? (pathname === "/" || pathname === "/faq" || pathname === CREATE_PATH ? await readState() : undefined);
   } catch (error) {
     return { ...empty, error };
   }
