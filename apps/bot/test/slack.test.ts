@@ -168,10 +168,12 @@ test("create opens a modal with the market fields", async (context) => {
 
 test("Slack admins can add, list and remove moderators from legacy state", async (context) => {
   let failPage = false;
+  let listCalls = 0;
   const listUsers: webApi.WebClient["users"]["list"] = async ({ cursor }) => {
+    listCalls++;
     if (!cursor) return { ok: true, response_metadata: { next_cursor: "next" }, members: [
-      { id: "UOTHER", name: "AMBIGUOUS" }, { id: "UDELETED", name: "Player One", deleted: true },
-      { id: "UBOT", name: "Player One", is_bot: true }, { id: "UPLAYER", name: "error" },
+      { id: "UOTHER", real_name: " AMBIGUOUS " }, { id: "UDELETED", name: "Player One", deleted: true },
+      { id: "UBOT", name: "Player One", is_bot: true }, { id: "UPLAYER", name: "error", profile: { display_name: "" } },
     ] };
     if (failPage) throw new Error("Slack rate limit");
     assert.equal(cursor, "next");
@@ -182,6 +184,7 @@ test("Slack admins can add, list and remove moderators from legacy state", async
     ["moderator add <@UOUTSIDE>", "UOUTSIDE", "Only an admin can change moderators."],
     ["moderator list", "UADMIN", "No moderators yet."],
     ["moderator add <!channel>", "UADMIN", "Usage: /market moderator add @user, remove @user, or list."],
+    ["moderator add @", "UADMIN", "Usage: /market moderator add @user, remove @user, or list."],
     ["moderator add @ambiguous", "UADMIN", "I couldn't find exactly one person named @ambiguous. Use their member ID."],
     ["moderator add @unknown", "UADMIN", "I couldn't find exactly one person named @unknown. Use their member ID."],
     ["moderator add @error", "UADMIN", "I couldn't find exactly one person named @error. Use their member ID."],
@@ -190,8 +193,10 @@ test("Slack admins can add, list and remove moderators from legacy state", async
     ["moderator list", "UADMIN", "Moderators: <@UOUTSIDE>"],
   ]) {
     failPage = input === "moderator add @error";
+    const before = listCalls;
     await command(input, actor);
     assert.equal(replies.at(-1)?.text, expected);
+    if (input === "moderator add @") assert.equal(listCalls, before);
   }
   const { id: marketId } = await create();
   engine.act("UCREATOR", { kind: "close", marketId });

@@ -71,8 +71,17 @@ async function findSlackUser(listUsers: ListUsers, name: string): Promise<string
 
       for (const member of page.members) {
         if (member.deleted || member.is_bot || member.id === "USLACKBOT") continue;
-        const names = [member.name, member.profile?.display_name, member.profile?.real_name];
-        if (!names.some((candidate) => candidate?.toLowerCase() === wanted)) continue;
+        const names = [
+          member.name,
+          member.real_name,
+          member.profile?.display_name,
+          member.profile?.real_name,
+        ];
+        const matches = names.some((candidate) => {
+          const trimmed = candidate?.trim();
+          return !!trimmed && trimmed.toLowerCase() === wanted;
+        });
+        if (!matches) continue;
         if (!isAdminId(member.id) || (match !== undefined && match !== member.id)) return undefined;
         match = member.id;
       }
@@ -228,7 +237,9 @@ export function marketHandlers({
     const mention = /^<@([^|<>\s]+)(?:\|[^<>]*)?>$/.exec(target);
     let userId = mention?.[1] ?? target;
     if (!isAdminId(userId) && target.startsWith("@")) {
-      const match = await findSlackUser(listUsers, target.slice(1));
+      const handle = target.slice(1).trim();
+      if (!handle) return usage;
+      const match = await findSlackUser(listUsers, handle);
       if (!isAdminId(match)) {
         return `I couldn't find exactly one person named ${escapeSlack(target)}. Use their member ID.`;
       }
