@@ -20,7 +20,7 @@ export function ManageMarket({ access, market, state, now }: { access: Access; m
   const hasControls = controls.resolve || controls.void || controls.close || controls.exclude;
   const action = `${marketPath(market.id)}/manage`;
   const csrf = <input type="hidden" name="csrf" value={management.csrf(access.session)} />;
-  const hidden = (kind: string, requestId = management.requestId()) => <>
+  const hidden = (kind: string, requestId: string = management.requestId()) => <>
     {csrf}<input type="hidden" name="kind" value={kind} />
     <input type="hidden" name="request" value={requestId} />
   </>;
