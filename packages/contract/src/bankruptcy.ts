@@ -3,7 +3,7 @@ import type { Player, State } from "./state.ts";
 import { isUnsettled } from "./views.ts";
 
 export const DEFAULT_ALLOWANCE_AMOUNT = 100;
-export const DEFAULT_ALLOWANCE_CEILING = 1_000;
+export const DEFAULT_ALLOWANCE_CEILING = 2_000;
 export const DEFAULT_ALLOWANCE_PERIOD = "weekly";
 export const DEFAULT_BANKRUPTCY_RESET = 500;
 export type AllowancePeriod = "weekly" | "monthly" | "quarterly";

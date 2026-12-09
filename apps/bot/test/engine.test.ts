@@ -534,14 +534,16 @@ test("creation caps count closed unsettled and all recent creations", (context) 
 
 test("weekly allowance tops up existing players and leaves new players at 1,000", (context) => {
   const game = setup(context);
-  const balances = { U400: 400, U950: 950, U1000: 1000, U3000: 3000 };
+  const balances = { U400: 400, U1950: 1950, U2000: 2000, U3000: 3000 };
   const players = Object.fromEntries(Object.entries(balances).map(([actorId, balance]) =>
     [actorId, { balance, allowancePeriodStart: start, bankruptcyCount: 0, bankruptcyMonth: null }]));
   writeFileSync(game.path, JSON.stringify({ ...emptyState(), players }));
   game.restart();
   game.setTime(start + 7 * day);
   assert.deepEqual([...Object.keys(balances), "UNEW"].map(actorId => game.balance(actorId)),
-    [500, 1000, 1000, 3000, 1000]);
+    [500, 2000, 2000, 3000, 1000]);
+  game.setTime(start + 14 * day);
+  assert.equal(game.balance("UNEW"), 1100);
 });
 
 test("allowance pays once per period and skips missed periods", (context) => {
@@ -551,7 +553,7 @@ test("allowance pays once per period and skips missed periods", (context) => {
     ["quarterly", "2026-04-01", "2026-07-01", "2027-04-01"],
   ] as const;
   for (const [allowancePeriod, first, next, later] of schedules) {
-    const game = setup(context, { allowancePeriod, allowanceAmount: 70, allowanceCeiling: 1_200 }, Date.parse(first));
+    const game = setup(context, { allowancePeriod, allowanceAmount: 70 }, Date.parse(first));
     assert.equal(game.balance("ALICE"), 1000);
     game.setTime(Date.parse(next) - 1);
     assert.equal(game.balance("ALICE"), 1000);
@@ -666,7 +668,7 @@ test("leaderboard keeps closed unsettled holdings in equity", (context) => {
 });
 
 test("empty first boot without an admin seed, full restart recovery and byte-for-byte backup", (context) => {
-  const game = setup(context, { adminIds: [], bankruptcyThreshold: 1001, allowanceCeiling: 1_200 });
+  const game = setup(context, { adminIds: [], bankruptcyThreshold: 1001 });
   assert.ok(!existsSync(game.path));
   assert.deepEqual(game.act("OWNER", { kind: "markets" }), []);
   const { id } = game.create("OWNER", start + 9 * day);
