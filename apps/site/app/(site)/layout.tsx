@@ -10,12 +10,13 @@ import { PatchNotesDialog } from "./patch-notes-dialog.tsx";
 async function ResolvedSite({ children }: { children: ReactNode }) {
   const { pathname, display, access, state, config } = await readSitePage();
   const newestId = patchNotes[0].id;
-  const seen = access && state ? getEntry(state.players, access.userId)?.notesSeen : undefined;
+  const player = access && state ? getEntry(state.players, access.userId) : undefined;
+  const seen = player?.notesSeen ?? 0;
   return <SiteFrame display={display} pathname={pathname}>
     {children}
-    {access && state && config.action && (seen ?? 0) < newestId &&
+    {access && player && config.action && seen < newestId &&
       <PatchNotesDialog key={access.userId} newestId={newestId} csrf={actionCsrf(config.secret).token(access.session)}
-        entries={seen === undefined ? undefined : patchNotes.filter(({ id }) => id > seen).slice(0, 3)} />}
+        entries={patchNotes.filter(({ id }) => id > seen).slice(0, 3)} />}
   </SiteFrame>;
 }
 

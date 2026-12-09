@@ -1303,6 +1303,24 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   const actionPort = (bot.address() as typeof address).port;
   const actionEnv = { ACTION_PORT: String(actionPort), ACTION_HOST: host, ACTION_SECRET: actionSecret };
   const enabled = await startServer(actionEnv);
+  await context.test("patch notes render for existing players without a marker", async notesCase => {
+    notesCase.after(() => writeFileSync(statePath, JSON.stringify(emptyState())));
+    const snapshot = emptyState();
+    assert.doesNotMatch(await (await requestRaw("/", { cookie: memberCookie })).text(), /<dialog[^>]*>/);
+    snapshot.players.U123 = { balance: 1000, allowancePeriodStart: 0, bankruptcyCount: 0, bankruptcyMonth: null };
+    writeFileSync(statePath, JSON.stringify(snapshot));
+    assert.match(await (await requestRaw("/", { cookie: memberCookie })).text(), /<dialog[^>]*>/);
+  });
+  await context.test("patch notes enforce authentication and the original method", async () => {
+    const path = "/me/patch-notes";
+    const guest = await requestRaw(path, { cookie: "" }, "OPTIONS");
+    assert.equal(guest.status, 401);
+    assert.equal(guest.headers.get("x-robots-tag"), "noindex");
+    for (const method of ["GET", "HEAD", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE"]) {
+      const response = await requestRaw(path, { cookie: memberCookie }, method);
+      assert.deepEqual([response.status, response.headers.get("allow")], [405, "POST"], method);
+    }
+  });
   writeFileSync(statePath, JSON.stringify(emptyState()));
   assert.match(await (await requestRaw("/", { cookie: memberCookie })).text(), /class="board-empty [^"]*">No markets/);
   const createPage = await requestRaw("/create", { cookie: memberCookie });

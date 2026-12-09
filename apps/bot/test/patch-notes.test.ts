@@ -9,7 +9,7 @@ import { signedAction } from "../../../packages/site-server/src/actions.ts";
 import { startActionListener } from "../src/actions/index.ts";
 import { openEngine } from "../src/engine/index.ts";
 
-test("signed patch notes acknowledgements persist for returning and new players", async (context) => {
+test("signed patch notes acknowledgements persist for returning players only", async (context) => {
   const dataDir = mkdtempSync(join(tmpdir(), "monyo-notes-"));
   const now = () => Date.parse("2026-12-09");
   const engine = openEngine({ dataDir, now });
@@ -37,10 +37,9 @@ test("signed patch notes acknowledgements persist for returning and new players"
   assert.equal(state().players.URETURN.notesSeen, 2);
   assert.equal(await acknowledge("UNEW", "2"), 400);
   assert.equal(state().players.UNEW, undefined);
+  const before = state();
   assert.equal(await acknowledge("UNEW", 2), 200);
-  assert.equal(state().players.UNEW.notesSeen, 2);
-  assert.equal(await acknowledge("UNEW", 2), 200);
-  assert.deepEqual(state().economy?.filter(({ userId }) => userId === "UNEW"), [
-    { at: new Date(now()).toISOString(), kind: "signup", amount: 1000, userId: "UNEW" },
-  ]);
+  assert.equal(state().players.UNEW, undefined);
+  assert.equal(state().economy?.some(({ userId }) => userId === "UNEW"), false);
+  assert.deepEqual(state(), before);
 });

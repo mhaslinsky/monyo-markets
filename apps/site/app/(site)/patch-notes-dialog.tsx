@@ -13,7 +13,7 @@ function acknowledge(noteId: number, csrf: string) {
 }
 
 export function PatchNotesDialog({ newestId, entries, csrf }: {
-  newestId: number; entries?: readonly PatchNote[]; csrf: string;
+  newestId: number; entries: readonly PatchNote[]; csrf: string;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const close = useRef<HTMLButtonElement>(null);
@@ -25,11 +25,6 @@ export function PatchNotesDialog({ newestId, entries, csrf }: {
 
   useEffect(() => {
     if (attempted.current) return;
-    if (!entries) {
-      attempted.current = true;
-      acknowledge(newestId, csrf);
-      return;
-    }
     const panel = dialog.current!;
     const active = document.activeElement;
     previousFocus.current = active instanceof HTMLElement && active !== document.body && active !== document.documentElement
@@ -47,7 +42,6 @@ export function PatchNotesDialog({ newestId, entries, csrf }: {
     acknowledge(newestId, csrf);
   }
 
-  if (!entries) return null;
   return <dialog ref={dialog} aria-labelledby={title}
     onCancel={event => { event.preventDefault(); dismiss(); }}
     onKeyDown={event => {
