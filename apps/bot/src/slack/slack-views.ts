@@ -106,7 +106,7 @@ export function resolveModal(marketId: string, choices: string[]): types.ModalVi
   ]), private_metadata: marketId };
 }
 
-export function marketPost(market: MarketView) {
+export function marketPost(market: MarketView, siteOrigin?: string) {
   const sectionLimit = 3000;
   const boundedText = (text: string, limit: number) =>
     escapeSlack(text).slice(0, limit).replace(/&[^;]*$|[\uD800-\uDBFF]$/g, "");
@@ -120,10 +120,14 @@ export function marketPost(market: MarketView) {
   const decidedBy = market.decideAt === undefined
     ? ""
     : ` · Decided by ${eastern.format(Date.parse(market.decideAt))} ET`;
-  const details = voided
+  let details = voided
     ? "\nVoided"
     : `\nCreated by <@${market.creatorId}> · ${status}\n`
       + `${prices} · Betting closes ${eastern.format(Date.parse(market.closeAt))} ET${decidedBy}`;
+  if (!voided && siteOrigin) {
+    const link = ` · <${siteOrigin}/markets/${encodeURIComponent(market.id)}|Open on the site>`;
+    if (details.length + link.length <= sectionLimit) details += link;
+  }
   const sections = [boundedText(market.question, sectionLimit - details.length) + details];
   if (!voided) sections.push(boundedText(market.criteria, sectionLimit));
   const blocks: types.KnownBlock[] = sections.map((section) =>
@@ -160,14 +164,14 @@ export function quoteMessage(market: MarketView, quote: Quote, moved = false) {
 }
 
 export function marketList(
-  markets: MarketView[], actorId: string, admin: boolean, page: number, moderator = false,
+  markets: MarketView[], actorId: string, admin: boolean, page: number, moderator = false, siteOrigin?: string,
 ): { text: string; blocks?: types.KnownBlock[] } {
   const pageSize = 15;
   const first = page * pageSize;
   if (first >= markets.length) return { text: "No markets." };
   const blocks: types.KnownBlock[] = [];
   for (const market of markets.slice(first, first + pageSize)) {
-    blocks.push(...marketPost(market).blocks.filter((block) => block.type === "section"));
+    blocks.push(...marketPost(market, siteOrigin).blocks.filter((block) => block.type === "section"));
     const controls: types.Button[] = [];
     const canManageMarket = market.creatorId === actorId || admin;
     if (market.status === "open" && market.creatorId === actorId) {

@@ -31,6 +31,11 @@ export function slackConfig(env: NodeJS.ProcessEnv) {
   const invalidIndex = entries.findIndex((id) => !isAdminId(id));
   if (invalidIndex !== -1) throw new Error(`Invalid ADMIN_USER_IDS entry at position ${invalidIndex + 1}`);
   const adminIds = [...new Set(entries)];
+  const siteOrigin = env.SITE_ORIGIN?.trim();
+  if (siteOrigin !== undefined) {
+    const url = URL.parse(siteOrigin);
+    if (url?.protocol !== "https:" || url.origin !== siteOrigin) throw new Error("SITE_ORIGIN must be an HTTPS origin");
+  }
   const dataDir = required("DATA_DIR");
   try {
     mkdirSync(dataDir, { recursive: true });
@@ -38,7 +43,7 @@ export function slackConfig(env: NodeJS.ProcessEnv) {
   } catch (cause) {
     throw new Error(`DATA_DIR is not writable: ${dataDir}`, { cause });
   }
-  return { token, userToken, appToken, marketChannel, adminIds, dataDir, liquidApiKey: env.LIQUID_API_KEY?.trim() };
+  return { token, userToken, appToken, marketChannel, adminIds, dataDir, siteOrigin, liquidApiKey: env.LIQUID_API_KEY?.trim() };
 }
 
 export function openSlackMarket(options: EngineOptions, slack: Omit<Parameters<typeof marketHandlers>[0], "engine" | "recordVerdict">) {
@@ -64,7 +69,7 @@ export function openConfiguredSlackMarket(
     ? new webApi.WebClient(config.userToken, dailyClientOptions)
     : undefined;
   const { engine, handlers } = openSlackMarket({ dataDir: config.dataDir, adminIds: config.adminIds, now }, {
-    marketChannel: config.marketChannel, monotonicNow, client, dailyChat: dailyClient?.chat,
+    marketChannel: config.marketChannel, siteOrigin: config.siteOrigin, monotonicNow, client, dailyChat: dailyClient?.chat,
     listUsers: interactionClient.users.list,
     createViews: interactionClient.views,
     judge: tasteJudge({ apiKey: config.liquidApiKey, monotonicNow }),

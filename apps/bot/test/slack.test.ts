@@ -462,6 +462,25 @@ test("bankruptcy is announced in the market channel with the count", async (cont
   assert.match(`${posts[0].channel} ${posts[0].text}`, /CMARKETS <@UPLAYER>.*Bankruptcy count: 1/);
 });
 
+test("Slack site origin is optional and must be an HTTPS origin when set", (context) => {
+  const env = startupEnv(fixture(context).options.dataDir);
+  assert.equal(slackConfig(env).siteOrigin, undefined);
+  for (const origin of ["http://x", "https://x/path", ""]) {
+    assert.throws(() => slackConfig({ ...env, SITE_ORIGIN: origin }), { message: "SITE_ORIGIN must be an HTTPS origin" });
+  }
+});
+
+test("market posts link to the site only with an origin and a non-voided market", async (context) => {
+  const origin = "https://monyo-markets.example";
+  const market = { ...await fixture(context).create(), id: "market/one" };
+  const link = "<https://monyo-markets.example/markets/market%2Fone|Open on the site>";
+  const post = marketPost(market, origin);
+  assert.ok(post.text.includes(link));
+  assert.ok((post.blocks[0] as types.SectionBlock).text?.text.includes(link));
+  assert.ok(!marketPost(market).text.includes("Open on the site"));
+  assert.ok(!marketPost({ ...market, status: "voided" }, origin).text.includes("Open on the site"));
+});
+
 test("missing admin IDs refuse startup by name", async () => {
   await assert.rejects(startSlack({ SLACK_BOT_TOKEN: "token", SLACK_APP_TOKEN: "app", MARKET_CHANNEL_ID: "channel" }), /ADMIN_USER_IDS/);
 });

@@ -30,6 +30,7 @@ type Options = {
   dailyChat?: Pick<Client["chat"], "postMessage">;
   createViews: Pick<webApi.WebClient["views"], "update">;
   marketChannel: string;
+  siteOrigin?: string;
   membershipClient: Parameters<typeof channelMembership>[0]["conversations"];
   websiteMembershipClient?: Parameters<typeof channelMembership>[0]["websiteConversations"];
   listUsers: ListUsers;
@@ -119,7 +120,7 @@ function createField(error: string): string {
 
 export function marketHandlers({
   engine, judge, recordVerdict, client, dailyChat = client.chat, createViews, marketChannel, membershipClient,
-  websiteMembershipClient, listUsers, monotonicNow, schedule = setTimeout, log,
+  siteOrigin, websiteMembershipClient, listUsers, monotonicNow, schedule = setTimeout, log,
 }: Options) {
   const isAdmin = (actorId: string) => engine.adminIds().includes(actorId);
   const isModerator = (actorId: string) => engine.moderatorIds().includes(actorId);
@@ -153,7 +154,7 @@ export function marketHandlers({
       const market = engine.readMarket(marketId);
       if (market.post) {
         try {
-          await client.chat.update({ ...market.post, ...marketPost(market) });
+          await client.chat.update({ ...market.post, ...marketPost(market, siteOrigin) });
         } catch (error) {
           log("Market post update failed", error);
           return false;
@@ -161,7 +162,7 @@ export function marketHandlers({
       } else {
         try {
           const chat = reportFailure ? dailyChat : client.chat;
-          const post = await chat.postMessage({ channel: marketChannel, ...marketPost(market) });
+          const post = await chat.postMessage({ channel: marketChannel, ...marketPost(market, siteOrigin) });
           if (!post.channel || !post.ts) throw new Error("Slack did not return a market post reference");
           engine.act(actorId, { kind: "post", marketId, channel: post.channel, ts: post.ts });
         } catch (error) {
@@ -237,6 +238,7 @@ export function marketHandlers({
       isAdmin(actorId),
       page,
       isModerator(actorId),
+      siteOrigin,
     );
   }
 
