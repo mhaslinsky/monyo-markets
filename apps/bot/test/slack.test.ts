@@ -34,7 +34,8 @@ const decision = (choice = "ok") => Response.json({ model: "d1.3-ultra", answers
 
 function fixture(context: TestContext, members: webApi.WebClient["conversations"]["members"] = async () => ({ ok: true, members: channelMembers }), schedule?: Parameters<typeof marketHandlers>[0]["schedule"],
   judgeOptions: Pick<Parameters<typeof tasteJudge>[0], "apiKey" | "fetch"> = { apiKey: tasteKey, fetch: async () => decision() },
-  listUsers: webApi.WebClient["users"]["list"] = async () => ({ ok: true, members: [] }), moderators: string[] = []) {
+  listUsers: webApi.WebClient["users"]["list"] = async () => ({ ok: true, members: [] }), moderators: string[] = [],
+  onPost?: (post: { channel: string; text?: string }) => void) {
   const dataDir = mkdtempSync(join(tmpdir(), "monyo-slack-"));
   let clock = 0;
   let tradeTime = now;
@@ -55,7 +56,12 @@ function fixture(context: TestContext, members: webApi.WebClient["conversations"
     judge: tasteJudge({ ...judgeOptions, monotonicNow: () => clock, log: (message) => logs.push(message) }),
     client: {
       chat: {
-        postMessage: async (post) => { if (failures.post) throw new Error("Slack unavailable"); posts.push(post); return { ok: true, ...location }; },
+        postMessage: async (post) => {
+          if (failures.post) throw new Error("Slack unavailable");
+          posts.push(post);
+          onPost?.(post);
+          return { ok: true, ...location };
+        },
         update: async (post) => { posts.push(post); return { ok: true }; },
         postEphemeral: async (post) => { replies.push({ text: "text" in post ? post.text : undefined, blocks: "blocks" in post ? post.blocks : undefined }); return { ok: true }; },
       },
@@ -99,8 +105,10 @@ function fixture(context: TestContext, members: webApi.WebClient["conversations"
     advance: (ms: number) => { clock += ms; }, atMinute: (minute: number) => { tradeTime = now + minute * 60_000; } };
 }
 
-test("a sell-back alerts admins and moderators once and records who redeemed the gain", async context => {
-  const { engine, press, posts, options, atMinute } = fixture(context, undefined, undefined, undefined, undefined, ["UADMIN", "UMOD"]);
+for (const delayed of [false, true]) test(`a sell-back alerts reviewers and identifies the partner${delayed ? " after an unrelated sale and a late redemption" : ""}`, async context => {
+  const delivered = Promise.withResolvers<void>();
+  const { engine, press, posts, options, atMinute, handlers } = fixture(context, undefined, undefined, undefined, undefined,
+    ["UADMIN", "UMOD"], post => { if (post.channel === "DMOD" && post.text?.startsWith("Teaming update")) delivered.resolve(); });
   const question = "Will someone throw up at the holiday party?";
   const { id: marketId } = engine.act("UCREATOR", { kind: "create", question, criteria: "Party witnesses",
     closeAt: now + 86_400_000, decideAt: now + 172_800_000 });
@@ -110,26 +118,41 @@ test("a sell-back alerts admins and moderators once and records who redeemed the
   };
   const buy = (actor: string, minute: number, side: string, amount: number) =>
     engine.act(actor, { kind: "confirm", quoteId: quote(actor, minute, side, amount).id });
+  const oldPosition = delayed ? buy("UOLD", 0, "YES", 25).quote : undefined;
+  const sellMinute = delayed ? 89 : 46;
   buy("UPLAYER", 31, "NO", 800);
-  buy("UOTHER", 36, "YES", 50);
-  buy("UTHIRD", 42, "YES", 50);
-  const sell = quote("UPLAYER", 46, "NO", 800, "sell");
+  const partner = buy("UOTHER", 36, "YES", 50).quote;
+  const other = buy("UTHIRD", 42, "YES", 50).quote;
+  if (oldPosition) {
+    const oldSale = quote("UOLD", 45, "YES", oldPosition.shares, "sell");
+    assert.ok(oldSale.credits > 0);
+    engine.act("UOLD", { kind: "confirm", quoteId: oldSale.id });
+  }
+  const sell = quote("UPLAYER", sellMinute, "NO", 800, "sell");
   await press("UPLAYER", "market_confirm", sell.id, "holiday-sell");
   await press("UPLAYER", "market_confirm", sell.id, "holiday-sell");
   const state = () => parseState(readFileSync(join(options.dataDir, "state.json")));
   assert.equal(state().flags?.length, 1);
-  const lastBuy = buy("UOTHER", 50, "NO", 50);
-  assert.ok((lastBuy.quote.redeemed ?? 0) > 100);
+  const reviewerDms = () => posts.filter(post => post.channel === "DADMIN" || post.channel === "DMOD");
+  assert.deepEqual(reviewerDms().map(post => post.channel), ["DADMIN", "DMOD"]);
+  engine.act("UADMIN", { kind: "setModerator", userId: "UMOD", enabled: false, reason: "Shift ended", source: "slack" }, "shift-ended");
+  const lastQuote = quote("UOTHER", sellMinute + (delayed ? 3 : 4), "NO", 50);
+  const cashout = { kind: "confirm", quoteId: lastQuote.id } as const;
+  assert.equal(handlers.siteTrade("UOTHER", "cash-out", "digest", cashout).status, 200);
+  assert.equal(handlers.siteTrade("UOTHER", "cash-out", "digest", cashout).status, 200);
+  assert.ok((lastQuote.redeemed ?? 0) > 100);
   const [flag] = state().flags ?? [];
   assert.equal(state().flags?.length, 1);
   assert.equal(flag.sellerId, "UPLAYER");
-  assert.equal(flag.loss, 690);
+  if (!delayed) assert.equal(flag.loss, 690);
   assert.deepEqual(flag.counterparties.map(({ userId, paid, received }) => [userId, paid, received]),
-    [["UOTHER", 100, lastBuy.quote.redeemed]]);
-  const dms = posts.filter(post => post.channel === "DADMIN" || post.channel === "DMOD");
-  assert.deepEqual(dms.map(post => post.channel).sort(), ["DADMIN", "DMOD"]);
-  assert.match(dms[0].text ?? "", /Possible teaming.*<@UPLAYER> lost \d+ buying and selling NO within 15 minutes.*<@UOTHER> paid 50 and got 0 back/);
-  context.diagnostic(dms[0].text ?? "");
+    [["UOTHER", 100, lastQuote.redeemed]]);
+  await delivered.promise;
+  const dms = reviewerDms();
+  assert.deepEqual(dms.map(post => post.channel), ["DADMIN", "DMOD", "DADMIN", "DMOD"]);
+  assert.ok(dms[0].text?.includes(`<@UPLAYER> lost ${flag.loss} buying and selling NO within ${sellMinute - 31} minutes. Traded in between: <@UOTHER> (${partner.shares} YES for 50), <@UTHIRD> (${other.shares} YES for 50)`));
+  assert.equal(dms[2].text, `Teaming update on “${question}”: <@UOTHER> cashed out ${lastQuote.redeemed} for 100 paid.`);
+  if (!delayed) for (const dm of [dms[0], dms[2]]) context.diagnostic(dm.text ?? "");
 });
 
 for (const scenario of [

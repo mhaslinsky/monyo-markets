@@ -73,6 +73,24 @@ for (const scenario of [
   assert.equal(parseState(readFileSync(game.path)).flags, undefined);
 });
 
+test("a sell-back returns its receipt despite a failed alert and only counts its shares once", context => {
+  const notify = context.mock.fn(() => { throw new Error("Delivery unavailable"); });
+  const errorLog = context.mock.method(console, "error", () => {});
+  const game = setup(context, { liquidity: 100, onTeamingFlag: notify });
+  const { id } = game.create();
+  const bought = game.trade("UPLAYER", id, 800, "NO");
+  game.trade("UOTHER", id, 50, "YES");
+  game.trade("UTHIRD", id, 50, "YES");
+  const sale = game.trade("UPLAYER", id, bought.shares, "NO", "sell");
+  assert.equal(notify.mock.callCount(), 1);
+  assert.deepEqual(errorLog.mock.calls.map(call => call.arguments[0]), ["Teaming notification failed"]);
+  const rebuy = game.trade("UPLAYER", id, 50, "NO");
+  assert.equal(game.trade("UPLAYER", id, rebuy.shares, "NO", "sell").credits, 49);
+  const saved = parseState(readFileSync(game.path));
+  assert.equal(saved.flags?.length, 1);
+  assert.equal(saved.trades.find(trade => trade.trade === "sell")?.credits, sale.credits);
+});
+
 test("the bot creates and records a Slack post without becoming a player", (context) => {
   const game = setup(context, { botUserId: "UBOT" });
   const market = game.create("UBOT");

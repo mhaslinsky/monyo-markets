@@ -1,12 +1,12 @@
 import { isAdminId, isPromoSlide, PROMO_LIMIT, PROMO_TEXT_LIMITS, redemptionLines } from "@monyo-markets/contract";
 import type { AckFn, types, ViewErrorsResponseAction, ViewOutput, ViewUpdateResponseAction, webApi } from "@slack/bolt";
-import type { Action, MarketView, openEngine, SiteManage, SiteTrade } from "../engine/index.ts";
+import type { Action, MarketView, openEngine, SiteManage, SiteTrade, TeamingNotice } from "../engine/index.ts";
 import { assertCanEditExclusions, assertCanResolveMarket } from "../engine/index.ts";
 import { channelMembership } from "../membership/index.ts";
 import { UnconfirmedSaveError } from "../storage/index.ts";
 import { themeOptions } from "@monyo-markets/contract";
 import { createModal, createStatusModal, creditsLine, escapeSlack, excludeModal, marketList, marketPost, quoteMessage, resolveModal, tradeModal } from "./slack-views.ts";
-import type { BalanceView, TasteAuditAction, TeamingFlag } from "@monyo-markets/contract";
+import type { BalanceView, TasteAuditAction } from "@monyo-markets/contract";
 import { createModeration, creationPaused } from "./create-moderation.ts";
 import type { tasteJudge } from "./taste-judge.ts";
 import type { tasteVerdictLog } from "./taste-verdict-log.ts";
@@ -555,14 +555,21 @@ export function marketHandlers({
     return await notifyReviewers(engine.adminIds(), text, "Market report delivery failed") ? "Reported." : "Report delivery incomplete.";
   }
 
-  async function notifyTeamingFlag(flag: TeamingFlag, question: string) {
-    const minutes = Math.max(1, Math.ceil((Date.parse(flag.at) - Date.parse(flag.boughtAt)) / 60_000));
-    const players = flag.counterparties.map(({ userId, paid, received }) => `<@${userId}> paid ${paid} and got ${received} back`);
-    const text = [
-      `Possible teaming on “${escapeSlack(question)}”: <@${flag.sellerId}> lost ${flag.loss} buying and selling ${escapeSlack(flag.side)} within ${minutes} minute${minutes === 1 ? "" : "s"}`,
-      ...players,
-    ].join("; ") + ".";
-    await notifyReviewers([...engine.adminIds(), ...engine.moderatorIds()], text, "Teaming flag delivery failed");
+  async function notifyTeamingFlag(notice: TeamingNotice, question: string) {
+    const { flag } = notice;
+    const market = `“${escapeSlack(question)}”`;
+    let text: string;
+    if (notice.kind === "flag") {
+      const minutes = Math.max(1, Math.ceil((Date.parse(flag.at) - Date.parse(flag.boughtAt)) / 60_000));
+      const trades = notice.activity.map(({ userId, trade, shares, side, credits }) =>
+        `<@${userId}> (${trade === "sell" ? "sold " : ""}${shares} ${escapeSlack(side)} for ${credits})`);
+      text = `Possible teaming on ${market}: <@${flag.sellerId}> lost ${flag.loss} buying and selling ${escapeSlack(flag.side)} within ${minutes} minute${minutes === 1 ? "" : "s"}. Traded in between: ${trades.join(", ")}.`;
+    } else {
+      const [{ userId, received, paid }] = flag.counterparties;
+      text = `Teaming update on ${market}: <@${userId}> cashed out ${received} for ${paid} paid.`;
+    }
+    const recipients = flag.reviewerIds ?? [...engine.adminIds(), ...engine.moderatorIds()];
+    await notifyReviewers(recipients, text, "Teaming flag delivery failed");
   }
 
   async function press(input: Interaction & { actionId: string; value: string; triggerId: string; ack: () => Promise<void>; respond: Respond }) {

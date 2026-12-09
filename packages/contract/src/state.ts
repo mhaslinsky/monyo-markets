@@ -85,6 +85,7 @@ export type TeamingFlag = {
   side: string;
   loss: number;
   counterparties: { userId: string; paid: number; received: number }[];
+  reviewerIds?: string[];
   followRedemptions?: true;
 };
 export const TEAMING_FLAG_LIMIT = 1_000;
@@ -479,6 +480,7 @@ function isTeamingFlag(value: unknown): boolean {
   return isRecord(value) && isText(value.id) && isText(value.marketId) && isText(value.sellerId)
     && isText(value.side) && isUtcDate(value.at) && isUtcDate(value.boughtAt) && isInteger(value.loss, 200)
     && (!Object.hasOwn(value, "followRedemptions") || value.followRedemptions === true)
+    && (!Object.hasOwn(value, "reviewerIds") || isAdminIds(value.reviewerIds))
     && Array.isArray(value.counterparties) && value.counterparties.every(entry =>
       isRecord(entry) && isText(entry.userId) && isInteger(entry.paid, 0) && isInteger(entry.received, 0));
 }
