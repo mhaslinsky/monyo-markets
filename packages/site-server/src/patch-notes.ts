@@ -5,6 +5,7 @@ export const patchNotes: readonly [PatchNote, ...PatchNote[]] = [
     id: 20261209,
     date: "2026-12-09",
     lines: [
+      "Weekly credits: up to 100, until you have 2,000.",
       "Slack market posts link to the market on the site.",
       "Signing in takes you back to the page you opened.",
       "Trade fields align. The info icon sits by the timer.",
