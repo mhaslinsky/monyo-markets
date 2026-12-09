@@ -1,5 +1,5 @@
 import {
-  eastern, getEntry, leadingOutcomes, marketPageEntry, moderatorDecisionNotice, marketSlackLink,
+  canUseCreatorFallback, eastern, getEntry, leadingOutcomes, marketPageEntry, moderatorDecisionNotice, marketSlackLink,
   oddsPercent, outcomes, payout, ranked, relativeTime,
 } from "@monyo-markets/contract";
 import type { LobbyMarket } from "@monyo-markets/contract";
@@ -174,7 +174,7 @@ async function MarketContent({ params, searchParams }: RouteProps) {
         </div>
         <Countdown entry={entry} />
       </div>
-      {!market.settlement && market.creatorHasBet && <p className="mt-3 rounded-[10px] bg-locked-tint px-3 py-2.5 font-bold text-text-2">
+      {!market.settlement && market.creatorHasBet && !canUseCreatorFallback(snapshot.state, market.creatorId) && <p className="mt-3 rounded-[10px] bg-locked-tint px-3 py-2.5 font-bold text-text-2">
         {moderatorDecisionNotice}
       </p>}
       <Suspense fallback={null}><MarketOdds id={id} /></Suspense>

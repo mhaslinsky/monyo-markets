@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { AUDIT_REASON_LIMIT, hasTraded, isResolvedSettlement, isExcludedIds, isMarketId, isUnsettled, status } from "@monyo-markets/contract";
+import { AUDIT_REASON_LIMIT, canUseCreatorFallback, hasTraded, isResolvedSettlement, isExcludedIds, isMarketId, isUnsettled, status } from "@monyo-markets/contract";
 import type { Market, State } from "@monyo-markets/contract";
 import { actionThrottle, redirectAfterActionWrite, signedAction } from "./actions.ts";
 import { hasAdminAccess } from "./admin-console.ts";
@@ -32,11 +32,14 @@ export function marketControls(state: State, market: Market, userId: string, now
   const creator = market.creatorId === userId;
   const phase = status(market, now);
   const conflicted = creator && hasTraded(market, userId, state.trades);
+  const mustHandOff = conflicted && !canUseCreatorFallback(state, userId);
   return {
-    resolve: phase === "closed" && !conflicted && (creator || admin || moderator),
-    void: phase !== "voided" && (admin || moderator),
-    close: phase === "open" && !conflicted && (creator || admin || moderator),
+    resolve: phase === "closed" && !mustHandOff && (creator || admin || moderator),
+    void: phase !== "voided" && !mustHandOff && (admin || moderator),
+    close: phase === "open" && !mustHandOff && (creator || admin || moderator),
     exclude: isUnsettled(market) && (creator || admin),
+    editCloseTime: admin && !conflicted,
+    reopen: admin && !conflicted && market.settlement?.status === "resolved",
     closeReason: (admin || moderator) && !creator,
     clearCreatorBetLock: market.creatorWontBet === true && (admin || moderator),
   };

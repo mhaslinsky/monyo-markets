@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
   activeTheme, allowanceGrant, allowancePeriodStart, ANNOUNCEMENT_TEXT_LIMIT, appendEconomy, appendTrade,
-  AUDIT_REASON_LIMIT, bankruptcyEligibility, creditSupply, DEFAULT_ALLOWANCE_AMOUNT, DEFAULT_ALLOWANCE_CEILING,
+  AUDIT_REASON_LIMIT, bankruptcyEligibility, creatorFallbackReason, creditSupply, DEFAULT_ALLOWANCE_AMOUNT, DEFAULT_ALLOWANCE_CEILING,
   DEFAULT_ALLOWANCE_PERIOD, DEFAULT_BANKRUPTCY_RESET, DEFAULT_BANKRUPTCY_THRESHOLD, economyKinds, economyWeekMs,
   economyWeekStart, economyWeeks, getEntry, isAdminId, isAdminIds, isAnnouncementText, isChoiceList, isExcludedIds,
   isKnownInteractionAction, isMarketArt, isPromoList, isThemeOverride, putEntry, themeOptions,
@@ -17,7 +17,7 @@ import type { Shares, Side } from "@monyo-markets/contract";
 import { openStateStore } from "../storage/index.ts";
 import type { StateWriter } from "../storage/index.ts";
 import { bankruptcyPartners } from "./bankruptcy-partners.ts";
-import { choiceHoldings, hasTraded, isUnsettled, leaderboard, markets, positions, status, view } from "@monyo-markets/contract";
+import { canUseCreatorFallback, choiceHoldings, hasTraded, isUnsettled, leaderboard, markets, positions, status, view } from "@monyo-markets/contract";
 import { checkTeaming } from "./teaming.ts";
 import type { TeamingNotice } from "./teaming.ts";
 
@@ -293,12 +293,19 @@ function recordCredits(state: State, position: Position, record: EconomyRecord):
 
 const creatorConflict = "You bet on this market, so a moderator will decide it.";
 
+function checkCreatorConflict(state: State, market: Market, actorId: string, allowFallback = false): true | undefined {
+  if (actorId !== market.creatorId || !hasTraded(market, actorId, state.trades)) return;
+  if (allowFallback && canUseCreatorFallback(state, actorId)) return true;
+  throw new Error(creatorConflict);
+}
+
 export function assertCanResolveMarket(
   actorId: string,
   canResolveAnyMarket: boolean,
   market: Pick<MarketView, "creatorId" | "creatorHasBet">,
+  creatorFallback = false,
 ): void {
-  if (actorId === market.creatorId && market.creatorHasBet) throw new Error(creatorConflict);
+  if (actorId === market.creatorId && market.creatorHasBet && !creatorFallback) throw new Error(creatorConflict);
   if (actorId !== market.creatorId && !canResolveAnyMarket) {
     throw new Error("Only the creator, an admin, or a moderator can resolve this market.");
   }
@@ -473,13 +480,13 @@ function applyMarketModeration(
   const settlementAction = action.kind !== "exclude";
   const canSettleAnyMarket = context.isAdmin || state.moderators?.includes(actorId) === true;
   if (action.kind === "resolve") {
-    assertCanResolveMarket(actorId, canSettleAnyMarket,
-      { creatorId: market.creatorId, creatorHasBet: actorId === market.creatorId && hasTraded(market, actorId, state.trades) ? true : undefined });
+    assertCanResolveMarket(actorId, canSettleAnyMarket, market);
   }
   if (action.kind === "void" && !canSettleAnyMarket) {
     throw new Error("Only an admin or moderator can void a market");
   }
 
+  const creatorConflictFallback = settlementAction ? checkCreatorConflict(state, market, actorId, true) : undefined;
   const audited = action.kind === "void" || (action.kind === "resolve" && hasTraded(market, actorId, state.trades))
     || (actorId !== market.creatorId && (action.kind === "resolve" || context.isAdmin));
   const before = audited ? auditMarketFields(market, settlementAction) : undefined;
@@ -497,7 +504,7 @@ function applyMarketModeration(
   }
   if (before) {
     appendAudit(state, { adminId: actorId, action: action.kind, subject: market.id, source: context.source ?? "slack", requestId,
-      at: instant(now), payout }, before, auditMarketFields(market, settlementAction));
+      at: instant(now), payout, creatorConflictFallback }, before, auditMarketFields(market, settlementAction));
   }
   return result;
 }
@@ -514,6 +521,7 @@ function applyAdminMarket(state: State, action: AdminMarketAction, entry: AuditD
     return view(market, now, state.trades);
   }
   if (action.kind === "reopenMarket") {
+    checkCreatorConflict(state, market, entry.adminId);
     const settlement = market.settlement;
     if (settlement?.status !== "resolved") throw new Error("Only a resolved market can be reopened");
     if (!isDeepStrictEqual(settlement, action.expectedSettlement)) throw new Error("Settlement changed");
@@ -544,15 +552,17 @@ function applyAdminMarket(state: State, action: AdminMarketAction, entry: AuditD
       excludedIds: market.excludedIds,
     });
     const before = fields();
+    const creatorConflictFallback = action.kind === "close" ? checkCreatorConflict(state, market, entry.adminId, true) : undefined;
     if (action.kind === "close") {
-      if (entry.adminId === market.creatorId && hasTraded(market, entry.adminId, state.trades)) throw new Error(creatorConflict);
       closeMarket(market, now);
     } else {
       if (!isUnsettled(market)) throw new Error("Market is already settled");
       if (action.question !== undefined) market.question = text(action.question, "Question");
       if (action.criteria !== undefined) market.criteria = text(action.criteria, "Resolution criteria");
       if (action.closeAt !== undefined) {
-        market.closeAt = instant(action.closeAt);
+        const closeAt = instant(action.closeAt);
+        if (closeAt !== market.closeAt || market.earlyClosed) checkCreatorConflict(state, market, entry.adminId);
+        market.closeAt = closeAt;
         if (action.closeAt <= now) throw new Error("Betting must close in the future.");
         market.earlyClosed = false;
       }
@@ -572,7 +582,7 @@ function applyAdminMarket(state: State, action: AdminMarketAction, entry: AuditD
         if (pending.quote.marketId === market.id) delete state.quotes[quoteId];
       }
     }
-    appendAudit(state, details, before, after);
+    appendAudit(state, { ...details, creatorConflictFallback }, before, after);
   }
   return view(market, now);
 }
@@ -707,7 +717,11 @@ function applyAction(context: ActionContext, action: Exclude<Action, AdminAction
         if (context.isAdmin || state.moderators?.includes(actorId)) throw new Error("Reason is required");
         throw new Error("Only the creator, an admin, or a moderator can close this market.");
       }
-      if (hasTraded(market, actorId, state.trades)) throw new Error(creatorConflict);
+      if (checkCreatorConflict(state, market, actorId, true)) {
+        return applyAdminMarket(state, { kind: "close", marketId: market.id }, { action: "close", adminId: actorId, at: instant(now),
+          reason: creatorFallbackReason, source: context.source ?? "slack",
+          requestId: context.requestId ?? randomUUID() }, now);
+      }
       return closeMarket(market, now);
     }
     case "resolve":

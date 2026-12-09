@@ -584,6 +584,15 @@ test("market post reference survives reopening the engine", async (context) => {
   assert.deepEqual([restored.post, restored.decideAt], [location, "2026-12-03T17:00:00.000Z"]);
 });
 
+test("Slack lists settlement controls for a creator who traded only when they are the sole staff member", async context => {
+  const market = { ...await fixture(context).create(), creatorHasBet: true, status: "closed" } as const;
+  const admins = ["UCREATOR"];
+  const controls = (moderators: string[]) => marketList([market], "UCREATOR", true, 0, false, undefined, { admins, moderators })
+    .blocks?.flatMap(block => block.type === "actions" ? block.elements.map(element => element.action_id) : []);
+  assert.deepEqual(controls(["UOTHER"]), ["market_exclude"]);
+  assert.deepEqual(controls([]), ["market_resolve_yes", "market_resolve_no", "market_exclude", "market_void"]);
+});
+
 test("middle list page uses distinct navigation IDs", async (context) => {
   const market = await fixture(context).create();
   const navigation = marketList(Array(31).fill(market), "UPLAYER", false, 1).blocks?.at(-1) as types.ActionsBlock;

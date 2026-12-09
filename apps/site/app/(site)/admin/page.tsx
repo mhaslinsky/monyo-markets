@@ -1,4 +1,4 @@
-import { AUDIT_REASON_LIMIT, creditSupply, economyKinds, economyWeeks, economyWeekStart, getEntry, isAdminId, isKnownAuditEntry, isUnsettled, number, openPositionCostMicros, roundCostCredits, status } from "@monyo-markets/contract";
+import { AUDIT_REASON_LIMIT, creatorFallbackReason, creditSupply, economyKinds, economyWeeks, economyWeekStart, getEntry, isAdminId, isKnownAuditEntry, isUnsettled, number, openPositionCostMicros, roundCostCredits, status } from "@monyo-markets/contract";
 import type { AuditChange, Market, State } from "@monyo-markets/contract";
 import { adminPlayerPath, hasAdminAccess, MANAGE_COOKIE, marketControls, marketPath, recentAdminAudit } from "@monyo-markets/site-server";
 import { notFound } from "next/navigation";
@@ -46,7 +46,7 @@ function MarketActions({ market, controls, queue }: { market: Market; controls: 
     {!queue && isUnsettled(market) && <a className={action} href={`?edit=${market.id}#market-editor`}>Edit</a>}
     {allowed.resolve && <a className={action} href={manage}>Resolve</a>}
     {!queue && allowed.void && <a className={action} href={manage}>Void</a>}
-    {!queue && market.settlement?.status === "resolved" && <details>
+    {!queue && allowed.reopen && market.settlement?.status === "resolved" && <details>
       <summary className={action}>Reopen</summary>
       <form method="post" action={path} className="grid gap-2">
         <ManageFields csrf={controls.csrf} kind="reopenMarket" />
@@ -59,7 +59,7 @@ function MarketActions({ market, controls, queue }: { market: Market; controls: 
   </div>;
 }
 
-function MarketEditor({ market, csrf, players, name }: { market: Market; csrf: string; players: string[]; name: Name }) {
+function MarketEditor({ market, csrf, players, name, editCloseTime }: { market: Market; csrf: string; players: string[]; name: Name; editCloseTime: boolean }) {
   const people = [...new Set([...players, ...market.excludedIds])].sort((left, right) => name(left).localeCompare(name(right)));
   return <section id="market-editor" className={`${card} grid scroll-mt-28 gap-3`}>
     <h2 className={heading}>Edit market</h2>
@@ -74,7 +74,7 @@ function MarketEditor({ market, csrf, players, name }: { market: Market; csrf: s
       </label>
       <div className="grid gap-2 sm:grid-cols-2">
         <label className="grid gap-1 font-bold">New close time (ET)
-          <input className={field} type="datetime-local" name="close" />
+          <input className={field} type="datetime-local" name="close" disabled={!editCloseTime} />
           <span className="text-sm font-normal text-text-2">Current {time(market.closeAt)}</span>
         </label>
         <label className="grid gap-1 font-bold">New decision time (ET)
@@ -227,12 +227,14 @@ async function Console({ searchParams }: { searchParams: Promise<{ q?: string; e
             {change.field.map(part => getEntry(labels, part) ?? part).join(" / ")}:{" "}
             {auditValue(change.field.at(-1) ?? "", change.before, name)} → {auditValue(change.field.at(-1) ?? "", change.after, name)}
           </p>)}
-          {entry.reason && <p className="m-0">{entry.reason}</p>}
+          {isKnownAuditEntry(entry) && entry.creatorConflictFallback && <p className="m-0">{creatorFallbackReason}</p>}
+          {entry.reason && (!isKnownAuditEntry(entry) || !entry.creatorConflictFallback || entry.reason !== creatorFallbackReason) && <p className="m-0">{entry.reason}</p>}
           <p className="m-0 text-sm text-text-2">{name(entry.adminId)}</p>
         </article>)}
       </section>
       <div className="grid min-w-0 gap-4">
-        {editing && controls && isUnsettled(editing) && <MarketEditor market={editing} csrf={controls.csrf} players={players} name={name} />}
+        {editing && controls && isUnsettled(editing) && <MarketEditor market={editing} csrf={controls.csrf} players={players} name={name}
+          editCloseTime={marketControls(state, editing, controls.userId, now).editCloseTime} />}
         <section id="markets" className={`${card} scroll-mt-28`}>
           <h2 className={heading}>All markets</h2>
           {!markets.length && <p className="m-0 mt-2 text-text-2">No markets yet.</p>}

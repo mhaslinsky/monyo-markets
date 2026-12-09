@@ -21,6 +21,11 @@ export function isUnsettled(market: Pick<Market, "settlement">): boolean {
 
 export const moderatorDecisionNotice = "A moderator will decide this one";
 
+export function canUseCreatorFallback(roles: Pick<State, "admins" | "moderators">, creatorId: string): boolean {
+  const staff = [...(roles.admins ?? []), ...(roles.moderators ?? [])];
+  return staff.length > 0 && staff.every(userId => userId === creatorId);
+}
+
 export function hasTraded(market: Market, userId: string, trades: readonly TradeRecord[]): boolean {
   // Positions survive selling every share, even after older trades leave the log.
   return Object.hasOwn(market.positions, userId)

@@ -1,4 +1,4 @@
-import { isAdminId, isPromoSlide, number, PROMO_LIMIT, PROMO_TEXT_LIMITS, redemptionLines } from "@monyo-markets/contract";
+import { canUseCreatorFallback, isAdminId, isPromoSlide, number, PROMO_LIMIT, PROMO_TEXT_LIMITS, redemptionLines } from "@monyo-markets/contract";
 import type { AckFn, types, ViewErrorsResponseAction, ViewOutput, ViewUpdateResponseAction, webApi } from "@slack/bolt";
 import type { Action, MarketView, openEngine, SiteManage, SiteTrade, TeamingNotice } from "../engine/index.ts";
 import { assertCanEditExclusions, assertCanResolveMarket } from "../engine/index.ts";
@@ -125,6 +125,7 @@ export function marketHandlers({
 }: Options) {
   const isAdmin = (actorId: string) => engine.adminIds().includes(actorId);
   const isModerator = (actorId: string) => engine.moderatorIds().includes(actorId);
+  const roles = () => ({ admins: [...engine.adminIds()], moderators: [...engine.moderatorIds()] });
   const membership = channelMembership({
     conversations: membershipClient, websiteConversations: websiteMembershipClient, marketChannel, isAdmin, monotonicNow, schedule, log,
   });
@@ -178,9 +179,10 @@ export function marketHandlers({
     try {
       if (previous) await previous;
       const market = engine.readMarket(marketId);
+      const content = marketPost(market, siteOrigin, canUseCreatorFallback(roles(), market.creatorId));
       if (market.post) {
         try {
-          await client.chat.update({ ...market.post, ...marketPost(market, siteOrigin) });
+          await client.chat.update({ ...market.post, ...content });
         } catch (error) {
           log("Market post update failed", error);
           return false;
@@ -188,7 +190,7 @@ export function marketHandlers({
       } else {
         try {
           const chat = reportFailure ? dailyChat : client.chat;
-          const post = await chat.postMessage({ channel: marketChannel, ...marketPost(market, siteOrigin) });
+          const post = await chat.postMessage({ channel: marketChannel, ...content });
           if (!post.channel || !post.ts) throw new Error("Slack did not return a market post reference");
           engine.act(actorId, { kind: "post", marketId, channel: post.channel, ts: post.ts });
         } catch (error) {
@@ -265,6 +267,7 @@ export function marketHandlers({
       page,
       isModerator(actorId),
       siteOrigin,
+      roles(),
     );
   }
 
@@ -627,7 +630,8 @@ export function marketHandlers({
           return;
         case "market_resolve_choice": {
           const market = engine.readMarket(value);
-          assertCanResolveMarket(actorId, isAdmin(actorId) || isModerator(actorId), market);
+          assertCanResolveMarket(actorId, isAdmin(actorId) || isModerator(actorId), market,
+            canUseCreatorFallback(roles(), market.creatorId));
           if (!market.choices || market.status !== "closed") throw new Error("Market is unavailable for resolution");
           await client.views.open({ trigger_id: triggerId, view: resolveModal(value, market.choices) });
           return;
