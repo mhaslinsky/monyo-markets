@@ -5,10 +5,10 @@ import {
   AUDIT_REASON_LIMIT, bankruptcyEligibility, creatorFallbackReason, creditSupply, DEFAULT_ALLOWANCE_AMOUNT, DEFAULT_ALLOWANCE_CEILING,
   DEFAULT_ALLOWANCE_PERIOD, DEFAULT_BANKRUPTCY_RESET, DEFAULT_BANKRUPTCY_THRESHOLD, economyKinds, economyWeekMs,
   economyWeekStart, economyWeeks, getEntry, isAdminId, isAdminIds, isAnnouncementText, isChoiceList, isExcludedIds,
-  isKnownInteractionAction, isMarketArt, isPromoList, isThemeOverride, putEntry, themeOptions,
+  isKnownInteractionAction, isMarketArt, isPromoList, isThemeOverride, planTradeUndo, putEntry, themeOptions,
 } from "@monyo-markets/contract";
 import type {
-  AuditEntry, AuditSource, EconomyRecord, Market, MarketArt, MarketView, Player, Position, PromoSlide, Quote, Results, SitePlayerAction, State, TasteAuditAction, TradeRecord,
+  AuditEntry, AuditSource, EconomyRecord, Market, MarketArt, MarketView, Player, Position, PromoSlide, Quote, Results, SitePlayerAction, State, TasteAuditAction, TradeRecord, TradeWindow, UndoTrades,
 } from "@monyo-markets/contract";
 import { appendAudit, auditMarketFields, summarizePayout } from "../admin/index.ts";
 import { applyFillCost, seedPositionCosts } from "@monyo-markets/contract";
@@ -21,7 +21,7 @@ import { openStateStore } from "../storage/index.ts";
 import type { StateWriter } from "../storage/index.ts";
 import { bankruptcyPartners } from "./bankruptcy-partners.ts";
 import { canUseCreatorFallback, choiceHoldings, hasTraded, isUnsettled, leaderboard, markets, positions, status, view } from "@monyo-markets/contract";
-import { checkTeaming } from "./teaming.ts";
+import { checkTeaming, markUndoneFlags } from "./teaming.ts";
 import type { TeamingNotice } from "./teaming.ts";
 
 export type { Side } from "@monyo-markets/contract";
@@ -44,6 +44,7 @@ export type EngineOptions = {
   quoteLifetimeMs?: number;
   siteRequestLimit?: number;
   writeState?: StateWriter;
+  onTradeUndo?: (window: TradeWindow, question: string, changes: ReadonlyMap<string, number>) => void | Promise<void>;
   onTeamingFlag?: (notice: TeamingNotice, question: string) => void | Promise<void>;
 };
 
@@ -94,9 +95,10 @@ export type Action =
   | { kind: "setAnnouncement"; text: string | null }
   | { kind: "setPromos"; promos: PromoSlide[] }
   | { kind: "bankrupt" | "balance" | "positions" | "markets" | "leaderboard" }
+  | UndoTrades
   | AdminAction;
 
-export type SiteManage = SitePlayerAction | ({ marketId: string } & (
+export type SiteManage = SitePlayerAction | (UndoTrades & { preview: string }) | ({ marketId: string } & (
   { kind: "close"; reason: string } | { kind: "resolve"; winner: string } |
   { kind: "void" } | { kind: "exclude"; excludedIds: string[] } | { kind: "clearCreatorBetLock"; reason: string } |
   { kind: "editMarket"; reason: string; question: string; criteria: string;
@@ -711,7 +713,7 @@ function recordPost(state: State, action: Extract<Action, { kind: "post" }>, now
   return view(market, now);
 }
 
-function applyAction(context: ActionContext, action: Exclude<Action, AdminAction | { kind: "setTheme" | "setAnnouncement" | "setPromos" }>): Results[keyof Results] {
+function applyAction(context: ActionContext, action: Exclude<Action, AdminAction | UndoTrades | { kind: "setTheme" | "setAnnouncement" | "setPromos" }>): Results[keyof Results] {
   const { state, player, actorId, now } = context;
   switch (action.kind) {
     case "create": return createMarket(context, action);
@@ -824,7 +826,7 @@ export function openEngine(options: EngineOptions) {
 
   function siteManageAuditIndex(interactionId: string) {
     return current.auditLog?.findIndex(entry => entry.source === "site"
-      && (entry.action === "editMarket" || entry.action === "reopenMarket" || entry.action === "clearCreatorBetLock")
+      && (entry.action === "editMarket" || entry.action === "reopenMarket" || entry.action === "clearCreatorBetLock" || entry.action === "undoTrades")
       && entry.requestId?.startsWith(`${interactionId}:`)) ?? -1;
   }
 
@@ -1041,6 +1043,46 @@ export function openEngine(options: EngineOptions) {
     act<TAction extends Action>(actorId: string, action: TAction, interactionId?: string, digest?: string): Results[TAction["kind"]] {
       store.assertAvailable();
       text(actorId, "Acting user ID");
+      if (action.kind === "undoTrades") {
+        if (!adminIds().includes(actorId) && !moderatorIds().includes(actorId)) throw new Error("Admin or moderator access required.");
+        const { marketId, startAt, endAt, preview } = action;
+        const now = options.now();
+        if (Date.parse(endAt) >= now) throw new Error("Pick a window that has already ended.");
+        const state = structuredClone(current);
+        const plan = planTradeUndo(state, marketId, action);
+        if (preview !== undefined && preview !== plan.preview) throw new Error("Trades or balances changed. Review again.");
+        if (plan.conflicts.length) throw new Error(plan.conflicts.join(" "));
+        const { market, trades, players } = plan;
+        const at = instant(now);
+        const undoId = randomUUID();
+        for (const [userId, { position, balance, delta }] of players) {
+          position.costMicros = Object.fromEntries(Object.keys(position.shares).map(side => [side, "0"]));
+          delete position.costShares;
+          putEntry(market.positions, userId, position);
+          state.players[userId].balance = balance;
+          appendEconomy(state, { at, kind: "admin", amount: delta, userId, marketId });
+        }
+        for (const count of Object.values(plan.outstanding)) integer(count, "Outstanding shares", 0);
+        market.outstanding = plan.outstanding;
+        for (const trade of trades) trade.undoId = undoId;
+        markUndoneFlags(state, marketId, trades, undoId);
+        seedPositionCosts({ ...state, markets: { [marketId]: { ...market, positions: Object.fromEntries(
+          Array.from(players, ([userId, change]) => [userId, change.position])) } } });
+        appendAudit(state, {
+          action: action.kind, adminId: actorId, subject: marketId, source: "site", at, reason: "Undo trades in window",
+          requestId: interactionId && digest ? `${interactionId}:${digest}` : interactionId ?? undoId,
+        }, { startAt: null, endAt: null, trades: 0, players: 0, undoId: null },
+        { startAt, endAt, trades: trades.length, players: players.size, undoId });
+        save(state);
+        try {
+          const delivery = options.onTradeUndo?.({ startAt, endAt }, market.question,
+            new Map(Array.from(players, ([userId, { delta }]) => [userId, delta])));
+          delivery?.catch(error => console.error("Trade undo notification failed", error));
+        } catch (error) {
+          console.error("Trade undo notification failed", error);
+        }
+        return view(market, now) as Results[TAction["kind"]];
+      }
       const actionKind = action.kind;
       const adminAction = actionKind === "adjustBalance" || actionKind === "setAdmin" || actionKind === "editMarket"
         || actionKind === "setModerator" || actionKind === "reopenMarket" || actionKind === "clearCreatorBetLock"

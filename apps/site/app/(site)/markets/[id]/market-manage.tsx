@@ -1,6 +1,6 @@
-import { AUDIT_REASON_LIMIT, isAdminId } from "@monyo-markets/contract";
+import { AUDIT_REASON_LIMIT, isAdminId, planTradeUndo, tradeUndoTime } from "@monyo-markets/contract";
 import type { Market, State } from "@monyo-markets/contract";
-import { MANAGE_COOKIE, marketControls, marketPath } from "@monyo-markets/site-server";
+import { easternDateTime, MANAGE_COOKIE, marketControls, marketPath } from "@monyo-markets/site-server";
 import type { protectedSession } from "../../../../auth.ts";
 import { marketManagement } from "../../../../manage.ts";
 import { Icon } from "../../lobby-cards.tsx";
@@ -10,7 +10,7 @@ const button = "btn btn-ghost border-0 font-[inherit]";
 const danger = `${button} bg-no-tint! text-no!`;
 const field = "w-full rounded-[10px] border border-line bg-surface p-2 font-[inherit] text-inherit";
 const summary = "cursor-pointer py-2 text-sm font-bold";
-const sheet = "absolute top-full right-0 z-20 w-[300px] max-w-[calc(100vw-32px)] rounded-[12px] border border-line-2 bg-surface p-3.5 [box-shadow:var(--shadow)]";
+const sheet = "absolute top-full right-0 z-20 max-w-[calc(100vw-32px)] rounded-[12px] border border-line-2 bg-surface p-3.5 [box-shadow:var(--shadow)]";
 
 export function ManageMarket({ access, market, state, now, initiallyOpen }: {
   access: Access; market: Market; state: State; now: number; initiallyOpen: boolean;
@@ -19,7 +19,7 @@ export function ManageMarket({ access, market, state, now, initiallyOpen }: {
   const viewer = { session: access.session, userId: access.userId, marketId: market.id };
   const panel = management.panel(viewer, access.cookies.get(MANAGE_COOKIE));
   const controls = marketControls(state, market, access.userId, now);
-  const hasControls = controls.resolve || controls.void || controls.close || controls.exclude || controls.clearCreatorBetLock;
+  const hasControls = controls.resolve || controls.void || controls.close || controls.exclude || controls.clearCreatorBetLock || controls.undoTrades;
   const action = `${marketPath(market.id)}/manage`;
   const csrf = <input type="hidden" name="csrf" value={management.csrf(access.session)} />;
   const hidden = (kind: string, requestId: string = management.requestId()) => <>
@@ -27,6 +27,7 @@ export function ManageMarket({ access, market, state, now, initiallyOpen }: {
     <input type="hidden" name="request" value={requestId} />
   </>;
   const pending = panel?.decision && controls[panel.decision.kind] ? panel : undefined;
+  const undo = controls.undoTrades && panel?.undo ? panel : undefined;
   const { profiles, members } = access.directory;
   const people = controls.exclude
     ? [...new Set([...members].filter(isAdminId).concat(market.excludedIds))]
@@ -35,16 +36,27 @@ export function ManageMarket({ access, market, state, now, initiallyOpen }: {
     : [];
 
   const notice = panel?.notice && <p role="status" className="m-0 rounded-[10px] bg-no-tint p-3 text-sm font-bold text-no">{panel.notice}</p>;
-  if (!hasControls) return notice ? <div className="relative"><div className={sheet}>{notice}</div></div> : null;
+  if (!hasControls) return notice ? <div className="relative"><div className={`${sheet} w-[300px]`}>{notice}</div></div> : null;
 
-  return <details id="manage-market" open={initiallyOpen || Boolean(pending || notice)} className="relative shrink-0 scroll-mt-28">
+  return <details id="manage-market" open={initiallyOpen || Boolean(pending || undo || notice)} className="relative shrink-0 scroll-mt-28">
     <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 text-[12px] font-extrabold text-text-2 wide:text-[13px]">
       <Icon name="lock" />Manage market
       <span aria-hidden="true">⌄</span>
     </summary>
-    <div className={sheet}>
+    <div className={`${sheet} ${undo ? "w-[480px]" : "w-[300px]"}`}>
       {notice}
-      {pending?.decision ? <div className="grid gap-2">
+      {undo?.undo ? <div className="grid gap-2">
+        <UndoReview state={state} marketId={market.id} window={undo.undo} name={id => profiles.get(id)?.name ?? id}>
+          <form method="post" action={action}>
+            {hidden("undoTrades", undo.requestId)}
+            <input type="hidden" name="confirmation" value={undo.proof} />
+            <button className={danger}>Confirm undo</button>
+          </form>
+        </UndoReview>
+        <form method="post" action={action}>
+          {csrf}<input type="hidden" name="kind" value="cancel" /><button className={button}>Cancel</button>
+        </form>
+      </div> : pending?.decision ? <div className="grid gap-2">
         <p className="m-0 text-sm font-bold">
           {pending.decision.kind === "resolve" ? `Resolve with ${pending.decision.winner} as winner?` : "Void this market?"}
         </p>
@@ -110,10 +122,53 @@ export function ManageMarket({ access, market, state, now, initiallyOpen }: {
             <button className={button}>Save exclusions</button>
           </form>
         </details>}
+        {controls.undoTrades && <details>
+          <summary className={summary}>Undo trades in this window</summary>
+          <form method="post" action={action} className="grid justify-items-start gap-2">
+            {hidden("undoTrades")}
+            <label className="grid w-full gap-1 text-sm">Start (ET)
+              <input type="datetime-local" name="start" required className={field} />
+            </label>
+            <label className="grid w-full gap-1 text-sm">Through minute (ET)
+              <input type="datetime-local" name="end" required defaultValue={easternDateTime(now - 60_000)} className={field} />
+            </label>
+            <button className={button}>Review trades</button>
+          </form>
+        </details>}
         {controls.void && <form method="post" action={action} className="border-t border-line pt-2">
           {hidden("void")}<button className={danger}>Void market</button>
         </form>}
       </div>}
     </div>
   </details>;
+}
+
+function UndoReview({ state, marketId, window, name, children }: {
+  state: State; marketId: string; window: { startAt: string; endAt: string; preview: string };
+  name: (id: string) => string; children: React.ReactNode;
+}) {
+  try {
+    const { trades, players, conflicts, preview } = planTradeUndo(state, marketId, window);
+    if (preview !== window.preview) throw new Error("Trades or balances changed. Review again.");
+    return <section className="grid gap-2 text-sm" aria-label="Review trade undo">
+      <h2 className="m-0 text-base font-extrabold">Undo {trades.length} trades?</h2>
+      <p className="m-0">{tradeUndoTime(window.startAt)} to {tradeUndoTime(window.endAt)} ET</p>
+      <ul className="m-0 grid max-h-52 gap-1 overflow-y-auto pl-5">
+        {trades.map((trade, index) => <li key={index}>
+          {name(trade.userId)} · {trade.trade} {trade.shares} {trade.side} · {trade.credits} credits
+          {trade.redeemed ? ` · ${trade.redeemed} pairs cashed out` : ""} · {tradeUndoTime(trade.at)} ET
+        </li>)}
+      </ul>
+      <h3 className="m-0 text-sm font-extrabold">Balance changes</h3>
+      <ul className="m-0 grid max-h-40 gap-1 overflow-y-auto pl-5">
+        {Array.from(players, ([id, { delta }]) => <li key={id}>{name(id)} · {delta > 0 ? "+" : ""}{delta} credits</li>)}
+      </ul>
+      {conflicts.length ? <>
+        <ul className="m-0 pl-5 text-no">{conflicts.map(conflict => <li key={conflict}>{conflict}</li>)}</ul>
+        <p className="m-0">Widen the window or adjust the affected accounts.</p>
+      </> : children}
+    </section>;
+  } catch (error) {
+    return <p role="status" className="m-0 text-sm text-no">{error instanceof Error ? error.message : "Could not review trades."}</p>;
+  }
 }

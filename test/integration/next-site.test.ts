@@ -1344,7 +1344,9 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       assert.ok(new RegExp(`<a[^>]+href="${marketPath}\\?manage=1#manage-market"[^>]*>${label}</a>`).test(markup), label);
     }
     const detail = await requestRaw(`${marketPath}?manage=1`, { cookie: memberCookie });
-    assert.match(await detail.text(), /<details[^>]*id="manage-market"[^>]*open/);
+    const detailHtml = await detail.text();
+    assert.match(detailHtml, /<details[^>]*id="manage-market"[^>]*open/);
+    assert.match(detailHtml, /<input[^>]*name="end"[^>]*value="2026-12-01T06:59"/);
     writeMarket("U123");
     assert.doesNotMatch(await (await requestRaw("/admin", { cookie: memberCookie })).text(), />(Resolve|Void)<\/a>/);
   });

@@ -1,4 +1,4 @@
-import { TEAMING_FLAG_LIMIT } from "@monyo-markets/contract";
+import { flaggedTradeWindow, TEAMING_FLAG_LIMIT } from "@monyo-markets/contract";
 import type { State, TeamingFlag, TradeRecord } from "@monyo-markets/contract";
 
 const windowMs = 60 * 60_000;
@@ -38,7 +38,7 @@ function addTrade(player: Counterparty, trade: TradeRecord): Counterparty {
 }
 
 function flagSale(state: State, sale: TradeRecord, id: string, sharesHeld: number): TeamingNotice | undefined {
-  const marketTrades = state.trades.slice(0, -1).filter(trade => trade.marketId === sale.marketId);
+  const marketTrades = state.trades.slice(0, -1).filter(trade => !trade.undoId && trade.marketId === sale.marketId);
   const { firstBuyIndex, loss } = saleCost(marketTrades, sale, sharesHeld);
   if (firstBuyIndex === -1 || loss < 200) return;
   const boughtAt = marketTrades[firstBuyIndex].at;
@@ -57,7 +57,7 @@ function flagSale(state: State, sale: TradeRecord, id: string, sharesHeld: numbe
   const candidates = [...totals.values()];
   const winners = candidates.filter(player => player.received > player.paid);
   const flag: TeamingFlag = {
-    id, at: sale.at, boughtAt, marketId: sale.marketId, sellerId: sale.userId, side: sale.side,
+    id, at: sale.at, boughtAt, relatedAt: sale.at, marketId: sale.marketId, sellerId: sale.userId, side: sale.side,
     loss: Math.round(loss), counterparties: winners.length ? winners : candidates,
     reviewerIds: [...new Set([...(state.admins ?? []), ...(state.moderators ?? [])])],
     ...(!winners.length && candidates.length ? { followRedemptions: true } : {}),
@@ -67,17 +67,18 @@ function flagSale(state: State, sale: TradeRecord, id: string, sharesHeld: numbe
 
 function updateCounterparty(flag: TeamingFlag, trade: TradeRecord): TeamingFlag {
   const elapsed = Date.parse(trade.at) - Date.parse(flag.at);
-  if (!flag.followRedemptions || flag.marketId !== trade.marketId || elapsed < 0 || elapsed > windowMs) return flag;
+  if (flag.undoId || !flag.followRedemptions || flag.marketId !== trade.marketId || elapsed < 0 || elapsed > windowMs) return flag;
   const index = flag.counterparties.findIndex(player => player.userId === trade.userId);
   if (index === -1) return flag;
   const counterparties = flag.counterparties.slice();
   const player = addTrade(counterparties[index], trade);
+  const relatedAt = trade.trade === "sell" || trade.redeemed ? trade.at : flag.relatedAt;
   if (player.received > player.paid) {
     const { followRedemptions, ...resolved } = flag;
-    return { ...resolved, counterparties: [player] };
+    return { ...resolved, relatedAt, counterparties: [player] };
   }
   counterparties[index] = player;
-  return { ...flag, counterparties };
+  return { ...flag, relatedAt, counterparties };
 }
 
 export function checkTeaming(state: State, trade: TradeRecord, id: string, sharesHeld: number): TeamingNotice[] {
@@ -94,4 +95,17 @@ export function checkTeaming(state: State, trade: TradeRecord, id: string, share
   }
   if (flags.length) state.flags = flags.slice(-TEAMING_FLAG_LIMIT);
   return notices;
+}
+
+
+export function markUndoneFlags(state: State, marketId: string, trades: TradeRecord[], undoId: string): void {
+  for (const flag of state.flags ?? []) {
+    if (flag.marketId !== marketId || flag.undoId) continue;
+    const { startAt, endAt } = flaggedTradeWindow(flag, state.trades);
+    const trackedThrough = flag.followRedemptions ? new Date(Date.parse(flag.at) + windowMs).toISOString() : endAt;
+    if (trades.some(trade => trade.at >= startAt && (
+      (trade.userId === flag.sellerId && trade.side === flag.side && trade.at <= flag.at) ||
+      (trade.at <= trackedThrough && flag.counterparties.some(player => player.userId === trade.userId))
+    ))) flag.undoId = undoId;
+  }
 }

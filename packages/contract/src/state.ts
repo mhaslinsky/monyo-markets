@@ -77,11 +77,14 @@ export type TradeRecord = {
   prices: OutcomeCounts;
   redeemed?: number;
   at: string;
+  undoId?: string;
 };
 export type TeamingFlag = {
   id: string;
   at: string;
   boughtAt: string;
+  relatedAt?: string;
+  undoId?: string;
   marketId: string;
   sellerId: string;
   side: string;
@@ -107,6 +110,7 @@ export type Results = {
   adjustBalance: Player;
   editMarket: MarketView;
   reopenMarket: MarketView;
+  undoTrades: MarketView;
   undoBankruptcy: Player;
   resetPlayer: Player;
   setAdmin: string[];
@@ -126,7 +130,7 @@ export type Results = {
 };
 
 type InteractionAction = Exclude<keyof Results, "setArt" | "setTheme" | "adjustBalance" | "setAdmin" | "setModerator"
-  | "editMarket" | "reopenMarket" | "clearCreatorBetLock" | "undoBankruptcy" | "resetPlayer" | "setAnnouncement" | "setPromos"> | "createRefusal" | "sitePlayerAdmin";
+  | "editMarket" | "reopenMarket" | "clearCreatorBetLock" | "undoTrades" | "undoBankruptcy" | "resetPlayer" | "setAnnouncement" | "setPromos"> | "createRefusal" | "sitePlayerAdmin";
 
 type UnrecognizedAuditEntry = Pick<AuditEntry, "adminId" | "subject" | "at" | "source" | "requestId" | "reason">
   & { action: string };
@@ -158,10 +162,11 @@ export function emptyState(): State {
   return { schemaVersion, revision: 0, players: {}, markets: {}, quotes: {}, interactions: {}, trades: [] };
 }
 
+export const TRADE_LIMIT = 5_000;
+
 export function appendTrade(state: State, trade: TradeRecord): void {
-  const tradeLimit = 5_000;
   state.trades.push(trade);
-  const overflow = state.trades.length - tradeLimit;
+  const overflow = state.trades.length - TRADE_LIMIT;
   if (overflow > 0) state.trades.splice(0, overflow);
 }
 
@@ -219,7 +224,7 @@ function isAnnouncement(value: unknown): value is Announcement {
     && isUtcDate(value.setAt) && isAdminId(value.setBy);
 }
 
-function isUtcDate(value: unknown): boolean {
+export function isUtcDate(value: unknown): value is string {
   if (typeof value !== "string") return false;
   const timestamp = Date.parse(value);
   return Number.isFinite(timestamp) && new Date(timestamp).toISOString() === value;
@@ -471,6 +476,7 @@ function isTrade(value: unknown, markets: Record<string, Market>): boolean {
   return isText(value.marketId) && isText(value.userId)
     && (value.trade === "buy" || value.trade === "sell")
     && isInteger(value.shares, 1) && isInteger(value.credits, 0) && isUtcDate(value.at)
+    && (value.undoId === undefined || isText(value.undoId))
     && isValidRedemption(value.redeemed, value.trade, labels.length === 2 && labels.includes("YES") && labels.includes("NO") &&
       getEntry(markets, value.marketId)?.choices === undefined)
     && prices.reduce((total, price) => total + price, 0) === 10_000;
@@ -485,6 +491,8 @@ function isEconomyRecord(value: unknown): boolean {
 function isTeamingFlag(value: unknown): boolean {
   return isRecord(value) && isText(value.id) && isText(value.marketId) && isText(value.sellerId)
     && isText(value.side) && isUtcDate(value.at) && isUtcDate(value.boughtAt) && isInteger(value.loss, 200)
+    && (value.relatedAt === undefined || isUtcDate(value.relatedAt))
+    && (value.undoId === undefined || isText(value.undoId))
     && (!Object.hasOwn(value, "followRedemptions") || value.followRedemptions === true)
     && (!Object.hasOwn(value, "reviewerIds") || isAdminIds(value.reviewerIds))
     && Array.isArray(value.counterparties) && value.counterparties.every(entry =>
