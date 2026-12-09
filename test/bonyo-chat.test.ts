@@ -123,3 +123,20 @@ test("Aborting a Bonyo request aborts the upstream model fetch", async () => {
   await pending;
   assert.equal(upstream.aborted, true);
 });
+
+
+test("Bonyo unwraps fenced JSON and accepts a long reply with a null bet", async () => {
+  const { ask, returns } = fixture();
+  const long = "leaf ".repeat(120);
+  returns({ kind: "ok", text: '```json\n' + JSON.stringify({ reply: long, bet: null }) + '\n```' });
+  assert.equal((await ask()).reply, long.slice(0, 500));
+  returns({ kind: "ok", text: '{"reply": broken, "marketId": "hidden"}' });
+  assert.equal((await ask()).reply, "I lost my train of thought. Try again.");
+});
+
+test("Bonyo preserves ordinary talk about bets and fills", async () => {
+  const { ask, returns } = fixture();
+  const reply = "I bet you're wondering what happens once a trade is filled.";
+  returns({ kind: "ok", text: reply });
+  assert.equal((await ask()).reply, reply);
+});

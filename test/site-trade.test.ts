@@ -112,9 +112,9 @@ test("Bonyo shows server market text and the engine quote", async context => {
   assert.doesNotMatch(result.reply ?? "", /made-up/);
 });
 
-test("Bonyo asks for clarification on unknown, invalid, unaffordable or closed buys", async context => {
+test("Bonyo asks for clarification on unknown, invalid or closed buys", async context => {
   const { ask, seen, state } = await chatFixture(context);
-  for (const bet of [{ ...proposal, marketId: "missing" }, { ...proposal, side: "MAYBE" }, { ...proposal, amount: 101 },
+  for (const bet of [{ ...proposal, marketId: "missing" }, { ...proposal, side: "MAYBE" },
     { ...proposal, amount: 1.5 }]) {
     const result = await ask(bet);
     assert.deepEqual([result.card, result.reply], [undefined, clarification]);
@@ -153,7 +153,7 @@ test("Bonyo No and an expired confirmation token place nothing", async context =
 test("Bonyo model claims cannot create a trade card or receipt", async context => {
   const { ask, seen } = await chatFixture(context);
   const result = await ask();
-  assert.deepEqual([result.card, result.reply, seen.length], [undefined, clarification, 0]);
+  assert.deepEqual([result.card, result.reply, seen.length], [undefined, "I can set up a bet for you to confirm.", 0]);
 });
 
 test("Bonyo requires a fresh Yes when the engine refreshes the quote", async context => {
@@ -272,4 +272,15 @@ test("a pending quote cookie is bound to its player and market and drops notices
   assert.deepEqual([forms.state(pending, "U123", marketId)?.kind, forms.state(notice, "U123", marketId)], ["quote", undefined]);
   now += 280_000;
   assert.equal(forms.state(pending, "U123", marketId), undefined);
+});
+
+
+test("Bonyo lets the engine quote a buy when the snapshot predates the allowance", async context => {
+  const { ask, seen } = await chatFixture(context, [
+    [200, { kind: "quoted", quote: quote({ amount: 101, credits: 101 }), revision: 4 }],
+    [422, { kind: "refused", text: "Insufficient credits" }],
+  ]);
+  assert.equal((await ask({ ...proposal, amount: 101 })).card?.credits, 101);
+  assert.equal((await ask({ ...proposal, amount: 1000 })).reply, "Insufficient credits");
+  assert.equal(seen.length, 2);
 });

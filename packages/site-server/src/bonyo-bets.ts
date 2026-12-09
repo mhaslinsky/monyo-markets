@@ -45,23 +45,23 @@ export function createBonyoBets({ secret, actions }: BonyoTradeConfig, now: () =
   return {
     async propose({ userId, session }: BonyoPlayer, buy: NonNullable<ReturnType<typeof parseBuy>>, state: State): Promise<BetResponse> {
       const market = getEntry(state.markets, buy.marketId);
-      const balance = getEntry(state.players, userId)?.balance ?? 1000;
       if (!session || !market || status(market, now()) !== "open" ||
-          market.excludedIds.includes(userId) || !(market.choices ?? ["YES", "NO"]).includes(buy.side) || buy.amount > balance) {
+          market.excludedIds.includes(userId) || !(market.choices ?? ["YES", "NO"]).includes(buy.side)) {
         return { status: 200, reply: clarifyBet };
       }
-      const previous = active.get(session);
-      if (previous?.confirmation) return { status: 200, reply: "Your bet is being checked." };
       if (active.size >= sessionLimit) {
         for (const [key, entry] of active) {
           if (entry.expiresAt <= now() && !entry.confirmation) active.delete(key);
         }
         if (active.size >= sessionLimit && !active.has(session)) return { status: 200, reply: throttled };
       }
+      const previous = active.get(session);
+      if (previous?.confirmation) return { status: 200, reply: "Your bet is being checked." };
       const token = forms.token(session, buy.marketId);
       const request = forms.read(session, buy.marketId, token)!;
       const result = await actions.quote(userId, request.requestId, buy);
       if (!result) return { status: 200, reply: throttled };
+      if (result.kind === "refused") return { status: 200, reply: result.text };
       if (result.kind !== "quoted" || result.quote.trade !== "buy" ||
           result.quote.side !== buy.side || result.quote.amount !== buy.amount) return { status: 200, reply: clarifyBet };
       if (active.get(session) !== previous || previous?.confirmation ||
