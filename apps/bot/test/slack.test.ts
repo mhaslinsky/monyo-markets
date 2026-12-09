@@ -586,8 +586,7 @@ test("market post reference survives reopening the engine", async (context) => {
 
 test("Slack lists settlement controls for a creator who traded only when they are the sole staff member", async context => {
   const market = { ...await fixture(context).create(), creatorHasBet: true, status: "closed" } as const;
-  const admins = ["UCREATOR"];
-  const controls = (moderators: string[]) => marketList([market], "UCREATOR", true, 0, false, undefined, { admins, moderators })
+  const controls = (moderators: string[]) => marketList([market], "UCREATOR", true, 0, false, undefined, { admins: ["UCREATOR"], moderators })
     .blocks?.flatMap(block => block.type === "actions" ? block.elements.map(element => element.action_id) : []);
   assert.deepEqual(controls(["UOTHER"]), ["market_exclude"]);
   assert.deepEqual(controls([]), ["market_resolve_yes", "market_resolve_no", "market_exclude", "market_void"]);

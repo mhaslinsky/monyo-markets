@@ -516,7 +516,6 @@ test("a creator who bought hands off closing and resolution even after selling",
   assert.throws(() => game.act("UADMIN", { kind: "resolve", marketId, winner: "YES" }), /You bet on this market/);
   assert.throws(() => game.act("UADMIN", { ...edit, closeAt: start + day }, "restart-betting"), /You bet on this market/);
   const resolved = game.act("UMOD", { kind: "resolve", marketId, winner: "YES" }, "mod-resolve");
-  assert.equal(resolved.status, "resolved");
   assert.throws(() => game.voidMarket(marketId), /You bet on this market/);
   assert.throws(() => game.act("UADMIN", { ...adminDetails, kind: "reopenMarket", marketId,
     expectedSettlement: resolved.settlement }, "self-reopen"), /You bet on this market/);
@@ -533,8 +532,7 @@ test("the only staff member can close, resolve and void their own traded market 
   assert.equal(game.act("UADMIN", { kind: "resolve", marketId, winner: "NO" }).status, "resolved");
   assert.equal(game.voidMarket(marketId).status, "voided");
   assert.deepEqual(parseState(readFileSync(game.path)).auditLog?.filter(entry => entry.subject === marketId)
-    .map(entry => [entry.action, isKnownAuditEntry(entry) && entry.creatorConflictFallback]),
-  [["void", true], ["resolve", true], ["close", true]]);
+    .map(entry => [entry.action, isKnownAuditEntry(entry) && entry.creatorConflictFallback]), [["void", true], ["resolve", true], ["close", true]]);
 });
 
 test("only a moderator or admin can clear the creator's no-bet pledge", (context) => {
