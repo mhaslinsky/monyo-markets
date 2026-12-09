@@ -532,6 +532,20 @@ test("creation caps count closed unsettled and all recent creations", (context) 
   assert.equal(game.create().status, "open");
 });
 
+test("weekly allowance tops up existing players and leaves new players at 1,000", (context) => {
+  const game = setup(context);
+  const balances = { U400: 400, U1950: 1950, U2000: 2000, U3000: 3000 };
+  const players = Object.fromEntries(Object.entries(balances).map(([actorId, balance]) =>
+    [actorId, { balance, allowancePeriodStart: start, bankruptcyCount: 0, bankruptcyMonth: null }]));
+  writeFileSync(game.path, JSON.stringify({ ...emptyState(), players }));
+  game.restart();
+  game.setTime(start + 7 * day);
+  assert.deepEqual([...Object.keys(balances), "UNEW"].map(actorId => game.balance(actorId)),
+    [500, 2000, 2000, 3000, 1000]);
+  game.setTime(start + 14 * day);
+  assert.equal(game.balance("UNEW"), 1100);
+});
+
 test("allowance pays once per period and skips missed periods", (context) => {
   const schedules = [
     ["weekly", "2026-04-06", "2026-04-13", "2026-05-04"],

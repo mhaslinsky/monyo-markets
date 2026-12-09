@@ -1,8 +1,8 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
-  activeTheme, allowancePeriodStart, ANNOUNCEMENT_TEXT_LIMIT, appendTrade, AUDIT_REASON_LIMIT, bankruptcyEligibility,
-  DEFAULT_ALLOWANCE_AMOUNT, DEFAULT_ALLOWANCE_PERIOD, DEFAULT_BANKRUPTCY_RESET, DEFAULT_BANKRUPTCY_THRESHOLD,
+  activeTheme, allowanceGrant, allowancePeriodStart, ANNOUNCEMENT_TEXT_LIMIT, appendTrade, AUDIT_REASON_LIMIT, bankruptcyEligibility,
+  DEFAULT_ALLOWANCE_AMOUNT, DEFAULT_ALLOWANCE_CEILING, DEFAULT_ALLOWANCE_PERIOD, DEFAULT_BANKRUPTCY_RESET, DEFAULT_BANKRUPTCY_THRESHOLD,
   getEntry, isAdminId, isAdminIds, isAnnouncementText, isChoiceList, isExcludedIds,
   isKnownInteractionAction, isMarketArt, isPromoList, isThemeOverride, putEntry, themeOptions,
 } from "@monyo-markets/contract";
@@ -29,6 +29,7 @@ export type EngineOptions = {
   unsettledLimit?: number;
   weeklyCreationLimit?: number;
   allowanceAmount?: number;
+  allowanceCeiling?: number;
   allowancePeriod?: "weekly" | "monthly" | "quarterly";
   bankruptcyThreshold?: number;
   bankruptcyReset?: number;
@@ -158,6 +159,7 @@ function settings(options: EngineOptions) {
     unsettledLimit: integer(options.unsettledLimit ?? 5, "Unsettled limit", 0),
     weeklyCreationLimit: integer(options.weeklyCreationLimit ?? 10, "Weekly creation limit", 0),
     allowanceAmount: integer(options.allowanceAmount ?? DEFAULT_ALLOWANCE_AMOUNT, "Allowance", 0),
+    allowanceCeiling: integer(options.allowanceCeiling ?? DEFAULT_ALLOWANCE_CEILING, "Allowance ceiling", 0),
     allowancePeriod,
     bankruptcyThreshold: integer(options.bankruptcyThreshold ?? DEFAULT_BANKRUPTCY_THRESHOLD, "Bankruptcy threshold", 0),
     bankruptcyReset: integer(options.bankruptcyReset ?? DEFAULT_BANKRUPTCY_RESET, "Bankruptcy reset", 0),
@@ -191,7 +193,8 @@ function preparePlayer(state: State, actorId: string, now: number, config: Setti
     return { player, changed: true };
   }
   if (existing.allowancePeriodStart < periodStart) {
-    existing.balance = integer(existing.balance + config.allowanceAmount, "Balance");
+    const granted = allowanceGrant(existing.balance, config.allowanceAmount, config.allowanceCeiling);
+    existing.balance = integer(existing.balance + granted, "Balance");
     existing.allowancePeriodStart = periodStart;
     return { player: existing, changed: true };
   }

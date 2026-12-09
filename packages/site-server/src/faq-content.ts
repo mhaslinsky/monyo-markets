@@ -1,18 +1,19 @@
-import { DEFAULT_ALLOWANCE_AMOUNT, DEFAULT_ALLOWANCE_PERIOD } from "@monyo-markets/contract";
+import { DEFAULT_ALLOWANCE_AMOUNT, DEFAULT_ALLOWANCE_CEILING } from "@monyo-markets/contract";
 import type { GlossaryTerm } from "./profile-content.ts";
 
 type AnswerSpan = string | { bold: string };
 
+const weeklyDrop = ["Get up to ", { bold: `${DEFAULT_ALLOWANCE_AMOUNT} a week` },
+  `, until you have ${DEFAULT_ALLOWANCE_CEILING.toLocaleString("en-US")}.`];
+
 export const faq = {
   credits: {
     title: "Is any of this money?",
-    answer: ["No. Credits are play money for this game only. Everyone gets ",
-      { bold: `+${DEFAULT_ALLOWANCE_AMOUNT} a ${DEFAULT_ALLOWANCE_PERIOD.replace(/ly$/, "")}` }, "."],
+    answer: ["No. Credits are play money for this game only. ", ...weeklyDrop],
   },
   "weekly-drop": {
     title: "How does the weekly drop work?",
-    answer: ["Everyone gets ", { bold: `+${DEFAULT_ALLOWANCE_AMOUNT} credits` },
-      ` every ${DEFAULT_ALLOWANCE_PERIOD.replace(/ly$/, "")}, on the house.`],
+    answer: weeklyDrop,
   },
   shares: {
     title: "What am I buying?",

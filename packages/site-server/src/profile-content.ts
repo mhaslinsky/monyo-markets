@@ -1,5 +1,5 @@
 import {
-  allowancePeriodStart, avatarDetails, bankruptcyEligibility, DEFAULT_ALLOWANCE_AMOUNT, DEFAULT_ALLOWANCE_PERIOD,
+  allowanceGrant, allowancePeriodStart, avatarDetails, bankruptcyEligibility, DEFAULT_ALLOWANCE_AMOUNT, DEFAULT_ALLOWANCE_CEILING, DEFAULT_ALLOWANCE_PERIOD,
   DEFAULT_BANKRUPTCY_RESET, DEFAULT_BANKRUPTCY_THRESHOLD, getEntry, isMarketId, leaderboard, lobbyMarkets, relativeTime, view,
 } from "@monyo-markets/contract";
 import type { LeaderboardRow, LobbyMarket, MarketView, State } from "@monyo-markets/contract";
@@ -12,7 +12,7 @@ import { html } from "./site-html.ts";
 export { htmlString } from "./site-html.ts";
 
 export const glossary = {
-  credits: { label: "Credits", explanation: "Play money for this game, and nothing else. Everyone gets +100 a week." },
+  credits: { label: "Credits", explanation: `Play money. Get up to ${DEFAULT_ALLOWANCE_AMOUNT} a week, until you have ${DEFAULT_ALLOWANCE_CEILING.toLocaleString("en-US")}.` },
   shares: { label: "Shares", explanation: "A share is a ticket on one answer. It pays 1 credit if that answer wins and 0 if it loses." },
   price: { label: "Price / odds", explanation: "What one share costs, shown as a percent. 73% means a YES share costs about 0.73 credits, and the crowd thinks YES is likely." },
   payout: { label: "Payout", explanation: "“Pays 1.37x” means about 1.37 credits back per credit spent at today’s price if you win. Your quote shows exactly how many shares you’ll get." },
@@ -165,7 +165,7 @@ const message = "m-0 text-[13px] text-text-2";
 function bankruptcyContent(state: State, viewer: string, now: number, { csrf, panel }: BankruptcyControls) {
   const player = getEntry(state.players, viewer);
   const prepared = player && player.allowancePeriodStart < allowancePeriodStart(now, DEFAULT_ALLOWANCE_PERIOD)
-    ? { ...player, balance: player.balance + DEFAULT_ALLOWANCE_AMOUNT }
+    ? { ...player, balance: player.balance + allowanceGrant(player.balance, DEFAULT_ALLOWANCE_AMOUNT, DEFAULT_ALLOWANCE_CEILING) }
     : player;
   const eligibility = bankruptcyEligibility(state, viewer, prepared, now);
   const token = html`<input type="hidden" name="csrf" value="${csrf}">`;
