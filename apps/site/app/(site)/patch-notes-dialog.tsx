@@ -17,6 +17,7 @@ export function PatchNotesDialog({ newestId, entries, csrf }: {
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const close = useRef<HTMLButtonElement>(null);
+  const notes = useRef<HTMLDivElement>(null);
   const gotIt = useRef<HTMLButtonElement>(null);
   const attempted = useRef(false);
   const title = useId();
@@ -50,10 +51,11 @@ export function PatchNotesDialog({ newestId, entries, csrf }: {
     onCancel={event => { event.preventDefault(); dismiss(); }}
     onKeyDown={event => {
       if (event.key !== "Tab") return;
-      const edge = event.shiftKey ? close.current : gotIt.current;
-      if (event.target !== edge) return;
+      const targets = [close.current, notes.current, gotIt.current];
+      const index = targets.findIndex(target => target === event.target);
+      const next = (index + (event.shiftKey ? -1 : 1) + targets.length) % targets.length;
       event.preventDefault();
-      (event.shiftKey ? gotIt.current : close.current)?.focus();
+      targets[next]?.focus();
     }}
     className="pointer-events-auto fixed inset-0 m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md overflow-hidden rounded-2xl border border-line bg-surface p-0 text-text shadow-card backdrop:bg-black/40">
     <div className="flex max-h-[inherit] flex-col gap-3 p-4">
@@ -61,7 +63,7 @@ export function PatchNotesDialog({ newestId, entries, csrf }: {
         <h2 id={title} className="text-lg font-black">What’s new</h2>
         <button ref={close} type="button" className={`${button} text-text-2 hover:bg-surface-2`} onClick={dismiss}>Close</button>
       </div>
-      <div tabIndex={0} className="min-h-0 overflow-y-auto overscroll-contain rounded-xl bg-surface-2 p-3">
+      <div ref={notes} tabIndex={0} className="min-h-0 overflow-y-auto overscroll-contain rounded-xl bg-surface-2 p-3">
         <PatchNoteList entries={entries} />
       </div>
       <button ref={gotIt} type="button" className={`${button} shrink-0 self-end border border-hype bg-hype/15`} onClick={dismiss}>Got it</button>
