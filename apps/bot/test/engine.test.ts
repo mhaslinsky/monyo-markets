@@ -52,6 +52,7 @@ function setup(context: TestContext, config: Partial<EngineOptions> = {}, initia
     close: (marketId: string) => act("OWNER", { kind: "close", marketId }),
     resolve: (marketId: string, winner = "YES") => act("OWNER", { kind: "resolve", marketId, winner }),
     voidMarket: (marketId: string) => act("UADMIN", { kind: "void", marketId }),
+    logEconomyWeek: (log: (line: string) => void) => engine.logEconomyWeek(log),
     setTime: (timestamp: number) => { now = timestamp; },
     stop: () => engine[Symbol.dispose](),
     restart: () => { engine[Symbol.dispose](); engine = openEngine(options); },
@@ -622,6 +623,9 @@ test("leaderboard values matched pairs at par and sells only excess shares", (co
   const fill = game.trade("ALICE", id, 1, "NO");
   assert.equal(fill.redeemed, no + fill.shares);
   assert.equal(game.balance("ALICE"), before + fill.redeemed - fill.credits);
+  assert.deepEqual(parseState(readFileSync(game.path)).economy?.at(-1), {
+    at: new Date(start).toISOString(), kind: "buy", amount: fill.redeemed - fill.credits, userId: "ALICE", marketId: id,
+  });
 });
 
 test("opposite buys cancel fewer, equal or more shares than the holding", async (context) => {
@@ -1082,4 +1086,79 @@ test("stored website results drop the oldest past the cap and any past 15 minute
     requestId, "0".repeat(64), { kind: "confirm", quoteId: "missing" })), Object.keys(JSON.parse(readFileSync(game.path, "utf8")).siteRequests));
   assert.deepEqual([store(start, "first", "second", "third", "fourth"), store(start + 15 * 60_000, "fifth"), store(start + 15 * 60_000 + 1, "sixth")],
     [["second", "third", "fourth"], ["third", "fourth", "fifth"], ["fifth", "sixth"]]);
+});
+
+test("economy records each committed balance change and reconciles from empty state", (context) => {
+  const game = setup(context, { allowancePeriod: "weekly", bankruptcyReset: 1000 });
+  const snapshot = () => parseState(readFileSync(game.path));
+  const expectChange = (kind: string, userId: string, amount: () => number, action: () => unknown, marketId?: string) => {
+    const before = snapshot().economy?.length ?? 0;
+    action();
+    const state = snapshot();
+    assert.deepEqual(state.economy?.slice(before).map(({ at, ...record }) => [Date.parse(at) >= start, record]),
+      [[true, { kind, amount: amount(), userId, ...(marketId ? { marketId } : {}) }]]);
+    assert.equal(state.economy?.reduce((sum, record) => sum + record.amount, 0),
+      Object.values(state.players).reduce((sum, player) => sum + player.balance, 0));
+  };
+  const fixed = (amount: number) => () => amount;
+  const alice = "UALICE";
+  const adjust = (delta: number, id: string) =>
+    game.act("UADMIN", { ...adminDetails, kind: "adjustBalance", playerId: alice, delta }, id);
+  expectChange("signup", alice, fixed(1000), () => game.balance(alice));
+  expectChange("admin", alice, fixed(-80), () => adjust(-80, "deduct"));
+  game.setTime(start + 7 * day);
+  expectChange("allowance", alice, () => snapshot().players[alice].balance - 920, () => game.balance(alice));
+  const market = game.create("UALICE").id;
+  let amount = 0;
+  expectChange("buy", alice, () => amount, () => { amount = -game.trade(alice, market, 100).credits; }, market);
+  expectChange("sell", alice, () => amount, () => { amount = game.trade(alice, market, 10, "YES", "sell").credits; }, market);
+  const position = snapshot().markets[market].positions[alice];
+  game.act(alice, { kind: "close", marketId: market });
+  expectChange("payout", alice, fixed(position.shares.YES), () => game.act(alice, { kind: "resolve", marketId: market, winner: "YES" }), market);
+  const settlement = snapshot().markets[market].settlement;
+  assert.ok(settlement?.status === "resolved");
+  expectChange("payout", alice, fixed(-position.shares.YES), () =>
+    game.act("UADMIN", { ...adminDetails, kind: "reopenMarket", marketId: market, expectedSettlement: settlement }, "reopen-economy"), market);
+  game.balance("UADMIN");
+  expectChange("refund", alice, fixed(-position.netCredits), () => game.voidMarket(market), market);
+  expectChange("admin", alice, fixed(25), () => adjust(25, "grant"));
+  const balance = snapshot().players[alice].balance;
+  expectChange("admin", alice, fixed(-balance), () => adjust(-balance, "drain"));
+  expectChange("bankruptcy", alice, fixed(1000), () => game.act(alice, { kind: "bankrupt" }));
+  expectChange("admin", alice, fixed(-1000), () =>
+    game.act("UADMIN", { ...adminDetails, kind: "undoBankruptcy", playerId: alice }, "undo-economy"));
+  expectChange("admin", alice, fixed(1000), () =>
+    game.act("UADMIN", { ...adminDetails, kind: "resetPlayer", playerId: alice }, "reset-economy"));
+});
+
+test("economy accepts old snapshots, rejects invalid records and retains the newest 20,000 changes", (context) => {
+  const game = setup(context);
+  const state = parseState(readFileSync(game.path));
+  assert.equal(state.economy, undefined);
+  const record = { at: new Date(start).toISOString(), kind: "signup", amount: 1000, userId: "UALICE" } as const;
+  assert.throws(() => parseState(Buffer.from(JSON.stringify({ ...state, economy: [{ ...record, amount: "1000" }] }))), /economy/);
+  state.economy = [{ ...record, userId: "UOLDEST" }, ...Array(19_999).fill(record)];
+  writeFileSync(game.path, JSON.stringify(state));
+  game.restart();
+  game.balance("UNEW");
+  const economy = parseState(readFileSync(game.path)).economy;
+  assert.equal(economy?.length, 20_000);
+  assert.equal(economy?.[0].userId, "UALICE");
+  assert.equal(economy?.at(-1)?.userId, "UNEW");
+});
+
+test("economy logs the completed UTC week once across Monday ticks and restarts", (context) => {
+  const game = setup(context, {}, start - 1);
+  game.balance("UALICE");
+  game.act("UADMIN", { ...adminDetails, kind: "adjustBalance", playerId: "UALICE", delta: -50 }, "week-deduct");
+  const lines: string[] = [];
+  const tick = () => game.logEconomyWeek(line => lines.push(line));
+  tick();
+  game.setTime(start);
+  tick();
+  tick();
+  game.restart();
+  tick();
+  assert.deepEqual(lines, ["economy week=2026-03-30 supply=950 created=+1000 destroyed=-50 by=signup:1000,admin:-50"]);
+  console.info(lines[0]);
 });

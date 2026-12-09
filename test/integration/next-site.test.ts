@@ -307,7 +307,12 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       adminId: "U123", subject: "U456", action: "editMarket", source: "site", requestId: `audit-${index}`, reason,
       at: new Date(authTime + index * 1000).toISOString(), changes: [{ field: ["question"], before: "Old", after: "New" }],
     }));
-    writeFileSync(statePath, JSON.stringify({ ...emptyState(), admins: ["U123"], moderators: ["UMOD"], auditLog }));
+    const economy = [
+      { at: new Date(authTime).toISOString(), kind: "signup", amount: 1000, userId: "U456" },
+      { at: new Date(authTime).toISOString(), kind: "admin", amount: -120, userId: "U456" },
+    ];
+    const players = { U456: { balance: 880, allowancePeriodStart: authTime, bankruptcyCount: 0, bankruptcyMonth: null } };
+    writeFileSync(statePath, JSON.stringify({ ...emptyState(), admins: ["U123"], moderators: ["UMOD"], auditLog, economy, players }));
     const moderatorCookie = signer.sign(SESSION_COOKIE, { userId: "UMOD" }, 43_200).split(";")[0];
     const unsigned = await requestRaw("/admin", { accept: "text/html" });
     assert.match(await unsigned.text(), /Sign in with Slack/);
@@ -324,6 +329,10 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     assert.match(body, /href="\/admin"/);
     assert.match(body, /<a href="\/admin\/players\/U456"/, "player search row opens the admin player page");
     assert.match(body, /Latest correction[\s\S]*Earlier correction/);
+    const economySection = body.match(/<section id="economy"[\s\S]*?<\/section>/)?.[0] ?? "";
+    assert.match(economySection, /Economy[\s\S]*Credits in balances[\s\S]*880[\s\S]*<table/);
+    assert.match(economySection, /2026-11-30[\s\S]*Total[\s\S]*880[\s\S]*signup[\s\S]*1,000[\s\S]*admin[\s\S]*-120/);
+    assert.equal(economySection.match(/<time /g)?.length, 8);
     for (const kind of ["editMarket", "reopenMarket"]) {
       const payload = new URLSearchParams({ kind, reason: "Correction" }).toString();
       const response = await requestRaw("/markets/00000000-0000-4000-8000-000000000001/manage",

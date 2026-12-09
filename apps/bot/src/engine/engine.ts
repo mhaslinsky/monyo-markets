@@ -1,13 +1,14 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
-  activeTheme, allowanceGrant, allowancePeriodStart, ANNOUNCEMENT_TEXT_LIMIT, appendTrade, AUDIT_REASON_LIMIT, bankruptcyEligibility,
-  DEFAULT_ALLOWANCE_AMOUNT, DEFAULT_ALLOWANCE_CEILING, DEFAULT_ALLOWANCE_PERIOD, DEFAULT_BANKRUPTCY_RESET, DEFAULT_BANKRUPTCY_THRESHOLD,
-  getEntry, isAdminId, isAdminIds, isAnnouncementText, isChoiceList, isExcludedIds,
+  activeTheme, allowanceGrant, allowancePeriodStart, ANNOUNCEMENT_TEXT_LIMIT, appendEconomy, appendTrade,
+  AUDIT_REASON_LIMIT, bankruptcyEligibility, creditSupply, DEFAULT_ALLOWANCE_AMOUNT, DEFAULT_ALLOWANCE_CEILING,
+  DEFAULT_ALLOWANCE_PERIOD, DEFAULT_BANKRUPTCY_RESET, DEFAULT_BANKRUPTCY_THRESHOLD, economyKinds, economyWeekMs,
+  economyWeekStart, economyWeeks, getEntry, isAdminId, isAdminIds, isAnnouncementText, isChoiceList, isExcludedIds,
   isKnownInteractionAction, isMarketArt, isPromoList, isThemeOverride, putEntry, themeOptions,
 } from "@monyo-markets/contract";
 import type {
-  AuditEntry, AuditSource, Market, MarketArt, MarketView, Player, Position, PromoSlide, Quote, Results, SitePlayerAction, State, TasteAuditAction,
+  AuditEntry, AuditSource, EconomyRecord, Market, MarketArt, MarketView, Player, Position, PromoSlide, Quote, Results, SitePlayerAction, State, TasteAuditAction,
 } from "@monyo-markets/contract";
 import { appendAudit, auditMarketFields, summarizePayout } from "../admin/index.ts";
 import { assertChoiceLimit, buyFill, DEFAULT_MARKET_LIQUIDITY, choiceBuyFill, choiceSellProceeds, opposite, sellProceeds } from "@monyo-markets/contract";
@@ -190,11 +191,13 @@ function preparePlayer(state: State, actorId: string, now: number, config: Setti
   if (!existing) {
     const player = initialPlayer(periodStart);
     putEntry(state.players, actorId, player);
+    appendEconomy(state, { at: instant(now), kind: "signup", amount: player.balance, userId: actorId });
     return { player, changed: true };
   }
   if (existing.allowancePeriodStart < periodStart) {
     const granted = allowanceGrant(existing.balance, config.allowanceAmount, config.allowanceCeiling);
     existing.balance = integer(existing.balance + granted, "Balance");
+    appendEconomy(state, { at: instant(now), kind: "allowance", amount: granted, userId: actorId });
     existing.allowancePeriodStart = periodStart;
     return { player: existing, changed: true };
   }
@@ -272,9 +275,11 @@ function closeMarket(market: Market, now: number): MarketView {
   return view(market, now);
 }
 
-function recordCredits(player: Player, position: Position, credits: number): void {
-  player.balance = integer(player.balance + credits, "Balance");
-  position.netCredits = integer(position.netCredits + credits, "Net credits");
+function recordCredits(state: State, position: Position, record: EconomyRecord): void {
+  const player = state.players[record.userId];
+  player.balance = integer(player.balance + record.amount, "Balance");
+  position.netCredits = integer(position.netCredits + record.amount, "Net credits");
+  appendEconomy(state, record);
 }
 
 export function assertCanResolveMarket(
@@ -292,7 +297,7 @@ function resolveMarket(context: ActionContext, market: Market, winner: string): 
   outcome(market, winner);
   if (status(market, now) !== "closed") throw new Error("Only a closed market can be resolved");
   for (const [userId, position] of Object.entries(market.positions)) {
-    recordCredits(state.players[userId], position, position.shares[winner]);
+    recordCredits(state, position, { at: instant(now), kind: "payout", amount: position.shares[winner], userId, marketId: market.id });
   }
   const previousSettlement = market.lastReopenedSettlementAt;
   const settledAt = previousSettlement === undefined ? now : Math.max(now, Date.parse(previousSettlement) + 1);
@@ -305,8 +310,7 @@ function voidMarket(context: ActionContext, market: Market): MarketView {
   if (market.settlement?.status === "voided") throw new Error("Market is already voided");
 
   for (const [userId, position] of Object.entries(market.positions)) {
-    const player = state.players[userId];
-    recordCredits(player, position, -position.netCredits);
+    recordCredits(state, position, { at: instant(now), kind: "refund", amount: -position.netCredits, userId, marketId: market.id });
     position.shares = emptyShares(market.choices);
   }
   market.outstanding = emptyShares(market.choices);
@@ -401,7 +405,9 @@ function confirmTrade(context: ActionContext, quoteId: string): Results["confirm
     market.outstanding.YES -= redeemed;
     market.outstanding.NO -= redeemed;
   }
-  recordCredits(player, position, redeemed - direction * original.credits);
+  recordCredits(state, position, {
+    at: instant(now), kind: original.trade, amount: redeemed - direction * original.credits, userId: actorId, marketId: market.id,
+  });
   putEntry(market.positions, actorId, position);
   const { marketId, trade, side, shares, credits } = original;
   appendTrade(state, {
@@ -429,6 +435,7 @@ function bankrupt(context: ActionContext): Player {
     ...(priorAt === undefined ? {} : { priorAt }),
   };
   player.balance = config.bankruptcyReset;
+  appendEconomy(state, { at: instant(now), kind: "bankruptcy", amount: player.lastBankruptcy.delta, userId: actorId });
   player.bankruptcyMonth = eligibility.period;
   player.bankruptcyCount = integer(player.bankruptcyCount + 1, "Bankruptcy count");
   return player;
@@ -484,7 +491,7 @@ function applyAdminMarket(state: State, action: AdminMarketAction, entry: AuditD
     const settledAt = settlement.settledAt;
     for (const [userId, position] of Object.entries(market.positions)) {
       const player = state.players[userId];
-      recordCredits(player, position, -position.shares[settlement.winner]);
+      recordCredits(state, position, { at: entry.at, kind: "payout", amount: -position.shares[settlement.winner], userId, marketId: market.id });
       const bankruptcyAt = effectiveBankruptcyAt(player);
       if (settledAt === undefined ? player.bankruptcyCount > 0
         : bankruptcyAt !== undefined && Date.parse(bankruptcyAt) >= Date.parse(settledAt)) {
@@ -582,6 +589,7 @@ function applyAdminAction(
       for (const [quoteId] of quotes) delete state.quotes[quoteId];
       appendAudit(state, details, { ...before, pendingQuotes: quotes.length }, { ...after, pendingQuotes: 0 });
     }
+    appendEconomy(state, { at: entry.at, kind: "admin", amount: player.balance - before.balance, userId: action.playerId });
     return player;
   }
   if (kind === "adjustBalance") {
@@ -593,6 +601,7 @@ function applyAdminAction(
     const balance = integer(player.balance + delta, "Balance");
     if (Math.abs(balance) > ADMIN_BALANCE_LIMIT) throw new Error("Balance limit exceeded");
     player.balance = balance;
+    appendEconomy(state, { at: entry.at, kind: "admin", amount: delta, userId: action.playerId });
     appendAudit(state, { ...entry, subject: action.playerId }, before, { balance: player.balance });
     return player;
   }
@@ -771,6 +780,22 @@ export function openEngine(options: EngineOptions) {
       if (!isAdminId(id)) throw new Error("Invalid bot user ID");
       if (current.botUserId !== id) save({ ...current, botUserId: id });
       botUserId = id;
+    },
+    logEconomyWeek(log: (line: string) => void): void {
+      const now = options.now();
+      if (new Date(now).getUTCDay() !== 1) return;
+      store.assertAvailable();
+      const start = economyWeekStart(now) - economyWeekMs;
+      const week = instant(start);
+      if (current.economyLoggedWeek !== undefined && current.economyLoggedWeek >= week) return;
+      const [summary] = economyWeeks(current, start, 1);
+      const by = economyKinds.flatMap(kind => {
+        const totals = summary.byKind.get(kind);
+        return totals ? [`${kind}:${totals.created + totals.destroyed}`] : [];
+      });
+      const line = `economy week=${week.slice(0, 10)} supply=${creditSupply(current)} created=+${summary.created} destroyed=-${-summary.destroyed} by=${by.join(",")}`;
+      save({ ...current, economyLoggedWeek: week });
+      log(line);
     },
     dailyMarketState(): NonNullable<State["dailyMarket"]> {
       store.assertAvailable();

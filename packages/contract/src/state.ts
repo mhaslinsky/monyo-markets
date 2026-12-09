@@ -1,3 +1,5 @@
+import { economyKinds, economyLimit } from "./economy.ts";
+import type { EconomyRecord } from "./economy.ts";
 import { isDeepStrictEqual } from "node:util";
 import { ADMIN_ACTIONS, AUDIT_LOG_LIMIT, AUDIT_REASON_LIMIT, TASTE_AUDIT_ACTIONS } from "./audit.ts";
 import type { AuditEntry } from "./audit.ts";
@@ -124,6 +126,8 @@ export type State = {
   quotes: Record<string, { quote: Quote; shareGap: number | number[] }>;
   interactions: Record<string, { action: string; actorId?: unknown; result?: unknown; digest?: string; announcementFailed?: boolean }>;
   trades: TradeRecord[];
+  economy?: EconomyRecord[];
+  economyLoggedWeek?: string;
   themeOverride?: string;
   announcement?: Announcement;
   promos?: PromoSlide[];
@@ -440,12 +444,18 @@ function isTrade(value: unknown, markets: Record<string, Market>): boolean {
     && prices.reduce((total, price) => total + price, 0) === 10_000;
 }
 
+function isEconomyRecord(value: unknown): boolean {
+  return isRecord(value) && isUtcDate(value.at) && economyKinds.some(kind => kind === value.kind)
+    && isInteger(value.amount) && value.amount !== 0 && isText(value.userId)
+    && (!Object.hasOwn(value, "marketId") || isText(value.marketId));
+}
+
 const stateValidators = {
   players: isPlayer,
   markets: isMarket,
   quotes: isPendingQuote,
 } satisfies Record<Exclude<keyof State, "schemaVersion" | "trades" | "revision" | "auditLog" | "admins"
-  | "moderators" | "botUserId" | "themeOverride" | "announcement" | "promos" | "dailyMarket" | "interactions">,
+  | "economy" | "economyLoggedWeek" | "moderators" | "botUserId" | "themeOverride" | "announcement" | "promos" | "dailyMarket" | "interactions">,
   (value: unknown, players: unknown) => boolean>;
 
 export function parseState(bytes: Buffer): State {
@@ -473,6 +483,13 @@ export function parseState(bytes: Buffer): State {
   }
   if (!Object.hasOwn(state, "revision")) state.revision = 0;
   if (!isInteger(state.revision, 0)) throw new Error("Invalid state field: revision");
+  if (Object.hasOwn(state, "economy") && (!Array.isArray(state.economy)
+    || state.economy.length > economyLimit || !state.economy.every(isEconomyRecord))) {
+    throw new Error("Invalid state field: economy");
+  }
+  if (Object.hasOwn(state, "economyLoggedWeek") && !isUtcDate(state.economyLoggedWeek)) {
+    throw new Error("Invalid state field: economyLoggedWeek");
+  }
   if (Object.hasOwn(state, "auditLog") && (!Array.isArray(state.auditLog)
     || state.auditLog.length > AUDIT_LOG_LIMIT || !state.auditLog.every(isAuditEntry))) {
     throw new Error("Invalid state field: auditLog");
