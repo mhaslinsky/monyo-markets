@@ -1373,6 +1373,33 @@ test("undo refuses a window containing shares already sold after it", context =>
   game.trade("UALICE", marketId, buy.shares, "YES", "sell");
   const before = readFileSync(game.path);
   const at = new Date(start).toISOString();
-  assert.throws(() => game.act("UADMIN", { kind: "undoTrades", marketId, startAt: at, endAt: at }), /UALICE.*buy YES/);
+  assert.throws(() => game.act("UADMIN", { kind: "undoTrades", marketId, startAt: at, endAt: at }), /UALICE.*negative shares.*buy \d+ YES/);
   assert.deepEqual(readFileSync(game.path), before);
+});
+
+test("a moderator can undo a closed-market sale once the player can return the proceeds", context => {
+  const game = setup(context, { liquidity: 100 });
+  const { id: marketId } = game.create();
+  const { id: otherMarketId } = game.create();
+  const buy = game.trade("UALICE", marketId, 400);
+  game.setTime(start + 60_000);
+  const sale = game.trade("UALICE", marketId, buy.shares, "YES", "sell");
+  game.trade("UALICE", otherMarketId, game.balance("UALICE"));
+  game.close(marketId);
+  game.act("UADMIN", { kind: "setModerator", userId: "UMOD", enabled: true, reason: "On call", source: "slack" }, "moderator");
+  const at = new Date(start + 60_000).toISOString();
+  const action = { kind: "undoTrades", marketId, startAt: at, endAt: at } as const;
+  const before = readFileSync(game.path);
+  assert.throws(() => game.act("UMOD", action), /UALICE.*balance below zero.*sell \d+ YES/);
+  assert.deepEqual(readFileSync(game.path), before);
+  game.act("UADMIN", { kind: "adjustBalance", playerId: "UALICE", delta: sale.credits, reason: "Return proceeds", source: "slack" }, "credit");
+  game.act("UMOD", action);
+  const saved = parseState(readFileSync(game.path));
+  assert.deepEqual(saved.markets[marketId].positions.UALICE, {
+    shares: { YES: buy.shares, NO: 0 }, netCredits: -buy.credits,
+    costMicros: { YES: String(buy.credits * 1_000_000), NO: "0" }, costShares: { YES: buy.shares, NO: 0 },
+  });
+  assert.equal(saved.auditLog?.[0].adminId, "UMOD");
+  game.resolve(marketId);
+  assert.throws(() => game.act("UMOD", action), /Only unsettled markets/);
 });

@@ -65,15 +65,18 @@ export function planTradeUndo(state: State, marketId: string, { startAt, endAt }
     change.trades.push(trade);
     players.set(userId, change);
   }
-  const conflicts = [];
+  const conflicts: string[] = [];
   for (const [userId, change] of players) {
     change.balance += change.delta;
     change.position.netCredits += change.delta;
     const counts = [change.balance, change.delta, change.position.netCredits, ...Object.values(change.position.shares)];
-    if (change.balance < 0 || Object.values(change.position.shares).some(shares => shares < 0) ||
-      counts.some(count => !Number.isSafeInteger(count))) {
-      const fills = change.trades.map(trade => `${trade.trade} ${trade.side} at ${tradeUndoTime(trade.at)} ET`);
-      conflicts.push(`${userId} would have invalid shares or balance after undoing ${fills.join(", ")}.`);
+    const problems = [];
+    if (change.balance < 0) problems.push("a balance below zero");
+    if (Object.values(change.position.shares).some(shares => shares < 0)) problems.push("negative shares");
+    if (counts.some(count => !Number.isSafeInteger(count))) problems.push("amounts outside the supported range");
+    if (problems.length) {
+      const fills = change.trades.map(trade => `${trade.trade} ${trade.shares} ${trade.side} at ${tradeUndoTime(trade.at)} ET`);
+      conflicts.push(`${userId} would have ${problems.join(" and ")} after undoing ${fills.join(", ")}.`);
     }
   }
   const preview = createHash("sha256").update(JSON.stringify([trades, Array.from(players, ([userId, change]) =>
