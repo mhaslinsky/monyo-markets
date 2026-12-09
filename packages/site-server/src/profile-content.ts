@@ -1,5 +1,5 @@
 import {
-  allowancePeriodStart, avatarDetails, bankruptcyEligibility, DEFAULT_ALLOWANCE_AMOUNT, DEFAULT_ALLOWANCE_PERIOD,
+  allowanceGrant, allowancePeriodStart, avatarDetails, bankruptcyEligibility, DEFAULT_ALLOWANCE_AMOUNT, DEFAULT_ALLOWANCE_CEILING, DEFAULT_ALLOWANCE_PERIOD,
   DEFAULT_BANKRUPTCY_RESET, DEFAULT_BANKRUPTCY_THRESHOLD, getEntry, isMarketId, leaderboard, lobbyMarkets, relativeTime, view,
 } from "@monyo-markets/contract";
 import type { LeaderboardRow, LobbyMarket, MarketView, State } from "@monyo-markets/contract";
@@ -165,7 +165,7 @@ const message = "m-0 text-[13px] text-text-2";
 function bankruptcyContent(state: State, viewer: string, now: number, { csrf, panel }: BankruptcyControls) {
   const player = getEntry(state.players, viewer);
   const prepared = player && player.allowancePeriodStart < allowancePeriodStart(now, DEFAULT_ALLOWANCE_PERIOD)
-    ? { ...player, balance: player.balance + DEFAULT_ALLOWANCE_AMOUNT }
+    ? { ...player, balance: player.balance + allowanceGrant(player.balance, DEFAULT_ALLOWANCE_AMOUNT, DEFAULT_ALLOWANCE_CEILING) }
     : player;
   const eligibility = bankruptcyEligibility(state, viewer, prepared, now);
   const token = html`<input type="hidden" name="csrf" value="${csrf}">`;
