@@ -1,5 +1,6 @@
 import { lobbyMarkets, oddsPercent, outcomes, replyObject } from "@monyo-markets/contract";
 import type { ModelRequest, ModelResult, State } from "@monyo-markets/contract";
+import { namesBetAmount } from "./bonyo-amount.ts";
 import { clarifyBet, createBonyoBets, parseBuy } from "./bonyo-bets.ts";
 import type { BonyoPlayer, BonyoTradeConfig } from "./bonyo-bets.ts";
 import { bonyoBodyLimit, bonyoFallback, bonyoHistoryLimit, bonyoMessageLimit } from "./bonyo-chat-shared.ts";
@@ -27,7 +28,7 @@ const rules = [
 ];
 
 const betRules = [
-  'Return only a JSON object with a "reply" string. For an explicit buy request with an unambiguous market, side, and whole credit amount, add "bet": {"marketId":"exact ID from Open markets","side":"exact outcome label","amount":100}.',
+  'Return only a JSON object with a "reply" string. For an explicit buy request with an unambiguous market, side, and whole credit amount, add "bet": {"marketId":"exact ID from Open markets","side":"exact outcome label"} and set its "amount" field to the whole number of credits the player named in their latest message.',
   "Use the player's latest message to decide whether they want a buy. Ask what they meant if any field is unclear. Send sales to the market page.",
   "You can offer to set up a bet. Only the confirmation button can place one.",
 ];
@@ -160,6 +161,9 @@ export function createBonyoChat({
     if (result.kind === "ok" && result.text.trim()) {
       const { reply, buy } = parseReply(result.text);
       if (bets && buy && model.marketIds.has(buy.marketId) && !request.signal.aborted) {
+        if (!namesBetAmount(input.message, buy.amount)) {
+          return { status: 200, outcome: "ok", reply: "How many credits?" };
+        }
         return { ...await bets.propose(player, buy, await readState()), outcome: "bet-proposal" };
       }
       return { status: 200, outcome: "ok", reply };
