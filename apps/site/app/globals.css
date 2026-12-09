@@ -1359,12 +1359,10 @@ button {
   height: 36px;
 }
 
-/* The date sits under the tiles without widening the box, so the info icon hugs the timer. */
+/* Zero width keeps the date out of the box's width; min-width still puts it on its own line. */
 .p-market .clock-when {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  width: auto;
+  width: 0;
+  min-width: 100%;
   white-space: nowrap;
 }
 
