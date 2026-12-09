@@ -1,10 +1,11 @@
 export const AUDIT_LOG_LIMIT = 1_000;
 export const AUDIT_REASON_LIMIT = 500;
+export const creatorFallbackReason = "No other admin or moderator";
 type AuditValue = string | number | boolean | null | string[];
 type AuditChange = { field: string[]; before: AuditValue; after: AuditValue };
 
 export const ADMIN_ACTIONS = [
-  "adjustBalance", "setAdmin", "setModerator", "close", "editMarket", "reopenMarket", "undoBankruptcy", "resetPlayer",
+  "adjustBalance", "setAdmin", "setModerator", "close", "clearCreatorBetLock", "editMarket", "reopenMarket", "undoBankruptcy", "resetPlayer",
 ] as const;
 type AdminActionKind = typeof ADMIN_ACTIONS[number];
 
@@ -15,6 +16,7 @@ export type AuditSource = "slack" | "site";
 export type AuditEntry = {
   adminId: string;
   action: AdminActionKind | TasteAuditAction | "resolve" | "void" | "exclude" | "setAnnouncement" | "setPromos";
+  creatorConflictFallback?: true;
   bankruptPlayers?: string[];
   settlementTimeNotRecorded?: true;
   subject: string;

@@ -1331,9 +1331,9 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
 
   await context.test("console Resolve and Void links open the market management panel", async linkCase => {
     linkCase.after(() => writeFileSync(statePath, JSON.stringify(emptyState())));
-    writeFileSync(statePath, JSON.stringify({ ...marketSnapshot, admins: ["U123"], markets: {
-      [marketId]: { ...market, earlyClosed: true },
-    } }));
+    const writeMarket = (creatorId: string) => writeFileSync(statePath, JSON.stringify({ ...marketSnapshot, admins: ["U123"], moderators: ["U789"],
+      markets: { [marketId]: { ...market, creatorId, earlyClosed: true } } }));
+    writeMarket("U456");
     const admin = await requestRaw("/admin", { cookie: memberCookie });
     assert.equal(admin.status, 200);
     const markup = await admin.text();
@@ -1342,6 +1342,8 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     }
     const detail = await requestRaw(`${marketPath}?manage=1`, { cookie: memberCookie });
     assert.match(await detail.text(), /<details[^>]*id="manage-market"[^>]*open/);
+    writeMarket("U123");
+    assert.doesNotMatch(await (await requestRaw("/admin", { cookie: memberCookie })).text(), />(Resolve|Void)<\/a>/);
   });
 
   const form = await requestRaw(probe, { cookie: memberCookie });

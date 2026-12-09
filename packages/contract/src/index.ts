@@ -1,4 +1,4 @@
-export { ADMIN_ACTIONS, AUDIT_LOG_LIMIT, AUDIT_REASON_LIMIT } from "./audit.ts";
+export { ADMIN_ACTIONS, AUDIT_LOG_LIMIT, AUDIT_REASON_LIMIT, creatorFallbackReason } from "./audit.ts";
 export type { SitePlayerAction } from "./audit.ts";
 export type { AuditChange, AuditEntry, AuditSource, AuditValue, TasteAuditAction } from "./audit.ts";
 export { isMarketArt, MARKET_ART_IDS } from "./market-art.ts";
@@ -23,7 +23,9 @@ export type {
 } from "./state.ts";
 export { activeTheme, allowedThemeTokens, defineThemes, isThemeOverride, pickTheme, themeOptions, themes } from "./themes.ts";
 export type { SiteTheme } from "./themes.ts";
-export { choiceHoldings, isUnsettled, leaderboard, markets, playerEquity, positions, status, view } from "./views.ts";
+export {
+  canUseCreatorFallback, choiceHoldings, hasTraded, isUnsettled, leaderboard, markets, moderatorDecisionNotice, playerEquity, positions, status, view,
+} from "./views.ts";
 export {
   avatarDetails, eastern, holdingLabel, HOUR, isMarketId, leadingOutcomes, lobbyMarkets, marketSlackLink, marketVolume, viewerCanBet,
   mostActiveMarket, number, oddsPercent, outcomes, payout, ranked, relativeTime, remainingParts,

@@ -19,7 +19,7 @@ export function ManageMarket({ access, market, state, now, initiallyOpen }: {
   const viewer = { session: access.session, userId: access.userId, marketId: market.id };
   const panel = management.panel(viewer, access.cookies.get(MANAGE_COOKIE));
   const controls = marketControls(state, market, access.userId, now);
-  const hasControls = controls.resolve || controls.void || controls.close || controls.exclude;
+  const hasControls = controls.resolve || controls.void || controls.close || controls.exclude || controls.clearCreatorBetLock;
   const action = `${marketPath(market.id)}/manage`;
   const csrf = <input type="hidden" name="csrf" value={management.csrf(access.session)} />;
   const hidden = (kind: string, requestId: string = management.requestId()) => <>
@@ -88,6 +88,16 @@ export function ManageMarket({ access, market, state, now, initiallyOpen }: {
         </details> : <form method="post" action={action}>
           {hidden("close")}<button className={button}>Close betting</button>
         </form>)}
+        {controls.clearCreatorBetLock && <details>
+          <summary className={summary}>Clear creator’s no-bet pledge</summary>
+          <form method="post" action={action} className="grid justify-items-start gap-2">
+            {hidden("clearCreatorBetLock")}
+            <label className="grid w-full gap-1 text-sm">Reason
+              <input name="reason" required maxLength={AUDIT_REASON_LIMIT} className={field} />
+            </label>
+            <button className={button}>Clear pledge</button>
+          </form>
+        </details>}
         {controls.exclude && <details>
           <summary className={summary}>Who can’t bet</summary>
           <form method="post" action={action} className="grid justify-items-start gap-2">

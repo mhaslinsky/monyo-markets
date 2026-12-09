@@ -1,4 +1,5 @@
-import { redemptionLines } from "@monyo-markets/contract";
+import { canUseCreatorFallback, moderatorDecisionNotice, redemptionLines } from "@monyo-markets/contract";
+import type { State } from "@monyo-markets/contract";
 import type { types, ViewOutput } from "@slack/bolt";
 import type { MarketView, Quote } from "../engine/index.ts";
 import { choicePriceBasisPoints, priceBasisPoints } from "@monyo-markets/contract";
@@ -62,6 +63,7 @@ export function createModal(channel: string, values: ViewOutput["state"]["values
   const choices = values.choices?.value?.value ?? undefined;
   const close = values.close?.value?.selected_date_time ?? undefined;
   const decide = values.decide?.value?.selected_date_time ?? undefined;
+  const pledge = { text: plain("I won't bet on this market"), value: "yes" };
   return {
     ...modal("market_create", "Create market", "Create", [
       ...(refusal ? [{ type: "section" as const, text: plain(refusal) }] : []),
@@ -71,6 +73,10 @@ export function createModal(channel: string, values: ViewOutput["state"]["values
       input("decide", "Decided by", { type: "datetimepicker", action_id: "value", initial_date_time: decide }),
       input("marketKind", "Market type", { ...marketTypes, initial_option: initialType }),
       { ...input("choices", "Choices", { ...textInput(1000, true), initial_value: choices }), optional: true, hint: plain("One choice per line") },
+      { ...input("creatorWontBet", "Creator pledge", {
+        type: "checkboxes", action_id: "value", options: [pledge],
+        ...(values.creatorWontBet?.value?.selected_options?.some(({ value }) => value === pledge.value) && { initial_options: [pledge] }),
+      }), optional: true },
       excludedPlayersInput(values.excluded?.value?.selected_users),
     ]),
     private_metadata: channel,
@@ -106,7 +112,7 @@ export function resolveModal(marketId: string, choices: string[]): types.ModalVi
   ]), private_metadata: marketId };
 }
 
-export function marketPost(market: MarketView, siteOrigin?: string) {
+export function marketPost(market: MarketView, siteOrigin?: string, creatorFallback = false) {
   const sectionLimit = 3000;
   const boundedText = (text: string, limit: number) =>
     escapeSlack(text).slice(0, limit).replace(/&[^;]*$|[\uD800-\uDBFF]$/g, "");
@@ -124,6 +130,7 @@ export function marketPost(market: MarketView, siteOrigin?: string) {
     ? "\nVoided"
     : `\nCreated by <@${market.creatorId}> · ${status}\n`
       + `${prices} · Betting closes ${eastern.format(Date.parse(market.closeAt))} ET${decidedBy}`;
+  if (!market.settlement && market.creatorHasBet && !creatorFallback) details += `\n${moderatorDecisionNotice}`;
   if (!voided && siteOrigin) {
     const link = ` · <${siteOrigin}/markets/${encodeURIComponent(market.id)}|Open on the site>`;
     if (details.length + link.length <= sectionLimit) details += link;
@@ -164,20 +171,22 @@ export function quoteMessage(market: MarketView, quote: Quote, moved = false) {
 }
 
 export function marketList(
-  markets: MarketView[], actorId: string, admin: boolean, page: number, moderator = false, siteOrigin?: string,
+  markets: MarketView[], actorId: string, admin: boolean, page: number, moderator = false, siteOrigin?: string, roles: Pick<State, "admins" | "moderators"> = {},
 ): { text: string; blocks?: types.KnownBlock[] } {
   const pageSize = 15;
   const first = page * pageSize;
   if (first >= markets.length) return { text: "No markets." };
   const blocks: types.KnownBlock[] = [];
   for (const market of markets.slice(first, first + pageSize)) {
-    blocks.push(...marketPost(market, siteOrigin).blocks.filter((block) => block.type === "section"));
+    const fallback = canUseCreatorFallback(roles, market.creatorId);
+    blocks.push(...marketPost(market, siteOrigin, fallback).blocks.filter((block) => block.type === "section"));
     const controls: types.Button[] = [];
     const canManageMarket = market.creatorId === actorId || admin;
-    if (market.status === "open" && market.creatorId === actorId) {
+    const conflictedCreator = market.creatorId === actorId && market.creatorHasBet && !fallback;
+    if (market.status === "open" && market.creatorId === actorId && !conflictedCreator) {
       controls.push(button("Close", "market_close", market.id));
     }
-    if (market.status === "closed" && (canManageMarket || moderator)) {
+    if (market.status === "closed" && (canManageMarket || moderator) && !conflictedCreator) {
       if (market.choices) controls.push(button("Resolve", "market_resolve_choice", market.id));
       else {
         controls.push(button("Resolve YES", "market_resolve_yes", market.id));
@@ -187,7 +196,7 @@ export function marketList(
     if (!market.settlement && canManageMarket) {
       controls.push(button("Who can't bet", "market_exclude", market.id));
     }
-    if ((admin || moderator) && market.status !== "voided") {
+    if ((admin || moderator) && !conflictedCreator && market.status !== "voided") {
       controls.push(button("Void", "market_void", market.id));
     }
     if (controls.length) blocks.push({ type: "actions", elements: controls });

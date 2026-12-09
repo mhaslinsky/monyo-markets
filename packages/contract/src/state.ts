@@ -34,6 +34,7 @@ export type Market = {
   id: string;
   creatorId: string;
   excludedIds: string[];
+  creatorWontBet?: true;
   question: string;
   criteria: string;
   jobDeclaration: JobDeclaration;
@@ -49,6 +50,7 @@ export type Market = {
   positions: Record<string, Position>;
 };
 export type MarketView = Omit<Market, "positions" | "earlyClosed" | "lastReopenedSettlementAt"> & {
+  creatorHasBet?: true;
   status: MarketStatus;
   priceBasisPoints: OutcomeCounts;
 };
@@ -98,6 +100,7 @@ export type Results = {
   create: MarketView;
   post: MarketView;
   close: MarketView;
+  clearCreatorBetLock: MarketView;
   resolve: MarketView;
   exclude: MarketView;
   setArt: MarketView;
@@ -123,7 +126,7 @@ export type Results = {
 };
 
 type InteractionAction = Exclude<keyof Results, "setArt" | "setTheme" | "adjustBalance" | "setAdmin" | "setModerator"
-  | "editMarket" | "reopenMarket" | "undoBankruptcy" | "resetPlayer" | "setAnnouncement" | "setPromos"> | "createRefusal" | "sitePlayerAdmin";
+  | "editMarket" | "reopenMarket" | "clearCreatorBetLock" | "undoBankruptcy" | "resetPlayer" | "setAnnouncement" | "setPromos"> | "createRefusal" | "sitePlayerAdmin";
 
 type UnrecognizedAuditEntry = Pick<AuditEntry, "adminId" | "subject" | "at" | "source" | "requestId" | "reason">
   & { action: string };
@@ -253,6 +256,8 @@ function isAuditEntry(value: unknown): boolean {
     && (!known || payout === undefined || ((action === "resolve" || action === "void") && isRecord(payout)
       && isInteger(payout.playersPaid, 0) && typeof payout.totalCreditsPaid === "string"
       && /^(0|[1-9][0-9]*)$/.test(payout.totalCreditsPaid)))
+    && (value.creatorConflictFallback === undefined || (value.creatorConflictFallback === true
+      && (action === "close" || action === "resolve" || action === "void")))
     && (!known || bankruptPlayers === undefined || (action === "reopenMarket"
       && Array.isArray(bankruptPlayers) && bankruptPlayers.every(isText)))
     && (!known || settlementTimeNotRecorded === undefined
@@ -338,6 +343,7 @@ function isMarketFields(value: unknown): value is Record<string, unknown> & { ch
   if (!Object.hasOwn(value, "excludedIds")) value.excludedIds = [];
   return isText(value.id) && isText(value.creatorId) && isText(value.question) && isText(value.criteria)
     && isExcludedIds(value.excludedIds)
+    && (value.creatorWontBet === undefined || value.creatorWontBet === true)
     && (value.jobDeclaration === "not-about-a-job" || value.jobDeclaration === "about-my-own-job")
     && isUtcDate(value.createdAt) && isUtcDate(value.closeAt) && isInteger(value.liquidity, 1) && isShares(value.outstanding, labels)
     && (value.decideAt === undefined || isUtcDate(value.decideAt))
@@ -366,7 +372,7 @@ function isMarket(value: unknown, players: unknown): boolean {
 }
 
 function isMarketView(value: unknown): boolean {
-  return isMarketFields(value) && isStatus(value.status) && isShares(value.priceBasisPoints, value.choices);
+  return isMarketFields(value) && (value.creatorHasBet === undefined || value.creatorHasBet === true) && isStatus(value.status) && isShares(value.priceBasisPoints, value.choices);
 }
 
 export function isValidRedemption(redeemed: unknown, trade: unknown, binary: boolean): boolean {

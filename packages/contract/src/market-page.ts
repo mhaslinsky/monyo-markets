@@ -10,8 +10,8 @@ export function findMarket(state: State, id: string) {
   return stored;
 }
 
-export function marketPageEntry(stored: Market, now: number): LobbyMarket {
-  const market = view(stored, now);
+export function marketPageEntry(stored: Market, now: number, trades?: readonly TradeRecord[]): LobbyMarket {
+  const market = view(stored, now, trades);
   const remaining = Date.parse(market.closeAt) - now;
   const status = market.status !== "open" ? "locked" : remaining < 72 * HOUR ? "soon" : "live";
   return { market, status, created: Date.parse(market.createdAt), remaining, earlyClosed: stored.earlyClosed };

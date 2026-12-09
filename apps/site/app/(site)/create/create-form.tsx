@@ -5,7 +5,7 @@ import { flushSync } from "react-dom";
 
 type Values = {
   question: string; criteria: string; marketKind: string; choices: string;
-  close: string; decide: string; excludedIds: string[];
+  close: string; decide: string; excludedIds: string[]; creatorWontBet?: boolean;
 };
 type Player = { id: string; name: string };
 const blank: Values = { question: "", criteria: "", marketKind: "binary", choices: "", close: "", decide: "", excludedIds: [] };
@@ -53,6 +53,7 @@ export function CreateForm({ action, csrf, request, creator, players, draft }: {
         setValues({
           question: read("question"), criteria: read("criteria"), choices: read("choices"),
           marketKind: read("marketKind"), close: read("close"), decide: read("decide"),
+          creatorWontBet: fields.has("creatorWontBet"),
           excludedIds: players.filter(player => fields.has(`exclude-${player.id}`)).map(player => player.id),
         });
       }}>
@@ -87,6 +88,9 @@ export function CreateForm({ action, csrf, request, creator, players, draft }: {
             <input name="decide" className={control} type="datetime-local" required defaultValue={initial.decide} />
           </label>
         </div>
+        <label className={segment}>
+          <input type="checkbox" name="creatorWontBet" defaultChecked={initial.creatorWontBet} />I won't bet on this market
+        </label>
         <div className={field}>
           <span>Who can’t bet</span>
           <details className="rounded-[10px] border border-line-2 bg-surface-2">
@@ -126,7 +130,7 @@ export function CreateForm({ action, csrf, request, creator, players, draft }: {
           <dl className="grid gap-2 border-t border-line pt-3 text-sm">
             <div><dt className="font-bold">Betting closes</dt><dd className="m-0 text-text-2">{previewTime(values.close)}</dd></div>
             <div><dt className="font-bold">Decided by</dt><dd className="m-0 text-text-2">{previewTime(values.decide)}</dd></div>
-            <div><dt className="font-bold">Can’t bet</dt><dd className="m-0 text-text-2">{excluded.length ? ["Creator", ...excluded].join(", ") : "Creator only"}</dd></div>
+            <div><dt className="font-bold">Can’t bet</dt><dd className="m-0 text-text-2">{[...(values.creatorWontBet ? [creator] : []), ...excluded].join(", ") || "No one"}</dd></div>
           </dl>
         </div>
       </div>

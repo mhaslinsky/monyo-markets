@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { AUDIT_REASON_LIMIT, isResolvedSettlement, isExcludedIds, isMarketId, isUnsettled, status } from "@monyo-markets/contract";
+import { AUDIT_REASON_LIMIT, canUseCreatorFallback, hasTraded, isResolvedSettlement, isExcludedIds, isMarketId, isUnsettled, status } from "@monyo-markets/contract";
 import type { Market, State } from "@monyo-markets/contract";
 import { actionThrottle, redirectAfterActionWrite, signedAction } from "./actions.ts";
 import { hasAdminAccess } from "./admin-console.ts";
@@ -24,19 +24,24 @@ type AdminChange =
   | { kind: "editMarket"; reason: string; question: string; criteria: string; excludedIds?: string[];
       closeAt: number | null; decideAt: number | null }
   | { kind: "reopenMarket"; reason: string; expectedSettlement: Extract<Market["settlement"], { status: "resolved" }> };
-type Change = Decision | { kind: "exclude"; excludedIds: string[] } | { kind: "close"; reason: string };
+type Change = Decision | { kind: "exclude"; excludedIds: string[] } | { kind: "close" | "clearCreatorBetLock"; reason: string };
 
 export function marketControls(state: State, market: Market, userId: string, now: number) {
   const admin = state.admins?.includes(userId) === true;
   const moderator = state.moderators?.includes(userId) === true;
   const creator = market.creatorId === userId;
   const phase = status(market, now);
+  const conflicted = creator && hasTraded(market, userId, state.trades);
+  const mustHandOff = conflicted && !canUseCreatorFallback(state, userId);
   return {
-    resolve: phase === "closed" && (creator || admin || moderator),
-    void: phase !== "voided" && (admin || moderator),
-    close: phase === "open" && (creator || admin),
+    resolve: phase === "closed" && !mustHandOff && (creator || admin || moderator),
+    void: phase !== "voided" && !mustHandOff && (admin || moderator),
+    close: phase === "open" && !mustHandOff && (creator || admin || moderator),
     exclude: isUnsettled(market) && (creator || admin),
-    closeReason: admin && !creator,
+    editCloseTime: admin && !conflicted,
+    reopen: admin && !conflicted && market.settlement?.status === "resolved",
+    closeReason: (admin || moderator) && !creator,
+    clearCreatorBetLock: market.creatorWontBet === true && (admin || moderator),
   };
 }
 
@@ -49,7 +54,9 @@ function parseChange(fields: Map<string, string>): Change | undefined {
     return { kind, winner };
   }
   if (kind === "void" && keys.every(key => key === "confirmation")) return { kind };
-  if (kind === "close" && keys.every(key => key === "reason")) return { kind, reason: fields.get("reason")?.trim() ?? "" };
+  if ((kind === "close" || kind === "clearCreatorBetLock") && keys.every(key => key === "reason")) {
+    return { kind, reason: fields.get("reason")?.trim() ?? "" };
+  }
   if (kind === "exclude" && keys.every(key => key.startsWith("exclude-") && fields.get(key) === "on")) {
     const excludedIds = keys.map(key => key.slice(8)).sort();
     if (isExcludedIds(excludedIds)) return { kind, excludedIds };

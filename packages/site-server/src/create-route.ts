@@ -12,7 +12,7 @@ import { marketPath } from "./trade-route.ts";
 export const CREATE_PATH = "/create";
 export const CREATE_SUBMIT_PATH = `${CREATE_PATH}/submit`;
 const names = ["question", "criteria", "marketKind", "choices", "close", "decide"] as const;
-type Values = Record<typeof names[number], string> & { excludedIds: string[] };
+type Values = Record<typeof names[number], string> & { excludedIds: string[]; creatorWontBet?: true };
 type Draft = { values: Values; notice: string; request?: string };
 const draftSeconds = 300;
 const draftLimit = 128;
@@ -77,11 +77,13 @@ export function createMarketRoute(config: Config, readState: Snapshot, now: () =
     const excludedIds: string[] = [];
     for (const [name, value] of fields) {
       if (name === "csrf" || name === "request" || names.some(field => field === name)) continue;
+      if (name === "creatorWontBet" && value === "on") continue;
       if (!/^exclude-[UW][A-Z0-9]{1,31}$/.test(name) || value !== "on") return empty(400);
       excludedIds.push(name.slice("exclude-".length));
     }
     if (!names.every(name => fields.has(name))) return empty(400);
-    const values = { ...Object.fromEntries(names.map(name => [name, fields.get(name)])), excludedIds: excludedIds.sort() } as Values;
+    const values = { ...Object.fromEntries(names.map(name => [name, fields.get(name)])), excludedIds: excludedIds.sort(),
+      ...(fields.has("creatorWontBet") && { creatorWontBet: true }) } as Values;
     const digest = createHash("sha256").update(JSON.stringify(values)).digest("hex");
     const originalDigest = previousDigest || digest;
     const requestId = digest === originalDigest ? id : editedRequestId(session, id, digest);
@@ -106,6 +108,7 @@ export function createMarketRoute(config: Config, readState: Snapshot, now: () =
     try {
       const response = await post({
         kind: "create", actorId, requestId, question, criteria, marketKind, choices, closeAt, decideAt, excludedIds,
+        ...(values.creatorWontBet && { creatorWontBet: true }),
       }, AbortSignal.timeout(20_000));
       const result = await response.json();
       if (response.ok && result?.kind === "created" && typeof result.marketId === "string" && isMarketId(result.marketId) &&

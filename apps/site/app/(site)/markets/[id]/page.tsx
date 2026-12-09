@@ -1,5 +1,5 @@
 import {
-  eastern, getEntry, leadingOutcomes, marketPageEntry, marketSlackLink,
+  canUseCreatorFallback, eastern, getEntry, leadingOutcomes, marketPageEntry, moderatorDecisionNotice, marketSlackLink,
   oddsPercent, outcomes, payout, ranked, relativeTime,
 } from "@monyo-markets/contract";
 import type { LobbyMarket } from "@monyo-markets/contract";
@@ -30,7 +30,7 @@ const readMarketRender = cache(async (id: string) => {
   if (!access) return { display };
   if (market?.stored.id !== id) throw new Error("Missing market snapshot checked by proxy");
   const { state, stored } = market;
-  const entry = marketPageEntry(stored, now);
+  const entry = marketPageEntry(stored, now, state.trades);
   return {
     display, access, state, stored, now, entry, manage: Boolean(config.action), workspaceUrl: config.slackWorkspaceUrl,
     announcementNotice: createAnnouncementNotice(config.secret, () => now, access.cookies.get(CREATE_NOTICE_COOKIE), access.session, id),
@@ -174,6 +174,9 @@ async function MarketContent({ params, searchParams }: RouteProps) {
         </div>
         <Countdown entry={entry} />
       </div>
+      {!market.settlement && market.creatorHasBet && !canUseCreatorFallback(snapshot.state, market.creatorId) && <p className="mt-3 rounded-[10px] bg-locked-tint px-3 py-2.5 font-bold text-text-2">
+        {moderatorDecisionNotice}
+      </p>}
       <Suspense fallback={null}><MarketOdds id={id} /></Suspense>
     </section>
     <aside className={`mk-rail ${stack} wide:sticky wide:top-[122px] wide:col-2 wide:row-[1/span_3]`}>
