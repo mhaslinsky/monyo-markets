@@ -16,6 +16,7 @@ const segment = ["relative grid min-h-11 place-items-center rounded-[10px] text-
   "has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-hype"].join(" ");
 const radio = "absolute inset-0 m-0 cursor-pointer appearance-none rounded-[inherit]";
 const big = "block font-mono text-[40px]/[1] font-extrabold tracking-[-.04em]";
+const labelRow = "flex h-9 items-center";
 const small = "mt-1 block text-[12px] font-bold text-text-2";
 const note = "rounded-[10px] px-3 py-2.5 text-[14px] font-bold";
 
@@ -70,17 +71,17 @@ export function TradePanel({ market, balance, csrf, quoteToken, confirmToken, st
       <label className={segment}><input className={radio} type="radio" name="trade" value="sell" id="trade-sell" defaultChecked={sell} />Sell</label>
     </fieldset>
     <div className="mt-3 grid grid-cols-[minmax(80px,.75fr)_minmax(0,1.5fr)] gap-2.5">
-      <label className={field}>Side
+      <label className={field}><span className={labelRow}>Side</span>
         <select className={control} name="side" defaultValue={pending?.side}>
           {outcomes(market).map(({ label }) => <option key={label} value={label}>{label}</option>)}
         </select></label>
       <div className={field}>
-        <div className="flex items-center">
+        <div className={labelRow}>
           <label htmlFor="trade-amount">
             <span className="group-has-[#trade-sell:checked]:hidden">Credits to spend</span>
             <span className="hidden group-has-[#trade-sell:checked]:inline">Shares to sell</span>
           </label>
-          <TermInfo term="credits" className="group-has-[#trade-sell:checked]:hidden [&_button]:-my-1" />
+          <TermInfo term="credits" className="group-has-[#trade-sell:checked]:hidden" />
         </div>
         <input className={control} type="number" id="trade-amount" name="amount" min="1" step="1" max={Number.MAX_SAFE_INTEGER} inputMode="numeric" required
           defaultValue={pending?.amount} />
