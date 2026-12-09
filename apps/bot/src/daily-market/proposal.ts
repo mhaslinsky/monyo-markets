@@ -31,7 +31,9 @@ type ProposalFailure = "not JSON" | "multiple objects" | "model skipped" | "unkn
   | TimingFailure;
 
 function rejectedTimestamp(value: unknown): string {
-  return typeof value === "string" ? value.slice(0, 32) : "(missing or non-string)";
+  if (typeof value !== "string") return "(missing or non-string)";
+  const timestampShape = /^\d{4}-\d\d-\d\d(?:[T ]\d\d:\d\d(?::\d\d(?:\.\d{1,9})?)?(?:Z|[+-]\d\d:\d\d| ?UTC)?)?$/;
+  return timestampShape.test(value) ? value : "(not a timestamp)";
 }
 
 export function proposal(text: string, now: number): Proposal | ProposalFailure {

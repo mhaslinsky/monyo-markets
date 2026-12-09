@@ -123,6 +123,17 @@ for (const recovers of [true, false]) {
   });
 }
 
+test("daily market replaces non-timestamp text in retry prompts and timing logs", async () => {
+  const game = setup();
+  const closeAt = "Internal launch schedule";
+  game.reply({ kind: "ok", text: JSON.stringify({ ...valid, closeAt }) });
+  await game.newJob().tick();
+  const retryPrompt = game.requests[1].prompt;
+  assert.ok(!retryPrompt.includes(closeAt) && !game.logs.join("\n").includes(closeAt));
+  assert.equal(JSON.parse(retryPrompt).rejection.closeAt, "(not a timestamp)");
+  assert.equal(game.logs.at(-1), `daily-market 2026-12-07 channels=1 skipped bad times closeAt=(not a timestamp) decideAt=${valid.decideAt}`);
+});
+
 for (const [name, text, maxReads] of [
   ["largest 40 eligible channels", "snow", 40],
   ["shared message budget", "s".repeat(40_000), 1],
