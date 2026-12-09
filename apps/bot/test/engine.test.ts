@@ -680,8 +680,8 @@ test("leaderboard ranks by cash plus open bet cost, then ID", (context) => {
   const remaining = bought.credits * (bought.shares / 2 - fill.shares) / bought.shares;
   assert.equal(equity(), game.balance("BOB") + Math.round(remaining));
   const cash = game.balance("BOB");
-  game.close(id);
-  game.resolve(id);
+  game.setTime(start + day);
+  game.act("UADMIN", { kind: "resolve", marketId: id, winner: "YES" });
   assert.equal(equity(), cash + bought.shares / 2 - fill.shares);
 });
 
