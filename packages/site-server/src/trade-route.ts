@@ -7,7 +7,7 @@ import type { AuthResponse } from "./site-auth-routes.ts";
 import { TRADE_COOKIE } from "./site-auth.ts";
 import { signedCookies } from "./site-cookies.ts";
 import { isQuoteFor, tradeClient } from "./trade-client.ts";
-import type { TradeResult } from "./trade-client.ts";
+import type { TradeOrder, TradeResult } from "./trade-client.ts";
 
 // A pending quote outlives its 60-second expiry so a late Confirm still gets the engine's refreshed quote.
 const QUOTE_SECONDS = 300;
@@ -33,11 +33,11 @@ function isPanelState(value: unknown, userId: string, marketId: string, age: num
 }
 
 /** Request tokens carry a form-render requestId, MAC-bound to the session, the market's trade route and the quote it confirms. */
-export function tradeForms(secret: string, now: () => number) {
+export function tradeForms(secret: string, now: () => number, scope = "trade") {
   const key = Buffer.from(hkdfSync("sha256", secret, "", "monyo trade request v1", 32));
   const cookies = signedCookies(secret, now);
   const mac = (session: string, marketId: string, parts: string[]) =>
-    createHmac("sha256", key).update(["trade", session, tradePath(marketId), ...parts].join("\n")).digest("hex");
+    createHmac("sha256", key).update([scope, session, tradePath(marketId), ...parts].join("\n")).digest("hex");
 
   return {
     token(session: string, marketId: string, quoteId?: string) {
@@ -69,18 +69,30 @@ type RevisionReader = (force?: boolean) => { value: State; fallback: boolean };
 type TradeRequest = Parameters<ReturnType<typeof createActionForm>["read"]>[0] & { method?: string };
 type Viewer = { userId: string; session: string; marketId: string; cookie: string | undefined };
 
+export function createTradeActions(config: TradeConfig, now: () => number, log: (line: string) => void, fetchAction?: typeof fetch) {
+  const client = config.action && tradeClient(config.action, now, log, fetchAction);
+  if (!client) return;
+  const allowTrade = actionThrottle(now);
+  const throttled = (userId: string) => allowTrade(userId) > 0;
+  return {
+    quote: (userId: string, requestId: string, order: TradeOrder) =>
+      throttled(userId) ? undefined : client.quote(userId, requestId, order),
+    confirm: (userId: string, requestId: string, quoteId: string, marketId: string) =>
+      throttled(userId) ? undefined : client.confirm(userId, requestId, quoteId, marketId),
+  };
+}
+
 export function createTradeRoute(
   config: TradeConfig, readState: RevisionReader, now: () => number, log: (line: string) => void,
-  options: { fetchAction?: typeof fetch; wait?: (ms: number) => Promise<unknown> } = {},
+  options: { fetchAction?: typeof fetch; wait?: (ms: number) => Promise<unknown>; actions?: ReturnType<typeof createTradeActions> } = {},
 ) {
-  const client = config.action && tradeClient(config.action, now, log, options.fetchAction);
+  const actions = options.actions ?? createTradeActions(config, now, log, options.fetchAction);
   const form = createActionForm(config);
   const forms = tradeForms(config.secret, now);
-  const allowTrade = actionThrottle(now);
   const reply = (status: number, headers: AuthResponse["headers"] = {}): AuthResponse => ({ status, headers, body: "" });
 
   return async (request: TradeRequest, { userId, session, marketId, cookie }: Viewer): Promise<AuthResponse> => {
-    if (!client) return reply(404);
+    if (!actions) return reply(404);
     if (request.method !== "POST") return reply(405, { Allow: "POST" });
     const fields = await form.read(request, session);
     if (!(fields instanceof Map)) return fields;
@@ -90,9 +102,7 @@ export function createTradeRoute(
     if (fields.size !== expected.length || !expected.every(name => fields.has(name))) return reply(400);
     const location = `${marketPath(marketId)}#trade`;
     const show = (state: TradePanelState) => reply(303, { Location: location, "Set-Cookie": forms.save(userId, marketId, state) });
-    if (allowTrade(userId)) return show({ kind: "notice", text: "Too many trades. Try again in a minute." });
-
-    let result: TradeResult;
+    let result: TradeResult | undefined;
     if (token.quoteId === undefined) {
       const trade = fields.get("trade");
       const side = fields.get("side") ?? "";
@@ -100,10 +110,11 @@ export function createTradeRoute(
       if ((trade !== "buy" && trade !== "sell") || !side || side.length > 100) return reply(400);
       const count = /^\d+(?:\.0*)?$/.test(amount) ? Number(amount) : 0;
       if (!Number.isSafeInteger(count) || count < 1) return show({ kind: "notice", text: "Enter a whole number above 0." });
-      result = await client.quote(userId, token.requestId, { marketId, trade, side, amount: count });
+      result = await actions.quote(userId, token.requestId, { marketId, trade, side, amount: count });
     } else {
-      result = await client.confirm(userId, token.requestId, token.quoteId, marketId);
+      result = await actions.confirm(userId, token.requestId, token.quoteId, marketId);
     }
+    if (!result) return show({ kind: "notice", text: "Too many trades. Try again in a minute." });
 
     switch (result.kind) {
       case "quoted":

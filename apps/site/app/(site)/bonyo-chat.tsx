@@ -2,11 +2,19 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
+import { redemptionLines } from "../../../../packages/contract/src/trade-receipt.ts";
 import { bonyoBodyLimit, bonyoFallback, bonyoHistoryLimit, bonyoMessageLimit } from "../../../../packages/site-server/src/bonyo-chat-shared.ts";
-import type { BonyoTurn } from "../../../../packages/site-server/src/bonyo-chat-shared.ts";
+import type { BonyoBetCard, BonyoTurn } from "../../../../packages/site-server/src/bonyo-chat-shared.ts";
 
 const button = "min-h-11 min-w-11 rounded-lg px-3 font-bold focus-visible:outline-2 focus-visible:outline-hype";
 const greeting = "Hey, bud. What's growing on?";
+const number = new Intl.NumberFormat("en-US");
+const price = new Intl.NumberFormat("en-US", { maximumSignificantDigits: 3 });
+
+function credits(amount: number, formatter = number) {
+  const count = formatter.format(amount);
+  return `${count} ${count === "1" ? "credit" : "credits"}`;
+}
 
 function questionBody(message: string, turns: BonyoTurn[]) {
   const history = turns.slice(-bonyoHistoryLimit);
@@ -17,14 +25,96 @@ function questionBody(message: string, turns: BonyoTurn[]) {
   }
 }
 
-function ChatPanel({ close }: { close: () => void }) {
+function BetCard({ card, disabled, decide, dismiss }: {
+  card: BonyoBetCard;
+  disabled: boolean;
+  decide: (decision: "yes" | "no", token: string) => void;
+  dismiss: () => void;
+}) {
+  const refreshed = card.kind === "quote" && card.refreshed;
+  const [ready, setReady] = useState(!refreshed);
+  useEffect(() => {
+    if (!refreshed) return;
+    const timer = window.setTimeout(() => setReady(true), 1000);
+    return () => window.clearTimeout(timer);
+  }, [refreshed]);
+  return <section aria-label={card.kind === "filled" ? "Bet filled" : "Confirm bet"}
+    className="rounded-xl border border-hype/50 bg-surface-2 p-3 wrap-anywhere">
+    <h3 className="font-black">{card.kind === "filled" ? "Bet filled" : card.refreshed ? "Quote refreshed" : "Place this bet?"}</h3>
+    <p className="mt-1 font-semibold">{card.question}</p>
+    <dl className="my-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+      <dt>Side</dt><dd>{card.side}</dd>
+      <dt>Amount</dt><dd>{credits(card.amount)}</dd>
+      <dt>Price per share</dt><dd>{credits(card.credits / card.shares, price)}</dd>
+      <dt>Cost</dt><dd>{credits(card.credits)}</dd>
+      <dt>Pays if {card.side} wins</dt><dd>{credits(Math.max(0, card.shares - (card.redeemed ?? 0)))}</dd>
+      {card.kind === "filled" && <><dt>Balance</dt><dd>{credits(card.balance)}</dd></>}
+    </dl>
+    {redemptionLines(card).map(line => <p key={line} className="mb-1 text-sm">{line}</p>)}
+    {card.kind === "filled" ? <a className="inline-flex min-h-11 items-center font-bold underline" href={`/markets/${card.marketId}`}
+      onClick={dismiss}>View market</a> : <div className="flex gap-2">
+      <button type="button" className={`${button} border border-hype bg-hype/15 disabled:opacity-50`} disabled={disabled || !ready}
+        onClick={() => decide("yes", card.token)}>Yes</button>
+      <button type="button" className={`${button} border border-line bg-surface hover:bg-surface-2 disabled:opacity-50`} disabled={disabled}
+        onClick={() => decide("no", card.token)}>No</button>
+    </div>}
+  </section>;
+}
+
+function useConversation() {
   const [turns, setTurns] = useState<BonyoTurn[]>([]);
+  const [pending, setPending] = useState<"chat" | "bet" | null>(null);
+  const [card, setCard] = useState<BonyoBetCard>();
+  const request = useRef(false);
+
+  async function post(body: string, kind: "chat" | "bet") {
+    request.current = true;
+    setPending(kind);
+    let reply = kind === "chat" ? bonyoFallback : "Couldn't check the bet. Try again.";
+    try {
+      const response = await fetch("/bonyo/chat", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body,
+      });
+      if (response.status === 401) {
+        setCard(undefined);
+        setTurns([{ role: "bonyo", text: "Your session ended. Sign in again." }]);
+        return;
+      }
+      if (kind === "bet" && (response.status === 403 || response.status === 409)) setCard(undefined);
+      if (response.headers.get("content-type")?.startsWith("application/json")) {
+        const result: { reply?: string; card?: BonyoBetCard } = await response.json();
+        if (typeof result?.reply === "string") reply = result.reply;
+        if (result.card || (kind === "bet" && response.ok)) setCard(result.card);
+        if (result.card && response.ok) reply = "";
+      }
+    } catch {
+      reply = kind === "chat" ? bonyoFallback : "Couldn't check the bet. Try again.";
+    } finally {
+      setPending(null);
+      request.current = false;
+    }
+    if (reply) setTurns(current => [...current, { role: "bonyo", text: reply }]);
+  }
+
+  function ask(text: string) {
+    if (request.current) return;
+    setTurns(current => [...current, { role: "player", text }]);
+    void post(questionBody(text, turns), "chat");
+  }
+
+  function decide(decision: "yes" | "no", token: string) {
+    if (!request.current) void post(JSON.stringify({ decision, token }), "bet");
+  }
+
+  return { turns, pending, card, ask, decide };
+}
+
+function ChatPanel({ close, conversation }: { close: () => void; conversation: ReturnType<typeof useConversation> }) {
+  const { turns, pending, card, ask, decide } = conversation;
   const [message, setMessage] = useState("");
-  const [pending, setPending] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
-  const request = useRef<AbortController | null>(null);
   const title = useId();
 
   useEffect(() => {
@@ -52,41 +142,20 @@ function ChatPanel({ close }: { close: () => void }) {
       viewport?.removeEventListener("scroll", positionPanel);
       window.removeEventListener("resize", positionPanel);
       panel.close();
-      request.current?.abort();
     };
   }, []);
 
   useEffect(() => {
     if (scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
-  }, [turns, pending]);
+  }, [turns, pending, card]);
 
-  async function send(event: FormEvent<HTMLFormElement>) {
+  function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const text = message.trim();
-    if (!text || request.current) return;
-    const controller = new AbortController();
-    request.current = controller;
-    const body = questionBody(text, turns);
+    if (!text || pending) return;
     setMessage("");
-    setTurns(current => [...current, { role: "player", text }]);
-    setPending(true);
     input.current?.focus();
-    let reply = bonyoFallback;
-    try {
-      const response = await fetch("/bonyo/chat", {
-        method: "POST", headers: { "Content-Type": "application/json" }, body, signal: controller.signal,
-      });
-      if (response.ok || response.status === 429) {
-        const result = await response.json();
-        if (typeof result?.reply === "string") reply = result.reply;
-      }
-    } catch {
-      if (controller.signal.aborted) return;
-    }
-    if (controller.signal.aborted) return;
-    setTurns(current => [...current, { role: "bonyo", text: reply }]);
-    setPending(false);
-    request.current = null;
+    ask(text);
   }
 
   function dismiss() {
@@ -105,13 +174,15 @@ function ChatPanel({ close }: { close: () => void }) {
         <p className="mr-6 rounded-xl bg-surface-2 px-3 py-2">{greeting}</p>
         {turns.map(({ role, text }, index) => <p key={index} className={`rounded-xl px-3 py-2 whitespace-pre-wrap wrap-anywhere ${role === "player"
           ? "ml-6 bg-hype/15" : "mr-6 bg-surface-2"}`}><span className="sr-only">{role === "player" ? "You: " : "Bonyo: "}</span>{text}</p>)}
-        {pending && <p className="px-3 py-2 text-text-2">Bonyo’s thinking…</p>}
+        {card && <BetCard key={card.kind === "quote" ? card.token : card.kind} card={card}
+          disabled={pending !== null} dismiss={dismiss} decide={decide} />}
+        {pending && <p className="px-3 py-2 text-text-2">{pending === "chat" ? "Bonyo’s thinking…" : "Checking bet…"}</p>}
       </div>
       <form onSubmit={send} className="flex max-wide:shrink-0 gap-2">
         <input ref={input} value={message} onChange={event => setMessage(event.target.value)}
           aria-label="Question for Bonyo" maxLength={bonyoMessageLimit} autoComplete="off"
           placeholder="Ask a question" className="min-h-11 min-w-0 flex-1 rounded-lg border border-line bg-surface-2 px-3 text-base focus-visible:outline-2 focus-visible:outline-hype" />
-        <button type="submit" disabled={pending || !message.trim()}
+        <button type="submit" disabled={pending !== null || !message.trim()}
           className={`${button} border border-hype bg-hype/15 disabled:opacity-50`}>Send</button>
       </form>
     </div>
@@ -120,11 +191,12 @@ function ChatPanel({ close }: { close: () => void }) {
 
 export function BonyoChat({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
+  const conversation = useConversation();
   const trigger = useRef<HTMLButtonElement>(null);
   return <>
     <button ref={trigger} type="button" aria-label="Ask Bonyo" aria-haspopup="dialog" aria-expanded={open}
       className="pointer-events-auto absolute right-[var(--bonyo-right)] top-0 h-full min-h-11 w-[calc(var(--bonyo-height)*0.8)] min-w-11 cursor-pointer rounded-lg border-0 bg-transparent p-0 focus-visible:outline-2! focus-visible:-outline-offset-2! focus-visible:outline-hype!"
       onClick={() => setOpen(true)}>{children}</button>
-    {open && <ChatPanel close={() => { setOpen(false); trigger.current?.focus(); }} />}
+    {open && <ChatPanel conversation={conversation} close={() => { setOpen(false); trigger.current?.focus(); }} />}
   </>;
 }

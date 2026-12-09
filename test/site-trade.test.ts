@@ -7,7 +7,7 @@ import { text } from "node:stream/consumers";
 import test from "node:test";
 import { emptyState } from "@monyo-markets/contract";
 import type { Quote } from "@monyo-markets/contract";
-import { actionCsrf, createTradeRoute, isQuoteFor, signedCookies, TRADE_COOKIE, tradeForms } from "@monyo-markets/site-server";
+import { actionCsrf, createBonyoChat, createTradeActions, createTradeRoute, isQuoteFor, signedCookies, TRADE_COOKIE, tradeForms } from "@monyo-markets/site-server";
 
 const origin = "https://monyo.example";
 const secret = "fixture session secret".repeat(2);
@@ -68,8 +68,109 @@ async function fakeBot(context: test.TestContext, replies: Reply[], readState = 
   const order = { trade: "buy", side: "YES", amount: "50" };
   const quoteForm = () => ({ csrf, request: forms.token(session, marketId), ...order });
   const confirmForm = (id = "quote-1") => ({ csrf, request: forms.token(session, marketId, id) });
-  return { post, seen, logs, forms, quoteForm, confirmForm };
+  return { post, seen, logs, forms, quoteForm, confirmForm, config };
 }
+
+async function chatFixture(context: test.TestContext, replies: Reply[] = []) {
+  const { config, seen } = await fakeBot(context, replies);
+  const state = emptyState();
+  state.players.U123 = { balance: 100, allowancePeriodStart: time, bankruptcyCount: 0, bankruptcyMonth: null };
+  state.markets[marketId] = {
+    id: marketId, question: "Will the leaves fall?", criteria: "", creatorId: "U456", excludedIds: [],
+    jobDeclaration: "not-about-a-job", createdAt: new Date(time - 1000).toISOString(), closeAt: new Date(time + 600_000).toISOString(),
+    earlyClosed: false, settlement: null, liquidity: 100, outstanding: { YES: 0, NO: 0 }, positions: {},
+  };
+  let now = time;
+  let modelText = "";
+  const chat = createBonyoChat({
+    origin, now: () => now, readState: () => state, identify: () => ({ userId: "U123", session }),
+    complete: async () => ({ kind: "ok", text: modelText }),
+    trades: { secret, actions: createTradeActions(config, () => now, () => {})! },
+  });
+  const post = (body: object, requestOrigin = origin) => chat(new Request(origin + "/bonyo/chat", {
+    method: "POST", headers: { origin: requestOrigin, "content-type": "application/json" }, body: JSON.stringify(body),
+  }));
+  return {
+    post, seen, state, advance: (ms: number) => { now += ms; },
+    ask(bet?: object) {
+      modelText = JSON.stringify({ reply: "I placed it on a made-up market.", bet });
+      return post({ message: "Put 50 on YES", history: [] });
+    },
+  };
+}
+
+const proposal = { marketId, side: "YES", amount: 50 };
+const quoted: Reply = [200, { kind: "quoted", quote: quote(), revision: 4 }];
+const clarification = "Which market, side, and amount did you mean?";
+
+test("Bonyo shows server market text and the engine quote", async context => {
+  const { ask } = await chatFixture(context, [quoted]);
+  const result = await ask(proposal);
+  assert.equal(result.card?.question, "Will the leaves fall?");
+  assert.equal(result.card?.credits, 50);
+  assert.equal(result.card?.shares, 66);
+  assert.doesNotMatch(result.reply ?? "", /made-up/);
+});
+
+test("Bonyo asks for clarification on unknown, invalid or closed buys", async context => {
+  const { ask, seen, state } = await chatFixture(context);
+  for (const bet of [{ ...proposal, marketId: "missing" }, { ...proposal, side: "MAYBE" },
+    { ...proposal, amount: 1.5 }]) {
+    const result = await ask(bet);
+    assert.deepEqual([result.card, result.reply], [undefined, clarification]);
+  }
+  state.markets[marketId].earlyClosed = true;
+  const result = await ask(proposal);
+  assert.deepEqual([result.card, result.reply, seen.length], [undefined, clarification, 0]);
+});
+
+test("Bonyo Yes fills once across concurrent requests and a retry", async context => {
+  const { ask, post, seen } = await chatFixture(context, [quoted,
+    [200, { kind: "filled", quote: quote(), balance: 50, revision: 9 }]]);
+  const pending = (await ask(proposal)).card;
+  assert.equal(pending?.kind, "quote");
+  const yes = { decision: "yes", token: pending.token };
+  assert.equal((await post(yes, origin + ".evil.example")).status, 403);
+  const results = await Promise.all([post(yes), post(yes)]);
+  results.push(await post(yes));
+  for (const result of results) assert.equal(result.card?.kind === "filled" && result.card.balance, 50);
+  assert.deepEqual(seen.map(action => action.kind), ["quote", "confirm"]);
+});
+
+test("Bonyo No and an expired confirmation token place nothing", async context => {
+  const { ask, post, seen, advance } = await chatFixture(context, [quoted, quoted]);
+  const cancelled = (await ask(proposal)).card;
+  assert.equal(cancelled?.kind, "quote");
+  assert.equal((await post({ decision: "no", token: cancelled.token })).reply, "Bet cancelled.");
+  assert.equal((await post({ decision: "yes", token: cancelled.token })).status, 409);
+  const expired = (await ask(proposal)).card;
+  assert.equal(expired?.kind, "quote");
+  advance(300_000);
+  assert.equal((await post({ decision: "yes", token: expired.token })).status, 409);
+  assert.deepEqual(seen.map(action => action.kind), ["quote", "quote"]);
+});
+
+test("Bonyo model claims cannot create a trade card or receipt", async context => {
+  const { ask, seen } = await chatFixture(context);
+  const result = await ask();
+  assert.deepEqual([result.card, result.reply, seen.length], [undefined, "I can set up a bet for you to confirm.", 0]);
+});
+
+test("Bonyo requires a fresh Yes when the engine refreshes the quote", async context => {
+  const updated = quote({ id: "quote-2", shares: 60 });
+  const { ask, post, seen } = await chatFixture(context, [quoted,
+    [200, { kind: "requoted", quote: updated, revision: 4 }],
+    [200, { kind: "filled", quote: updated, balance: 50, revision: 9 }]]);
+  const pending = (await ask(proposal)).card;
+  assert.equal(pending?.kind, "quote");
+  const yes = { decision: "yes", token: pending.token };
+  const refreshed = (await post(yes)).card;
+  assert.equal(refreshed?.kind, "quote");
+  assert.equal(refreshed.shares, 60);
+  assert.equal((await post(yes)).status, 409);
+  assert.equal((await post({ ...yes, token: refreshed.token })).card?.kind, "filled");
+  assert.deepEqual(seen.map(action => action.quoteId), [undefined, "quote-1", "quote-2"]);
+});
 
 test("a quote then confirm fills, and a moved price shows the refreshed quote with a fresh confirm", async context => {
   const bot = await fakeBot(context, [
@@ -171,4 +272,15 @@ test("a pending quote cookie is bound to its player and market and drops notices
   assert.deepEqual([forms.state(pending, "U123", marketId)?.kind, forms.state(notice, "U123", marketId)], ["quote", undefined]);
   now += 280_000;
   assert.equal(forms.state(pending, "U123", marketId), undefined);
+});
+
+
+test("Bonyo lets the engine quote a buy when the snapshot predates the allowance", async context => {
+  const { ask, seen } = await chatFixture(context, [
+    [200, { kind: "quoted", quote: quote({ amount: 101, credits: 101 }), revision: 4 }],
+    [422, { kind: "refused", text: "Insufficient credits" }],
+  ]);
+  assert.equal((await ask({ ...proposal, amount: 101 })).card?.credits, 101);
+  assert.equal((await ask({ ...proposal, amount: 1000 })).reply, "Insufficient credits");
+  assert.equal(seen.length, 2);
 });

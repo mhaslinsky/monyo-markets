@@ -130,7 +130,7 @@ export function SiteChrome({ page, current, display, bonyoShades, children }: {
       <OddsTicker ticker={ticker} className={viewerId ? mascotTicker : undefined} />
       {viewerId && <div className="pointer-events-none absolute inset-0 overflow-clip">
         <div className="relative mx-auto h-full max-w-[1240px]">
-          {bonyoChat ? <BonyoChat>{mascot}</BonyoChat> : mascot}
+          {bonyoChat ? <BonyoChat key={viewerId}>{mascot}</BonyoChat> : mascot}
         </div>
       </div>}
     </header>
