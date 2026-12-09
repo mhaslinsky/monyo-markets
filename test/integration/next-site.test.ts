@@ -509,7 +509,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     assert.equal((await requestRaw("/faq")).status, 401);
   });
   await context.test("FAQ worked trade shows the engine fill and payout", async () => {
-    const { shares } = buyFill({ YES: 12, NO: 0 }, "YES", 10, DEFAULT_MARKET_LIQUIDITY);
+    const { shares } = buyFill({ YES: 0, NO: 0 }, "YES", 10, DEFAULT_MARKET_LIQUIDITY);
     const response = await requestRaw("/faq", { cookie: memberCookie });
     assert.equal(response.status, 200);
     const markup = (await response.text()).replaceAll("<!-- -->", "");
@@ -1303,13 +1303,16 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   const actionPort = (bot.address() as typeof address).port;
   const actionEnv = { ACTION_PORT: String(actionPort), ACTION_HOST: host, ACTION_SECRET: actionSecret };
   const enabled = await startServer(actionEnv);
-  await context.test("patch notes render for existing players without a marker", async notesCase => {
+  await context.test("new patch notes render for players who dismissed the previous entry", async notesCase => {
     notesCase.after(() => writeFileSync(statePath, JSON.stringify(emptyState())));
     const snapshot = emptyState();
     assert.doesNotMatch(await (await requestRaw("/", { cookie: memberCookie })).text(), /<dialog[^>]*>/);
     snapshot.players.U123 = { balance: 1000, allowancePeriodStart: 0, bankruptcyCount: 0, bankruptcyMonth: null };
     writeFileSync(statePath, JSON.stringify(snapshot));
     assert.match(await (await requestRaw("/", { cookie: memberCookie })).text(), /<dialog[^>]*>/);
+    snapshot.players.U123.notesSeen = 20261209;
+    writeFileSync(statePath, JSON.stringify(snapshot));
+    assert.match(await (await requestRaw("/", { cookie: memberCookie })).text(), /<dialog[^>]*>[\s\S]*New markets are deeper,[^<]*at least 100 credits/);
   });
   await context.test("patch notes enforce authentication and the original method", async () => {
     const path = "/me/patch-notes";

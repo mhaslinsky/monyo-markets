@@ -18,13 +18,12 @@ const cell = "rounded-[12px] bg-surface-2 px-3 py-2.5 [box-shadow:inset_0_0_0_1p
 const amount = "mt-0.5 block font-mono text-[26px]/[1] font-extrabold tracking-[-.03em]";
 const outcome = "rounded-[10px] px-3 py-[9px]";
 
-const startingShares = { YES: 12, NO: 0 };
+const startingShares = { YES: 0, NO: 0 };
 const startingOdds = oddsPercent(priceBasisPoints(startingShares.YES - startingShares.NO, DEFAULT_MARKET_LIQUIDITY));
 const example = buyFill(startingShares, "YES", 10, DEFAULT_MARKET_LIQUIDITY);
 
-const freshShares = { YES: 0, NO: 0 };
 const exampleCap = marketBuyCap(DEFAULT_MARKET_LIQUIDITY);
-const cappedBuy = buyFill(freshShares, "YES", exampleCap, DEFAULT_MARKET_LIQUIDITY);
+const cappedBuy = buyFill(startingShares, "YES", exampleCap, DEFAULT_MARKET_LIQUIDITY);
 const oddsAfterCappedBuy = oddsPercent(priceBasisPoints(cappedBuy.shares, DEFAULT_MARKET_LIQUIDITY));
 
 function WorkedTrade() {
