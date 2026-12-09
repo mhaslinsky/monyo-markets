@@ -44,7 +44,7 @@ export type EngineOptions = {
   quoteLifetimeMs?: number;
   siteRequestLimit?: number;
   writeState?: StateWriter;
-  onTradeUndo?: (window: TradeWindow, question: string, players: string[]) => void | Promise<void>;
+  onTradeUndo?: (window: TradeWindow, question: string, changes: ReadonlyMap<string, number>) => void | Promise<void>;
   onTeamingFlag?: (notice: TeamingNotice, question: string) => void | Promise<void>;
 };
 
@@ -1046,12 +1046,13 @@ export function openEngine(options: EngineOptions) {
       if (action.kind === "undoTrades") {
         if (!adminIds().includes(actorId) && !moderatorIds().includes(actorId)) throw new Error("Admin or moderator access required.");
         const { marketId, startAt, endAt, preview } = action;
+        const now = options.now();
+        if (Date.parse(endAt) >= now) throw new Error("Pick a window that has already ended.");
         const state = structuredClone(current);
         const plan = planTradeUndo(state, marketId, action);
         if (preview !== undefined && preview !== plan.preview) throw new Error("Trades or balances changed. Review again.");
         if (plan.conflicts.length) throw new Error(plan.conflicts.join(" "));
         const { market, trades, players } = plan;
-        const now = options.now();
         const at = instant(now);
         const undoId = randomUUID();
         for (const [userId, { position, balance, delta }] of players) {
@@ -1074,7 +1075,8 @@ export function openEngine(options: EngineOptions) {
         { startAt, endAt, trades: trades.length, players: players.size, undoId });
         save(state);
         try {
-          const delivery = options.onTradeUndo?.({ startAt, endAt }, market.question, [...players.keys()]);
+          const delivery = options.onTradeUndo?.({ startAt, endAt }, market.question,
+            new Map(Array.from(players, ([userId, { delta }]) => [userId, delta])));
           delivery?.catch(error => console.error("Trade undo notification failed", error));
         } catch (error) {
           console.error("Trade undo notification failed", error);

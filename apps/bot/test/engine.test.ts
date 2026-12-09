@@ -1390,6 +1390,7 @@ test("a moderator can undo a closed-market sale once the player can return the p
   game.act("UADMIN", { kind: "setModerator", userId: "UMOD", enabled: true, reason: "On call", source: "slack" }, "moderator");
   const at = new Date(start + 60_000).toISOString();
   const action = { kind: "undoTrades", marketId, startAt: at, endAt: at } as const;
+  game.setTime(start + 60_001);
   const before = readFileSync(game.path);
   assert.throws(() => game.act("UMOD", action), /UALICE.*balance below zero.*sell \d+ YES/);
   assert.deepEqual(readFileSync(game.path), before);
@@ -1415,7 +1416,10 @@ test("undoing only a counterparty cash-out invalidates its teaming flag", contex
   game.setTime(start + 60_000);
   assert.ok(game.trade("UBLAKE", marketId, 50, "NO").redeemed);
   const at = new Date(start + 60_000).toISOString();
-  game.act("UADMIN", { kind: "undoTrades", marketId, startAt: at, endAt: at });
+  const action = { kind: "undoTrades", marketId, startAt: at, endAt: at } as const;
+  assert.throws(() => game.act("UADMIN", action), /Pick a window that has already ended/);
+  game.setTime(start + 60_001);
+  game.act("UADMIN", action);
   const state = parseState(readFileSync(game.path));
   const undoId = state.trades.at(-1)?.undoId;
   assert.ok(undoId);
@@ -1449,10 +1453,11 @@ test("undo respects a choice market's spread limit and omits zero-credit journal
   assert.equal(game.trade("UALICE", marketId, 1, "Snow", "sell").credits, 0);
   const saleAt = new Date(start + 120_000).toISOString();
   const before = parseState(readFileSync(game.path));
+  game.setTime(start + 120_001);
   game.act("UADMIN", { kind: "undoTrades", marketId, startAt: saleAt, endAt: saleAt });
   const after = parseState(readFileSync(game.path));
   assert.deepEqual(after.economy, before.economy);
-  assert.deepEqual(notify.mock.calls[0].arguments[2], ["UALICE"]);
+  assert.deepEqual(notify.mock.calls[0].arguments[2], new Map([["UALICE", 0]]));
   const audit = after.auditLog?.[0];
   assert.ok(audit && isKnownAuditEntry(audit));
   assert.equal(audit.changes.find(change => change.field[0] === "players")?.after, 1);

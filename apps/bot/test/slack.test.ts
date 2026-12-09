@@ -543,6 +543,17 @@ test("bankruptcy DMs each reviewer once about a same-market payout capped at the
   assert.deepEqual(posts.filter(post => post.channel.startsWith("D")), [{ channel: "DADMIN", text }, { channel: "DMOD", text }]);
 });
 
+test("trade undo DMs report each player's signed balance change", async context => {
+  const { handlers, posts } = fixture(context);
+  await handlers.notifyTradeUndo({ startAt: new Date(now).toISOString(), endAt: new Date(now + 60_000).toISOString() },
+    "Will it ship?", new Map([["UADMIN", 1250], ["UMOD", -75]]));
+  const intro = "An admin or moderator undid your trades on Will it ship? from Dec 3, 10:00:00 AM to Dec 3, 10:01:00 AM ET.";
+  assert.deepEqual(posts.map(({ channel, text }) => [channel, text]), [
+    ["DADMIN", `${intro} Your balance changed by +1,250; bet again if you like.`],
+    ["DMOD", `${intro} Your balance changed by -75; bet again if you like.`],
+  ]);
+});
+
 test("Slack site origin is optional and must be an HTTPS origin when set", (context) => {
   const env = startupEnv(fixture(context).options.dataDir);
   assert.equal(slackConfig(env).siteOrigin, undefined);

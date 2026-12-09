@@ -18,7 +18,7 @@ export { legacySiteHeaders } from "./site-response-headers.ts";
 export { parseDirectory, snapshotReader } from "./site-snapshots.ts";
 export { renderLobbyMarkets, renderMarket } from "./lobby-markets.ts";
 export { createAnnouncementDismiss } from "./announcement.ts";
-export { CREATE_PATH, CREATE_SUBMIT_PATH, createAnnouncementNotice, createMarketRoute } from "./create-route.ts";
+export { CREATE_PATH, CREATE_SUBMIT_PATH, createAnnouncementNotice, createMarketRoute, easternDateTime } from "./create-route.ts";
 
 export { isQuoteFor, tradeClient } from "./trade-client.ts";
 export type { TradeOrder, TradeResult } from "./trade-client.ts";

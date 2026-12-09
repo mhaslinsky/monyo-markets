@@ -1,6 +1,6 @@
 import { AUDIT_REASON_LIMIT, isAdminId, planTradeUndo, tradeUndoTime } from "@monyo-markets/contract";
 import type { Market, State } from "@monyo-markets/contract";
-import { MANAGE_COOKIE, marketControls, marketPath } from "@monyo-markets/site-server";
+import { easternDateTime, MANAGE_COOKIE, marketControls, marketPath } from "@monyo-markets/site-server";
 import type { protectedSession } from "../../../../auth.ts";
 import { marketManagement } from "../../../../manage.ts";
 import { Icon } from "../../lobby-cards.tsx";
@@ -130,7 +130,7 @@ export function ManageMarket({ access, market, state, now, initiallyOpen }: {
               <input type="datetime-local" name="start" required className={field} />
             </label>
             <label className="grid w-full gap-1 text-sm">Through minute (ET)
-              <input type="datetime-local" name="end" required className={field} />
+              <input type="datetime-local" name="end" required defaultValue={easternDateTime(now - 60_000)} className={field} />
             </label>
             <button className={button}>Review trades</button>
           </form>

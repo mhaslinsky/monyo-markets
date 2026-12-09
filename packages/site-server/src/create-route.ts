@@ -22,12 +22,16 @@ const eastern = new Intl.DateTimeFormat("sv-SE", {
   timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
 });
 
+export function easternDateTime(instant: number) {
+  return eastern.format(instant).replace(" ", "T");
+}
+
 export function easternInstant(value: string) {
   if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(value)) return;
   const wall = Date.parse(`${value}Z`);
   if (!Number.isFinite(wall)) return;
   return [4, 5].map(hours => wall + hours * 3_600_000)
-    .find(instant => eastern.format(instant).replace(" ", "T") === value);
+    .find(instant => easternDateTime(instant) === value);
 }
 
 export function createAnnouncementNotice(secret: string, now: () => number, value: string | undefined, session: string, marketId: string) {

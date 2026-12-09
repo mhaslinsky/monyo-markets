@@ -1,4 +1,5 @@
 import { canUseCreatorFallback, isAdminId, isPromoSlide, number, PROMO_LIMIT, PROMO_TEXT_LIMITS, redemptionLines, tradeUndoTime } from "@monyo-markets/contract";
+import { signed } from "@monyo-markets/contract/results";
 import type { AckFn, types, ViewErrorsResponseAction, ViewOutput, ViewUpdateResponseAction, webApi } from "@slack/bolt";
 import type { Action, MarketView, openEngine, SiteManage, SiteTrade, TeamingNotice } from "../engine/index.ts";
 import { assertCanEditExclusions, assertCanResolveMarket } from "../engine/index.ts";
@@ -570,8 +571,8 @@ export function marketHandlers({
     await syncPost(actorId, marketId);
   }
 
-  async function notifyReviewers(recipients: readonly string[], text: string, failure: string) {
-    const results = await Promise.allSettled([...new Set(recipients)].map(async (userId) => {
+  async function notifyPlayers(messages: ReadonlyMap<string, string>, failure: string) {
+    const results = await Promise.allSettled(Array.from(messages, async ([userId, text]) => {
       const { channel } = await client.conversations.open({ users: userId });
       if (!channel?.id) throw new Error("Slack did not return a DM channel");
       const post = await client.chat.postMessage({ channel: channel.id, text, unfurl_links: false, unfurl_media: false });
@@ -583,15 +584,22 @@ export function marketHandlers({
     return results.every(result => result.status === "fulfilled");
   }
 
+  function notifyReviewers(recipients: readonly string[], text: string, failure: string) {
+    return notifyPlayers(new Map(recipients.map(userId => [userId, text])), failure);
+  }
+
   async function report(actorId: string, marketId: string) {
     const market = engine.act(actorId, { kind: "market", marketId });
     const text = `Market reported by <@${actorId}>: ${escapeSlack(market.question)}\nCreated by <@${market.creatorId}> · ${market.id}`;
     return await notifyReviewers(engine.adminIds(), text, "Market report delivery failed") ? "Reported." : "Report delivery incomplete.";
   }
 
-  async function notifyTradeUndo({ startAt, endAt }: TradeWindow, question: string, players: string[]) {
-    const text = `An admin undid your trades on ${escapeSlack(question)} from ${tradeUndoTime(startAt)} to ${tradeUndoTime(endAt)} ET. Your credits are back; bet again if you like.`;
-    await notifyReviewers(players, text, "Trade undo DM failed");
+  async function notifyTradeUndo({ startAt, endAt }: TradeWindow, question: string, changes: ReadonlyMap<string, number>) {
+    const intro = `An admin or moderator undid your trades on ${escapeSlack(question)} from ${tradeUndoTime(startAt)} to ${tradeUndoTime(endAt)} ET.`;
+    const messages = new Map(Array.from(changes, ([userId, delta]) => [
+      userId, `${intro} Your balance changed by ${signed.format(delta)}; bet again if you like.`,
+    ]));
+    await notifyPlayers(messages, "Trade undo DM failed");
   }
 
   async function notifyTeamingFlag(notice: TeamingNotice, question: string) {
