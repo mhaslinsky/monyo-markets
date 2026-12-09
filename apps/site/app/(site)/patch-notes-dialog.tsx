@@ -19,6 +19,7 @@ export function PatchNotesDialog({ newestId, entries, csrf }: {
   const close = useRef<HTMLButtonElement>(null);
   const notes = useRef<HTMLDivElement>(null);
   const gotIt = useRef<HTMLButtonElement>(null);
+  const previousFocus = useRef<HTMLElement | null>(null);
   const attempted = useRef(false);
   const title = useId();
 
@@ -30,17 +31,17 @@ export function PatchNotesDialog({ newestId, entries, csrf }: {
       return;
     }
     const panel = dialog.current!;
-    const previous = document.activeElement;
+    const active = document.activeElement;
+    previousFocus.current = active instanceof HTMLElement && active !== document.body && active !== document.documentElement
+      ? active : document.querySelector("main");
     panel.showModal();
     gotIt.current?.focus({ preventScroll: true });
-    return () => {
-      panel.close();
-      if (previous instanceof HTMLElement) previous.focus({ preventScroll: true });
-    };
+    return () => panel.close();
   }, [entries, newestId, csrf]);
 
   function dismiss() {
     dialog.current?.close();
+    previousFocus.current?.focus({ preventScroll: true });
     if (attempted.current) return;
     attempted.current = true;
     acknowledge(newestId, csrf);
