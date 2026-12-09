@@ -153,7 +153,7 @@ test("Bonyo No and an expired confirmation token place nothing", async context =
 test("Bonyo model claims cannot create a trade card or receipt", async context => {
   const { ask, seen } = await chatFixture(context);
   const result = await ask();
-  assert.deepEqual([result.card, result.reply, seen.length], [undefined, "I placed it on a made-up market.", 0]);
+  assert.deepEqual([result.card, result.reply, seen.length], [undefined, clarification, 0]);
 });
 
 test("Bonyo requires a fresh Yes when the engine refreshes the quote", async context => {

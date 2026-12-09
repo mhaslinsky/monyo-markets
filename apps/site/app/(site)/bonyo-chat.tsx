@@ -7,7 +7,8 @@ import type { BonyoBetCard, BonyoTurn } from "../../../../packages/site-server/s
 
 const button = "min-h-11 min-w-11 rounded-lg px-3 font-bold focus-visible:outline-2 focus-visible:outline-hype";
 const greeting = "Hey, bud. What's growing on?";
-const number = new Intl.NumberFormat("en-US", { maximumFractionDigits: 3 });
+const number = new Intl.NumberFormat("en-US");
+const price = new Intl.NumberFormat("en-US", { maximumSignificantDigits: 3 });
 
 function questionBody(message: string, turns: BonyoTurn[]) {
   const history = turns.slice(-bonyoHistoryLimit);
@@ -32,7 +33,7 @@ function BetCard({ card, disabled, decide, dismiss }: {
     <dl className="my-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
       <dt>Side</dt><dd>{card.side}</dd>
       <dt>Amount</dt><dd>{number.format(card.amount)} credits</dd>
-      <dt>Price</dt><dd>{number.format(card.credits / card.shares)} credits per share</dd>
+      <dt>Price</dt><dd>{price.format(card.credits / card.shares)} credits per share</dd>
       <dt>Cost</dt><dd>{number.format(card.credits)} credits</dd>
       <dt>Pays if {card.side} wins</dt><dd>{number.format(card.shares - redeemed)} credits</dd>
       {redeemed > 0 && <><dt>Credits back now</dt><dd>{number.format(redeemed)}</dd></>}
