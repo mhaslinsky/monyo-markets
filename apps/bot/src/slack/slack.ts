@@ -124,6 +124,7 @@ export async function startSlack(env = process.env, now = Date.now, monotonicNow
   }));
   let directory: ReturnType<typeof publishDirectory> | undefined;
   let listener: Awaited<ReturnType<typeof startActionListener>> | undefined;
+  let economyTimer: ReturnType<typeof setInterval> | undefined;
   let dailyStartup: ReturnType<typeof startDailyJob> | undefined;
   let stopping = false;
   async function stop() {
@@ -143,6 +144,7 @@ export async function startSlack(env = process.env, now = Date.now, monotonicNow
       disposeAndExit(1);
     }, 5000);
     try {
+      clearInterval(economyTimer);
       directory?.stop();
       await Promise.all([dailyStartup?.stop(), listener?.[Symbol.asyncDispose](), app.stop()]);
     } catch (error) {
@@ -190,6 +192,16 @@ export async function startSlack(env = process.env, now = Date.now, monotonicNow
     });
     await directory.initial;
     await app.start();
+    const economyTick = () => {
+      try {
+        engine.logEconomyWeek(console.info);
+      } catch (error) {
+        console.error("Economy summary failed", error);
+      }
+    };
+    economyTick();
+    economyTimer = setInterval(economyTick, 60_000);
+    economyTimer.unref();
     if (resolveDailyJob) dailyStartup = startDailyJob(resolveDailyJob);
     process.on("SIGINT", stop);
     process.on("SIGTERM", stop);

@@ -1,8 +1,8 @@
-import { AUDIT_REASON_LIMIT, getEntry, isAdminId, isKnownAuditEntry, isUnsettled, number, status } from "@monyo-markets/contract";
+import { AUDIT_REASON_LIMIT, creditSupply, economyKinds, economyWeeks, economyWeekStart, getEntry, isAdminId, isKnownAuditEntry, isUnsettled, number, status, view } from "@monyo-markets/contract";
 import type { AuditChange, Market, State } from "@monyo-markets/contract";
 import { adminPlayerPath, hasAdminAccess, MANAGE_COOKIE, marketControls, marketPath, recentAdminAudit } from "@monyo-markets/site-server";
 import { notFound } from "next/navigation";
-import { Suspense } from "react";
+import { Fragment, Suspense } from "react";
 import { marketManagement } from "../../../manage.ts";
 import { readSitePage } from "../../../site-page-request.ts";
 import { ShellData } from "../../site-frame.tsx";
@@ -111,6 +111,53 @@ const labels: Record<string, string> = {
   exclude: "Changed exclusions", closeAt: "Close time", decideAt: "Decision time", excludedIds: "Who can’t bet",
 };
 
+function Economy({ state, now }: { state: State; now: number }) {
+  const weeks = economyWeeks(state, economyWeekStart(now), 8);
+  let positionValue = 0n;
+  for (const market of Object.values(state.markets).filter(isUnsettled)) {
+    const { priceBasisPoints } = view(market, now);
+    for (const [choice, shares] of Object.entries(market.outstanding)) {
+      positionValue += BigInt(shares) * BigInt(priceBasisPoints[choice]);
+    }
+  }
+  const cells = (created: bigint, destroyed: bigint) => <>
+    <td className="px-2 text-right">{number.format(created)}</td>
+    <td className="px-2 text-right">{number.format(destroyed)}</td>
+    <td className="px-2 text-right">{number.format(created + destroyed)}</td>
+  </>;
+  return <section id="economy" className={`${card} mb-4 grid scroll-mt-28 gap-3`}>
+    <h2 className={heading}>Economy</h2>
+    <dl className="m-0 flex flex-wrap gap-x-8 gap-y-2">
+      <div><dt>Credits in balances</dt><dd className="m-0 font-bold">{number.format(creditSupply(state))}</dd></div>
+      <div><dt>Open positions at current prices</dt><dd className="m-0 font-bold">{number.format((positionValue + 5_000n) / 10_000n)}</dd></div>
+    </dl>
+    <div className="overflow-x-auto">
+      <table className="w-full border-collapse text-sm tabular-nums">
+        <caption className="mb-2 text-left text-text-2">Last 8 weeks from recorded changes (UTC)</caption>
+        <thead><tr>
+          <th scope="col" className="px-2 text-left">Week starting</th>
+          <th scope="col" className="px-2 text-left">Source</th>
+          {["Created", "Destroyed", "Net"].map(label => <th key={label} scope="col" className="px-2 text-right">{label}</th>)}
+        </tr></thead>
+        <tbody>{weeks.map(({ start, created, destroyed, byKind }) => {
+          const date = new Date(start).toISOString().slice(0, 10);
+          return <Fragment key={date}>
+            <tr className="border-t border-line font-bold">
+              <th scope="row" className="whitespace-nowrap px-2 py-1 text-left"><time dateTime={date}>{date}</time></th>
+              <td className="px-2">Total</td>{cells(created, destroyed)}
+            </tr>
+            {economyKinds.map(kind => {
+              const totals = byKind.get(kind);
+              return totals && <tr key={kind}><td /><th scope="row" className="px-2 text-left font-normal">{kind}</th>
+                {cells(totals.created, totals.destroyed)}</tr>;
+            })}
+          </Fragment>;
+        })}</tbody>
+      </table>
+    </div>
+  </section>;
+}
+
 async function Console({ searchParams }: { searchParams: Promise<{ q?: string; edit?: string }> }) {
   const request = await readSitePage();
   if ("error" in request) throw request.error;
@@ -135,9 +182,10 @@ async function Console({ searchParams }: { searchParams: Promise<{ q?: string; e
     <h1 className="h1 m-0 mb-3">Admin console</h1>
     <nav className="mb-4 flex flex-wrap gap-x-5" aria-label="Admin sections">
       <a className={action} href="#markets">Markets</a><a className={action} href="#players">Players</a>
-      <a className={action} href="#audit">Audit log</a>
+      <a className={action} href="#audit">Audit log</a><a className={action} href="#economy">Economy</a>
     </nav>
     {notice && <p role="status" className={`${card} m-0 mb-4`}>{notice}</p>}
+    <Economy state={state} now={now} />
     <div className="grid items-start gap-4 wide:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] wide:grid-rows-[auto_1fr]">
       <section className={`${card} border-gold-line`}>
         <h2 className={heading}>Needs attention</h2>
