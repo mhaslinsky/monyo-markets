@@ -32,7 +32,8 @@ export { findMarket, marketHistory, marketPageEntry, plotWidth, plotY } from "./
 export { createModelClient } from "./model-client.ts";
 export type { ModelRequest, ModelResult } from "./model-client.ts";
 export {
-  allowancePeriodStart, bankruptcyEligibility, DEFAULT_ALLOWANCE_AMOUNT, DEFAULT_ALLOWANCE_PERIOD, DEFAULT_BANKRUPTCY_RESET,
+  allowanceGrant, allowancePeriodStart, bankruptcyEligibility, DEFAULT_ALLOWANCE_AMOUNT, DEFAULT_ALLOWANCE_CEILING,
+  DEFAULT_ALLOWANCE_PERIOD, DEFAULT_BANKRUPTCY_RESET,
 } from "./bankruptcy.ts";
 export { isResolvedSettlement } from "./state.ts";
 export { replyObject } from "./model-reply.ts";
