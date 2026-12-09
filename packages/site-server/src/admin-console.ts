@@ -4,6 +4,14 @@ export function hasAdminAccess(state: State, userId?: string) {
   return userId !== undefined && state.admins?.includes(userId) === true;
 }
 
-export function recentAdminAudit(state: State) {
-  return (state.auditLog ?? []).toSorted((left, right) => right.at.localeCompare(left.at)).slice(0, 30);
+export function hasStaffAccess(state: State, userId?: string) {
+  return hasAdminAccess(state, userId) || (userId !== undefined && state.moderators?.includes(userId) === true);
+}
+
+const moderatorAuditActions = new Set(["close", "resolve", "void", "exclude", "clearCreatorBetLock", "undoTrades"]);
+
+export function recentAdminAudit(state: State, isAdmin = true) {
+  const entries = state.auditLog ?? [];
+  return (isAdmin ? entries : entries.filter(entry => moderatorAuditActions.has(entry.action)))
+    .toSorted((left, right) => right.at.localeCompare(left.at)).slice(0, 30);
 }

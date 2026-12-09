@@ -1,6 +1,6 @@
 import { AUDIT_REASON_LIMIT, creatorFallbackReason, creditSupply, economyKinds, economyWeeks, economyWeekStart, getEntry, isAdminId, isKnownAuditEntry, isUnsettled, number, openPositionCostMicros, roundCostCredits, status } from "@monyo-markets/contract";
 import type { AuditChange, Market, State } from "@monyo-markets/contract";
-import { adminPlayerPath, hasAdminAccess, MANAGE_COOKIE, marketControls, marketPath, recentAdminAudit } from "@monyo-markets/site-server";
+import { adminPlayerPath, hasAdminAccess, hasStaffAccess, MANAGE_COOKIE, marketControls, marketPath, recentAdminAudit } from "@monyo-markets/site-server";
 import { notFound } from "next/navigation";
 import { Fragment, Suspense } from "react";
 import { marketManagement } from "../../../manage.ts";
@@ -8,7 +8,13 @@ import { readSitePage } from "../../../site-page-request.ts";
 import { ShellData } from "../../site-frame.tsx";
 import { PageMain } from "../page-main.tsx";
 
-export const metadata = { title: "Admin console · Monyo Markets" };
+export async function generateMetadata() {
+  const { display } = await readSitePage();
+  return "consoleLabel" in display && display.consoleLabel
+    ? { title: `${display.consoleLabel} console · Monyo Markets` }
+    : {};
+}
+
 const card = "min-w-0 rounded-xl border border-line bg-surface p-4";
 const heading = "m-0 text-lg font-extrabold";
 const action = "inline-flex min-h-10 cursor-pointer items-center border-0 bg-transparent p-0 font-[inherit] text-sm font-bold text-text underline underline-offset-4";
@@ -21,7 +27,7 @@ function time(value: string) {
   return `${eastern.format(new Date(value))} ET`;
 }
 
-type Controls = { csrf: string; userId: string; state: State; now: number };
+type Controls = { csrf: string; userId: string; state: State; now: number; isAdmin: boolean };
 type Name = (id: string) => string;
 
 function ManageFields({ csrf, kind }: { csrf: string; kind: string }) {
@@ -43,7 +49,8 @@ function MarketActions({ market, controls, queue }: { market: Market; controls: 
   const path = `${marketPath(market.id)}/manage`;
   const manage = `${marketPath(market.id)}?manage=1#manage-market`;
   return <div className="flex flex-wrap items-start gap-x-4">
-    {!queue && isUnsettled(market) && <a className={action} href={`?edit=${market.id}#market-editor`}>Edit</a>}
+    {!queue && controls.isAdmin && isUnsettled(market) && <a className={action} href={`?edit=${market.id}#market-editor`}>Edit</a>}
+    {!queue && !controls.isAdmin && allowed.close && <a className={action} href={manage}>Close betting</a>}
     {allowed.resolve && <a className={action} href={manage}>Resolve</a>}
     {!queue && allowed.void && <a className={action} href={manage}>Void</a>}
     {!queue && allowed.reopen && market.settlement?.status === "resolved" && <details>
@@ -187,26 +194,30 @@ async function Console({ searchParams }: { searchParams: Promise<{ q?: string; e
   const request = await readSitePage();
   if ("error" in request) throw request.error;
   const { access, config, display, state, now } = request;
-  if (!access || !state || !hasAdminAccess(state, access.userId)) notFound();
+  if (!access || !state || !hasStaffAccess(state, access.userId)) notFound();
+  const isAdmin = hasAdminAccess(state, access.userId);
   const { q: playerSearch, edit } = await searchParams;
   const query = typeof playerSearch === "string" ? playerSearch.trim().slice(0, 120) : "";
   const name = (id: string) => access.directory.profiles.get(id)?.name ?? id;
-  const players = [...new Set([...access.directory.members, ...Object.keys(state.players)])].filter(isAdminId)
-    .sort((left, right) => name(left).localeCompare(name(right)));
+  const players = isAdmin
+    ? [...new Set([...access.directory.members, ...Object.keys(state.players)])].filter(isAdminId)
+      .sort((left, right) => name(left).localeCompare(name(right)))
+    : [];
   const matches = players.filter(id => `${name(id)} ${id}`.toLowerCase().includes(query.toLowerCase()));
   const markets = Object.values(state.markets).sort((left, right) => right.createdAt.localeCompare(left.createdAt));
   const closed = markets.filter(market => status(market, now) === "closed");
-  const editing = typeof edit === "string" ? getEntry(state.markets, edit) : undefined;
+  const editing = isAdmin && typeof edit === "string" ? getEntry(state.markets, edit) : undefined;
   const management = config.action && marketManagement();
-  const controls = management && { csrf: management.csrf(access.session), userId: access.userId, state, now };
-  const notice = management && management.adminNotice(access.session, access.cookies.get(MANAGE_COOKIE));
-  const audit = recentAdminAudit(state);
+  const controls = management && { csrf: management.csrf(access.session), userId: access.userId, state, now, isAdmin };
+  const notice = isAdmin && management && management.adminNotice(access.session, access.cookies.get(MANAGE_COOKIE));
+  const audit = recentAdminAudit(state, isAdmin);
 
   return <>
     <ShellData display={display} />
-    <h1 className="h1 m-0 mb-3">Admin console</h1>
-    <nav className="mb-4 flex flex-wrap gap-x-5" aria-label="Admin sections">
-      <a className={action} href="#markets">Markets</a><a className={action} href="#players">Players</a>
+    <h1 className="h1 m-0 mb-3">{isAdmin ? "Admin console" : "Moderator console"}</h1>
+    <nav className="mb-4 flex flex-wrap gap-x-5" aria-label={isAdmin ? "Admin sections" : "Moderator sections"}>
+      <a className={action} href="#markets">Markets</a>
+      {isAdmin && <a className={action} href="#players">Players</a>}
       <a className={action} href="#audit">Audit log</a><a className={action} href="#economy">Economy</a>
     </nav>
     {notice && <p role="status" className={`${card} m-0 mb-4`}>{notice}</p>}
@@ -253,7 +264,7 @@ async function Console({ searchParams }: { searchParams: Promise<{ q?: string; e
             {controls && <MarketActions market={market} controls={controls} />}
           </article>)}
         </section>
-        <section id="players" className={`${card} scroll-mt-28`}>
+        {isAdmin && <section id="players" className={`${card} scroll-mt-28`}>
           <h2 className={heading}>Players</h2>
           <form action="/admin#players" className="my-3 flex items-center gap-3">
             <input className={field} name="q" type="search" aria-label="Search players" placeholder="Name or Slack ID"
@@ -269,12 +280,12 @@ async function Console({ searchParams }: { searchParams: Promise<{ q?: string; e
               </a>
             </li>)}
           </ul>
-        </section>
+        </section>}
       </div>
     </div>
   </>;
 }
 
 export default function AdminPage({ searchParams }: { searchParams: Promise<{ q?: string; edit?: string }> }) {
-  return <PageMain><Suspense fallback={<p>Loading admin console…</p>}><Console searchParams={searchParams} /></Suspense></PageMain>;
+  return <PageMain><Suspense fallback={<p>Loading console…</p>}><Console searchParams={searchParams} /></Suspense></PageMain>;
 }

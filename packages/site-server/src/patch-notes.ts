@@ -10,6 +10,7 @@ export const patchNotes: readonly [PatchNote, ...PatchNote[]] = [
       "The leaderboard counts open bets at what you paid until they settle.",
       "Admins and moderators get a Slack DM when a player goes bankrupt.",
       "Admins and moderators can undo trades in a time window.",
+      "Moderators can open the console to review markets and teaming flags.",
     ],
   },
   {

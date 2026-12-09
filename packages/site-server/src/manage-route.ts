@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from "node:util";
 import { AUDIT_REASON_LIMIT, canUseCreatorFallback, hasTraded, flaggedTradeWindow, isResolvedSettlement, isExcludedIds, isMarketId, isTradeWindow, isUnsettled, planTradeUndo, status } from "@monyo-markets/contract";
 import type { Market, State, TradeWindow } from "@monyo-markets/contract";
 import { actionThrottle, redirectAfterActionWrite, signedAction } from "./actions.ts";
-import { hasAdminAccess } from "./admin-console.ts";
+import { hasAdminAccess, hasStaffAccess } from "./admin-console.ts";
 import { easternInstant } from "./create-route.ts";
 import { createActionForm } from "./balance-probe.ts";
 import type { siteConfig } from "./config.ts";
@@ -25,10 +25,6 @@ type AdminChange =
       closeAt: number | null; decideAt: number | null }
   | { kind: "reopenMarket"; reason: string; expectedSettlement: Extract<Market["settlement"], { status: "resolved" }> };
 type Change = Decision | { kind: "exclude"; excludedIds: string[] } | { kind: "close" | "clearCreatorBetLock"; reason: string };
-
-function canUndoTrades(state: State, userId: string) {
-  return hasAdminAccess(state, userId) || state.moderators?.includes(userId) === true;
-}
 
 function undoWindow(fields: Map<string, string>, state: State, marketId: string): TradeWindow | undefined {
   const flagId = fields.get("flag");
@@ -60,7 +56,7 @@ export function marketControls(state: State, market: Market, userId: string, now
     reopen: admin && !conflicted && market.settlement?.status === "resolved",
     closeReason: (admin || moderator) && !creator,
     clearCreatorBetLock: market.creatorWontBet === true && (admin || moderator),
-    undoTrades: isUnsettled(market) && canUndoTrades(state, userId),
+    undoTrades: isUnsettled(market) && (admin || moderator),
   };
 }
 
@@ -170,7 +166,7 @@ export function createManageRoute(config: Config, read: (force?: boolean) => { v
     if (kind === "undoTrades") {
       const snapshot = read(true);
       if (snapshot.fallback) return reply(503);
-      if (!canUndoTrades(snapshot.value, userId)) return adminRefusal();
+      if (!hasStaffAccess(snapshot.value, userId)) return adminRefusal();
       const proof = fields.get("confirmation");
       if (proof === undefined) {
         const window = undoWindow(fields, snapshot.value, marketId);
