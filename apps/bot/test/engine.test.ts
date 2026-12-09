@@ -60,16 +60,16 @@ function setup(context: TestContext, config: Partial<EngineOptions> = {}, initia
 }
 
 for (const scenario of [
-  { reason: "the loss is small", budget: 10, counterparty: true, minutes: 15 },
-  { reason: "no one else traded", budget: 800, counterparty: false, minutes: 15 },
-  { reason: "the other trader is outside the hour", budget: 800, counterparty: true, minutes: 75 },
+  { reason: "the loss is small", budgets: [10], counterparty: true, minutes: 15 },
+  { reason: "no one else traded", budgets: Array<number>(8).fill(100), counterparty: false, minutes: 15 },
+  { reason: "the other trader is outside the hour", budgets: Array<number>(8).fill(100), counterparty: true, minutes: 75 },
 ]) test(`a sell-back raises no flag when ${scenario.reason}`, context => {
   const game = setup(context, { liquidity: 100 });
   const { id } = game.create();
-  const bought = game.trade("UPLAYER", id, scenario.budget, "NO");
+  const shares = scenario.budgets.reduce((total, budget) => total + game.trade("UPLAYER", id, budget, "NO").shares, 0);
   if (scenario.counterparty) game.trade("UOTHER", id, 50, "YES");
   game.setTime(start + scenario.minutes * 60_000);
-  game.trade("UPLAYER", id, bought.shares, "NO", "sell");
+  game.trade("UPLAYER", id, shares, "NO", "sell");
   assert.equal(parseState(readFileSync(game.path)).flags, undefined);
 });
 
@@ -78,10 +78,10 @@ test("a sell-back returns its receipt despite a failed alert and only counts its
   const errorLog = context.mock.method(console, "error", () => {});
   const game = setup(context, { liquidity: 100, onTeamingFlag: notify });
   const { id } = game.create();
-  const bought = game.trade("UPLAYER", id, 800, "NO");
+  const shares = Array<number>(8).fill(100).reduce((total, budget) => total + game.trade("UPLAYER", id, budget, "NO").shares, 0);
   game.trade("UOTHER", id, 50, "YES");
   game.trade("UTHIRD", id, 50, "YES");
-  const sale = game.trade("UPLAYER", id, bought.shares, "NO", "sell");
+  const sale = game.trade("UPLAYER", id, shares, "NO", "sell");
   assert.equal(notify.mock.callCount(), 1);
   assert.deepEqual(errorLog.mock.calls.map(call => call.arguments[0]), ["Teaming notification failed"]);
   const rebuy = game.trade("UPLAYER", id, 50, "NO");

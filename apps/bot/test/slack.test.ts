@@ -120,7 +120,7 @@ for (const delayed of [false, true]) test(`a sell-back alerts reviewers and iden
     engine.act(actor, { kind: "confirm", quoteId: quote(actor, minute, side, amount).id });
   const oldPosition = delayed ? buy("UOLD", 0, "YES", 25).quote : undefined;
   const sellMinute = delayed ? 89 : 46;
-  buy("UPLAYER", 31, "NO", 800);
+  for (const budget of Array<number>(8).fill(100)) buy("UPLAYER", 31, "NO", budget);
   const partner = buy("UOTHER", 36, "YES", 50).quote;
   const other = buy("UTHIRD", 42, "YES", 50).quote;
   if (oldPosition) {
@@ -144,7 +144,7 @@ for (const delayed of [false, true]) test(`a sell-back alerts reviewers and iden
   const [flag] = state().flags ?? [];
   assert.equal(state().flags?.length, 1);
   assert.equal(flag.sellerId, "UPLAYER");
-  if (!delayed) assert.equal(flag.loss, 690);
+  if (!delayed) assert.equal(flag.loss, 688);
   assert.deepEqual(flag.counterparties.map(({ userId, paid, received }) => [userId, paid, received]),
     [["UOTHER", 100, lastQuote.redeemed]]);
   await delivered.promise;
