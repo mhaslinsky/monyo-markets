@@ -120,7 +120,7 @@ for (const delayed of [false, true]) test(`a sell-back alerts reviewers and iden
     engine.act(actor, { kind: "confirm", quoteId: quote(actor, minute, side, amount).id });
   const oldPosition = delayed ? buy("UOLD", 0, "YES", 25).quote : undefined;
   const sellMinute = delayed ? 89 : 46;
-  buy("UPLAYER", 31, "NO", 800);
+  for (const budget of Array<number>(8).fill(100)) buy("UPLAYER", 31, "NO", budget);
   const partner = buy("UOTHER", 36, "YES", 50).quote;
   const other = buy("UTHIRD", 42, "YES", 50).quote;
   if (oldPosition) {
@@ -144,7 +144,7 @@ for (const delayed of [false, true]) test(`a sell-back alerts reviewers and iden
   const [flag] = state().flags ?? [];
   assert.equal(state().flags?.length, 1);
   assert.equal(flag.sellerId, "UPLAYER");
-  if (!delayed) assert.equal(flag.loss, 690);
+  if (!delayed) assert.equal(flag.loss, 688);
   assert.deepEqual(flag.counterparties.map(({ userId, paid, received }) => [userId, paid, received]),
     [["UOTHER", 100, lastQuote.redeemed]]);
   await delivered.promise;
@@ -529,12 +529,13 @@ test("bankruptcy DMs each reviewer once about a same-market payout capped at the
     engine.act(actorId, { kind: "confirm", quoteId: quote.id });
     return quote;
   };
-  const winner = buy("UMOD", "NO", 990);
-  assert.ok(winner.shares > 1029);
+  const winnerShares = [...Array<number>(9).fill(100), 90]
+    .reduce((total, budget) => total + buy("UMOD", "NO", budget).shares, 0);
+  assert.ok(winnerShares > 1029);
   atMinute(8 * 24 * 60);
   engine.act("UPLAYER", { kind: "balance" });
   engine.act("UADMIN", { kind: "adjustBalance", playerId: "UPLAYER", delta: 41, reason: "Balance correction", source: "site" }, "credit");
-  buy("UPLAYER", "YES", 1029);
+  for (const budget of [...Array<number>(10).fill(100), 29]) buy("UPLAYER", "YES", budget);
   engine.act("UCREATOR", { kind: "close", marketId });
   engine.act("UCREATOR", { kind: "resolve", marketId, winner: "NO" });
   await command("bankrupt");

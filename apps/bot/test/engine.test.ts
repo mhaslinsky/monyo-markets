@@ -60,16 +60,16 @@ function setup(context: TestContext, config: Partial<EngineOptions> = {}, initia
 }
 
 for (const scenario of [
-  { reason: "the loss is small", budget: 10, counterparty: true, minutes: 15 },
-  { reason: "no one else traded", budget: 800, counterparty: false, minutes: 15 },
-  { reason: "the other trader is outside the hour", budget: 800, counterparty: true, minutes: 75 },
+  { reason: "the loss is small", budgets: [10], counterparty: true, minutes: 15 },
+  { reason: "no one else traded", budgets: Array<number>(8).fill(100), counterparty: false, minutes: 15 },
+  { reason: "the other trader is outside the hour", budgets: Array<number>(8).fill(100), counterparty: true, minutes: 75 },
 ]) test(`a sell-back raises no flag when ${scenario.reason}`, context => {
   const game = setup(context, { liquidity: 100 });
   const { id } = game.create();
-  const bought = game.trade("UPLAYER", id, scenario.budget, "NO");
+  const shares = scenario.budgets.reduce((total, budget) => total + game.trade("UPLAYER", id, budget, "NO").shares, 0);
   if (scenario.counterparty) game.trade("UOTHER", id, 50, "YES");
   game.setTime(start + scenario.minutes * 60_000);
-  game.trade("UPLAYER", id, bought.shares, "NO", "sell");
+  game.trade("UPLAYER", id, shares, "NO", "sell");
   assert.equal(parseState(readFileSync(game.path)).flags, undefined);
 });
 
@@ -78,10 +78,10 @@ test("a sell-back returns its receipt despite a failed alert and only counts its
   const errorLog = context.mock.method(console, "error", () => {});
   const game = setup(context, { liquidity: 100, onTeamingFlag: notify });
   const { id } = game.create();
-  const bought = game.trade("UPLAYER", id, 800, "NO");
+  const shares = Array<number>(8).fill(100).reduce((total, budget) => total + game.trade("UPLAYER", id, budget, "NO").shares, 0);
   game.trade("UOTHER", id, 50, "YES");
   game.trade("UTHIRD", id, 50, "YES");
-  const sale = game.trade("UPLAYER", id, bought.shares, "NO", "sell");
+  const sale = game.trade("UPLAYER", id, shares, "NO", "sell");
   assert.equal(notify.mock.callCount(), 1);
   assert.deepEqual(errorLog.mock.calls.map(call => call.arguments[0]), ["Teaming notification failed"]);
   const rebuy = game.trade("UPLAYER", id, 50, "NO");
@@ -242,15 +242,16 @@ test("audit saves atomically and retains the newest entries at the cap", (contex
 test("prices move together and fills retain the newest 5,000 trade prices", (context) => {
   const game = setup(context);
   const market = game.create();
-  assert.equal(market.liquidity, 100);
+  assert.equal(market.liquidity, 1_000);
   assert.deepEqual(market.priceBasisPoints, { YES: 5000, NO: 5000 });
-  const { shares, credits } = game.trade("ALICE", market.id, 40);
+  assert.throws(() => game.quote("ALICE", market.id, 251), { message: "Most you can bet here at once: 250" });
+  const { shares, credits } = game.trade("ALICE", market.id, 250);
   const prices = game.market(market.id).priceBasisPoints;
   const state = parseState(readFileSync(game.path));
   assert.deepEqual(state.trades, [{
     marketId: market.id, userId: "ALICE", trade: "buy", side: "YES", shares, credits, prices, at: new Date(start).toISOString(),
   }]);
-  assert.ok(prices.YES > 5000);
+  assert.deepEqual([credits, Math.round(prices.YES / 100)], [250, 61]);
   assert.equal(prices.YES + prices.NO, 10_000);
   state.trades = [state.trades[0], ...Array(4_999).fill({ ...state.trades[0], side: "NO" })];
   writeFileSync(game.path, JSON.stringify(state));
@@ -376,7 +377,7 @@ test("house loss stays within the LMSR bound with either winner", (context) => {
   const game = setup(context, { liquidity: 17 });
   for (const winner of ["YES", "NO"] as const) {
     const { id } = game.create();
-    game.trade("ALICE", id, 350, winner);
+    for (const amount of [100, 100, 100, 50]) game.trade("ALICE", id, amount, winner);
     game.trade("BOB", id, 8, winner === "YES" ? "NO" : "YES");
     game.close(id);
     game.resolve(id, winner);
@@ -564,8 +565,8 @@ test("exact void reverses buys, profitable sells and payouts", (context) => {
   for (const settle of [false, true]) {
     const { id } = game.create();
     const bought = game.trade("ALICE", id, 30);
-    game.trade("BOB", id, 350);
-    const sold = game.trade("ALICE", id, 40, "YES", "sell");
+    game.trade("BOB", id, 250);
+    const sold = game.trade("ALICE", id, 55, "YES", "sell");
     assert.ok(sold.credits > bought.credits && bought.shares > sold.shares);
     if (settle) {
       game.close(id);
@@ -591,7 +592,8 @@ test("negative balances block buys while sells still fill", (context) => {
   game.trade("ALICE", first, 100);
   game.close(first);
   game.resolve(first);
-  const spend = game.trade("ALICE", second, game.balance("ALICE")).shares;
+  let spend = 0;
+  while (game.balance("ALICE") > 0) spend += game.trade("ALICE", second, Math.min(250, game.balance("ALICE"))).shares;
   game.voidMarket(first);
   assert.ok(game.balance("ALICE") < 0);
   assert.throws(() => game.quote("ALICE", second, 1), /Insufficient credits/);
@@ -657,7 +659,7 @@ test("bankruptcy rejects high balances and unsettled holdings", (context) => {
   const reset = () => game.act("ALICE", { kind: "bankrupt" });
   assert.throws(reset, /Balance/);
   const market = game.create();
-  game.trade("ALICE", market.id, 1000);
+  for (const amount of [250, 250, 250, 250]) game.trade("ALICE", market.id, amount);
   game.close(market.id);
   assert.throws(reset, /unsettled positions/);
   game.resolve(market.id, "NO");
@@ -773,12 +775,13 @@ test("legacy choice positions replay recorded buys and sells once", (context) =>
 test("opposite buys cancel fewer, equal or more shares than the holding", async (context) => {
   for (const [amount, shares] of [[5, { YES: 10, NO: 0 }], [10, { YES: 0, NO: 0 }], [15, { YES: 0, NO: 10 }]] as const) {
     await context.test(`opposite buy for ${amount} credits`, (subtest) => {
-      const game = setup(subtest);
+      const game = setup(subtest, { liquidity: 100 });
       const { id, liquidity } = game.create();
       const first = game.trade("ALICE", id, 11);
       const before = game.balance("ALICE");
       const pending = game.quote("ALICE", id, amount, "NO");
       const pairs = Math.min(first.shares, pending.shares);
+      delete game.options.liquidity;
       game.restart();
       assert.deepEqual(game.confirm("ALICE", pending.id),
         { kind: "filled", quote: { ...pending, redeemed: pairs }, balance: before + pairs - pending.credits });

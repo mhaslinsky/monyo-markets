@@ -12,7 +12,10 @@ import type {
 } from "@monyo-markets/contract";
 import { appendAudit, auditMarketFields, summarizePayout } from "../admin/index.ts";
 import { applyFillCost, seedPositionCosts } from "@monyo-markets/contract";
-import { assertChoiceLimit, buyFill, DEFAULT_MARKET_LIQUIDITY, choiceBuyFill, choiceSellProceeds, opposite, sellProceeds } from "@monyo-markets/contract";
+import {
+  assertChoiceLimit, buyFill, choiceBuyFill, choiceSellProceeds, DEFAULT_MARKET_LIQUIDITY,
+  marketBuyCap, number, opposite, sellProceeds,
+} from "@monyo-markets/contract";
 import type { Shares, Side } from "@monyo-markets/contract";
 import { openStateStore } from "../storage/index.ts";
 import type { StateWriter } from "../storage/index.ts";
@@ -352,6 +355,8 @@ function tradeTerms(context: ActionContext, market: Market, input: Trade) {
   if (input.trade === "buy") {
     if (market.creatorWontBet && context.actorId === market.creatorId) throw new Error("You said you won't bet on this market.");
     if (market.excludedIds.includes(context.actorId)) throw new Error("You can't bet on this market.");
+    const cap = marketBuyCap(liquidity);
+    if (input.amount > cap) throw new Error(`Most you can bet here at once: ${number.format(cap)}`);
     if (context.player.balance < input.amount) throw new Error("Insufficient credits");
     const fill = market.choices
       ? choiceBuyFill(outstanding, input.side, input.amount, liquidity)
