@@ -16,6 +16,7 @@ type Bankruptcy = {
   delta: number; priorCount: number; priorMonth: string | null; at: string; priorAt?: string; undone?: true;
 };
 export type Player = {
+  notesSeen?: number;
   balance: number;
   allowancePeriodStart: number;
   bankruptcyCount: number;
@@ -274,7 +275,8 @@ function isShares(value: unknown, choices: string[] | undefined): boolean {
 function isPlayer(value: unknown): boolean {
   return isRecord(value) && isInteger(value.balance) && isInteger(value.allowancePeriodStart)
     && isInteger(value.bankruptcyCount, 0) && (value.bankruptcyMonth === null || isText(value.bankruptcyMonth))
-    && (value.lastBankruptcy === undefined || isBankruptcy(value.lastBankruptcy));
+    && (value.lastBankruptcy === undefined || isBankruptcy(value.lastBankruptcy))
+    && (value.notesSeen === undefined || isInteger(value.notesSeen, 1));
 }
 
 function isBankruptcy(value: unknown): boolean {
