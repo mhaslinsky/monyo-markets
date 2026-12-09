@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { startPromoRotation } from "./promo-rotation.ts";
 
-export function PromoCarousel({ slides }: { slides: { label: string; card: ReactNode }[] }) {
+export function PromoCarousel({ slides, stretch }: { slides: { label: string; card: ReactNode }[]; stretch: boolean }) {
   const region = useRef<HTMLElement>(null);
   const rotation = useRef<ReturnType<typeof startPromoRotation>>(null);
   const [selected, setSelected] = useState(0);
@@ -40,13 +40,13 @@ export function PromoCarousel({ slides }: { slides: { label: string; card: React
     onBlur={event => {
       if (!event.currentTarget.contains(event.relatedTarget)) rotation.current?.resume("focus");
     }}>
-    <div className="grid min-w-0">
+    <div className={`grid min-w-0 ${stretch ? "wide:flex-1" : ""}`}>
       {slides.map(({ card }, index) => <div key={index} inert={active !== index}
         className={`col-start-1 row-start-1 grid min-w-0 motion-safe:transition-opacity ${active === index ? "opacity-100" : "invisible opacity-0"}`}>
         {card}
       </div>)}
     </div>
-    <div className={`items-center justify-center ${ready ? "flex" : "hidden"}`} aria-label="Promo controls" role="group">
+    <div className={`shrink-0 items-center justify-center ${ready ? "flex" : "hidden"}`} aria-label="Promo controls" role="group">
       {slides.map(({ label }, index) => <button key={index} type="button" aria-current={active === index}
         aria-label={`Slide ${index + 1}: ${label}`} onClick={() => setSelected(index)}
         className="grid h-10 w-8 cursor-pointer place-items-center appearance-none rounded-full border-0 bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-hype">
