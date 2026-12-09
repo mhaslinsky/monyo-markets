@@ -464,6 +464,7 @@ export function marketHandlers({
       closeAt: (values.close?.value?.selected_date_time ?? NaN) * 1000,
       decideAt: (values.decide?.value?.selected_date_time ?? NaN) * 1000,
       excludedIds: values.excluded?.value?.selected_users ?? [],
+      creatorWontBet: values.creatorWontBet?.value?.selected_options?.some(({ value }) => value === "yes"),
     } as const;
     try {
       const readOutcome = () => engine.readCreateOutcome(actorId, interactionId, refusalId);
@@ -719,11 +720,11 @@ export function marketHandlers({
       if (action.kind === "editMarket") {
         engine.act(actorId, { ...action, closeAt: action.closeAt ?? undefined,
           decideAt: action.decideAt ?? undefined, source: "site" }, interactionId, digest);
-      } else if (action.kind === "reopenMarket") {
+      } else if (action.kind === "reopenMarket" || action.kind === "clearCreatorBetLock") {
         engine.act(actorId, { ...action, source: "site" }, interactionId, digest);
       } else if (action.kind !== "close") {
         engine.act(actorId, action, interactionId, digest);
-      } else if (engine.adminIds().includes(actorId) && engine.readMarket(marketId).creatorId !== actorId) {
+      } else if ((isAdmin(actorId) || isModerator(actorId)) && engine.readMarket(marketId).creatorId !== actorId) {
         engine.act(actorId, { kind: "close", marketId, reason: action.reason, source: "site" }, interactionId, digest);
       } else {
         engine.act(actorId, { kind: "close", marketId }, interactionId, digest);

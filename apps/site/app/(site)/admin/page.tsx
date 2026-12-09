@@ -105,6 +105,7 @@ function auditValue(fieldName: string, value: AuditChange["before"], name: Name)
 }
 
 const labels: Record<string, string> = {
+  clearCreatorBetLock: "Cleared creator pledge", creatorWontBet: "Creator pledge",
   editMarket: "Edited market", reopenMarket: "Reopened market", adjustBalance: "Adjusted balance",
   setAdmin: "Changed admin role", setModerator: "Changed moderator role", close: "Closed market",
   undoBankruptcy: "Undid bankruptcy", resetPlayer: "Reset player", resolve: "Resolved market", void: "Voided market",

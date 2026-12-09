@@ -136,7 +136,8 @@ export function holdingLabel(holding: ReturnType<typeof positions>[number] | und
 }
 
 export function viewerCanBet({ market, status }: LobbyMarket, viewer: string) {
-  return market.status === "open" && status !== "locked" && !market.excludedIds.includes(viewer);
+  return market.status === "open" && status !== "locked" && !market.excludedIds.includes(viewer)
+    && !(market.creatorWontBet && market.creatorId === viewer);
 }
 
 export function marketSlackLink(entry: LobbyMarket, viewer: string, workspaceUrl: string) {

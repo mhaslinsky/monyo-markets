@@ -4,7 +4,7 @@ type AuditValue = string | number | boolean | null | string[];
 type AuditChange = { field: string[]; before: AuditValue; after: AuditValue };
 
 export const ADMIN_ACTIONS = [
-  "adjustBalance", "setAdmin", "setModerator", "close", "editMarket", "reopenMarket", "undoBankruptcy", "resetPlayer",
+  "adjustBalance", "setAdmin", "setModerator", "close", "clearCreatorBetLock", "editMarket", "reopenMarket", "undoBankruptcy", "resetPlayer",
 ] as const;
 type AdminActionKind = typeof ADMIN_ACTIONS[number];
 

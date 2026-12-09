@@ -66,6 +66,7 @@ const payloadFields = {
   acknowledgeNotes: ["noteId"],
   bankrupt: [],
   balance: [], quote: ["marketId", "trade", "side", "amount"], confirm: ["quoteId"],
+  clearCreatorBetLock: ["marketId", "reason"],
   close: ["marketId", "reason"], resolve: ["marketId", "winner"], void: ["marketId"], exclude: ["marketId", "excludedIds"],
   adjustBalance: ["playerId", "delta", "expectedBalance", "reason"],
   undoBankruptcy: ["playerId", "reason"], resetPlayer: ["playerId", "reason"],
@@ -77,6 +78,7 @@ const payloadFields = {
 
 function management(action: Action): SiteManage | undefined {
   switch (action.kind) {
+    case "clearCreatorBetLock":
     case "close": return { kind: action.kind, marketId: action.marketId, reason: action.reason };
     case "resolve": return { kind: action.kind, marketId: action.marketId, winner: action.winner };
     case "void": return { kind: action.kind, marketId: action.marketId };
@@ -117,11 +119,12 @@ function validPayload(value: Record<string, unknown>) {
       Array.isArray(list) && list.every(entry => typeof entry === "string");
     return typeof question === "string" && typeof criteria === "string" &&
       Number.isSafeInteger(closeAt) && Number.isSafeInteger(decideAt) &&
+      (value.creatorWontBet === undefined || typeof value.creatorWontBet === "boolean") &&
       (marketKind === "binary" || marketKind === "choice") && strings(choices) && strings(excludedIds);
   }
-  if (value.kind === "close" || value.kind === "resolve" || value.kind === "void" || value.kind === "exclude") {
+  if (value.kind === "clearCreatorBetLock" || value.kind === "close" || value.kind === "resolve" || value.kind === "void" || value.kind === "exclude") {
     if (typeof value.marketId !== "string" || !uuid.test(value.marketId)) return false;
-    if (value.kind === "close") return typeof value.reason === "string";
+    if (value.kind === "close" || value.kind === "clearCreatorBetLock") return typeof value.reason === "string";
     if (value.kind === "resolve") return typeof value.winner === "string";
     if (value.kind === "exclude") return isExcludedIds(value.excludedIds);
     return true;
@@ -151,6 +154,7 @@ function parseAction(body: Buffer): Action | undefined {
     const record = value as Record<string, unknown>;
     if (typeof record.kind !== "string" || !Object.hasOwn(payloadFields, record.kind)) return;
     const fields = ["kind", "actorId", "requestId", "at", ...payloadFields[record.kind as Action["kind"]]];
+    if (record.kind === "create" && Object.hasOwn(record, "creatorWontBet")) fields.push("creatorWontBet");
     if (record.kind === "editMarket" && Object.hasOwn(record, "excludedIds")) fields.push("excludedIds");
     if (Object.keys(record).length !== fields.length || !fields.every((field) => Object.hasOwn(record, field))) return;
     if (typeof record.actorId === "string" && /^[UW][A-Z0-9]{1,31}$/.test(record.actorId)
@@ -257,8 +261,8 @@ export async function startActionListener(config: Config, services: Services) {
       }
       if (action.kind === "create") {
         if (!services.create) return refuse(404, "Action not found.");
-        const { question, criteria, closeAt, decideAt, marketKind, choices, excludedIds } = action;
-        const creation = { kind: "create", question, criteria, closeAt, decideAt, marketKind, choices, excludedIds } as const;
+        const { question, criteria, closeAt, decideAt, marketKind, choices, excludedIds, creatorWontBet } = action;
+        const creation = { kind: "create", question, criteria, closeAt, decideAt, marketKind, choices, excludedIds, ...(creatorWontBet && { creatorWontBet }) } as const;
         const outcome = await services.create(actorId, requestId, requestDigest(actorId, creation), creation);
         if (typeof outcome === "string") return refuse(422, outcome);
         return "conflict" in outcome ? refuse(409, "Request already used.") : send(200, outcome);

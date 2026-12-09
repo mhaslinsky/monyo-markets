@@ -158,7 +158,7 @@ for (const delayed of [false, true]) test(`a sell-back alerts reviewers and iden
 for (const scenario of [
   { name: "YES/NO", fields: {}, status: 200 },
   { name: "announcement failure", fields: {}, status: 200 },
-  { name: "multiple choice", fields: { marketKind: "choice", choices: ["Red", "Blue"] }, status: 200 },
+  { name: "multiple choice with pledge", fields: { marketKind: "choice", choices: ["Red", "Blue"], creatorWontBet: true }, status: 200 },
   { name: "past close", fields: { closeAt: now - 1 }, status: 422, text: "Betting must close in the future." },
   { name: "too few choices", fields: { marketKind: "choice", choices: ["Red"] }, status: 422, text: "Enter 2 to 10 unique choices, up to 40 characters each" },
   { name: "too many choices", fields: { marketKind: "choice", choices: Array.from({ length: 11 }, (_, index) => String(index)) }, status: 422, text: "Enter 2 to 10 unique choices, up to 40 characters each" },
@@ -206,6 +206,7 @@ for (const scenario of [
     const market = engine.readMarket(result.marketId);
     assert.equal(market.kind, scenario.fields.marketKind === "choice" ? "choice" : undefined);
     assert.deepEqual(market.excludedIds, ["UOTHER"]);
+    assert.equal(market.creatorWontBet, scenario.fields.creatorWontBet);
     assert.equal(result.announcementFailed, failures.post);
     assert.deepEqual(posts.map(post => post.channel), failures.post ? [] : [location.channel]);
   } else {
@@ -292,7 +293,7 @@ test("theme status is ephemeral and only admins can change it", async (context) 
 test("create opens a modal with the market fields", async (context) => {
   const { command, views } = fixture(context);
   await command("create");
-  assert.deepEqual(views[0].blocks.map((block) => block.block_id), ["question", "criteria", "close", "decide", "marketKind", "choices", "excluded"]);
+  assert.deepEqual(views[0].blocks.map((block) => block.block_id), ["question", "criteria", "close", "decide", "marketKind", "choices", "creatorWontBet", "excluded"]);
   assert.equal((views[0].blocks.find((block) => block.block_id === "close") as types.InputBlock).label.text, "Betting closes");
 });
 
@@ -958,7 +959,7 @@ test("run-once reports helper failures to its caller", (context) => {
 
 for (const [actorId, allowed] of [
   ["UCREATOR", ["close", "exclude", "resolve"]],
-  ["UOTHER", ["resolve", "void"]],
+  ["UOTHER", ["close", "resolve", "void"]],
   ["UADMIN", ["close", "exclude", "resolve", "void", "editMarket", "reopenMarket"]],
   ["UPLAYER", []],
 ] as const) test(`signed site management respects the permissions of ${actorId}`, async context => {
@@ -979,7 +980,7 @@ for (const [actorId, allowed] of [
   const url = `http://127.0.0.1:${address.port}/action`;
   const key = Buffer.from(hkdfSync("sha256", secret, "", "monyo action channel v1", 32));
   for (const scenario of [
-    { kind: "close", payload: { reason: "Closing early" }, refusal: "Only the creator or an admin can close this market" },
+    { kind: "close", payload: { reason: "Closing early" }, refusal: "Only the creator, an admin, or a moderator can close this market." },
     { kind: "exclude", payload: { excludedIds: ["UPLAYER"] }, refusal: "Only the creator or an admin can change who can't bet." },
     { kind: "resolve", payload: { winner: "YES" }, refusal: "Only the creator, an admin, or a moderator can resolve this market." },
     { kind: "void", payload: {}, refusal: "Only an admin or moderator can void a market" },

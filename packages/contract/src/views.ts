@@ -1,7 +1,7 @@
 import { choicePriceBasisPoints, priceBasisPoints } from "./pricing.ts";
 import { openPositionCostMicros, roundCostCredits } from "./position-cost.ts";
 import { getEntry } from "./state.ts";
-import type { LeaderboardRow, Market, MarketStatus, MarketView, Results, State } from "./state.ts";
+import type { LeaderboardRow, Market, MarketStatus, MarketView, Results, State, TradeRecord } from "./state.ts";
 
 function integer(value: number, name: string, minimum = Number.MIN_SAFE_INTEGER): number {
   if (!Number.isSafeInteger(value) || value < minimum) {
@@ -19,8 +19,17 @@ export function isUnsettled(market: Pick<Market, "settlement">): boolean {
   return market.settlement === null;
 }
 
-export function view(market: Market, now: number): MarketView {
-  const { positions, earlyClosed, lastReopenedSettlementAt, ...summary } = market;
+export const moderatorDecisionNotice = "A moderator will decide this one";
+
+export function hasTraded(market: Market, userId: string, trades: readonly TradeRecord[]): boolean {
+  // Positions survive selling every share, even after older trades leave the log.
+  return Object.hasOwn(market.positions, userId)
+    || trades.some(trade => trade.marketId === market.id && trade.userId === userId);
+}
+
+export function view(market: Market, now: number, trades: readonly TradeRecord[] = []): MarketView {
+  const { positions, earlyClosed, lastReopenedSettlementAt, ...stored } = market;
+  const summary = { ...stored, ...(hasTraded(market, market.creatorId, trades) && { creatorHasBet: true as const }) };
   if (market.choices) {
     return { ...summary, status: status(market, now),
       priceBasisPoints: choicePriceBasisPoints(market.outstanding, market.choices, market.liquidity) };
@@ -30,7 +39,7 @@ export function view(market: Market, now: number): MarketView {
 }
 
 export function markets(state: State, now: number): Results["markets"] {
-  return Object.values(state.markets).map((entry) => view(entry, now));
+  return Object.values(state.markets).map((entry) => view(entry, now, state.trades));
 }
 
 export function positions(state: State, actorId: string, now: number): Results["positions"] {

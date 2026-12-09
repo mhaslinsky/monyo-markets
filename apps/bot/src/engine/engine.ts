@@ -17,7 +17,7 @@ import type { Shares, Side } from "@monyo-markets/contract";
 import { openStateStore } from "../storage/index.ts";
 import type { StateWriter } from "../storage/index.ts";
 import { bankruptcyPartners } from "./bankruptcy-partners.ts";
-import { choiceHoldings, isUnsettled, leaderboard, markets, positions, status, view } from "@monyo-markets/contract";
+import { choiceHoldings, hasTraded, isUnsettled, leaderboard, markets, positions, status, view } from "@monyo-markets/contract";
 import { checkTeaming } from "./teaming.ts";
 import type { TeamingNotice } from "./teaming.ts";
 
@@ -47,6 +47,7 @@ export type EngineOptions = {
 type Trade = Pick<Quote, "marketId" | "trade" | "side" | "amount">;
 type AdminMarketAction =
   | { kind: "close"; marketId: string }
+  | { kind: "clearCreatorBetLock"; marketId: string }
   | {
       kind: "editMarket";
       marketId: string;
@@ -71,6 +72,7 @@ type Creation = {
   closeAt: number;
   decideAt: number;
   excludedIds?: string[];
+  creatorWontBet?: boolean;
   marketKind?: Market["kind"];
   choices?: string[];
 };
@@ -93,7 +95,7 @@ export type Action =
 
 export type SiteManage = SitePlayerAction | ({ marketId: string } & (
   { kind: "close"; reason: string } | { kind: "resolve"; winner: string } |
-  { kind: "void" } | { kind: "exclude"; excludedIds: string[] } |
+  { kind: "void" } | { kind: "exclude"; excludedIds: string[] } | { kind: "clearCreatorBetLock"; reason: string } |
   { kind: "editMarket"; reason: string; question: string; criteria: string;
     closeAt: number | null; decideAt: number | null; excludedIds?: string[] } |
   { kind: "reopenMarket"; reason: string; expectedSettlement: Extract<Market["settlement"], { status: "resolved" }> }
@@ -270,6 +272,7 @@ function createMarket(context: Pick<ActionContext, "state" | "actorId" | "config
     jobDeclaration: "not-about-a-job", createdAt: instant(now), closeAt, decideAt, earlyClosed: false,
     settlement: null, liquidity: config.liquidity, outstanding: emptyShares(choices), positions: {},
     ...(choices ? { kind: "choice", choices } : {}),
+    ...(input.creatorWontBet && { creatorWontBet: true }),
   };
   putEntry(state.markets, market.id, market);
   return view(market, now);
@@ -288,11 +291,14 @@ function recordCredits(state: State, position: Position, record: EconomyRecord):
   appendEconomy(state, record);
 }
 
+const creatorConflict = "You bet on this market, so a moderator will decide it.";
+
 export function assertCanResolveMarket(
   actorId: string,
   canResolveAnyMarket: boolean,
-  market: Pick<Market, "creatorId">,
+  market: Pick<MarketView, "creatorId" | "creatorHasBet">,
 ): void {
+  if (actorId === market.creatorId && market.creatorHasBet) throw new Error(creatorConflict);
   if (actorId !== market.creatorId && !canResolveAnyMarket) {
     throw new Error("Only the creator, an admin, or a moderator can resolve this market.");
   }
@@ -332,12 +338,13 @@ function redeemablePairs(market: Market, actorId: string, side: Side, fillShares
 }
 
 function tradeTerms(context: ActionContext, market: Market, input: Trade) {
-  if (market.excludedIds.includes(context.actorId)) throw new Error("You can't bet on this market.");
   if (status(market, context.now) !== "open") throw new Error("Market is not open");
   outcome(market, input.side);
   integer(input.amount, "Trade amount", 0);
   const { outstanding, liquidity } = market;
   if (input.trade === "buy") {
+    if (market.creatorWontBet && context.actorId === market.creatorId) throw new Error("You said you won't bet on this market.");
+    if (market.excludedIds.includes(context.actorId)) throw new Error("You can't bet on this market.");
     if (context.player.balance < input.amount) throw new Error("Insufficient credits");
     const fill = market.choices
       ? choiceBuyFill(outstanding, input.side, input.amount, liquidity)
@@ -466,16 +473,17 @@ function applyMarketModeration(
   const settlementAction = action.kind !== "exclude";
   const canSettleAnyMarket = context.isAdmin || state.moderators?.includes(actorId) === true;
   if (action.kind === "resolve") {
-    assertCanResolveMarket(actorId, canSettleAnyMarket, market);
+    assertCanResolveMarket(actorId, canSettleAnyMarket,
+      { creatorId: market.creatorId, creatorHasBet: actorId === market.creatorId && hasTraded(market, actorId, state.trades) ? true : undefined });
   }
   if (action.kind === "void" && !canSettleAnyMarket) {
     throw new Error("Only an admin or moderator can void a market");
   }
 
-  const usesRole = action.kind === "void"
+  const audited = action.kind === "void" || (action.kind === "resolve" && hasTraded(market, actorId, state.trades))
     || (actorId !== market.creatorId && (action.kind === "resolve" || context.isAdmin));
-  const before = usesRole ? auditMarketFields(market, settlementAction) : undefined;
-  const payout = usesRole && settlementAction
+  const before = audited ? auditMarketFields(market, settlementAction) : undefined;
+  const payout = audited && settlementAction
     ? summarizePayout(market, action.kind === "resolve" ? action.winner : undefined) : undefined;
   let result: MarketView;
   switch (action.kind) {
@@ -499,6 +507,12 @@ type AuditDetails = Omit<AuditEntry, "changes" | "subject">;
 function applyAdminMarket(state: State, action: AdminMarketAction, entry: AuditDetails, now: number): MarketView {
   const market = findMarket(state, action.marketId);
   const details = { ...entry, subject: market.id };
+  if (action.kind === "clearCreatorBetLock") {
+    if (!market.creatorWontBet) throw new Error("Creator pledge is already clear");
+    delete market.creatorWontBet;
+    appendAudit(state, details, { creatorWontBet: true }, { creatorWontBet: false });
+    return view(market, now, state.trades);
+  }
   if (action.kind === "reopenMarket") {
     const settlement = market.settlement;
     if (settlement?.status !== "resolved") throw new Error("Only a resolved market can be reopened");
@@ -530,8 +544,10 @@ function applyAdminMarket(state: State, action: AdminMarketAction, entry: AuditD
       excludedIds: market.excludedIds,
     });
     const before = fields();
-    if (action.kind === "close") closeMarket(market, now);
-    else {
+    if (action.kind === "close") {
+      if (entry.adminId === market.creatorId && hasTraded(market, entry.adminId, state.trades)) throw new Error(creatorConflict);
+      closeMarket(market, now);
+    } else {
       if (!isUnsettled(market)) throw new Error("Market is already settled");
       if (action.question !== undefined) market.question = text(action.question, "Question");
       if (action.criteria !== undefined) market.criteria = text(action.criteria, "Resolution criteria");
@@ -575,7 +591,10 @@ function applyAdminAction(
   isActiveMember: EngineOptions["isActiveMember"], config: Settings,
 ): Results[AdminAction["kind"]] {
   const admins = state.admins ?? [];
-  if (!admins.includes(adminId)) throw new Error("Admin access required");
+  if (!admins.includes(adminId)) {
+    if (action.kind !== "close" && action.kind !== "clearCreatorBetLock") throw new Error("Admin access required");
+    if (!state.moderators?.includes(adminId)) throw new Error("Admin or moderator access required");
+  }
   const reason = text(action.reason, "Reason").trim();
   if (reason.length > AUDIT_REASON_LIMIT) throw new Error(`Reason exceeds ${AUDIT_REASON_LIMIT} characters`);
   const { source, kind } = action;
@@ -685,9 +704,10 @@ function applyAction(context: ActionContext, action: Exclude<Action, AdminAction
     case "close": {
       const market = findMarket(state, action.marketId);
       if (actorId !== market.creatorId) {
-        if (context.isAdmin) throw new Error("Reason is required");
-        throw new Error("Only the creator or an admin can close this market");
+        if (context.isAdmin || state.moderators?.includes(actorId)) throw new Error("Reason is required");
+        throw new Error("Only the creator, an admin, or a moderator can close this market.");
       }
+      if (hasTraded(market, actorId, state.trades)) throw new Error(creatorConflict);
       return closeMarket(market, now);
     }
     case "resolve":
@@ -709,7 +729,7 @@ function applyAction(context: ActionContext, action: Exclude<Action, AdminAction
     case "confirm": return confirmTrade(context, action.quoteId);
     case "bankrupt": return bankrupt(context);
     case "balance": return { ...player, ...choiceHoldings(Object.values(state.markets).filter(isUnsettled), actorId) };
-    case "market": return view(findMarket(state, action.marketId), now);
+    case "market": return view(findMarket(state, action.marketId), now, state.trades);
     case "markets": return markets(state, now);
     case "positions": return positions(state, actorId, now);
     case "leaderboard": return leaderboard(state);
@@ -785,7 +805,7 @@ export function openEngine(options: EngineOptions) {
 
   function siteManageAuditIndex(interactionId: string) {
     return current.auditLog?.findIndex(entry => entry.source === "site"
-      && (entry.action === "editMarket" || entry.action === "reopenMarket")
+      && (entry.action === "editMarket" || entry.action === "reopenMarket" || entry.action === "clearCreatorBetLock")
       && entry.requestId?.startsWith(`${interactionId}:`)) ?? -1;
   }
 
@@ -955,7 +975,7 @@ export function openEngine(options: EngineOptions) {
       store.assertAvailable();
       const now = options.now();
       instant(now);
-      return structuredClone(view(findMarket(current, marketId), now));
+      return structuredClone(view(findMarket(current, marketId), now, current.trades));
     },
     themeStatus(): { name: string | undefined; source: "calendar" | "override" } {
       store.assertAvailable();
@@ -1004,7 +1024,7 @@ export function openEngine(options: EngineOptions) {
       text(actorId, "Acting user ID");
       const actionKind = action.kind;
       const adminAction = actionKind === "adjustBalance" || actionKind === "setAdmin" || actionKind === "editMarket"
-        || actionKind === "setModerator" || actionKind === "reopenMarket"
+        || actionKind === "setModerator" || actionKind === "reopenMarket" || actionKind === "clearCreatorBetLock"
         || actionKind === "undoBankruptcy" || actionKind === "resetPlayer"
         || (actionKind === "close" && ("reason" in action || "source" in action));
       const siteClose = actionKind === "close" && digest !== undefined;
@@ -1045,7 +1065,7 @@ export function openEngine(options: EngineOptions) {
         changePromos(state, actorId, action.promos, at, interactionId);
         result = null;
       } else if (adminAction) {
-        const auditRequestId = interactionId && digest && (actionKind === "editMarket" || actionKind === "reopenMarket")
+        const auditRequestId = interactionId && digest && (actionKind === "editMarket" || actionKind === "reopenMarket" || actionKind === "clearCreatorBetLock")
           ? `${interactionId}:${digest}` : interactionId;
         result = applyAdminAction(state, action, actorId, now, auditRequestId, options.isActiveMember, config);
       } else if (actorId === botUserId) {

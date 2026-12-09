@@ -23,7 +23,9 @@ export type {
 } from "./state.ts";
 export { activeTheme, allowedThemeTokens, defineThemes, isThemeOverride, pickTheme, themeOptions, themes } from "./themes.ts";
 export type { SiteTheme } from "./themes.ts";
-export { choiceHoldings, isUnsettled, leaderboard, markets, playerEquity, positions, status, view } from "./views.ts";
+export {
+  choiceHoldings, hasTraded, isUnsettled, leaderboard, markets, moderatorDecisionNotice, playerEquity, positions, status, view,
+} from "./views.ts";
 export {
   avatarDetails, eastern, holdingLabel, HOUR, isMarketId, leadingOutcomes, lobbyMarkets, marketSlackLink, marketVolume, viewerCanBet,
   mostActiveMarket, number, oddsPercent, outcomes, payout, ranked, relativeTime, remainingParts,
