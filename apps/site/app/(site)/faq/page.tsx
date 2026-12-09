@@ -11,7 +11,7 @@ import { glossary } from "../term-info.tsx";
 
 export const metadata = { title: "FAQ · Monyo Markets" };
 
-const terms = (Object.keys(faq) as (keyof typeof faq)[]).filter(term => term !== "bankruptcy");
+const terms = Object.keys(faq) as (keyof typeof faq)[];
 const card = "border border-line bg-surface shadow-card";
 const kicker = "block text-[10.5px] font-black tracking-[.14em] uppercase";
 const cell = "rounded-[12px] bg-surface-2 px-3 py-2.5 [box-shadow:inset_0_0_0_1px_var(--line)]";
@@ -58,7 +58,7 @@ async function FaqShell() {
 }
 
 function BonyoCard() {
-  return <article id="bonyo" className={`${card} grid scroll-mt-[110px] grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-[14px] border-[color-mix(in_srgb,var(--hype)_35%,var(--line))] bg-[radial-gradient(260px_180px_at_100%_100%,color-mix(in_srgb,var(--hype)_14%,transparent),transparent_70%)] px-4 pt-3.5 pb-1.5 wide:grid-cols-1 wide:justify-items-center wide:bg-[radial-gradient(300px_240px_at_50%_0%,color-mix(in_srgb,var(--hype)_18%,transparent),transparent_70%)] wide:px-[18px] wide:pt-[18px] wide:pb-2`}>
+  return <article id="bonyo" className={`${card} grid scroll-mt-[110px] grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-[14px] border-[color-mix(in_srgb,var(--hype)_35%,var(--line))] bg-[radial-gradient(260px_180px_at_100%_100%,color-mix(in_srgb,var(--hype)_14%,transparent),transparent_70%)] px-4 pt-3.5 pb-1.5 wide:col-start-1 wide:row-span-2 wide:row-start-1 wide:grid-cols-1 wide:justify-items-center wide:bg-[radial-gradient(300px_240px_at_50%_0%,color-mix(in_srgb,var(--hype)_18%,transparent),transparent_70%)] wide:px-[18px] wide:pt-[18px] wide:pb-2`}>
     <div className="pb-2 wide:justify-self-stretch wide:pb-2.5">
       <span className={`${kicker} text-hype`}>Bonyo</span>
       <h2 className="mt-[3px] text-[17px]/[1.25] font-black tracking-[-.01em]">Who’s the tree?</h2>
@@ -71,7 +71,7 @@ function BonyoCard() {
 }
 
 function FaqCard({ term }: { term: keyof typeof faq }) {
-  return <article id={term} className={`${card} scroll-mt-[110px] rounded-[14px] px-4 py-3.5 wide:px-[18px] ${term === "bankruptcy" ? "max-wide:order-last" : ""}`}>
+  return <article id={term} className={`${card} scroll-mt-[110px] rounded-[14px] px-4 py-3.5 wide:px-[18px] ${term === "bankruptcy" ? "wide:col-start-1 wide:row-start-3 wide:self-start" : ""}`}>
     <span className={`${kicker} text-hype`}>{term === "weekly-drop" ? "Weekly drop" : glossary[term].label}</span>
     <h2 className="mt-[3px] text-[17px]/[1.25] font-black tracking-[-.01em]">{faq[term].title}</h2>
     <p className="mt-[5px] text-[14.5px]/[1.5] text-text-2 wide:text-[14px] [&_b]:font-extrabold [&_b]:text-text">{faq[term].answer.map((span, index) => typeof span === "string"
@@ -90,13 +90,13 @@ export default function FaqPage() {
       <h2 id="whats-new" className="mb-2 text-lg font-black">What’s new</h2>
       <PatchNoteList entries={patchNotes} />
     </section>
-    <div className="grid gap-2.5 max-wide:[reading-flow:grid-rows] wide:grid-cols-[minmax(240px,300px)_repeat(2,minmax(0,1fr))] wide:gap-3">
+    <div className="grid gap-2.5 wide:grid-cols-[minmax(240px,300px)_repeat(2,minmax(0,1fr))] wide:grid-rows-[max-content_auto_1fr] wide:gap-3">
       <WorkedTrade />
-      <div className="contents wide:sticky wide:top-[122px] wide:col-start-1 wide:row-span-5 wide:row-start-1 wide:grid wide:self-start wide:gap-3">
-        <BonyoCard />
-        <FaqCard term="bankruptcy" />
+      <BonyoCard />
+      <div className="grid gap-2.5 wide:col-span-2 wide:col-start-2 wide:row-span-2 wide:row-start-2 wide:grid-cols-2 wide:self-start wide:gap-3">
+        {terms.filter(term => term !== "bankruptcy").map(term => <FaqCard key={term} term={term} />)}
       </div>
-      {terms.map(term => <FaqCard key={term} term={term} />)}
+      <FaqCard term="bankruptcy" />
     </div>
   </PageMain>;
 }
