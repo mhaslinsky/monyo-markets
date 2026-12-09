@@ -1,0 +1,37 @@
+after-chromium-light-360: select 974.5-1022.5 input 974.5-1022.5 | tile-to-icon gap 17 (button 3) | icon centre y 436.5 tile centre y 436.5 | button h 44 w 44 | date overlap tiles 0px, date overlap icon button 0px2, date right 239 vs tiles right 189, clock w 223 | credits label row bottom 968.5 vs input top 974.5 (overlap 0px)
+after-chromium-light-360 (sell mode): select 974.5-1022.5 input 974.5-1022.5
+after-chromium-light-412: select 943.2-991.2 input 943.2-991.2 | tile-to-icon gap 17 (button 3) | icon centre y 405.2 tile centre y 405.2 | button h 44 w 44 | date overlap tiles 0px, date overlap icon button 0px2, date right 239 vs tiles right 189, clock w 223 | credits label row bottom 937.2 vs input top 943.2 (overlap 0px)
+after-chromium-light-412 (sell mode): select 943.2-991.2 input 943.2-991.2
+after-chromium-light-840: select 893.6-941.6 input 893.6-941.6 | tile-to-icon gap 17 (button 3) | icon centre y 373 tile centre y 373 | button h 44 w 44 | date overlap tiles 0px, date overlap icon button 0px2, date right 418.8 vs tiles right 368.8, clock w 223 | credits label row bottom 887.6 vs input top 893.6 (overlap 0px)
+after-chromium-light-840 (sell mode): select 893.6-941.6 input 893.6-941.6
+lobby check: {"clocks":0,"insidePMarket":0,"buttonsInClocks":0,"whenPosition":null}
+after-chromium-light-1280: select 323.8-371.8 input 323.8-371.8 | tile-to-icon gap 9 (button 3) | icon centre y 400 tile centre y 400 | button h 28 w 28 | date overlap tiles 0px, date overlap icon button 0px2, date right 803 vs tiles right 769, clock w 207 | credits label row bottom 317.8 vs input top 323.8 (overlap 0px)
+after-chromium-light-1280 (sell mode): select 323.8-371.8 input 323.8-371.8
+after-chromium-dark-360: select 974.5-1022.5 input 974.5-1022.5 | tile-to-icon gap 17 (button 3) | icon centre y 436.5 tile centre y 436.5 | button h 44 w 44 | date overlap tiles 0px, date overlap icon button 0px2, date right 239 vs tiles right 189, clock w 223 | credits label row bottom 968.5 vs input top 974.5 (overlap 0px)
+after-chromium-dark-360 (sell mode): select 974.5-1022.5 input 974.5-1022.5
+after-chromium-dark-412: select 943.2-991.2 input 943.2-991.2 | tile-to-icon gap 17 (button 3) | icon centre y 405.2 tile centre y 405.2 | button h 44 w 44 | date overlap tiles 0px, date overlap icon button 0px2, date right 239 vs tiles right 189, clock w 223 | credits label row bottom 937.2 vs input top 943.2 (overlap 0px)
+after-chromium-dark-412 (sell mode): select 943.2-991.2 input 943.2-991.2
+after-chromium-dark-840: select 893.6-941.6 input 893.6-941.6 | tile-to-icon gap 17 (button 3) | icon centre y 373 tile centre y 373 | button h 44 w 44 | date overlap tiles 0px, date overlap icon button 0px2, date right 418.8 vs tiles right 368.8, clock w 223 | credits label row bottom 887.6 vs input top 893.6 (overlap 0px)
+after-chromium-dark-840 (sell mode): select 893.6-941.6 input 893.6-941.6
+after-chromium-dark-1280: select 323.8-371.8 input 323.8-371.8 | tile-to-icon gap 9 (button 3) | icon centre y 400 tile centre y 400 | button h 28 w 28 | date overlap tiles 0px, date overlap icon button 0px2, date right 803 vs tiles right 769, clock w 207 | credits label row bottom 317.8 vs input top 323.8 (overlap 0px)
+after-chromium-dark-1280 (sell mode): select 323.8-371.8 input 323.8-371.8
+after-webkit-light-360: select 975.1-1023.1 input 975.1-1023.1 | tile-to-icon gap 17 (button 3) | icon centre y 436.5 tile centre y 436.5 | button h 44 w 44 | date overlap tiles 0px, date overlap icon button 0px2, date right 239.7 vs tiles right 189.7, clock w 223.7 | credits label row bottom 969.1 vs input top 975.1 (overlap 0px)
+after-webkit-light-360 (sell mode): select 975.1-1023.1 input 975.1-1023.1
+after-webkit-light-412: select 943.8-991.8 input 943.8-991.8 | tile-to-icon gap 17 (button 3) | icon centre y 405.2 tile centre y 405.2 | button h 44 w 44 | date overlap tiles 0px, date overlap icon button 0px2, date right 239.7 vs tiles right 189.7, clock w 223.7 | credits label row bottom 937.8 vs input top 943.8 (overlap 0px)
+after-webkit-light-412 (sell mode): select 943.8-991.8 input 943.8-991.8
+after-webkit-light-840: select 894.2-942.2 input 894.2-942.2 | tile-to-icon gap 17 (button 3) | icon centre y 373 tile centre y 373 | button h 44 w 44 | date overlap tiles 0px, date overlap icon button 0px2, date right 419.5 vs tiles right 369.5, clock w 223.7 | credits label row bottom 888.2 vs input top 894.2 (overlap 0px)
+after-webkit-light-840 (sell mode): select 894.2-942.2 input 894.2-942.2
+after-webkit-light-1280: select 324.4-372.4 input 324.4-372.4 | tile-to-icon gap 9 (button 3) | icon centre y 400 tile centre y 400 | button h 28 w 28 | date overlap tiles 0px, date overlap icon button 0px2, date right 803 vs tiles right 769, clock w 207.7 | credits label row bottom 318.4 vs input top 324.4 (overlap 0px)
+after-webkit-light-1280 (sell mode): select 324.4-372.4 input 324.4-372.4
+after-webkit-dark-360: select 975.1-1023.1 input 975.1-1023.1 | tile-to-icon gap 17 (button 3) | icon centre y 436.5 tile centre y 436.5 | button h 44 w 44 | date overlap tiles 0px, date overlap icon button 0px2, date right 239.7 vs tiles right 189.7, clock w 223.7 | credits label row bottom 969.1 vs input top 975.1 (overlap 0px)
+after-webkit-dark-360 (sell mode): select 975.1-1023.1 input 975.1-1023.1
+after-webkit-dark-412: select 943.8-991.8 input 943.8-991.8 | tile-to-icon gap 17 (button 3) | icon centre y 405.2 tile centre y 405.2 | button h 44 w 44 | date overlap tiles 0px, date overlap icon button 0px2, date right 239.7 vs tiles right 189.7, clock w 223.7 | credits label row bottom 937.8 vs input top 943.8 (overlap 0px)
+after-webkit-dark-412 (sell mode): select 943.8-991.8 input 943.8-991.8
+after-webkit-dark-840: select 894.2-942.2 input 894.2-942.2 | tile-to-icon gap 17 (button 3) | icon centre y 373 tile centre y 373 | button h 44 w 44 | date overlap tiles 0px, date overlap icon button 0px2, date right 419.5 vs tiles right 369.5, clock w 223.7 | credits label row bottom 888.2 vs input top 894.2 (overlap 0px)
+after-webkit-dark-840 (sell mode): select 894.2-942.2 input 894.2-942.2
+after-webkit-dark-1280: select 324.4-372.4 input 324.4-372.4 | tile-to-icon gap 9 (button 3) | icon centre y 400 tile centre y 400 | button h 28 w 28 | date overlap tiles 0px, date overlap icon button 0px2, date right 803 vs tiles right 769, clock w 207.7 | credits label row bottom 318.4 vs input top 324.4 (overlap 0px)
+after-webkit-dark-1280 (sell mode): select 324.4-372.4 input 324.4-372.4
+after-chromium-light-360-text2x: select 2061.3-2109.3 input 2061.3-2109.3 | tile-to-icon gap -281.2 (button -295.2) | icon centre y 1089.1 tile centre y 1037.5 | button h 44 w 44 | date overlap tiles 0px, date overlap icon button 484px2, date right 344 vs tiles right 311.2, clock w 328 | credits label row bottom 2055.3 vs input top 2061.3 (overlap 0px)
+after-chromium-light-360-text2x (sell mode): select 730.7-778.7 input 730.7-778.7
+after-chromium-light-840-text2x: select 1172.3-1220.3 input 1172.3-1220.3 | tile-to-icon gap 17 (button 3) | icon centre y 421.4 tile centre y 421.4 | button h 44 w 44 | date overlap tiles 0px, date overlap icon button 0px2, date right 631.5 vs tiles right 581.5, clock w 345.2 | credits label row bottom 1166.3 vs input top 1172.3 (overlap 0px)
+after-chromium-light-840-text2x (sell mode): select 1172.3-1220.3 input 1172.3-1220.3

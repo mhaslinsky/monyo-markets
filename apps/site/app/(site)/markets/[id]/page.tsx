@@ -53,10 +53,9 @@ function Countdown({ entry }: { entry: LobbyMarket }) {
   }
   if (!Number.isFinite(close)) return null;
   const closeAt = new Date(close).toISOString();
-  return <div className={`flex items-center ${status === "live" ? "clock-calm" : ""}`}>
+  return <div className={status === "live" ? "clock-calm" : undefined}>
     <LobbyCountdown key={closeAt} closeAt={closeAt} remaining={remaining} label={relativeTime(entry)}
-      date={`${eastern.format(close)} ET`} />
-    <TermInfo term="closes" />
+      date={`${eastern.format(close)} ET`}><TermInfo term="closes" className="flex" /></LobbyCountdown>
   </div>;
 }
 

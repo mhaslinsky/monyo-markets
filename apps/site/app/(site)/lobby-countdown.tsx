@@ -2,9 +2,10 @@
 
 import { HOUR, remainingParts } from "@monyo-markets/contract/site-countdown";
 import { Fragment, useEffect, useState } from "react";
+import type { ReactNode } from "react";
 
-export function LobbyCountdown({ closeAt, remaining, label, date }: {
-  closeAt: string; remaining: number; label: string; date: string;
+export function LobbyCountdown({ closeAt, remaining, label, date, children }: {
+  closeAt: string; remaining: number; label: string; date: string; children?: ReactNode;
 }) {
   const [liveRemaining, setLiveRemaining] = useState<number | null>(null);
   useEffect(() => {
@@ -25,7 +26,7 @@ export function LobbyCountdown({ closeAt, remaining, label, date }: {
   }, [closeAt]);
 
   if (liveRemaining !== null && liveRemaining < 1000) {
-    return <div className="clock" data-close-at={closeAt} role="group" aria-label="Closed">Closed</div>;
+    return <div className="clock" data-close-at={closeAt} role="group" aria-label="Closed">Closed{children}</div>;
   }
 
   const { days, hours, minutes, seconds } = remainingParts(liveRemaining ?? remaining);
@@ -41,6 +42,7 @@ export function LobbyCountdown({ closeAt, remaining, label, date }: {
     </Fragment>)}
     {running && <><i aria-hidden="true">:</i>
       <span className="clock-cell clock-seconds"><b>{String(seconds).padStart(2, "0")}</b><small>sec</small></span></>}
+    {children}
     <span className="clock-when">{date}</span>
   </div>;
 }

@@ -1359,6 +1359,13 @@ button {
   height: 36px;
 }
 
+/* Zero width keeps the date out of the box's width; min-width still puts it on its own line. */
+.p-market .clock-when {
+  width: 0;
+  min-width: 100%;
+  white-space: nowrap;
+}
+
 .p-market .clock-calm .clock-cell {
   box-shadow: inset 0 0 0 1px rgba(255,255,255,.14);
 }
