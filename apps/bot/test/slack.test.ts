@@ -48,7 +48,7 @@ function fixture(context: TestContext, members: webApi.WebClient["conversations"
   const errors: (ViewErrorsResponseAction | ViewUpdateResponseAction | undefined)[] = [];
   const logs: string[] = [];
   const loggedErrors: unknown[] = [];
-  const failures = { post: false };
+  const failures = { post: false, dm: false };
   const { engine, handlers } = openSlackMarket(options, {
     listUsers,
     schedule, membershipClient: { members }, monotonicNow: () => clock, marketChannel: location.channel,
@@ -57,7 +57,7 @@ function fixture(context: TestContext, members: webApi.WebClient["conversations"
     client: {
       chat: {
         postMessage: async (post) => {
-          if (failures.post) throw new Error("Slack unavailable");
+          if (failures.post || (failures.dm && post.channel.startsWith("D"))) throw new Error("Slack unavailable");
           posts.push(post);
           onPost?.(post);
           return { ok: true, ...location };
@@ -520,6 +520,25 @@ test("bankruptcy is announced in the market channel with the count", async (cont
   assert.match(`${posts[0].channel} ${posts[0].text}`, /CMARKETS <@UPLAYER>.*Bankruptcy count: 1/);
 });
 
+test("bankruptcy DMs each reviewer once about a recent same-market cash transfer", async context => {
+  const { command, create, engine, posts, atMinute } = fixture(context, undefined, undefined, undefined, undefined, ["UADMIN", "UMOD"]);
+  const { id: marketId } = await create("Will it ship?", (now + 9 * 86_400_000) / 1000);
+  const trade = (actorId: string, trade: "buy" | "sell", amount: number) => {
+    const quote = engine.act(actorId, { kind: "quote", marketId, trade, side: "YES", amount });
+    engine.act(actorId, { kind: "confirm", quoteId: quote.id });
+    return quote;
+  };
+  const inventory = trade("UMOD", "buy", 300);
+  atMinute(8 * 24 * 60);
+  trade("UPLAYER", "buy", 988);
+  const sale = trade("UMOD", "sell", inventory.shares);
+  engine.act("UCREATOR", { kind: "close", marketId });
+  engine.act("UCREATOR", { kind: "resolve", marketId, winner: "NO" });
+  await command("bankrupt");
+  const text = `<@UPLAYER> went bankrupt (12 credits left). Biggest trade partners this week: <@UMOD> +${sale.credits}.`;
+  assert.deepEqual(posts.filter(post => post.channel.startsWith("D")), [{ channel: "DADMIN", text }, { channel: "DMOD", text }]);
+});
+
 test("Slack site origin is optional and must be an HTTPS origin when set", (context) => {
   const env = startupEnv(fixture(context).options.dataDir);
   assert.equal(slackConfig(env).siteOrigin, undefined);
@@ -586,12 +605,13 @@ test("a later sync announces a market whose first post failed", async (context) 
   assert.deepEqual(engine.act("UCREATOR", { kind: "market", marketId: market.id }).post, location);
 });
 
-test("bankruptcy reset succeeds when its announcement fails", async (context) => {
-  const { command, replies, failures, logs } = fixture(context);
-  failures.post = true;
+for (const delivery of ["post", "dm"] as const) test(`bankruptcy reset persists when ${delivery} delivery fails`, async context => {
+  const { command, replies, failures, logs, engine } = fixture(context);
+  failures[delivery] = true;
   await command("bankrupt");
-  assert.match(replies.at(-1)?.text ?? "", /^Balance reset to 500 credits/);
-  assert.ok(logs.includes("Bankruptcy announcement failed"));
+  assert.equal(engine.readBalance("UPLAYER").player?.balance, 500);
+  assert.equal(replies.at(-1)?.text, "Balance reset to 500 credits.");
+  assert.ok(logs.includes(delivery === "post" ? "Bankruptcy announcement failed" : "Bankruptcy DM delivery failed"));
 });
 
 for (const membershipFailure of [false, true]) test(`${membershipFailure ? "Slack membership startup failure" : "Bolt initialization failure"} stops startup by name before Socket Mode`, async (context) => {
@@ -1121,7 +1141,10 @@ for (const scenario of ["confirmation", "engine refusal", "replay", "another pla
     if (scenario === "replay") assert.deepEqual(panel(await send(fields)), { notice: "Balance reset to 500 credits." });
     assert.equal(snapshot().players.UPLAYER.bankruptcyCount, 1);
     assert.equal(snapshot().players.UPLAYER.balance, 500);
-    assert.deepEqual(posts, [{ channel: location.channel, text: "<@UPLAYER> reset their balance. Bankruptcy count: 1." }]);
+    assert.deepEqual(posts, [
+      { channel: location.channel, text: "<@UPLAYER> reset their balance. Bankruptcy count: 1." },
+      { channel: "DADMIN", text: "<@UPLAYER> went bankrupt (1000 credits left). No trade partners this week." },
+    ]);
   });
 }
 

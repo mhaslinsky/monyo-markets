@@ -6,7 +6,7 @@ import { channelMembership } from "../membership/index.ts";
 import { UnconfirmedSaveError } from "../storage/index.ts";
 import { themeOptions } from "@monyo-markets/contract";
 import { createModal, createStatusModal, creditsLine, escapeSlack, excludeModal, marketList, marketPost, quoteMessage, resolveModal, tradeModal } from "./slack-views.ts";
-import type { BalanceView, TasteAuditAction } from "@monyo-markets/contract";
+import type { BalanceView, Player, TasteAuditAction } from "@monyo-markets/contract";
 import { createModeration, creationPaused } from "./create-moderation.ts";
 import type { tasteJudge } from "./taste-judge.ts";
 import type { tasteVerdictLog } from "./taste-verdict-log.ts";
@@ -23,6 +23,7 @@ type Options = {
   engine: Pick<ReturnType<typeof openEngine>,
     "act" | "siteTrade" | "auditTaste" | "checkCreate" | "readCreateOutcome" | "recordCreateRefusal" | "readMarket"
     | "sitePlayerAdmin" | "adminIds" | "readPromos" | "moderatorIds" | "themeStatus" | "readBalance" | "readSiteCreate" | "readSiteManage" | "recordSiteAnnouncementFailure"
+    | "hasBankruptcyReplay" | "bankruptcyPartners"
   >;
   judge: ReturnType<typeof tasteJudge>;
   recordVerdict: ReturnType<typeof tasteVerdictLog>;
@@ -143,6 +144,31 @@ export function marketHandlers({
       log("Bankruptcy announcement failed", error);
       return false;
     }
+  }
+
+  async function notifyBankruptcy(actorId: string, player: Player) {
+    const reset = player.lastBankruptcy;
+    if (!reset) throw new Error("Missing bankruptcy record");
+    const recipients = new Set([...engine.adminIds(), ...engine.moderatorIds()]);
+    const partners = engine.bankruptcyPartners(actorId, reset.at);
+    const summary = partners
+      .map(([partnerId, amount]) => `<@${partnerId}> +${amount}`)
+      .join(", ");
+    const text = `<@${actorId}> went bankrupt (${player.balance - reset.delta} credits left). `
+      + (summary ? `Biggest trade partners this week: ${summary}.` : "No trade partners this week.");
+    const results = await Promise.allSettled([...recipients].map(async userId => {
+      const { ok, channel } = await client.conversations.open({ users: userId });
+      if (!ok || !channel?.id) throw new Error("Slack did not return a DM channel");
+      const post = await client.chat.postMessage({ channel: channel.id, text });
+      if (!post.ok) throw new Error("Slack refused the bankruptcy DM");
+    }));
+    for (const result of results) {
+      if (result.status === "rejected") log("Bankruptcy DM delivery failed", result.reason);
+    }
+  }
+
+  function sendBankruptcyNotice(actorId: string, player: Player) {
+    return notifyBankruptcy(actorId, player).catch((error: unknown) => log("Bankruptcy DM delivery failed", error));
   }
 
   async function writeMarketPost(actorId: string, marketId: string, channel?: string, reportFailure = false): Promise<boolean> {
@@ -374,9 +400,13 @@ export function marketHandlers({
         return;
       }
       if (subcommand === "bankrupt") {
+        const replayed = engine.hasBankruptcyReplay(actorId, interactionId);
         const player = engine.act(actorId, { kind: "bankrupt" }, interactionId);
-        await announceBankruptcy(actorId, player.bankruptcyCount);
+        const announcement = announceBankruptcy(actorId, player.bankruptcyCount);
+        const notice = replayed ? undefined : sendBankruptcyNotice(actorId, player);
+        await announcement;
         await respond({ response_type: "ephemeral", text: `Balance reset to ${player.balance} credits.` });
+        await notice;
         return;
       }
       const details = personal(actorId, subcommand);
@@ -660,7 +690,9 @@ export function marketHandlers({
       if (!(error instanceof Error) || Object.getPrototypeOf(error) !== Error.prototype) throw error;
       return error.message;
     }
-    const announcementFailed = prior?.announcementFailed ?? !await announceBankruptcy(actorId, player.bankruptcyCount);
+    const announcement = prior ? undefined : announceBankruptcy(actorId, player.bankruptcyCount);
+    if (!prior) void sendBankruptcyNotice(actorId, player);
+    const announcementFailed = prior?.announcementFailed ?? !await announcement;
     if (!prior && announcementFailed) engine.recordSiteAnnouncementFailure(interactionId);
     return { kind: "updated" as const, balance: player.balance, announcementFailed, revision: engine.readBalance(actorId).revision };
   }

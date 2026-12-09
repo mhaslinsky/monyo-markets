@@ -16,6 +16,7 @@ import { assertChoiceLimit, buyFill, DEFAULT_MARKET_LIQUIDITY, choiceBuyFill, ch
 import type { Shares, Side } from "@monyo-markets/contract";
 import { openStateStore } from "../storage/index.ts";
 import type { StateWriter } from "../storage/index.ts";
+import { bankruptcyPartners } from "./bankruptcy-partners.ts";
 import { choiceHoldings, isUnsettled, leaderboard, markets, positions, status, view } from "@monyo-markets/contract";
 import { checkTeaming } from "./teaming.ts";
 import type { TeamingNotice } from "./teaming.ts";
@@ -801,6 +802,14 @@ export function openEngine(options: EngineOptions) {
   return {
     adminIds,
     moderatorIds,
+    hasBankruptcyReplay(actorId: string, interactionId: string) {
+      store.assertAvailable();
+      return getReplay(actorId, "bankrupt", interactionId) !== undefined;
+    },
+    bankruptcyPartners(actorId: string, resetAt: string) {
+      store.assertAvailable();
+      return bankruptcyPartners(current.trades, actorId, resetAt);
+    },
     readPromos(): PromoSlide[] {
       store.assertAvailable();
       return structuredClone(current.promos ?? []);
