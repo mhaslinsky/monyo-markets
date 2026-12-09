@@ -1,4 +1,4 @@
-import { isAdminId, isPromoSlide, PROMO_LIMIT, PROMO_TEXT_LIMITS, redemptionLines } from "@monyo-markets/contract";
+import { isAdminId, isPromoSlide, number, PROMO_LIMIT, PROMO_TEXT_LIMITS, redemptionLines } from "@monyo-markets/contract";
 import type { AckFn, types, ViewErrorsResponseAction, ViewOutput, ViewUpdateResponseAction, webApi } from "@slack/bolt";
 import type { Action, MarketView, openEngine, SiteManage, SiteTrade, TeamingNotice } from "../engine/index.ts";
 import { assertCanEditExclusions, assertCanResolveMarket } from "../engine/index.ts";
@@ -152,9 +152,9 @@ export function marketHandlers({
     const recipients = new Set([...engine.adminIds(), ...engine.moderatorIds()]);
     const partners = engine.bankruptcyPartners(actorId, reset.at);
     const summary = partners
-      .map(([partnerId, amount]) => `<@${partnerId}> +${amount}`)
+      .map(([partnerId, amount]) => `<@${partnerId}> +${number.format(amount)}`)
       .join(", ");
-    const text = `<@${actorId}> went bankrupt (${player.balance - reset.delta} credits left). `
+    const text = `<@${actorId}> went bankrupt (${number.format(player.balance - reset.delta)} credits left). `
       + (summary ? `Biggest trade partners this week: ${summary}.` : "No trade partners this week.");
     const results = await Promise.allSettled([...recipients].map(async userId => {
       const { ok, channel } = await client.conversations.open({ users: userId });

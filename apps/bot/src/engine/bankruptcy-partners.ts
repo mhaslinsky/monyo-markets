@@ -1,18 +1,18 @@
-import { economyWeekMs } from "@monyo-markets/contract";
-import type { TradeRecord } from "@monyo-markets/contract";
+import { economyWeekMs, getEntry } from "@monyo-markets/contract";
+import type { State } from "@monyo-markets/contract";
 
-export function bankruptcyPartners(trades: readonly TradeRecord[], actorId: string, resetAt: string) {
+export function bankruptcyPartners(state: Pick<State, "economy" | "markets">, actorId: string, resetAt: string) {
   const end = Date.parse(resetAt);
   const start = end - economyWeekMs;
   const byMarket = new Map<string, Map<string, bigint>>();
-  for (const trade of trades) {
-    const at = Date.parse(trade.at);
-    if (at < start || at > end) continue;
-    const cash = BigInt(trade.credits);
-    const net = trade.trade === "sell" ? cash : BigInt(trade.redeemed ?? 0) - cash;
-    const byPlayer = byMarket.get(trade.marketId) ?? new Map<string, bigint>();
-    byPlayer.set(trade.userId, (byPlayer.get(trade.userId) ?? 0n) + net);
-    byMarket.set(trade.marketId, byPlayer);
+  for (const { at, marketId, userId, amount } of state.economy ?? []) {
+    if (!marketId) continue;
+    const time = Date.parse(at);
+    if (time < start || time > end) continue;
+    if (getEntry(state.markets, marketId)?.settlement?.status === "voided") continue;
+    const byPlayer = byMarket.get(marketId) ?? new Map<string, bigint>();
+    byPlayer.set(userId, (byPlayer.get(userId) ?? 0n) + BigInt(amount));
+    byMarket.set(marketId, byPlayer);
   }
 
   const totals = new Map<string, bigint>();

@@ -808,7 +808,7 @@ export function openEngine(options: EngineOptions) {
     },
     bankruptcyPartners(actorId: string, resetAt: string) {
       store.assertAvailable();
-      return bankruptcyPartners(current.trades, actorId, resetAt);
+      return bankruptcyPartners(current, actorId, resetAt);
     },
     readPromos(): PromoSlide[] {
       store.assertAvailable();

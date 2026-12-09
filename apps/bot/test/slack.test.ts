@@ -520,22 +520,24 @@ test("bankruptcy is announced in the market channel with the count", async (cont
   assert.match(`${posts[0].channel} ${posts[0].text}`, /CMARKETS <@UPLAYER>.*Bankruptcy count: 1/);
 });
 
-test("bankruptcy DMs each reviewer once about a recent same-market cash transfer", async context => {
+test("bankruptcy DMs each reviewer once about a same-market payout capped at the player's loss", async context => {
   const { command, create, engine, posts, atMinute } = fixture(context, undefined, undefined, undefined, undefined, ["UADMIN", "UMOD"]);
   const { id: marketId } = await create("Will it ship?", (now + 9 * 86_400_000) / 1000);
-  const trade = (actorId: string, trade: "buy" | "sell", amount: number) => {
-    const quote = engine.act(actorId, { kind: "quote", marketId, trade, side: "YES", amount });
+  const buy = (actorId: string, side: "YES" | "NO", amount: number) => {
+    const quote = engine.act(actorId, { kind: "quote", marketId, trade: "buy", side, amount });
     engine.act(actorId, { kind: "confirm", quoteId: quote.id });
     return quote;
   };
-  const inventory = trade("UMOD", "buy", 300);
+  const winner = buy("UMOD", "NO", 990);
+  assert.ok(winner.shares > 1029);
   atMinute(8 * 24 * 60);
-  trade("UPLAYER", "buy", 988);
-  const sale = trade("UMOD", "sell", inventory.shares);
+  engine.act("UPLAYER", { kind: "balance" });
+  engine.act("UADMIN", { kind: "adjustBalance", playerId: "UPLAYER", delta: 41, reason: "Balance correction", source: "site" }, "credit");
+  buy("UPLAYER", "YES", 1029);
   engine.act("UCREATOR", { kind: "close", marketId });
   engine.act("UCREATOR", { kind: "resolve", marketId, winner: "NO" });
   await command("bankrupt");
-  const text = `<@UPLAYER> went bankrupt (12 credits left). Biggest trade partners this week: <@UMOD> +${sale.credits}.`;
+  const text = "<@UPLAYER> went bankrupt (12 credits left). Biggest trade partners this week: <@UMOD> +1,029.";
   assert.deepEqual(posts.filter(post => post.channel.startsWith("D")), [{ channel: "DADMIN", text }, { channel: "DMOD", text }]);
 });
 
@@ -1143,7 +1145,7 @@ for (const scenario of ["confirmation", "engine refusal", "replay", "another pla
     assert.equal(snapshot().players.UPLAYER.balance, 500);
     assert.deepEqual(posts, [
       { channel: location.channel, text: "<@UPLAYER> reset their balance. Bankruptcy count: 1." },
-      { channel: "DADMIN", text: "<@UPLAYER> went bankrupt (1000 credits left). No trade partners this week." },
+      { channel: "DADMIN", text: "<@UPLAYER> went bankrupt (1,000 credits left). No trade partners this week." },
     ]);
   });
 }
