@@ -1,5 +1,6 @@
-import { number } from "./lobby.ts";
 import type { Quote } from "./state.ts";
+
+const number = new Intl.NumberFormat("en-US");
 
 function creditCount(count: number): string {
   return `${number.format(count)} ${Math.abs(count) === 1 ? "credit" : "credits"}`;
