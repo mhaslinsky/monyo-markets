@@ -1,4 +1,4 @@
-import { AUDIT_REASON_LIMIT, creditSupply, economyKinds, economyWeeks, economyWeekStart, getEntry, isAdminId, isKnownAuditEntry, isUnsettled, number, status, view } from "@monyo-markets/contract";
+import { AUDIT_REASON_LIMIT, creditSupply, economyKinds, economyWeeks, economyWeekStart, getEntry, isAdminId, isKnownAuditEntry, isUnsettled, number, openPositionCostMicros, roundCostCredits, status } from "@monyo-markets/contract";
 import type { AuditChange, Market, State } from "@monyo-markets/contract";
 import { adminPlayerPath, hasAdminAccess, MANAGE_COOKIE, marketControls, marketPath, recentAdminAudit } from "@monyo-markets/site-server";
 import { notFound } from "next/navigation";
@@ -115,9 +115,8 @@ function Economy({ state, now }: { state: State; now: number }) {
   const weeks = economyWeeks(state, economyWeekStart(now), 8);
   let positionValue = 0n;
   for (const market of Object.values(state.markets).filter(isUnsettled)) {
-    const { priceBasisPoints } = view(market, now);
-    for (const [choice, shares] of Object.entries(market.outstanding)) {
-      positionValue += BigInt(shares) * BigInt(priceBasisPoints[choice]);
+    for (const position of Object.values(market.positions)) {
+      positionValue += openPositionCostMicros(market, position);
     }
   }
   const cells = (created: bigint, destroyed: bigint) => <>
@@ -129,7 +128,7 @@ function Economy({ state, now }: { state: State; now: number }) {
     <h2 className={heading}>Economy</h2>
     <dl className="m-0 flex flex-wrap gap-x-8 gap-y-2">
       <div><dt>Credits in balances</dt><dd className="m-0 font-bold">{number.format(creditSupply(state))}</dd></div>
-      <div><dt>Open positions at current prices</dt><dd className="m-0 font-bold">{number.format((positionValue + 5_000n) / 10_000n)}</dd></div>
+      <div><dt>Open bets at cost</dt><dd className="m-0 font-bold">{number.format(roundCostCredits(positionValue))}</dd></div>
     </dl>
     <div className="overflow-x-auto">
       <table className="w-full border-collapse text-sm tabular-nums">

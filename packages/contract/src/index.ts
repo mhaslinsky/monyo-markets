@@ -8,6 +8,7 @@ export {
   DEFAULT_MARKET_LIQUIDITY, opposite, priceBasisPoints, sellProceeds,
 } from "./pricing.ts";
 export type { Shares, Side } from "./pricing.ts";
+export { applyFillCost, openPositionCostMicros, roundCostCredits, seedPositionCosts } from "./position-cost.ts";
 export { MARKET_BOT_PROFILE, parseProfiles } from "./profiles.ts";
 export type { SiteProfile } from "./profiles.ts";
 export {
@@ -21,7 +22,7 @@ export type {
 } from "./state.ts";
 export { activeTheme, allowedThemeTokens, defineThemes, isThemeOverride, pickTheme, themeOptions, themes } from "./themes.ts";
 export type { SiteTheme } from "./themes.ts";
-export { choiceHoldings, isUnsettled, leaderboard, markets, positions, status, view } from "./views.ts";
+export { choiceHoldings, isUnsettled, leaderboard, markets, playerEquity, positions, status, view } from "./views.ts";
 export {
   avatarDetails, eastern, holdingLabel, HOUR, isMarketId, leadingOutcomes, lobbyMarkets, marketSlackLink, marketVolume, viewerCanBet,
   mostActiveMarket, number, oddsPercent, outcomes, payout, ranked, relativeTime, remainingParts,

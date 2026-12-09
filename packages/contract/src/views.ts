@@ -1,5 +1,5 @@
-import { choiceLiquidation, choicePriceBasisPoints, priceBasisPoints, sellProceeds } from "./pricing.ts";
-import type { Shares } from "./pricing.ts";
+import { choicePriceBasisPoints, priceBasisPoints } from "./pricing.ts";
+import { openPositionCostMicros, roundCostCredits } from "./position-cost.ts";
 import { getEntry } from "./state.ts";
 import type { LeaderboardRow, Market, MarketStatus, MarketView, Results, State } from "./state.ts";
 
@@ -36,7 +36,7 @@ export function markets(state: State, now: number): Results["markets"] {
 export function positions(state: State, actorId: string, now: number): Results["positions"] {
   return Object.values(state.markets).flatMap((entry) => {
     const position = getEntry(entry.positions, actorId);
-    return position ? [{ ...position, marketId: entry.id, status: status(entry, now),
+    return position ? [{ shares: position.shares, netCredits: position.netCredits, marketId: entry.id, status: status(entry, now),
       ...(entry.choices ? { choices: entry.choices } : {}) }] : [];
   });
 }
@@ -53,23 +53,20 @@ export function choiceHoldings(markets: Market[], actorId: string): Pick<Results
 export function leaderboard(state: State): LeaderboardRow[] {
   const unsettled = Object.values(state.markets).filter(isUnsettled);
   const rows = Object.entries(state.players).map(([userId, player]) => {
-    let equity = player.balance;
-    for (const market of unsettled) {
-      const position = getEntry(market.positions, userId);
-      if (!position) continue;
-      if (market.choices) {
-        equity = integer(equity + choiceLiquidation(market.outstanding, position.shares, market.liquidity), "Equity");
-        continue;
-      }
-      const { YES: yes, NO: no } = position.shares;
-      const pairs = Math.min(yes, no);
-      const excess = sellProceeds(market.outstanding as Shares, yes >= no ? "YES" : "NO", Math.abs(yes - no), market.liquidity);
-      equity = integer(integer(equity + pairs, "Equity") + excess, "Equity");
-    }
+    const equity = playerEquity(unsettled, userId, player.balance);
     return { userId, equity, bankruptcyCount: player.bankruptcyCount, ...choiceHoldings(unsettled, userId) };
   });
   return rows.sort((left, right) => {
     if (left.equity !== right.equity) return left.equity > right.equity ? -1 : 1;
     return left.userId < right.userId ? -1 : 1;
   });
+}
+
+export function playerEquity(unsettled: Market[], userId: string, balance: number): number {
+  let cost = 0n;
+  for (const market of unsettled) {
+    const position = getEntry(market.positions, userId);
+    if (position) cost += openPositionCostMicros(market, position);
+  }
+  return integer(Number(BigInt(balance) + roundCostCredits(cost)), "Equity");
 }

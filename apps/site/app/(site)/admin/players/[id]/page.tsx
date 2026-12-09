@@ -1,4 +1,4 @@
-import { AUDIT_REASON_LIMIT, findMarket, getEntry, isAdminId, number, positions } from "@monyo-markets/contract";
+import { AUDIT_REASON_LIMIT, findMarket, getEntry, isAdminId, isUnsettled, number, playerEquity, positions } from "@monyo-markets/contract";
 import { adminPlayerPath, PLAYER_ADMIN_COOKIE } from "@monyo-markets/site-server";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -66,6 +66,7 @@ async function PlayerAdmin({ params }: { params: Promise<{ id: string }> }) {
       <p className={muted}>{admin && moderator ? "Admin · Moderator" : admin ? "Admin" : moderator ? "Moderator" : "Player"}</p>
       <dl className="m-0 mt-4 grid grid-cols-3 gap-2">
         <div><dt className={muted}>Balance</dt><dd className="m-0 font-extrabold">{player ? number.format(player.balance) + " cr" : "No balance"}</dd></div>
+        {player && <div><dt className={muted}>Equity</dt><dd className="m-0 font-extrabold">{number.format(playerEquity(Object.values(state.markets).filter(isUnsettled), id, player.balance))} cr</dd></div>}
         <div><dt className={muted}>Bankruptcies</dt><dd className="m-0 font-extrabold">{player?.bankruptcyCount ?? 0}</dd></div>
         <div><dt className={muted}>Positions</dt><dd className="m-0 font-extrabold">{held.length}</dd></div>
       </dl>

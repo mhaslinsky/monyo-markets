@@ -11,6 +11,7 @@ import type {
   AuditEntry, AuditSource, EconomyRecord, Market, MarketArt, MarketView, Player, Position, PromoSlide, Quote, Results, SitePlayerAction, State, TasteAuditAction,
 } from "@monyo-markets/contract";
 import { appendAudit, auditMarketFields, summarizePayout } from "../admin/index.ts";
+import { applyFillCost, seedPositionCosts } from "@monyo-markets/contract";
 import { assertChoiceLimit, buyFill, DEFAULT_MARKET_LIQUIDITY, choiceBuyFill, choiceSellProceeds, opposite, sellProceeds } from "@monyo-markets/contract";
 import type { Shares, Side } from "@monyo-markets/contract";
 import { openStateStore } from "../storage/index.ts";
@@ -311,6 +312,7 @@ function voidMarket(context: ActionContext, market: Market): MarketView {
 
   for (const [userId, position] of Object.entries(market.positions)) {
     recordCredits(state, position, { at: instant(now), kind: "refund", amount: -position.netCredits, userId, marketId: market.id });
+    delete position.costMicros;
     position.shares = emptyShares(market.choices);
   }
   market.outstanding = emptyShares(market.choices);
@@ -395,6 +397,7 @@ function confirmTrade(context: ActionContext, quoteId: string): Results["confirm
   }
 
   const position = getEntry(market.positions, actorId) ?? { shares: emptyShares(market.choices), netCredits: 0 };
+  applyFillCost(position, updated.quote);
   const direction = original.trade === "buy" ? 1 : -1;
   position.shares[original.side] += direction * original.shares;
   market.outstanding[original.side] += direction * original.shares;
@@ -732,10 +735,16 @@ export function openEngine(options: EngineOptions) {
     current = next;
   }
   try {
+    const seededCosts = seedPositionCosts(current);
     if (!current.admins?.length && options.adminIds?.length) {
       const admins = [...new Set(options.adminIds)];
       if (!isAdminIds(admins)) throw new Error("Invalid admin IDs");
       save({ ...current, admins });
+    } else if (seededCosts.history + seededCosts.liquidation > 0) {
+      save({ ...current });
+    }
+    if (seededCosts.history + seededCosts.liquidation > 0) {
+      console.log(`Seeded position costs: ${seededCosts.history} from trades, ${seededCosts.liquidation} from liquidation value`);
     }
   } catch (error) {
     store.close();

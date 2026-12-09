@@ -11,6 +11,7 @@ export const patchNotes: readonly [PatchNote, ...PatchNote[]] = [
       "Trade fields align. The info icon sits by the timer.",
       "The daily market retries if its first try is rejected.",
       "On desktop, lobby promos fill their space and the FAQ lines up.",
+      "The leaderboard counts open bets at what you paid until they settle.",
     ],
   },
 ];

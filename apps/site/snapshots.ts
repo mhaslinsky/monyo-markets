@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { parseState } from "@monyo-markets/contract";
+import { parseState, seedPositionCosts } from "@monyo-markets/contract";
 import type { State } from "@monyo-markets/contract";
 import { snapshotReader } from "@monyo-markets/site-server";
 import { connection } from "next/server.js";
@@ -9,7 +9,11 @@ const processState = globalThis as typeof globalThis & { monyoReadState?: Return
 
 function stateReader() {
   return processState.monyoReadState ??= snapshotReader(
-    join(readSiteConfig().dataDir, "state.json"), parseState, () => console.error("state.json reload failed"),
+    join(readSiteConfig().dataDir, "state.json"), (bytes) => {
+      const state = parseState(bytes);
+      seedPositionCosts(state);
+      return state;
+    }, () => console.error("state.json reload failed"),
   );
 }
 
