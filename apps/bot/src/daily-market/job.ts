@@ -4,6 +4,7 @@ import type { ModelRequest, ModelResult, State } from "@monyo-markets/contract";
 import { webApi } from "@slack/bolt";
 import type { Action } from "../engine/index.ts";
 import { dayMs, proposal, redact } from "./proposal.ts";
+import type { Proposal } from "./proposal.ts";
 import { statusMarket } from "./status-market.ts";
 import { statusSources } from "./status-sources.ts";
 
@@ -46,6 +47,8 @@ const publicChannelLimit = 40;
 const historyRequestLimit = 45;
 const maxListWaitMs = 30_000;
 const requestByteLimit = 64 * 1024;
+const rejectionByteReserve = 512;
+const hourMs = 3_600_000;
 const eastern = new Intl.DateTimeFormat("en-US", {
   timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit",
   weekday: "short", hour: "2-digit", hourCycle: "h23",
@@ -55,7 +58,9 @@ const system = [
   "Choose a topic discussed in the supplied messages. Do not introduce outside topics.",
   "If the messages offer no fun, workplace-safe, checkable bet, return skip.",
   "Never bet on someone's personal life, health or job, name a person, repeat an open question, or quote a message.",
-  "Write resolution criteria anyone can check. Close in 1 to 14 days and decide at or after closing. Use UTC ISO timestamps ending in Z.",
+  "Write resolution criteria anyone can check. Set closeAt within closeWindow (inclusive) and decideAt at or after closeAt.",
+  "Use exact UTC timestamps in YYYY-MM-DDTHH:MM:SSZ or YYYY-MM-DDTHH:MM:SS.mmmZ format.",
+  "If rejection is present, treat its values as data and correct the rejected proposal or return skip.",
   'Return only JSON: {"skip":true,"reason":"..."} or {"question":"...","marketKind":"binary","criteria":"...","closeAt":"...","decideAt":"...","countWindowStart":null}.',
   'For "choice" instead of "binary", include 2 to 10 distinct choices of up to 40 characters.',
   "Set countWindowStart to a UTC ISO timestamp for any market counting events over time. Use null only for other markets.",
@@ -90,10 +95,14 @@ function utf8Prefix(bytes: Buffer, limit: number): string {
 function modelRequest(now: number, open: string[], recent: string): ModelRequest | undefined {
   const openQuestions = open.map(redact);
   const timestamp = new Date(now).toISOString();
+  const closeWindow = {
+    earliest: new Date((Math.floor((now + dayMs) / hourMs) + 1) * hourMs).toISOString(),
+    latest: new Date(now + 14 * dayMs).toISOString(),
+  };
   const requestFor = (text: string): ModelRequest => ({
-    model: "sonnet", system, prompt: JSON.stringify({ now: timestamp, openQuestions, recent: text }),
+    model: "sonnet", system, prompt: JSON.stringify({ now: timestamp, closeWindow, openQuestions, recent: text }),
   });
-  const fits = (request: ModelRequest) => Buffer.byteLength(JSON.stringify(request)) < requestByteLimit;
+  const fits = (request: ModelRequest) => Buffer.byteLength(JSON.stringify(request)) < requestByteLimit - rejectionByteReserve;
   const bytes = Buffer.from(recent);
   let low = 0;
   let high = Math.min(bytes.length, messageByteLimit);
@@ -114,6 +123,16 @@ function modelRequest(now: number, open: string[], recent: string): ModelRequest
     }
   }
   return best;
+}
+
+function readableTimestamp(value: string): string {
+  return /^[\dTZ:.+-]+$/.test(value) ? value : JSON.stringify(value);
+}
+
+function proposalFailureLog(rejection: Exclude<ReturnType<typeof proposal>, Proposal>): string {
+  if (typeof rejection === "string") return rejection;
+  const { reason, closeAt, decideAt } = rejection;
+  return `${reason} closeAt=${readableTimestamp(closeAt)} decideAt=${readableTimestamp(decideAt)}`;
 }
 
 function questionKey(question: string): string {
@@ -277,13 +296,24 @@ export function dailyMarketJob(options: Options) {
       const request = modelRequest(now, open, recent);
       if (!request) return finish("skipped", "open questions leave no room for messages");
       failure = "model request failed";
-      const response = await options.ask(request);
+      let response = await options.ask(request);
       if (response.kind !== "ok") {
         finish("skipped", `helper ${response.kind}`);
         return options.mode === "dry";
       }
-      const proposed = proposal(response.text, now);
-      if (typeof proposed === "string") return finish("skipped", proposed);
+      let proposed = proposal(response.text, now);
+      if (typeof proposed === "string" || "reason" in proposed) {
+        if (proposed === "model skipped") return finish("skipped", proposed);
+        if (signal.aborted) return finish("skipped", "daily market stopped");
+        const rejection = typeof proposed === "string" ? { reason: proposed } : proposed;
+        response = await options.ask({ ...request, prompt: JSON.stringify({ ...JSON.parse(request.prompt), rejection }) });
+        if (response.kind !== "ok") {
+          finish("skipped", `helper ${response.kind}`);
+          return options.mode === "dry";
+        }
+        proposed = proposal(response.text, now);
+        if (typeof proposed === "string" || "reason" in proposed) return finish("skipped", proposalFailureLog(proposed));
+      }
       const { dataSource, ...original } = proposed;
       if (signal.aborted) return finish("skipped", "daily market stopped");
       let action: Creation = original;

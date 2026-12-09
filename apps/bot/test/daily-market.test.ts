@@ -94,14 +94,34 @@ test("restarted daily job shares the posting date and preserves legacy state", a
 
 test("daily prompt uses recent public human messages and redacts Slack identifiers", async () => {
   const game = setup();
+  game.setNow(monday + 30_000);
   await game.newJob().tick();
   assert.deepEqual(game.history, ["CPUBLIC"]);
   assert.equal(game.requests.length, 1);
   const payload = JSON.parse(game.requests[0].prompt);
+  assert.deepEqual(payload.closeWindow, { earliest: "2026-12-08T16:00:00.000Z", latest: "2026-12-21T15:00:30.000Z" });
   assert.deepEqual(payload.openQuestions, ["Already open?"]);
   assert.equal(payload.recent, "snow [mention] [mention] [user]\nolder");
   assert.match(game.requests[0].system, /topic discussed in the supplied messages.*return skip/i);
 });
+
+for (const recovers of [true, false]) {
+  test(`daily market retries bad times and ${recovers ? "posts the correction" : "logs the retry's times"}`, async () => {
+    const game = setup();
+    const firstClose = new Date(monday + day - 30_000).toISOString();
+    const retryClose = recovers ? valid.closeAt : new Date(monday + day - 60_000).toISOString();
+    await game.newJob("on", { ask: async (request) => {
+      game.requests.push(request);
+      return { kind: "ok", text: JSON.stringify({ ...valid, closeAt: game.requests.length === 1 ? firstClose : retryClose }) };
+    } }).tick();
+    assert.equal(game.requests.length, 2);
+    const { rejection, ...original } = JSON.parse(game.requests[1].prompt);
+    assert.deepEqual(original, JSON.parse(game.requests[0].prompt));
+    assert.deepEqual(rejection, { reason: "bad times", closeAt: firstClose, decideAt: valid.decideAt });
+    assert.equal(game.posts.length, Number(recovers));
+    if (!recovers) assert.equal(game.logs.at(-1), `daily-market 2026-12-07 channels=1 skipped bad times closeAt=${retryClose} decideAt=${valid.decideAt}`);
+  });
+}
 
 for (const [name, text, maxReads] of [
   ["largest 40 eligible channels", "snow", 40],
@@ -231,7 +251,7 @@ for (const [name, response] of [
     const game = setup();
     game.reply(response);
     await game.newJob().tick();
-    assert.equal(game.requests.length, 1);
+    assert.equal(game.requests.length, name === "malformed" ? 2 : 1);
     assert.deepEqual(game.posts, []);
     if (name === "malformed") assert.match(game.logs.at(-1) ?? "", /skipped unknown field$/);
   });
@@ -308,7 +328,7 @@ for (const [name, dataSource, feed, expected] of [
       },
       create: async (_actor, _id, action) => { created.push(action); return undefined; },
     }).tick();
-    assert.equal(game.requests.length, 1);
+    assert.equal(game.requests.length, expected === "bad data source" ? 2 : 1);
     assert.deepEqual(calls, expected === "bad data source" ? [] : [["https://www.githubstatus.com/api/v2/incidents.json", "error"]]);
     if (expected !== "status") {
       assert.deepEqual(created, []);
@@ -332,6 +352,6 @@ for (const [name, countWindowStart] of [
     game.reply({ kind: "ok", text: JSON.stringify({ ...valid, countWindowStart }) });
     await game.newJob().tick();
     assert.deepEqual(game.posts, []);
-    assert.match(game.logs.join("\n"), /bad counting window/);
+    assert.equal(game.logs.at(-1), `daily-market 2026-12-07 channels=1 skipped bad counting window closeAt=${valid.closeAt} decideAt=${valid.decideAt}`);
   });
 }

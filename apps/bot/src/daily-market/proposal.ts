@@ -21,9 +21,18 @@ export function utc(value: unknown): number {
   return time;
 }
 
+type TimingFailure = {
+  reason: "bad times" | "bad counting window";
+  closeAt: string;
+  decideAt: string;
+};
 type ProposalFailure = "not JSON" | "multiple objects" | "model skipped" | "unknown field"
-  | "bad skip" | "bad question" | "bad criteria" | "bad market kind" | "bad choices" | "bad times" | "bad counting window"
-  | "bad data source";
+  | "bad skip" | "bad question" | "bad criteria" | "bad market kind" | "bad choices" | "bad data source"
+  | TimingFailure;
+
+function rejectedTimestamp(value: unknown): string {
+  return typeof value === "string" ? value.slice(0, 32) : "(missing or non-string)";
+}
 
 export function proposal(text: string, now: number): Proposal | ProposalFailure {
   const value = replyObject(text);
@@ -45,11 +54,14 @@ export function proposal(text: string, now: number): Proposal | ProposalFailure 
   if (Object.hasOwn(value, "dataSource") && !dataSource) return "bad data source";
   const closeAt = utc(close);
   const decideAt = utc(decide);
+  const timingFailure = (reason: TimingFailure["reason"]): TimingFailure => ({
+    reason, closeAt: rejectedTimestamp(close), decideAt: rejectedTimestamp(decide),
+  });
   if (!Number.isFinite(closeAt) || !Number.isFinite(decideAt)
-    || closeAt < now + dayMs || closeAt > now + 14 * dayMs || decideAt < closeAt) return "bad times";
+    || closeAt < now + dayMs || closeAt > now + 14 * dayMs || decideAt < closeAt) return timingFailure("bad times");
   if (value.countWindowStart !== null) {
     const windowStart = utc(value.countWindowStart);
-    if (!Number.isFinite(windowStart) || closeAt > windowStart || windowStart >= decideAt) return "bad counting window";
+    if (!Number.isFinite(windowStart) || closeAt > windowStart || windowStart >= decideAt) return timingFailure("bad counting window");
   }
   const labels = Array.isArray(choices) ? choices.map(redact) : undefined;
   if (labels && !isChoiceList(labels)) return "bad choices";
