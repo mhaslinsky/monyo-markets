@@ -61,7 +61,7 @@ export function PatchNotesDialog({ newestId, entries, csrf }: {
     <div className="flex max-h-[inherit] flex-col gap-3 p-4">
       <div className="flex shrink-0 items-center justify-between">
         <h2 id={title} className="text-lg font-black">What’s new</h2>
-        <button ref={close} type="button" className={`${button} text-text-2 hover:bg-surface-2`} onClick={dismiss}>Close</button>
+        <button ref={close} type="button" className={`${button} border-0 bg-transparent text-text-2 hover:bg-surface-2`} onClick={dismiss}>Close</button>
       </div>
       <div ref={notes} tabIndex={0} className="min-h-0 overflow-y-auto overscroll-contain rounded-xl bg-surface-2 p-3">
         <PatchNoteList entries={entries} />
