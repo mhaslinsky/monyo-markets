@@ -288,14 +288,15 @@ test("Bonyo lets the engine quote a buy when the snapshot predates the allowance
 test("Bonyo quotes only an amount named in the latest message", async context => {
   const accepted = [["Put 10 on NO", 10], ["put a hundred on yes", 100], ["bet fifty", 50],
     ["put $50 on YES", 50], ["put two hundred fifty on YES", 250], ["put a thousand on YES", 1000]] as const;
-  const { ask, seen, advance } = await chatFixture(context, accepted.map(([, amount]) =>
-    [200, { kind: "quoted", quote: quote({ amount }), revision: 4 }]));
+  const { ask, seen, advance } = await chatFixture(context, accepted.map(([message, amount]) =>
+    [200, { kind: "quoted", quote: quote({ amount, side: message.endsWith("NO") ? "NO" : "YES" }), revision: 4 }]));
   for (const message of ["Put 10 on NO", "Bet on YES", "Put 100.5 on YES"]) {
     const result = await ask({ ...proposal, amount: 100 }, message);
     assert.deepEqual([result.card, result.reply, seen.length], [undefined, "How many credits?", 0]);
   }
   for (const [message, amount] of accepted) {
     advance(60_000);
-    assert.equal((await ask({ ...proposal, amount }, message)).card?.amount, amount);
+    const side = message.endsWith("NO") ? "NO" : "YES";
+    assert.equal((await ask({ ...proposal, side, amount }, message)).card?.amount, amount);
   }
 });
