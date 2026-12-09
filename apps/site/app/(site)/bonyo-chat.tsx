@@ -10,6 +10,11 @@ const greeting = "Hey, bud. What's growing on?";
 const number = new Intl.NumberFormat("en-US");
 const price = new Intl.NumberFormat("en-US", { maximumSignificantDigits: 3 });
 
+function credits(amount: number, formatter = number) {
+  const count = formatter.format(amount);
+  return `${count} ${count === "1" ? "credit" : "credits"}`;
+}
+
 function questionBody(message: string, turns: BonyoTurn[]) {
   const history = turns.slice(-bonyoHistoryLimit);
   for (;;) {
@@ -32,18 +37,18 @@ function BetCard({ card, disabled, decide, dismiss }: {
     <p className="mt-1 font-semibold">{card.question}</p>
     <dl className="my-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
       <dt>Side</dt><dd>{card.side}</dd>
-      <dt>Amount</dt><dd>{number.format(card.amount)} credits</dd>
-      <dt>Price</dt><dd>{price.format(card.credits / card.shares)} credits per share</dd>
-      <dt>Cost</dt><dd>{number.format(card.credits)} credits</dd>
-      <dt>Pays if {card.side} wins</dt><dd>{number.format(card.shares - redeemed)} credits</dd>
+      <dt>Amount</dt><dd>{credits(card.amount)}</dd>
+      <dt>Price per share</dt><dd>{credits(card.credits / card.shares, price)}</dd>
+      <dt>Cost</dt><dd>{credits(card.credits)}</dd>
+      <dt>Pays if {card.side} wins</dt><dd>{credits(card.shares - redeemed)}</dd>
       {redeemed > 0 && <><dt>Credits back now</dt><dd>{number.format(redeemed)}</dd></>}
-      {card.kind === "filled" && <><dt>Balance</dt><dd>{number.format(card.balance)} credits</dd></>}
+      {card.kind === "filled" && <><dt>Balance</dt><dd>{credits(card.balance)}</dd></>}
     </dl>
     {card.kind === "filled" ? <a className="inline-flex min-h-11 items-center font-bold underline" href={`/markets/${card.marketId}`}
       onClick={dismiss}>View market</a> : <div className="flex gap-2">
       <button type="button" className={`${button} border border-hype bg-hype/15 disabled:opacity-50`} disabled={disabled}
         onClick={() => decide("yes", card.token)}>Yes</button>
-      <button type="button" className={`${button} border border-line disabled:opacity-50`} disabled={disabled}
+      <button type="button" className={`${button} border border-line bg-surface hover:bg-surface-2 disabled:opacity-50`} disabled={disabled}
         onClick={() => decide("no", card.token)}>No</button>
     </div>}
   </section>;
