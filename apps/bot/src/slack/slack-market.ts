@@ -1,4 +1,4 @@
-import { canUseCreatorFallback, isAdminId, isPromoSlide, number, PROMO_LIMIT, PROMO_TEXT_LIMITS, redemptionLines } from "@monyo-markets/contract";
+import { canUseCreatorFallback, isAdminId, isPromoSlide, number, PROMO_LIMIT, PROMO_TEXT_LIMITS, redemptionLines, tradeUndoTime } from "@monyo-markets/contract";
 import type { AckFn, types, ViewErrorsResponseAction, ViewOutput, ViewUpdateResponseAction, webApi } from "@slack/bolt";
 import type { Action, MarketView, openEngine, SiteManage, SiteTrade, TeamingNotice } from "../engine/index.ts";
 import { assertCanEditExclusions, assertCanResolveMarket } from "../engine/index.ts";
@@ -6,7 +6,7 @@ import { channelMembership } from "../membership/index.ts";
 import { UnconfirmedSaveError } from "../storage/index.ts";
 import { themeOptions } from "@monyo-markets/contract";
 import { createModal, createStatusModal, creditsLine, escapeSlack, excludeModal, marketList, marketPost, quoteMessage, resolveModal, tradeModal } from "./slack-views.ts";
-import type { BalanceView, Player, TasteAuditAction } from "@monyo-markets/contract";
+import type { BalanceView, Player, TasteAuditAction, TradeWindow } from "@monyo-markets/contract";
 import { createModeration, creationPaused } from "./create-moderation.ts";
 import type { tasteJudge } from "./taste-judge.ts";
 import type { tasteVerdictLog } from "./taste-verdict-log.ts";
@@ -589,6 +589,11 @@ export function marketHandlers({
     return await notifyReviewers(engine.adminIds(), text, "Market report delivery failed") ? "Reported." : "Report delivery incomplete.";
   }
 
+  async function notifyTradeUndo({ startAt, endAt }: TradeWindow, question: string, players: string[]) {
+    const text = `An admin undid your trades on ${escapeSlack(question)} from ${tradeUndoTime(startAt)} to ${tradeUndoTime(endAt)} ET. Your credits are back; bet again if you like.`;
+    await notifyReviewers(players, text, "Trade undo DM failed");
+  }
+
   async function notifyTeamingFlag(notice: TeamingNotice, question: string) {
     const { flag } = notice;
     const market = `“${escapeSlack(question)}”`;
@@ -779,6 +784,6 @@ export function marketHandlers({
     await syncPost(actorId, result.id, undefined, true);
   }
 
-  return { createDailyMarket, command, notifyTeamingFlag, siteCreate, siteBankrupt, siteManage, siteTrade, submitCreate, submitExclude, submitTrade, submitResolve, press, syncPost,
+  return { createDailyMarket, command, notifyTradeUndo, notifyTeamingFlag, siteCreate, siteBankrupt, siteManage, siteTrade, submitCreate, submitExclude, submitTrade, submitResolve, press, syncPost,
     checkMember: membership.checkMember, verifyMembership: membership.verify, isActiveMember: membership.isActiveMember };
 }

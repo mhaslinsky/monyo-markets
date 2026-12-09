@@ -34,6 +34,7 @@ function tradeTime(trade: TradeRecord) {
 export function lobbyMarkets(state: State, now: number, summaries = markets(state, now)): LobbyMarket[] {
   const latestTrade = new Map<string, number>();
   for (const trade of state.trades) {
+    if (trade.undoId) continue;
     const time = tradeTime(trade);
     if (time === undefined) continue;
     latestTrade.set(trade.marketId, Math.max(time, latestTrade.get(trade.marketId) ?? -Infinity));
@@ -64,6 +65,7 @@ export function mostActiveMarket(entries: LobbyMarket[], trades: readonly TradeR
   const cutoff = now - 24 * HOUR;
 
   for (const trade of trades) {
+    if (trade.undoId) continue;
     const time = tradeTime(trade);
     if (time === undefined || time < cutoff || time >= now || !openIds.has(trade.marketId)) continue;
     const previous = activity.get(trade.marketId);

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { AUDIT_REASON_LIMIT, canUseCreatorFallback, hasTraded, isResolvedSettlement, isExcludedIds, isMarketId, isUnsettled, status } from "@monyo-markets/contract";
-import type { Market, State } from "@monyo-markets/contract";
+import { AUDIT_REASON_LIMIT, canUseCreatorFallback, hasTraded, flaggedTradeWindow, isResolvedSettlement, isExcludedIds, isMarketId, isTradeWindow, isUnsettled, planTradeUndo, status } from "@monyo-markets/contract";
+import type { Market, State, TradeWindow } from "@monyo-markets/contract";
 import { actionThrottle, redirectAfterActionWrite, signedAction } from "./actions.ts";
 import { hasAdminAccess } from "./admin-console.ts";
 import { easternInstant } from "./create-route.ts";
@@ -26,6 +26,24 @@ type AdminChange =
   | { kind: "reopenMarket"; reason: string; expectedSettlement: Extract<Market["settlement"], { status: "resolved" }> };
 type Change = Decision | { kind: "exclude"; excludedIds: string[] } | { kind: "close" | "clearCreatorBetLock"; reason: string };
 
+function canUndoTrades(state: State, userId: string) {
+  return hasAdminAccess(state, userId) || state.moderators?.includes(userId) === true;
+}
+
+function undoWindow(fields: Map<string, string>, state: State, marketId: string): TradeWindow | undefined {
+  const flagId = fields.get("flag");
+  if (flagId !== undefined) {
+    const flag = state.flags?.find(entry => entry.id === flagId && entry.marketId === marketId && !entry.undoId);
+    if (flag) return flaggedTradeWindow(flag, state.trades);
+    return;
+  }
+  const start = easternInstant(fields.get("start") ?? "");
+  const end = easternInstant(fields.get("end") ?? "");
+  if (start !== undefined && end !== undefined && start <= end) {
+    return { startAt: new Date(start).toISOString(), endAt: new Date(end + 59_999).toISOString() };
+  }
+}
+
 export function marketControls(state: State, market: Market, userId: string, now: number) {
   const admin = state.admins?.includes(userId) === true;
   const moderator = state.moderators?.includes(userId) === true;
@@ -42,6 +60,7 @@ export function marketControls(state: State, market: Market, userId: string, now
     reopen: admin && !conflicted && market.settlement?.status === "resolved",
     closeReason: (admin || moderator) && !creator,
     clearCreatorBetLock: market.creatorWontBet === true && (admin || moderator),
+    undoTrades: isUnsettled(market) && canUndoTrades(state, userId),
   };
 }
 
@@ -117,6 +136,9 @@ export function createManageRoute(config: Config, read: (force?: boolean) => { v
     if (data.kind === "resolve" && typeof data.winner === "string") {
       return { decision: { kind: data.kind, winner: data.winner } as const, requestId: data.requestId, proof: value };
     }
+    if (data.kind === "undoTrades" && typeof data.startAt === "string" && typeof data.endAt === "string" && typeof data.preview === "string") {
+      return { undo: { startAt: data.startAt, endAt: data.endAt, preview: data.preview }, requestId: data.requestId, proof: value };
+    }
     if (data.kind === "void") return { decision: { kind: data.kind } as const, requestId: data.requestId, proof: value };
   }
 
@@ -136,14 +158,36 @@ export function createManageRoute(config: Config, read: (force?: boolean) => { v
       if (snapshot.fallback) return reply(503);
       if (!hasAdminAccess(snapshot.value, viewer.userId)) return adminRefusal();
     }
-    const change = admin ? parseAdminChange(kind, fields) : parseChange(fields);
+
     const requestId = fields.get("request");
-    if (!change || !requestId || !isMarketId(requestId)) return reply(400);
+    if (!requestId || !isMarketId(requestId)) return reply(400);
     const { marketId, userId, session } = viewer;
     const location = admin ? "/admin" : marketPath(marketId);
     const sign = (data: object) => receipts.sign(MANAGE_COOKIE,
       { ...data, owner: form.token(session), userId, marketId }, receiptSeconds, location);
     const redirect = (data: object) => reply(303, { Location: location, "Set-Cookie": sign(data) });
+    let undo;
+    if (kind === "undoTrades") {
+      const snapshot = read(true);
+      if (snapshot.fallback) return reply(503);
+      if (!canUndoTrades(snapshot.value, userId)) return adminRefusal();
+      const proof = fields.get("confirmation");
+      if (proof === undefined) {
+        const window = undoWindow(fields, snapshot.value, marketId);
+        if (!window) return redirect({ notice: "Enter a valid trade window." });
+        try {
+          const { preview } = planTradeUndo(snapshot.value, marketId, window);
+          return redirect({ ...window, kind, requestId, preview });
+        } catch (error) {
+          return redirect({ notice: error instanceof Error ? error.message : "Could not review trades." });
+        }
+      }
+      const pending = panel(viewer, proof);
+      if (!pending?.undo || pending.requestId !== requestId || !isTradeWindow(pending.undo.startAt, pending.undo.endAt)) return reply(403);
+      undo = { kind, ...pending.undo } as const;
+    }
+    const change = undo ?? (admin ? parseAdminChange(kind, fields) : parseChange(fields));
+    if (!change) return reply(400);
     if (change.kind === "resolve" || change.kind === "void") {
       const proof = fields.get("confirmation");
       if (proof === undefined) return redirect({ ...change, requestId });
@@ -164,7 +208,7 @@ export function createManageRoute(config: Config, read: (force?: boolean) => { v
         Number.isSafeInteger(result.revision) && result.revision >= 0) {
         if (result.announcementFailed) return redirect({ notice: "Market updated. Slack update failed." });
         const redirected = await redirectAfterActionWrite(result.revision, read, notice => sign({ notice }), { location });
-        redirected.headers["Set-Cookie"] ??= admin
+        redirected.headers["Set-Cookie"] ??= undo ? sign({ notice: "Trades undone." }) : admin
           ? sign({ notice: kind === "reopenMarket" ? "Market reopened." : "Market updated." })
           : receipts.clear(MANAGE_COOKIE, location);
         return redirected;

@@ -2,13 +2,13 @@ import type { State } from "./state.ts";
 
 export const economyKinds = ["signup", "allowance", "bankruptcy", "admin", "buy", "sell", "payout", "refund"] as const;
 export type EconomyKind = typeof economyKinds[number];
-export type EconomyRecord = { at: string; kind: EconomyKind; amount: number; userId: string; marketId?: string };
+export type EconomyRecord = { at: string; kind: EconomyKind; amount: number; userId: string; marketId?: string; undoId?: string };
 
 export const economyLimit = 20_000;
 export const economyWeekMs = 7 * 86_400_000;
 
 export function appendEconomy(state: State, record: EconomyRecord): void {
-  if (record.amount === 0) return;
+  if (record.amount === 0 && !record.undoId) return;
   const records = state.economy ??= [];
   records.push(record);
   // Keep the newest 20,000 changes to bound snapshot size.

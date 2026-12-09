@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isResolvedSettlement } from "@monyo-markets/contract";
 import { isExcludedIds } from "@monyo-markets/contract";
-import { AUDIT_REASON_LIMIT, isAdminId } from "@monyo-markets/contract";
+import { AUDIT_REASON_LIMIT, isAdminId, isTradeWindow } from "@monyo-markets/contract";
 import type { Player } from "@monyo-markets/contract";
 import type { Action as EngineAction, SiteManage, SiteReply, SiteTrade } from "../engine/index.ts";
 import { UnconfirmedSaveError } from "../storage/index.ts";
@@ -72,12 +72,17 @@ const payloadFields = {
   undoBankruptcy: ["playerId", "reason"], resetPlayer: ["playerId", "reason"],
   setAdmin: ["userId", "enabled", "reason"], setModerator: ["userId", "enabled", "reason"],
   editMarket: ["marketId", "reason", "question", "criteria", "closeAt", "decideAt"],
+  undoTrades: ["marketId", "startAt", "endAt", "preview"],
   reopenMarket: ["marketId", "reason", "expectedSettlement"],
   create: ["question", "criteria", "closeAt", "decideAt", "marketKind", "choices", "excludedIds"],
 } as const;
 
 function management(action: Action): SiteManage | undefined {
   switch (action.kind) {
+    case "undoTrades": {
+      const { kind, marketId, startAt, endAt, preview } = action;
+      return { kind, marketId, startAt, endAt, preview };
+    }
     case "clearCreatorBetLock":
     case "close": return { kind: action.kind, marketId: action.marketId, reason: action.reason };
     case "resolve": return { kind: action.kind, marketId: action.marketId, winner: action.winner };
@@ -103,6 +108,10 @@ function management(action: Action): SiteManage | undefined {
 function validPayload(value: Record<string, unknown>) {
   if (value.kind === "acknowledgeNotes") {
     return typeof value.noteId === "number" && Number.isSafeInteger(value.noteId) && value.noteId > 0;
+  }
+  if (value.kind === "undoTrades") {
+    return typeof value.marketId === "string" && uuid.test(value.marketId) &&
+      isTradeWindow(value.startAt, value.endAt) && typeof value.preview === "string" && /^[a-f0-9]{64}$/.test(value.preview);
   }
   if (value.kind === "editMarket" || value.kind === "reopenMarket") {
     const { marketId, reason, question, criteria, closeAt, decideAt, excludedIds } = value;

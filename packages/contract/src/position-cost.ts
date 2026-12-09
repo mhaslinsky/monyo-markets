@@ -105,6 +105,7 @@ export function seedPositionCosts(state: State) {
 
   const tradesByMarket = new Map<string, Map<string, TradeRecord[]>>();
   for (const fill of state.trades) {
+    if (fill.undoId) continue;
     const marketTrades = tradesByMarket.get(fill.marketId) ?? new Map<string, TradeRecord[]>();
     tradesByMarket.set(fill.marketId, marketTrades);
     const playerTrades = marketTrades.get(fill.userId) ?? [];

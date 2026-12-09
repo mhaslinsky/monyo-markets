@@ -28,7 +28,7 @@ function validPrice(price: number) {
 export function marketHistory(market: MarketView, trades: readonly TradeRecord[]) {
   const options = outcomes(market);
   const series = market.choices ? options : options.filter(({ label }) => label === "YES");
-  const records = trades.filter((trade) => trade.marketId === market.id &&
+  const records = trades.filter((trade) => !trade.undoId && trade.marketId === market.id &&
     options.some(({ label }) => label === trade.side) && series.every(({ label }) => validPrice(trade.prices?.[label])));
   const indexX = (index: number) => records.length === 1 ? plotWidth / 2
     : 28 + index * (plotWidth - 50) / (records.length - 1);
