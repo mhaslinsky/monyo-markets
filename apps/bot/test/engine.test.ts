@@ -1403,3 +1403,21 @@ test("a moderator can undo a closed-market sale once the player can return the p
   game.resolve(marketId);
   assert.throws(() => game.act("UMOD", action), /Only unsettled markets/);
 });
+
+test("undoing only a counterparty cash-out invalidates its teaming flag", context => {
+  const game = setup(context, { liquidity: 100 });
+  const { id: marketId } = game.create();
+  const buy = game.trade("UALICE", marketId, 800, "NO");
+  game.trade("UBLAKE", marketId, 50, "YES");
+  game.trade("UCASEY", marketId, 50, "YES");
+  game.trade("UALICE", marketId, buy.shares, "NO", "sell");
+  game.setTime(start + 60_000);
+  assert.ok(game.trade("UBLAKE", marketId, 50, "NO").redeemed);
+  const at = new Date(start + 60_000).toISOString();
+  game.act("UADMIN", { kind: "undoTrades", marketId, startAt: at, endAt: at });
+  const state = parseState(readFileSync(game.path));
+  const undoId = state.trades.at(-1)?.undoId;
+  assert.ok(undoId);
+  assert.equal(state.flags?.[0].undoId, undoId);
+  assert.ok(state.trades.slice(0, -1).every(trade => trade.undoId === undefined));
+});

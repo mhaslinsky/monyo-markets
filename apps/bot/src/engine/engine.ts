@@ -21,7 +21,7 @@ import { openStateStore } from "../storage/index.ts";
 import type { StateWriter } from "../storage/index.ts";
 import { bankruptcyPartners } from "./bankruptcy-partners.ts";
 import { canUseCreatorFallback, choiceHoldings, hasTraded, isUnsettled, leaderboard, markets, positions, status, view } from "@monyo-markets/contract";
-import { checkTeaming } from "./teaming.ts";
+import { checkTeaming, markUndoneFlags } from "./teaming.ts";
 import type { TeamingNotice } from "./teaming.ts";
 
 export type { Side } from "@monyo-markets/contract";
@@ -1066,12 +1066,7 @@ export function openEngine(options: EngineOptions) {
             .reduce((total, position) => total + position.shares[side], 0), "Outstanding shares", 0);
         }
         for (const trade of trades) trade.undoId = undoId;
-        for (const flag of state.flags ?? []) {
-          if (flag.marketId === marketId && !flag.undoId && trades.some(trade =>
-            trade.userId === flag.sellerId && trade.side === flag.side && trade.at >= flag.boughtAt && trade.at <= flag.at)) {
-            flag.undoId = undoId;
-          }
-        }
+        markUndoneFlags(state, marketId, trades, undoId);
         seedPositionCosts({ ...state, markets: { [marketId]: { ...market, positions: Object.fromEntries(
           Array.from(players, ([userId, change]) => [userId, change.position])) } } });
         appendAudit(state, {

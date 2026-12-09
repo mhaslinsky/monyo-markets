@@ -1,4 +1,4 @@
-import { TEAMING_FLAG_LIMIT } from "@monyo-markets/contract";
+import { flaggedTradeWindow, TEAMING_FLAG_LIMIT } from "@monyo-markets/contract";
 import type { State, TeamingFlag, TradeRecord } from "@monyo-markets/contract";
 
 const windowMs = 60 * 60_000;
@@ -95,4 +95,17 @@ export function checkTeaming(state: State, trade: TradeRecord, id: string, share
   }
   if (flags.length) state.flags = flags.slice(-TEAMING_FLAG_LIMIT);
   return notices;
+}
+
+
+export function markUndoneFlags(state: State, marketId: string, trades: TradeRecord[], undoId: string): void {
+  for (const flag of state.flags ?? []) {
+    if (flag.marketId !== marketId || flag.undoId) continue;
+    const { startAt, endAt } = flaggedTradeWindow(flag, state.trades);
+    const trackedThrough = flag.followRedemptions ? new Date(Date.parse(flag.at) + windowMs).toISOString() : endAt;
+    if (trades.some(trade => trade.at >= startAt && (
+      (trade.userId === flag.sellerId && trade.side === flag.side && trade.at <= flag.at) ||
+      (trade.at <= trackedThrough && flag.counterparties.some(player => player.userId === trade.userId))
+    ))) flag.undoId = undoId;
+  }
 }
