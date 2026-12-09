@@ -18,7 +18,7 @@ for (const failure of ["missing state", "tampered state", "expired state", "wron
         ...(failure === "team" ? { "https://slack.com/team_id": "T456" } : {}),
       });
     } });
-    const start = auth.start(config);
+    const start = auth.start(config, failure === "tampered state" ? "/markets/abc" : undefined);
     assert.equal(start.status, 302);
     const params = new URL(String(start.headers.Location)).searchParams;
     const nonce = params.get("nonce");
@@ -36,11 +36,31 @@ for (const failure of ["missing state", "tampered state", "expired state", "wron
     const reachedSlack = ["nonce", "expiry", "team", "exchange", "none"].includes(failure);
     assert.equal(exchanges, Number(reachedSlack));
     assert.equal(response.status, failure === "none" ? 302 : failure === "exchange" ? 502 : 400);
+    if (failure === "none") assert.equal(response.headers.Location, "/");
     const signer = siteCookies(authSecret, () => now);
     assert.deepEqual(response.headers["Set-Cookie"], failure === "none"
       ? [signer.clearState(), signer.session("U123")] : reachedSlack ? signer.clearState() : undefined);
   });
 }
+
+test("successful Slack sign-in returns to a valid local path or the lobby", async () => {
+  const config = { origin: authOrigin, secret: authSecret, slack };
+  let nonce: string | null = null;
+  const auth = createAuthHandlers({ now: () => authTime, fetchToken: async () => slackToken(nonce) });
+  for (const next of ["/markets/abc", "/markets/abc?view=one%20two&sort=new", "", "//evil.example", "/\\evil.example",
+    "https://evil.example", "/auth/start", "/%61uth/start", "/local/..//evil.example", "/" + "x".repeat(599), "/bad\npath"]) {
+    const start = auth.start(config, next);
+    const params = new URL(String(start.headers.Location)).searchParams;
+    nonce = params.get("nonce");
+    const query = new URLSearchParams({ code: "fixture-code", state: params.get("state") ?? "" });
+    const cookies = parseCookies(String(start.headers["Set-Cookie"]).split(";")[0]);
+    const expected = next.startsWith("/markets/") ? next : undefined;
+    assert.ok(signedCookies(authSecret, () => authTime).verify(STATE_COOKIE, cookies.get(STATE_COOKIE), 600)?.next === expected);
+    const response = await auth.callback(config, query, cookies, () => ({ status: 200 }));
+    assert.equal(response.status, 302);
+    assert.equal(response.headers.Location, expected ?? "/", JSON.stringify(next));
+  }
+});
 
 test("invalid Slack callback inputs return a retry page without contacting Slack", async () => {
   const config = { origin: authOrigin, secret: authSecret, slack };

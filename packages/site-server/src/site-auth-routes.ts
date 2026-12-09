@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { exchangeSlackCode, siteCookies, slackUser, STATE_COOKIE } from "./site-auth.ts";
 import type { parseCookies } from "./site-auth.ts";
 import type { siteConfig } from "./config.ts";
+import { START_PATH } from "./config.ts";
 import { html, page } from "./site-html.ts";
 import { parseDirectory, snapshotReader } from "./site-snapshots.ts";
 
@@ -40,8 +41,27 @@ export function callbackFailure(status: number, headers: AuthResponse["headers"]
   return { ...failure, headers: { ...failure.headers, ...headers } };
 }
 
-export function signInPage(head?: ReturnType<typeof html>) {
-  const markup = page("Monyo Markets", html`<a href="/auth/start">Sign in with Slack</a>`, head);
+const returnOrigin = "https://placeholder.invalid";
+
+function localReturnPath(next: unknown) {
+  if (typeof next !== "string" || next.length > 512 || !next.startsWith("/") ||
+      next.startsWith("//") || /[\\\p{Cc}#]/u.test(next)) return "/";
+  const url = URL.parse(next, returnOrigin);
+  if (!url || url.origin !== returnOrigin || url.pathname.startsWith("//")) return "/";
+  try {
+    const pathname = decodeURIComponent(url.pathname);
+    if (pathname === "/" || pathname === "/auth" || pathname.startsWith("/auth/")) return "/";
+  } catch {
+    return "/";
+  }
+  const target = url.pathname + url.search;
+  return target.length <= 512 ? target : "/";
+}
+
+export function signInPage(head?: ReturnType<typeof html>, target?: string) {
+  const next = localReturnPath(target);
+  const href = next === "/" ? START_PATH : `${START_PATH}?next=${encodeURIComponent(next)}`;
+  const markup = page("Monyo Markets", html`<a href="${href}">Sign in with Slack</a>`, head);
   return reply(200, markup, { "Content-Type": "text/html; charset=utf-8" });
 }
 
@@ -109,8 +129,9 @@ export function createAuthHandlers({ now = Date.now, fetchToken = fetch } = {}) 
   const allowAuth = authThrottle(now);
   let exchanges = 0;
 
-  function start(config: AuthConfig) {
-    const { url, cookie } = siteCookies(config.secret, now).start(config.slack);
+  function start(config: AuthConfig, next?: string | null) {
+    const target = localReturnPath(next);
+    const { url, cookie } = siteCookies(config.secret, now).start(config.slack, target === "/" ? undefined : target);
     return reply(302, "", { Location: url, "Set-Cookie": cookie });
   }
 
@@ -125,8 +146,8 @@ export function createAuthHandlers({ now = Date.now, fetchToken = fetch } = {}) 
     const [state] = states;
     if (!callbackParam(code, 2048) || !callbackParam(state, 128)) return callbackFailure(400);
     const auth = siteCookies(config.secret, now);
-    const nonce = auth.nonce(cookies.get(STATE_COOKIE), state);
-    if (!nonce) return callbackFailure(400);
+    const signIn = auth.readState(cookies.get(STATE_COOKIE), state);
+    if (!signIn?.nonce) return callbackFailure(400);
     if (exchanges >= 4) return callbackFailure(429);
 
     exchanges++;
@@ -138,7 +159,7 @@ export function createAuthHandlers({ now = Date.now, fetchToken = fetch } = {}) 
     } finally {
       exchanges--;
     }
-    const userId = slackUser(token, config.slack, nonce, now());
+    const userId = slackUser(token, config.slack, signIn.nonce, now());
     const clearState = auth.clearState();
     if (!userId) return callbackFailure(400, { "Set-Cookie": clearState });
     const { status } = membership(userId);
@@ -147,7 +168,7 @@ export function createAuthHandlers({ now = Date.now, fetchToken = fetch } = {}) 
       denied.headers["Set-Cookie"] = status === 403 ? [clearState, auth.clearSession()] : clearState;
       return denied;
     }
-    return reply(302, "", { Location: "/", "Set-Cookie": [clearState, auth.session(userId)] });
+    return reply(302, "", { Location: localReturnPath(signIn.next), "Set-Cookie": [clearState, auth.session(userId)] });
   }
 
   function logout(config: AuthConfig, origin: string | null | undefined, transferEncoding: unknown, contentLength: unknown) {

@@ -18,7 +18,7 @@ import { buyFill, DEFAULT_MARKET_LIQUIDITY, emptyState, MARKET_ART_IDS } from "@
 import type { Market, TradeRecord } from "@monyo-markets/contract";
 import { pickMarketArt } from "@monyo-markets/contract/card-art";
 import { SITE_SCRIPT } from "@monyo-markets/contract/site-countdown";
-import { actionCsrf, faq, legacySiteHeaders, PROBE_COOKIE, SESSION_COOKIE, siteConfig, signedCookies, STATE_COOKIE, tradeForms } from "@monyo-markets/site-server";
+import { actionCsrf, faq, legacySiteHeaders, parseCookies, PROBE_COOKIE, SESSION_COOKIE, siteConfig, signedCookies, STATE_COOKIE, tradeForms } from "@monyo-markets/site-server";
 import { checkLeaderboard } from "../fixtures/next-leaderboard.ts";
 import { authNonce, authOrigin, authSecret, authTime, slack } from "../fixtures/slack-auth.ts";
 
@@ -344,6 +344,21 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   }
 
   const quotaHeaders = { host: config.host, "cf-connecting-ip": "192.0.2.15" };
+  await context.test("signed-out market navigation carries its return path into OAuth state", async proof => {
+    const response = await requestRaw("/markets/abc", { accept: "text/html" });
+    const link = '<a href="/auth/start?next=%2Fmarkets%2Fabc">Sign in with Slack</a>';
+    assert.equal(response.status, 200);
+    assert.ok((await response.text()).includes(link), link);
+    const start = await requestRaw("/auth/start?next=%2Fmarkets%2Fabc");
+    assert.equal(start.status, 302);
+    const authorize = new URL(start.headers.get("location") ?? "");
+    assert.equal(authorize.origin + authorize.pathname, "https://slack.com/openid/connect/authorize");
+    const state = start.headers.getSetCookie()[0]?.split(";")[0];
+    assert.ok(signer.verify(STATE_COOKIE, parseCookies(state).get(STATE_COOKIE), 600)?.next === "/markets/abc");
+    authorize.searchParams.set("state", "[redacted]");
+    authorize.searchParams.set("nonce", "[redacted]");
+    proof.diagnostic(`${link}\nLocation: ${authorize.href}`);
+  });
   assert.equal((await requestRaw("/", { cookie: `junk; ${memberCookie}; other=one; other=bad value` })).status, 200, "ignore unrelated cookies");
   assert.equal((await requestRaw("/", { cookie: `${memberCookie}; ${memberCookie}` })).status, 401, "reject duplicate session cookies");
   const routes: {
