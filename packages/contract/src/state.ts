@@ -484,8 +484,7 @@ function isTrade(value: unknown, markets: Record<string, Market>): boolean {
 
 function isEconomyRecord(value: unknown): boolean {
   return isRecord(value) && isUtcDate(value.at) && economyKinds.some(kind => kind === value.kind)
-    && isInteger(value.amount) && (value.amount !== 0 || isText(value.undoId)) && isText(value.userId)
-    && (value.undoId === undefined || (value.kind === "admin" && isText(value.undoId)))
+    && isInteger(value.amount) && value.amount !== 0 && isText(value.userId)
     && (!Object.hasOwn(value, "marketId") || isText(value.marketId));
 }
 

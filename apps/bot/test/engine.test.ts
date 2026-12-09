@@ -1319,14 +1319,14 @@ test("undoing the holiday party window preserves the later fills and restores ma
   };
   const players = ["UALICE", "UBLAKE", "UCASEY"];
   const balances = players.map(game.balance);
-  fill("20:31", "UALICE", 800, "NO");
+  for (let count = 0; count < 8; count++) fill("20:31", "UALICE", 100, "NO");
   fill("20:36", "UBLAKE", 50, "YES");
   fill("20:42", "UCASEY", 50, "YES");
   fill("20:46", "UALICE", 800, "NO", "sell");
   assert.ok(fill("20:50", "UBLAKE", 50, "NO").redeemed);
   fill("20:52", "UDREW", 100, "YES");
   fill("21:06", "UELI", 20, "NO");
-  fill("21:23", "UFINN", 300, "NO");
+  for (let count = 0; count < 3; count++) fill("21:23", "UFINN", 100, "NO");
   const before = parseState(readFileSync(game.path));
   const action = { kind: "undoTrades", marketId, startAt, endAt } as const;
   assert.ok(before.flags?.[0]);
@@ -1341,8 +1341,9 @@ test("undoing the holiday party window preserves the later fills and restores ma
   const afterView = game.act("UADMIN", { ...action, preview });
   const after = parseState(readFileSync(game.path));
   assert.deepEqual(players.map(player => after.players[player].balance), balances);
-  assert.deepEqual(after.trades.slice(5), before.trades.slice(5));
-  assert.equal(new Set(after.trades.slice(0, 5).map(trade => trade.undoId)).size, 1);
+  const firstLater = before.trades.findIndex(trade => trade.at > endAt);
+  assert.deepEqual(after.trades.slice(firstLater), before.trades.slice(firstLater));
+  assert.equal(new Set(after.trades.slice(0, firstLater).map(trade => trade.undoId)).size, 1);
   assert.ok(after.trades[0].undoId);
   const market = after.markets[marketId];
   for (const player of players) {
@@ -1360,7 +1361,7 @@ test("undoing the holiday party window preserves the later fills and restores ma
   assert.deepEqual(after.economy?.slice(-3).map(record => [record.kind, record.userId, record.amount]).sort(),
     players.map(player => ["admin", player, after.players[player].balance - before.players[player].balance]).sort());
   assert.equal(after.auditLog?.[0].action, "undoTrades");
-  assert.deepEqual(marketHistory(afterView, after.trades).records, before.trades.slice(5));
+  assert.deepEqual(marketHistory(afterView, after.trades).records, before.trades.slice(firstLater));
   assert.throws(() => game.act("UADMIN", action), /No trades to undo/);
   assert.equal(notices.mock.callCount(), 1);
 });
@@ -1381,10 +1382,10 @@ test("a moderator can undo a closed-market sale once the player can return the p
   const game = setup(context, { liquidity: 100 });
   const { id: marketId } = game.create();
   const { id: otherMarketId } = game.create();
-  const buy = game.trade("UALICE", marketId, 400);
+  const buy = game.trade("UALICE", marketId, 100);
   game.setTime(start + 60_000);
   const sale = game.trade("UALICE", marketId, buy.shares, "YES", "sell");
-  game.trade("UALICE", otherMarketId, game.balance("UALICE"));
+  while (game.balance("UALICE") > 0) game.trade("UALICE", otherMarketId, Math.min(100, game.balance("UALICE")));
   game.close(marketId);
   game.act("UADMIN", { kind: "setModerator", userId: "UMOD", enabled: true, reason: "On call", source: "slack" }, "moderator");
   const at = new Date(start + 60_000).toISOString();
@@ -1407,10 +1408,10 @@ test("a moderator can undo a closed-market sale once the player can return the p
 test("undoing only a counterparty cash-out invalidates its teaming flag", context => {
   const game = setup(context, { liquidity: 100 });
   const { id: marketId } = game.create();
-  const buy = game.trade("UALICE", marketId, 800, "NO");
+  const shares = Array<number>(8).fill(100).reduce((total, budget) => total + game.trade("UALICE", marketId, budget, "NO").shares, 0);
   game.trade("UBLAKE", marketId, 50, "YES");
   game.trade("UCASEY", marketId, 50, "YES");
-  game.trade("UALICE", marketId, buy.shares, "NO", "sell");
+  game.trade("UALICE", marketId, shares, "NO", "sell");
   game.setTime(start + 60_000);
   assert.ok(game.trade("UBLAKE", marketId, 50, "NO").redeemed);
   const at = new Date(start + 60_000).toISOString();
@@ -1420,4 +1421,39 @@ test("undoing only a counterparty cash-out invalidates its teaming flag", contex
   assert.ok(undoId);
   assert.equal(state.flags?.[0].undoId, undoId);
   assert.ok(state.trades.slice(0, -1).every(trade => trade.undoId === undefined));
+});
+
+test("a later rebuy cannot supply shares for an earlier sale", context => {
+  const game = setup(context);
+  const { id: marketId } = game.create();
+  const buy = game.trade("UALICE", marketId, 100);
+  game.setTime(start + 60_000);
+  game.trade("UALICE", marketId, buy.shares, "YES", "sell");
+  game.trade("UALICE", marketId, 101);
+  const before = readFileSync(game.path);
+  const at = new Date(start).toISOString();
+  assert.throws(() => game.act("UADMIN", { kind: "undoTrades", marketId, startAt: at, endAt: at }), /UALICE.*later sell \d+ YES.*ET/);
+  assert.deepEqual(readFileSync(game.path), before);
+});
+
+test("undo respects a choice market's spread limit and omits zero-credit journal rows", context => {
+  const notify = context.mock.fn((_window, _question, _players) => {});
+  const game = setup(context, { liquidity: 10, onTradeUndo: notify });
+  const { id: marketId } = game.createChoice(["Rain", "Snow"]);
+  game.trade("UALICE", marketId, 10, "Snow");
+  game.setTime(start + 60_000);
+  for (let count = 0; count < 50; count++) game.trade(`UBLAKE${Math.floor(count / 10)}`, marketId, count === 49 ? 90 : 100, "Rain");
+  const at = new Date(start).toISOString();
+  assert.throws(() => game.act("UADMIN", { kind: "undoTrades", marketId, startAt: at, endAt: at }), /choice market's share spread/);
+  game.setTime(start + 120_000);
+  assert.equal(game.trade("UALICE", marketId, 1, "Snow", "sell").credits, 0);
+  const saleAt = new Date(start + 120_000).toISOString();
+  const before = parseState(readFileSync(game.path));
+  game.act("UADMIN", { kind: "undoTrades", marketId, startAt: saleAt, endAt: saleAt });
+  const after = parseState(readFileSync(game.path));
+  assert.deepEqual(after.economy, before.economy);
+  assert.deepEqual(notify.mock.calls[0].arguments[2], ["UALICE"]);
+  const audit = after.auditLog?.[0];
+  assert.ok(audit && isKnownAuditEntry(audit));
+  assert.equal(audit.changes.find(change => change.field[0] === "players")?.after, 1);
 });

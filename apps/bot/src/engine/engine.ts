@@ -1059,12 +1059,10 @@ export function openEngine(options: EngineOptions) {
           delete position.costShares;
           putEntry(market.positions, userId, position);
           state.players[userId].balance = balance;
-          appendEconomy(state, { at, kind: "admin", amount: delta, userId, marketId, undoId });
+          appendEconomy(state, { at, kind: "admin", amount: delta, userId, marketId });
         }
-        for (const side of Object.keys(market.outstanding)) {
-          market.outstanding[side] = integer(Object.values(market.positions)
-            .reduce((total, position) => total + position.shares[side], 0), "Outstanding shares", 0);
-        }
+        for (const count of Object.values(plan.outstanding)) integer(count, "Outstanding shares", 0);
+        market.outstanding = plan.outstanding;
         for (const trade of trades) trade.undoId = undoId;
         markUndoneFlags(state, marketId, trades, undoId);
         seedPositionCosts({ ...state, markets: { [marketId]: { ...market, positions: Object.fromEntries(
