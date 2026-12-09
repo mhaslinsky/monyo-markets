@@ -10,6 +10,7 @@ export const patchNotes: readonly [PatchNote, ...PatchNote[]] = [
       "Signing in takes you back to the page you opened.",
       "Trade fields align. The info icon sits by the timer.",
       "The daily market retries if its first try is rejected.",
+      "On desktop, lobby promos fill their space and the FAQ lines up.",
     ],
   },
 ];

@@ -27,7 +27,7 @@ function LobbyContent({ announcement, featured, summary, filters, create, childr
     {announcement}
     <section className={`mb-1 block ${featured ? "wide:grid wide:gap-5 wide:max-[1100px]:grid-cols-[minmax(0,1fr)_290px] min-[1100px]:grid-cols-[minmax(0,1fr)_372px]" : ""}`}>
       {featured}
-      {promos && <PromoCarousel slides={promoSlides(promos)} />}
+      {promos && <PromoCarousel slides={promoSlides(promos)} stretch={Boolean(featured)} />}
     </section>
     <section className="lobby group/lobby" aria-labelledby="lobby-heading">
       <div className="mt-5 mb-3 flex flex-col gap-3 wide:mt-7 wide:mb-3.5 wide:flex-row wide:items-end wide:justify-between">
