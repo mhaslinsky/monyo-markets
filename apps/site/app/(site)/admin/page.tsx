@@ -111,8 +111,9 @@ const labels: Record<string, string> = {
   exclude: "Changed exclusions", closeAt: "Close time", decideAt: "Decision time", excludedIds: "Who can’t bet",
 };
 
-function Economy({ state, now }: { state: State; now: number }) {
+function Economy({ state, now, name }: { state: State; now: number; name: Name }) {
   const weeks = economyWeeks(state, economyWeekStart(now), 8);
+  const flags = state.flags?.slice(-10).reverse() ?? [];
   let positionValue = 0n;
   for (const market of Object.values(state.markets).filter(isUnsettled)) {
     for (const position of Object.values(market.positions)) {
@@ -130,6 +131,23 @@ function Economy({ state, now }: { state: State; now: number }) {
       <div><dt>Credits in balances</dt><dd className="m-0 font-bold">{number.format(creditSupply(state))}</dd></div>
       <div><dt>Open bets at cost</dt><dd className="m-0 font-bold">{number.format(roundCostCredits(positionValue))}</dd></div>
     </dl>
+    <div className="overflow-x-auto">
+      <h3 className="mb-2 mt-0 text-base font-bold">Possible teaming</h3>
+      {flags.length ? <table className="w-full border-collapse text-sm tabular-nums">
+        <thead><tr>{["Time (ET)", "Market", "Seller", "Other players", "Lost credits"].map(label =>
+          <th key={label} scope="col" className="px-2 py-1 text-left">{label}</th>)}</tr></thead>
+        <tbody>{flags.map(flag => {
+          const market = getEntry(state.markets, flag.marketId);
+          return <tr key={flag.id} className="border-t border-line">
+            <td className="whitespace-nowrap px-2 py-1"><time dateTime={flag.at}>{time(flag.at)}</time></td>
+            <td className="px-2">{market ? <a href={marketPath(flag.marketId)}>{market.question}</a> : flag.marketId}</td>
+            <td className="px-2">{name(flag.sellerId)}</td>
+            <td className="px-2">{flag.counterparties.map(player => name(player.userId)).join(", ") || "None identified"}</td>
+            <td className="px-2">{number.format(flag.loss)}</td>
+          </tr>;
+        })}</tbody>
+      </table> : <p className="m-0 text-sm text-text-2">No flags yet.</p>}
+    </div>
     <div className="overflow-x-auto">
       <table className="w-full border-collapse text-sm tabular-nums">
         <caption className="mb-2 text-left text-text-2">Last 8 weeks from recorded changes (UTC)</caption>
@@ -184,7 +202,7 @@ async function Console({ searchParams }: { searchParams: Promise<{ q?: string; e
       <a className={action} href="#audit">Audit log</a><a className={action} href="#economy">Economy</a>
     </nav>
     {notice && <p role="status" className={`${card} m-0 mb-4`}>{notice}</p>}
-    <Economy state={state} now={now} />
+    <Economy state={state} now={now} name={name} />
     <div className="grid items-start gap-4 wide:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] wide:grid-rows-[auto_1fr]">
       <section className={`${card} border-gold-line`}>
         <h2 className={heading}>Needs attention</h2>

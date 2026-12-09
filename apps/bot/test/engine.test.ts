@@ -59,6 +59,20 @@ function setup(context: TestContext, config: Partial<EngineOptions> = {}, initia
   };
 }
 
+for (const scenario of [
+  { reason: "the loss is small", budget: 10, counterparty: true, minutes: 15 },
+  { reason: "no one else traded", budget: 800, counterparty: false, minutes: 15 },
+  { reason: "the other trader is outside the hour", budget: 800, counterparty: true, minutes: 75 },
+]) test(`a sell-back raises no flag when ${scenario.reason}`, context => {
+  const game = setup(context, { liquidity: 100 });
+  const { id } = game.create();
+  const bought = game.trade("UPLAYER", id, scenario.budget, "NO");
+  if (scenario.counterparty) game.trade("UOTHER", id, 50, "YES");
+  game.setTime(start + scenario.minutes * 60_000);
+  game.trade("UPLAYER", id, bought.shares, "NO", "sell");
+  assert.equal(parseState(readFileSync(game.path)).flags, undefined);
+});
+
 test("the bot creates and records a Slack post without becoming a player", (context) => {
   const game = setup(context, { botUserId: "UBOT" });
   const market = game.create("UBOT");

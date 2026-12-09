@@ -8,7 +8,7 @@ import {
   isKnownInteractionAction, isMarketArt, isPromoList, isThemeOverride, putEntry, themeOptions,
 } from "@monyo-markets/contract";
 import type {
-  AuditEntry, AuditSource, EconomyRecord, Market, MarketArt, MarketView, Player, Position, PromoSlide, Quote, Results, SitePlayerAction, State, TasteAuditAction,
+  AuditEntry, AuditSource, EconomyRecord, Market, MarketArt, MarketView, Player, Position, PromoSlide, Quote, Results, SitePlayerAction, State, TasteAuditAction, TeamingFlag, TradeRecord,
 } from "@monyo-markets/contract";
 import { appendAudit, auditMarketFields, summarizePayout } from "../admin/index.ts";
 import { applyFillCost, seedPositionCosts } from "@monyo-markets/contract";
@@ -17,6 +17,7 @@ import type { Shares, Side } from "@monyo-markets/contract";
 import { openStateStore } from "../storage/index.ts";
 import type { StateWriter } from "../storage/index.ts";
 import { choiceHoldings, isUnsettled, leaderboard, markets, positions, status, view } from "@monyo-markets/contract";
+import { checkTeaming } from "./teaming.ts";
 
 export type { Side } from "@monyo-markets/contract";
 export type { JobDeclaration, LeaderboardRow, MarketView, Player, PositionView, Quote, Results } from "@monyo-markets/contract";
@@ -38,6 +39,7 @@ export type EngineOptions = {
   quoteLifetimeMs?: number;
   siteRequestLimit?: number;
   writeState?: StateWriter;
+  onTeamingFlag?: (flag: TeamingFlag, question: string) => void;
 };
 
 type Trade = Pick<Quote, "marketId" | "trade" | "side" | "amount">;
@@ -415,12 +417,14 @@ function confirmTrade(context: ActionContext, quoteId: string): Results["confirm
   });
   putEntry(market.positions, actorId, position);
   const { marketId, trade, side, shares, credits } = original;
-  appendTrade(state, {
+  const record: TradeRecord = {
     marketId, userId: actorId, trade, side, shares, credits,
     ...(redeemed > 0 ? { redeemed } : {}),
     prices: view(market, now).priceBasisPoints,
     at: instant(now),
-  });
+  };
+  appendTrade(state, record);
+  checkTeaming(state, record, original.id);
   return { kind: "filled", quote: original, balance: player.balance };
 }
 
@@ -732,9 +736,12 @@ export function openEngine(options: EngineOptions) {
   const store = openStateStore(options.dataDir, options.writeState);
   let current: SiteState = store.state;
   function save(next: State) {
+    const flag = next.flags?.at(-1);
+    const newFlag = flag && flag.id !== current.flags?.at(-1)?.id ? flag : undefined;
     next.revision = integer((current.revision ?? 0) + 1, "State revision", 1);
     store.save(next);
     current = next;
+    if (newFlag) options.onTeamingFlag?.(structuredClone(newFlag), findMarket(next, newFlag.marketId).question);
   }
   try {
     const seededCosts = seedPositionCosts(current);

@@ -76,6 +76,18 @@ export type TradeRecord = {
   redeemed?: number;
   at: string;
 };
+export type TeamingFlag = {
+  id: string;
+  at: string;
+  boughtAt: string;
+  marketId: string;
+  sellerId: string;
+  side: string;
+  loss: number;
+  counterparties: { userId: string; paid: number; received: number }[];
+  followRedemptions?: true;
+};
+export const TEAMING_FLAG_LIMIT = 1_000;
 export type PositionView = Pick<Position, "shares" | "netCredits"> & { marketId: string; status: MarketStatus; choices?: string[] };
 type ChoiceHolding = { question: string; choices: string[]; shares: OutcomeCounts };
 export type BalanceView = Player & { choiceHoldings?: ChoiceHolding[] };
@@ -129,6 +141,7 @@ export type State = {
   quotes: Record<string, { quote: Quote; shareGap: number | number[] }>;
   interactions: Record<string, { action: string; actorId?: unknown; result?: unknown; digest?: string; announcementFailed?: boolean }>;
   trades: TradeRecord[];
+  flags?: TeamingFlag[];
   economy?: EconomyRecord[];
   economyLoggedWeek?: string;
   themeOverride?: string;
@@ -462,12 +475,20 @@ function isEconomyRecord(value: unknown): boolean {
     && (!Object.hasOwn(value, "marketId") || isText(value.marketId));
 }
 
+function isTeamingFlag(value: unknown): boolean {
+  return isRecord(value) && isText(value.id) && isText(value.marketId) && isText(value.sellerId)
+    && isText(value.side) && isUtcDate(value.at) && isUtcDate(value.boughtAt) && isInteger(value.loss, 200)
+    && (!Object.hasOwn(value, "followRedemptions") || value.followRedemptions === true)
+    && Array.isArray(value.counterparties) && value.counterparties.every(entry =>
+      isRecord(entry) && isText(entry.userId) && isInteger(entry.paid, 0) && isInteger(entry.received, 0));
+}
+
 const stateValidators = {
   players: isPlayer,
   markets: isMarket,
   quotes: isPendingQuote,
 } satisfies Record<Exclude<keyof State, "schemaVersion" | "trades" | "revision" | "auditLog" | "admins"
-  | "economy" | "economyLoggedWeek" | "moderators" | "botUserId" | "themeOverride" | "announcement" | "promos" | "dailyMarket" | "interactions">,
+  | "flags" | "economy" | "economyLoggedWeek" | "moderators" | "botUserId" | "themeOverride" | "announcement" | "promos" | "dailyMarket" | "interactions">,
   (value: unknown, players: unknown) => boolean>;
 
 export function parseState(bytes: Buffer): State {
@@ -495,6 +516,10 @@ export function parseState(bytes: Buffer): State {
   }
   if (!Object.hasOwn(state, "revision")) state.revision = 0;
   if (!isInteger(state.revision, 0)) throw new Error("Invalid state field: revision");
+  if (Object.hasOwn(state, "flags") && (!Array.isArray(state.flags)
+    || state.flags.length > TEAMING_FLAG_LIMIT || !state.flags.every(isTeamingFlag))) {
+    throw new Error("Invalid state field: flags");
+  }
   if (Object.hasOwn(state, "economy") && (!Array.isArray(state.economy)
     || state.economy.length > economyLimit || !state.economy.every(isEconomyRecord))) {
     throw new Error("Invalid state field: economy");
