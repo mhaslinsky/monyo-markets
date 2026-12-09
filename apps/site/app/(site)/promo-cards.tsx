@@ -1,4 +1,4 @@
-import { DEFAULT_ALLOWANCE_AMOUNT, DEFAULT_ALLOWANCE_PERIOD } from "@monyo-markets/contract";
+import { DEFAULT_ALLOWANCE_AMOUNT, DEFAULT_ALLOWANCE_CEILING } from "@monyo-markets/contract";
 import type { PromoSlide } from "@monyo-markets/contract";
 import { Coin } from "./lobby-cards.tsx";
 
@@ -10,8 +10,8 @@ const promoKicker = "inline-flex items-center gap-1.5 text-[10.5px] font-black t
 const coin = "absolute size-11 rounded-[50%] bg-promo-coin [box-shadow:inset_0_0_0_2px_#e0a000,0_6px_14px_rgba(0,0,0,.3)]";
 
 export function WeeklyDropCard() {
-  return <PromoLink label="Weekly drop" headline={`+${DEFAULT_ALLOWANCE_AMOUNT} credits`}
-    line={`Every ${DEFAULT_ALLOWANCE_PERIOD.replace(/ly$/, "")}. On the house.`}
+  return <PromoLink label="Weekly drop" headline={`Up to ${DEFAULT_ALLOWANCE_AMOUNT} a week`}
+    line={`Until you have ${DEFAULT_ALLOWANCE_CEILING.toLocaleString("en-US")} credits.`}
     href="/faq#weekly-drop" background="bg-promo-drop" weekly />;
 }
 

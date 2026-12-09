@@ -12,7 +12,7 @@ import { html } from "./site-html.ts";
 export { htmlString } from "./site-html.ts";
 
 export const glossary = {
-  credits: { label: "Credits", explanation: "Play money for this game, and nothing else. Everyone gets +100 a week." },
+  credits: { label: "Credits", explanation: `Play money. Get up to ${DEFAULT_ALLOWANCE_AMOUNT} a week, until you have ${DEFAULT_ALLOWANCE_CEILING.toLocaleString("en-US")}.` },
   shares: { label: "Shares", explanation: "A share is a ticket on one answer. It pays 1 credit if that answer wins and 0 if it loses." },
   price: { label: "Price / odds", explanation: "What one share costs, shown as a percent. 73% means a YES share costs about 0.73 credits, and the crowd thinks YES is likely." },
   payout: { label: "Payout", explanation: "“Pays 1.37x” means about 1.37 credits back per credit spent at today’s price if you win. Your quote shows exactly how many shares you’ll get." },
