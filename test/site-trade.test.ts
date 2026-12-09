@@ -92,9 +92,9 @@ async function chatFixture(context: test.TestContext, replies: Reply[] = []) {
   }));
   return {
     post, seen, state, advance: (ms: number) => { now += ms; },
-    ask(bet?: object) {
+    ask(bet?: object, message = "Put 50 on YES") {
       modelText = JSON.stringify({ reply: "I placed it on a made-up market.", bet });
-      return post({ message: "Put 50 on YES", history: [] });
+      return post({ message, history: [{ role: "player", text: "I have 100 credits." }] });
     },
   };
 }
@@ -280,7 +280,22 @@ test("Bonyo lets the engine quote a buy when the snapshot predates the allowance
     [200, { kind: "quoted", quote: quote({ amount: 101, credits: 101 }), revision: 4 }],
     [422, { kind: "refused", text: "Insufficient credits" }],
   ]);
-  assert.equal((await ask({ ...proposal, amount: 101 })).card?.credits, 101);
-  assert.equal((await ask({ ...proposal, amount: 1000 })).reply, "Insufficient credits");
+  assert.equal((await ask({ ...proposal, amount: 101 }, "Put 101 on YES")).card?.credits, 101);
+  assert.equal((await ask({ ...proposal, amount: 1000 }, "Put 1,000 on YES")).reply, "Insufficient credits");
   assert.equal(seen.length, 2);
+});
+
+test("Bonyo quotes only an amount named in the latest message", async context => {
+  const accepted = [["Put 10 on NO", 10], ["put a hundred on yes", 100], ["bet fifty", 50],
+    ["put $50 on YES", 50], ["put two hundred fifty on YES", 250], ["put a thousand on YES", 1000]] as const;
+  const { ask, seen, advance } = await chatFixture(context, accepted.map(([, amount]) =>
+    [200, { kind: "quoted", quote: quote({ amount }), revision: 4 }]));
+  for (const message of ["Put 10 on NO", "Bet on YES", "Put 100.5 on YES"]) {
+    const result = await ask({ ...proposal, amount: 100 }, message);
+    assert.deepEqual([result.card, result.reply, seen.length], [undefined, "How many credits?", 0]);
+  }
+  for (const [message, amount] of accepted) {
+    advance(60_000);
+    assert.equal((await ask({ ...proposal, amount }, message)).card?.amount, amount);
+  }
 });
