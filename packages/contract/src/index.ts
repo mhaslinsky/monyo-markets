@@ -36,3 +36,5 @@ export {
 } from "./bankruptcy.ts";
 export { isResolvedSettlement } from "./state.ts";
 export { replyObject } from "./model-reply.ts";
+export { appendEconomy, creditSupply, economyKinds, economyWeekMs, economyWeekStart, economyWeeks } from "./economy.ts";
+export type { EconomyKind, EconomyRecord } from "./economy.ts";
