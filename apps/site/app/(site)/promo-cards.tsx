@@ -16,12 +16,12 @@ export function WeeklyDropCard() {
 }
 
 function PromoLink({ label, headline, line, href, background, weekly = false }: {
-  label: string; headline: string; line: string; href: string; background: string; weekly?: boolean;
+  label: string; headline: string; line?: string; href: string; background: string; weekly?: boolean;
 }) {
   return <a data-promo-card="" href={href} className={`${promo} ${promoLink} ${background}`}>
     <span className={promoKicker}>{weekly && <Coin />}{label}</span>
     <strong className={promoBig}>{headline}</strong>
-    <span className={promoText}>{line}</span>
+    {line && <span className={promoText}>{line}</span>}
     {weekly && <span className={["absolute top-1/2 right-3 h-[84px] w-[92px] [transform:translateY(-50%)]",
       "max-[600px]:-top-1 max-[600px]:-right-1.5 max-[600px]:origin-top-right max-[600px]:[transform:scale(.5)]"].join(" ")} aria-hidden="true">
       <i className={`${coin} top-0 right-0`} /><i className={`${coin} top-5 right-[30px]`} /><i className={`${coin} top-[38px] right-1`} />
@@ -31,7 +31,7 @@ function PromoLink({ label, headline, line, href, background, weekly = false }: 
 
 export function promoSlides(promos: PromoSlide[]) {
   const builtIn = [
-    { label: "Bust protection", headline: "Broke? Reset to 500", line: "Under 50 credits, once a month",
+    { label: "Bust protection", headline: "Broke? Reset to 500",
       href: "/me#bankruptcy", background: "bg-promo-bust" },
     { label: "FAQ", headline: "Start here", line: "Learn how markets work.",
       href: "/faq", background: "bg-[#263b87]" },

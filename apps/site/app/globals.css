@@ -1312,6 +1312,22 @@ button {
   text-align: right;
 }
 
+@media (max-width: 600px) {
+  .feature .clock {
+    justify-content: flex-start;
+    max-width: none;
+  }
+
+  .feature .clock .clock-cell {
+    min-width: 52px;
+    padding-inline: 9px;
+  }
+
+  .feature .clock-when {
+    text-align: left;
+  }
+}
+
 .feature-grid .btn {
   min-height: 44px;
 }

@@ -40,11 +40,11 @@ function Navigation({ mobile = false, current, openCount, isAdmin }: {
   </nav>;
 }
 
-const wallet = "wallet ml-auto inline-flex min-h-11 min-w-11 shrink-0 items-center gap-[7px] max-[521px]:gap-1 max-[521px]:pl-1.5 max-[521px]:pr-1 rounded-[999px] border border-gold-line bg-surface py-[5px] pr-[5px] pl-2.5 no-underline [box-shadow:0_0_0_3px_var(--gold-tint),0_0_22px_color-mix(in_srgb,var(--gold-fill)_16%,transparent)] [&_.i-coin]:size-[21px]";
+const wallet = "wallet ml-auto inline-flex min-h-11 min-w-11 shrink-0 items-center gap-[7px] max-[521px]:gap-[5px] max-[521px]:pl-1.5 max-[521px]:pr-1 rounded-[999px] border border-gold-line bg-surface py-[5px] pr-[5px] pl-2.5 no-underline [box-shadow:0_0_0_3px_var(--gold-tint),0_0_22px_color-mix(in_srgb,var(--gold-fill)_16%,transparent)] [&_.i-coin]:size-[21px]";
 const walletUnit = "mr-[2px] text-[10.5px] max-[521px]:mr-0 max-[521px]:text-[9px] font-extrabold tracking-[.08em] text-text-2 uppercase";
 
 function Wallet({ balance, avatar: { image, initials, classes, alt = "" } }: { balance: string; avatar: AvatarDisplay }) {
-  return <Link className={wallet} href="/me"><Coin />
+  return <Link className={`${wallet} max-[413px]:[&_.av-ring]:ml-[3.5px]`} href="/me"><Coin />
     <span className="wallet-n whitespace-nowrap font-mono text-[16.5px] font-extrabold tracking-[-.02em] max-[521px]:text-[14.5px]">{balance}</span>
     <span className={`${walletUnit} max-[413px]:sr-only`}>credits</span>{image
       ? <img className={classes} src={image} alt={alt} referrerPolicy="no-referrer" />

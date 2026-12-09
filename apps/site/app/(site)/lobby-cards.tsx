@@ -34,7 +34,7 @@ function creator(market: MarketView, viewer: Viewer) {
   return <>{avatar(market.creatorId, viewer.profiles)}<span>{`by ${name}`}</span>
     {market.choices && <span className="chip-kind">Multiple choice</span>}
     {market.creatorId === viewer.id && <span className={`${chip} px-[9px] text-hype [box-shadow:inset_0_0_0_1px_color-mix(in_srgb,var(--hype)_55%,transparent)]`}>Your market</span>}
-    {shares && <span className={`${chip} pr-[9px] pl-1 bg-gold-tint text-gold [box-shadow:inset_0_0_0_1px_var(--gold-line)]`}><Coin />{`You hold ${shares}`}</span>}
+    {shares && <span className={`${chip} pr-[9px] pl-1 [&_.i-coin]:shrink-0 bg-gold-tint text-gold [box-shadow:inset_0_0_0_1px_var(--gold-line)]`}><Coin /><span className="truncate" title={`You hold ${shares}`}>{`You hold ${shares}`}</span></span>}
   </>;
 }
 
@@ -159,7 +159,7 @@ export function featuredMarket(entry: LobbyMarket, viewer: Viewer) {
   const { art, drawing } = cardArtDrawing(market);
   const closeAt = new Date(market.closeAt).toISOString();
   return <article className={`${feature}${status === "soon" ? ` ${throb}` : ""}`} aria-label="Closing soonest">
-    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2.5">
+    <div className="grid grid-cols-1 items-center gap-2.5 min-[601px]:grid-cols-[minmax(0,1fr)_auto]">
       <div className="market-sleeve col-span-full">
         <div>
           <div className="flex flex-wrap items-center gap-2"><StatusPill status={status} />
