@@ -875,6 +875,16 @@ export function openEngine(options: EngineOptions) {
       store.assertAvailable();
       return { player: structuredClone(getEntry(current.players, actorId) ?? null), revision: current.revision ?? 0 };
     },
+    acknowledgeNotes(actorId: string, noteId: number) {
+      store.assertAvailable();
+      integer(noteId, "Patch note ID", 1);
+      const existing = getEntry(current.players, actorId);
+      if ((existing?.notesSeen ?? 0) >= noteId) return;
+      const player = existing ?? initialPlayer(allowancePeriodStart(options.now(), config.allowancePeriod));
+      const players = { ...current.players };
+      putEntry(players, actorId, { ...player, notesSeen: noteId });
+      save({ ...current, players });
+    },
     readMarket(marketId: string): MarketView {
       store.assertAvailable();
       const now = options.now();

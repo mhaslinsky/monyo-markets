@@ -21,17 +21,19 @@ type Create = Extract<EngineAction, { kind: "create" }>;
 type Created = { kind: "created"; marketId: string; revision: number; announcementFailed: boolean };
 type Updated = { kind: "updated"; revision: number; announcementFailed: boolean };
 type Bankrupt = { kind: "bankrupt" };
+type AcknowledgeNotes = { kind: "acknowledgeNotes"; noteId: number };
 type Reset = Updated & { balance: number };
 type Balance = { player: Player | null; revision: number };
-type Result = ({ kind: "ok" } & Balance) | SiteReply["body"] | Created | Updated | Reset | { kind: "refused"; text: string };
+type Result = ({ kind: "ok" } & Balance) | SiteReply["body"] | Created | Updated | Reset | { kind: "notesAcknowledged" } | { kind: "refused"; text: string };
 type Base = { actorId: string; requestId: string; at: number };
-type Action = Base & ({ kind: "balance" } | SiteTrade | Create | SiteManage | Bankrupt);
+type Action = Base & ({ kind: "balance" } | SiteTrade | Create | SiteManage | Bankrupt | AcknowledgeNotes);
 
 type Services = {
   now: () => number;
   startedAt: number;
   checkMember: (actorId: string) => Promise<"member" | "absent" | "unavailable">;
   readBalance: (actorId: string) => Balance;
+  acknowledgeNotes?: (actorId: string, noteId: number) => void;
   create?: (actorId: string, requestId: string, digest: string, action: Create) => Promise<Created | string | { conflict: true }>;
   manage?: (actorId: string, requestId: string, digest: string, action: SiteManage) => Promise<Updated | string | { conflict: true }>;
   bankrupt?: (actorId: string, requestId: string, digest: string) => Promise<Reset | string | { conflict: true }>;
@@ -61,6 +63,7 @@ function signed(request: IncomingMessage, body: Buffer, key: Buffer) {
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const payloadFields = {
+  acknowledgeNotes: ["noteId"],
   bankrupt: [],
   balance: [], quote: ["marketId", "trade", "side", "amount"], confirm: ["quoteId"],
   close: ["marketId", "reason"], resolve: ["marketId", "winner"], void: ["marketId"], exclude: ["marketId", "excludedIds"],
@@ -96,6 +99,9 @@ function management(action: Action): SiteManage | undefined {
 }
 
 function validPayload(value: Record<string, unknown>) {
+  if (value.kind === "acknowledgeNotes") {
+    return typeof value.noteId === "number" && Number.isSafeInteger(value.noteId) && value.noteId > 0;
+  }
   if (value.kind === "editMarket" || value.kind === "reopenMarket") {
     const { marketId, reason, question, criteria, closeAt, decideAt, excludedIds } = value;
     if (typeof marketId !== "string" || !uuid.test(marketId) || typeof reason !== "string" ||
@@ -238,6 +244,11 @@ export async function startActionListener(config: Config, services: Services) {
       if (member === "unavailable") return refuse(503, "Membership unavailable.");
       if (member === "absent") return refuse(403, "Join #monyo-markets to play.");
       if (action.kind === "balance") return send(200, { kind: "ok", ...services.readBalance(actorId) });
+      if (action.kind === "acknowledgeNotes") {
+        if (!services.acknowledgeNotes) return refuse(404, "Action not found.");
+        services.acknowledgeNotes(actorId, action.noteId);
+        return send(200, { kind: "notesAcknowledged" });
+      }
       if (action.kind === "bankrupt") {
         if (!services.bankrupt) return refuse(404, "Action not found.");
         const outcome = await services.bankrupt(actorId, requestId, requestDigest(actorId, { kind: "bankrupt" }));

@@ -1,4 +1,6 @@
-export { actionCsrf, actionThrottle, balanceClient, readActionForm, redirectAfterActionWrite, siteActionConfig } from "./actions.ts";
+export { actionCsrf, actionThrottle, balanceClient, readActionForm, redirectAfterActionWrite, signedAction, siteActionConfig } from "./actions.ts";
+export { patchNotes } from "./patch-notes.ts";
+export type { PatchNote } from "./patch-notes.ts";
 export { createActionForm, createBalanceProbe } from "./balance-probe.ts";
 export {
   callbackFailure, createAuthHandlers, createDirectoryMembership, isNavigation, membershipRefusal, refused, signInPage,

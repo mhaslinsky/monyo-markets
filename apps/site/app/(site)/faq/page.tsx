@@ -4,8 +4,9 @@ import { readSitePage } from "../../../site-page-request.ts";
 import { Bonyo } from "../../bonyo.tsx";
 import { RefreshOnShow } from "../../refresh-on-show.tsx";
 import { ShellData } from "../../site-frame.tsx";
-import { faq } from "@monyo-markets/site-server";
+import { faq, patchNotes } from "@monyo-markets/site-server";
 import { PageMain } from "../page-main.tsx";
+import { PatchNoteList } from "../patch-note-list.tsx";
 import { glossary } from "../term-info.tsx";
 
 export const metadata = { title: "FAQ · Monyo Markets" };
@@ -76,6 +77,10 @@ export default function FaqPage() {
     <div className="mb-3.5 wide:mb-[18px]">
       <h1 className="h1">FAQ</h1>
     </div>
+    <section aria-labelledby="whats-new" className={`${card} mb-3 scroll-mt-[110px] rounded-[16px] p-4`}>
+      <h2 id="whats-new" className="mb-2 text-lg font-black">What’s new</h2>
+      <PatchNoteList entries={patchNotes} />
+    </section>
     <div className="grid gap-2.5 wide:grid-cols-[minmax(240px,300px)_repeat(2,minmax(0,1fr))] wide:gap-3">
       <WorkedTrade />
       <BonyoCard />
