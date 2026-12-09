@@ -908,10 +908,11 @@ export function openEngine(options: EngineOptions) {
       integer(noteId, "Patch note ID", 1);
       const existing = getEntry(current.players, actorId);
       if ((existing?.notesSeen ?? 0) >= noteId) return;
-      const player = existing ?? initialPlayer(allowancePeriodStart(options.now(), config.allowancePeriod));
-      const players = { ...current.players };
-      putEntry(players, actorId, { ...player, notesSeen: noteId });
-      save({ ...current, players });
+      const state = { ...current, players: { ...current.players } };
+      if (!existing && current.economy) state.economy = [...current.economy];
+      const player = existing ?? preparePlayer(state, actorId, options.now(), config).player;
+      putEntry(state.players, actorId, { ...player, notesSeen: noteId });
+      save(state);
     },
     readMarket(marketId: string): MarketView {
       store.assertAvailable();

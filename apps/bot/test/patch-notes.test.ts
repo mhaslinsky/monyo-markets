@@ -39,4 +39,8 @@ test("signed patch notes acknowledgements persist for returning and new players"
   assert.equal(state().players.UNEW, undefined);
   assert.equal(await acknowledge("UNEW", 2), 200);
   assert.equal(state().players.UNEW.notesSeen, 2);
+  assert.equal(await acknowledge("UNEW", 2), 200);
+  assert.deepEqual(state().economy?.filter(({ userId }) => userId === "UNEW"), [
+    { at: new Date(now()).toISOString(), kind: "signup", amount: 1000, userId: "UNEW" },
+  ]);
 });
