@@ -33,10 +33,10 @@ function ChatPanel({ close }: { close: () => void }) {
 
     function positionPanel() {
       const visible = window.visualViewport;
-      if (!visible) return;
-      const inset = Math.max(0, window.innerHeight - visible.height - visible.offsetTop);
+      const height = visible?.height ?? window.innerHeight;
+      const inset = Math.max(0, window.innerHeight - height - (visible?.offsetTop ?? 0));
       panel.style.setProperty("--bonyo-keyboard-inset", `${inset}px`);
-      panel.style.setProperty("--bonyo-visible-height", `${visible.height}px`);
+      panel.style.setProperty("--bonyo-visible-height", `${height}px`);
       if (inset > 0) panel.style.setProperty("--bonyo-bottom-padding", "12px");
       else panel.style.removeProperty("--bonyo-bottom-padding");
     }
