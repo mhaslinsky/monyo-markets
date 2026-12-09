@@ -529,12 +529,13 @@ test("bankruptcy DMs each reviewer once about a same-market payout capped at the
     engine.act(actorId, { kind: "confirm", quoteId: quote.id });
     return quote;
   };
-  const winner = buy("UMOD", "NO", 990);
-  assert.ok(winner.shares > 1029);
+  const winnerShares = [...Array<number>(9).fill(100), 90]
+    .reduce((total, budget) => total + buy("UMOD", "NO", budget).shares, 0);
+  assert.ok(winnerShares > 1029);
   atMinute(8 * 24 * 60);
   engine.act("UPLAYER", { kind: "balance" });
   engine.act("UADMIN", { kind: "adjustBalance", playerId: "UPLAYER", delta: 41, reason: "Balance correction", source: "site" }, "credit");
-  buy("UPLAYER", "YES", 1029);
+  for (const budget of [...Array<number>(10).fill(100), 29]) buy("UPLAYER", "YES", budget);
   engine.act("UCREATOR", { kind: "close", marketId });
   engine.act("UCREATOR", { kind: "resolve", marketId, winner: "NO" });
   await command("bankrupt");
