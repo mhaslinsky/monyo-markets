@@ -140,3 +140,29 @@ test("Bonyo preserves ordinary talk about bets and fills", async () => {
   returns({ kind: "ok", text: reply });
   assert.equal((await ask()).reply, reply);
 });
+
+test("Bonyo extracts replies after a preamble and hides model markup and IDs", async () => {
+  const { ask, returns } = fixture();
+  const marketId = "6e258f57-8cb0-46ef-a16d-fdd45a55ed2d";
+  const wrapped = JSON.stringify({ reply: 'It says "{snow}".', bet: null });
+  for (const text of ['Sure! ```json ' + wrapped + ' ```', "Here you go: " + wrapped]) {
+    returns({ kind: "ok", text });
+    assert.equal((await ask()).reply, 'It says "{snow}".');
+  }
+  for (const text of [JSON.stringify({ reply: "Market " + marketId, bet: null }),
+    'Sure: {"marketId": invalid}', JSON.stringify({ reply: 'Look: {"bet":null}' })]) {
+    returns({ kind: "ok", text });
+    assert.equal((await ask()).reply, "I lost my train of thought. Try again.");
+  }
+});
+
+test("Bonyo replaces unsupported fill claims and keeps ordinary explanations", async () => {
+  const { ask, returns } = fixture();
+  for (const text of ["Your bet's been placed.", "Your trade’s been filled.", "Your bet is now placed.", "Bet placed!"]) {
+    returns({ kind: "ok", text });
+    assert.equal((await ask()).reply, "I can set up a bet for you to confirm.");
+  }
+  const text = "When a bet is placed you get shares.";
+  returns({ kind: "ok", text });
+  assert.equal((await ask()).reply, text);
+});
