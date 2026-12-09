@@ -48,7 +48,7 @@ function modelRequest(input: ChatInput, state: State, now: number) {
   return { request, marketIds: new Set(markets.map(({ id }) => id)) };
 }
 
-function parseReply(text: string) {
+function parseReply(text: string): { reply: string; buy?: ReturnType<typeof parseBuy> } {
   const trimmed = text.trim();
   const plain = (reply: string) => ({ reply: fillClaim.test(reply) ? clarifyBet : reply.slice(0, bonyoMessageLimit) });
   if (!trimmed.startsWith("{")) return plain(trimmed);
