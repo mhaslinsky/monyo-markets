@@ -35,7 +35,7 @@ const errorDocument = `<!doctype html>
   <body><main><h1>Something went wrong</h1><a href="/">Home</a><form class="sign-out" method="post" action="/auth/logout"><button>Sign out</button></form></main></body>
 </html>`;
 
-function accessRefusal(request: NextRequest, path: string, config: ReturnType<typeof readSiteConfig>) {
+function accessRefusal(request: NextRequest, path: string, config: ReturnType<typeof readSiteConfig>, target: string) {
   const { headers, method } = request;
   if (path === START_PATH && method === "GET" && isBackgroundRequest(headers)) return unauthorized;
   if (publicPaths.has(path) || path.startsWith("/_next/static/")) return null;
@@ -43,7 +43,7 @@ function accessRefusal(request: NextRequest, path: string, config: ReturnType<ty
   const refusal = sessionOnly.has(path)
     ? (getSession(headers.get("cookie"), config.secret) ? null : unauthorized)
     : protectedRefusal(headers, config);
-  return refusal && navigationRefusal(request, refusal);
+  return refusal && navigationRefusal(request, refusal, target);
 }
 
 function isMarketPath(path: string | null) {
@@ -94,7 +94,7 @@ export function proxy(request: NextRequest) {
 
   if (profilePath && siteRequest && legacyPath !== undefined) {
     const access = protectedSession(incoming, config);
-    if (access.refusal) return authResponse(navigationRefusal(request, access.refusal));
+    if (access.refusal) return authResponse(navigationRefusal(request, access.refusal, target));
     const player = /^\/players\/([^/]+)$/.exec(legacyPath);
     if (legacyPath !== "/me" && !player) return reject(404);
     if (siteRequest.method !== "GET") return reject(405, { Allow: "GET" });
@@ -111,11 +111,11 @@ export function proxy(request: NextRequest) {
     }
   } else if (/^\/admin\/players\/[^/]+$/.test(decoded?.replace(/\/+$/, "") ?? "")) {
     const access = protectedSession(incoming, config);
-    if (access.refusal) return authResponse(navigationRefusal(request, access.refusal));
+    if (access.refusal) return authResponse(navigationRefusal(request, access.refusal, target));
     const refusal = playerAdminRefusal(readStateRevision(), access.userId);
     if (refusal) return authResponse(refusal);
   } else {
-    const refusal = accessRefusal(request, routePath, config);
+    const refusal = accessRefusal(request, routePath, config, target);
     if (refusal) return authResponse(refusal);
   }
   if (routePath === "/admin") {

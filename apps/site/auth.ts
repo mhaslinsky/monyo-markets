@@ -41,11 +41,11 @@ export function protectedRefusal(headers: Pick<Headers, "get">, config = readSit
   return protectedSession(headers, config).refusal ?? null;
 }
 
-export function navigationRefusal(request: Pick<Request, "headers" | "method">, refusal: AuthResponse) {
+export function navigationRefusal(request: Pick<Request, "headers" | "method">, refusal: AuthResponse, target?: string) {
   const { headers, method } = request;
   if (refusal.status === 401 && method === "GET" && !isBackgroundRequest(headers) &&
       isNavigation(headers.get("sec-fetch-mode"), headers.get("sec-fetch-dest"), headers.get("accept"))) {
-    return signInPage(installHead);
+    return signInPage(installHead, target);
   }
   return refusal;
 }
@@ -105,7 +105,7 @@ export function authRoute(route: "start" | "callback" | "logout" | "refused") {
 
     switch (route) {
       case "start":
-        return send(auth.start(config));
+        return send(auth.start(config, url.searchParams.get("next")));
       case "callback":
         return send(await auth.callback(config, url.searchParams, cookies, directoryMembership(config), userId ?? undefined));
       case "logout":

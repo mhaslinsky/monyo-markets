@@ -49,8 +49,15 @@ export function getSession(
 
 export function siteCookies(secret: string, now: () => number) {
   const { sign, verify, clear } = signedCookies(secret, now);
+  function readState(value: string | undefined, state: string | null) {
+    const data = verify(STATE_COOKIE, value, STATE_SECONDS);
+    if (data && data.state === state && typeof data.nonce === "string") {
+      return { nonce: data.nonce, next: data.next };
+    }
+  }
+
   return {
-    start(config: SlackConfig) {
+    start(config: SlackConfig, next?: string) {
       const state = randomBytes(32).toString("base64url");
       const nonce = randomBytes(32).toString("base64url");
       const url = new URL("/openid/connect/authorize", slackIssuer);
@@ -58,12 +65,12 @@ export function siteCookies(secret: string, now: () => number) {
         response_type: "code", scope: "openid profile", client_id: config.clientId,
         redirect_uri: config.redirectUri, team: config.teamId, state, nonce,
       }).toString();
-      return { url: url.href, cookie: sign(STATE_COOKIE, { state, nonce }, STATE_SECONDS) };
+      return { url: url.href, cookie: sign(STATE_COOKIE, { state, nonce, next }, STATE_SECONDS) };
     },
     nonce(value: string | undefined, state: string | null) {
-      const data = verify(STATE_COOKIE, value, STATE_SECONDS);
-      if (data && data.state === state && typeof data.nonce === "string") return data.nonce;
+      return readState(value, state)?.nonce;
     },
+    readState,
     user(value: string | undefined) {
       const userId = verify(SESSION_COOKIE, value, SESSION_SECONDS)?.userId;
       if (typeof userId === "string" && userId) return userId;
