@@ -3,9 +3,14 @@ import type { Player, State } from "./state.ts";
 import { isUnsettled } from "./views.ts";
 
 export const DEFAULT_ALLOWANCE_AMOUNT = 100;
+export const DEFAULT_ALLOWANCE_CEILING = 2_000;
 export const DEFAULT_ALLOWANCE_PERIOD = "weekly";
 export const DEFAULT_BANKRUPTCY_RESET = 500;
 export type AllowancePeriod = "weekly" | "monthly" | "quarterly";
+
+export function allowanceGrant(balance: number, amount: number, ceiling: number): number {
+  return Math.min(amount, Math.max(0, ceiling - balance));
+}
 
 const easternMonth = new Intl.DateTimeFormat("en-US", {
   timeZone: "America/New_York", year: "numeric", month: "2-digit",

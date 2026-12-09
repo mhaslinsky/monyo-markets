@@ -96,7 +96,7 @@ test("Bonyo grounds Haiku in public market fields and shared FAQ and glossary te
   const [call] = calls;
   assert.equal(call.model, "haiku");
   assert.equal(call.maxTokens, 300);
-  assert.match(call.system, /\+100 a week.*Play money/);
+  assert.match(call.system, /up to 100 a week, until you have 2,000.*Play money/);
   assert.match(call.system, /Will the leaves fall.*"label":"YES","percent":"50".*Dec 8, 12:00 AM ET/);
   const marketData = call.system.split("\nOpen markets: ")[1];
   assert.equal(JSON.parse(marketData).length, 20);
