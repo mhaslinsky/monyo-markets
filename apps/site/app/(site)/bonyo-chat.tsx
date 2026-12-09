@@ -75,6 +75,11 @@ function useConversation() {
       const response = await fetch("/bonyo/chat", {
         method: "POST", headers: { "Content-Type": "application/json" }, body,
       });
+      if (response.status === 401) {
+        setCard(undefined);
+        setTurns([{ role: "bonyo", text: "Your session ended. Sign in again." }]);
+        return;
+      }
       if (kind === "bet" && (response.status === 403 || response.status === 409)) setCard(undefined);
       if (response.headers.get("content-type")?.startsWith("application/json")) {
         const result: { reply?: string; card?: BonyoBetCard } = await response.json();
@@ -84,10 +89,11 @@ function useConversation() {
       }
     } catch {
       reply = kind === "chat" ? bonyoFallback : "Couldn't check the bet. Try again.";
+    } finally {
+      setPending(null);
+      request.current = false;
     }
     if (reply) setTurns(current => [...current, { role: "bonyo", text: reply }]);
-    setPending(null);
-    request.current = false;
   }
 
   function ask(text: string) {
