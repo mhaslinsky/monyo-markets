@@ -8,7 +8,7 @@ import {
   isKnownInteractionAction, isMarketArt, isPromoList, isThemeOverride, putEntry, themeOptions,
 } from "@monyo-markets/contract";
 import type {
-  AuditEntry, AuditSource, EconomyRecord, Market, MarketArt, MarketView, Player, Position, PromoSlide, Quote, Results, SitePlayerAction, State, TasteAuditAction,
+  AuditEntry, AuditSource, EconomyRecord, Market, MarketArt, MarketView, Player, Position, PromoSlide, Quote, Results, SitePlayerAction, State, TasteAuditAction, TradeRecord,
 } from "@monyo-markets/contract";
 import { appendAudit, auditMarketFields, summarizePayout } from "../admin/index.ts";
 import { applyFillCost, seedPositionCosts } from "@monyo-markets/contract";
@@ -17,6 +17,8 @@ import type { Shares, Side } from "@monyo-markets/contract";
 import { openStateStore } from "../storage/index.ts";
 import type { StateWriter } from "../storage/index.ts";
 import { choiceHoldings, isUnsettled, leaderboard, markets, positions, status, view } from "@monyo-markets/contract";
+import { checkTeaming } from "./teaming.ts";
+import type { TeamingNotice } from "./teaming.ts";
 
 export type { Side } from "@monyo-markets/contract";
 export type { JobDeclaration, LeaderboardRow, MarketView, Player, PositionView, Quote, Results } from "@monyo-markets/contract";
@@ -38,6 +40,7 @@ export type EngineOptions = {
   quoteLifetimeMs?: number;
   siteRequestLimit?: number;
   writeState?: StateWriter;
+  onTeamingFlag?: (notice: TeamingNotice, question: string) => void | Promise<void>;
 };
 
 type Trade = Pick<Quote, "marketId" | "trade" | "side" | "amount">;
@@ -178,6 +181,7 @@ type ActionContext = {
   isAdmin: boolean;
   player: Player;
   now: number;
+  teamingNotices: TeamingNotice[];
   requestId?: string;
   source?: "site";
 };
@@ -398,6 +402,7 @@ function confirmTrade(context: ActionContext, quoteId: string): Results["confirm
   }
 
   const position = getEntry(market.positions, actorId) ?? { shares: emptyShares(market.choices), netCredits: 0 };
+  const sharesHeld = position.shares[original.side];
   applyFillCost(position, updated.quote);
   const direction = original.trade === "buy" ? 1 : -1;
   position.shares[original.side] += direction * original.shares;
@@ -415,12 +420,18 @@ function confirmTrade(context: ActionContext, quoteId: string): Results["confirm
   });
   putEntry(market.positions, actorId, position);
   const { marketId, trade, side, shares, credits } = original;
-  appendTrade(state, {
+  const record: TradeRecord = {
     marketId, userId: actorId, trade, side, shares, credits,
     ...(redeemed > 0 ? { redeemed } : {}),
     prices: view(market, now).priceBasisPoints,
     at: instant(now),
-  });
+  };
+  appendTrade(state, record);
+  try {
+    context.teamingNotices.push(...checkTeaming(state, record, original.id, sharesHeld));
+  } catch (error) {
+    console.error("Teaming detection failed", error);
+  }
   return { kind: "filled", quote: original, balance: player.balance };
 }
 
@@ -731,10 +742,18 @@ export function openEngine(options: EngineOptions) {
   let botUserId = options.botUserId;
   const store = openStateStore(options.dataDir, options.writeState);
   let current: SiteState = store.state;
-  function save(next: State) {
+  function save(next: State, notices: TeamingNotice[] = []) {
     next.revision = integer((current.revision ?? 0) + 1, "State revision", 1);
     store.save(next);
     current = next;
+    for (const notice of notices) {
+      try {
+        const delivery = options.onTeamingFlag?.(structuredClone(notice), findMarket(next, notice.flag.marketId).question);
+        delivery?.catch(error => console.error("Teaming notification failed", error));
+      } catch (error) {
+        console.error("Teaming notification failed", error);
+      }
+    }
   }
   try {
     const seededCosts = seedPositionCosts(current);
@@ -950,9 +969,10 @@ export function openEngine(options: EngineOptions) {
       const revision = integer((current.revision ?? 0) + 1, "State revision", 1);
       let state: SiteState = structuredClone(current);
       let reply: SiteReply;
+      const teamingNotices: TeamingNotice[] = [];
       try {
         const { player } = preparePlayer(state, actorId, now, config);
-        const result = applyAction({ state, config, actorId, isAdmin: adminIds().includes(actorId), player, now }, action);
+        const result = applyAction({ state, config, actorId, isAdmin: adminIds().includes(actorId), player, now, teamingNotices }, action);
         reply = { status: 200, body: action.kind === "quote"
           ? { kind: "quoted", quote: result as Quote, revision } : { ...result as Results["confirm"], revision } };
       } catch (error) {
@@ -967,7 +987,7 @@ export function openEngine(options: EngineOptions) {
         .sort(([, left], [, right]) => Date.parse(left.at) - Date.parse(right.at));
       state.siteRequests = Object.fromEntries(kept.slice(Math.max(0, kept.length - config.siteRequestLimit + 1)));
       putEntry(state.siteRequests, requestId, { ...reply, actorId, digest, at });
-      save(state);
+      save(state, reply.status === 200 ? teamingNotices : []);
       return { ...structuredClone(reply), replayed: false };
     },
     act<TAction extends Action>(actorId: string, action: TAction, interactionId?: string, digest?: string): Results[TAction["kind"]] {
@@ -1002,6 +1022,7 @@ export function openEngine(options: EngineOptions) {
       const state = structuredClone(current);
       let changed = false;
       let result: Results[keyof Results];
+      const teamingNotices: TeamingNotice[] = [];
       if (action.kind === "setTheme") {
         if (action.selection === "auto") delete state.themeOverride;
         else if (isThemeOverride(action.selection)) state.themeOverride = action.selection;
@@ -1026,14 +1047,14 @@ export function openEngine(options: EngineOptions) {
         const prepared = preparePlayer(state, actorId, now, config);
         changed = prepared.changed;
         result = applyAction({ state, config, actorId, isAdmin: adminIds().includes(actorId), player: prepared.player,
-          now, requestId: interactionId, source: digest === undefined ? undefined : "site" }, action);
+          now, teamingNotices, requestId: interactionId, source: digest === undefined ? undefined : "site" }, action);
       }
       if (recordInteraction) {
         putEntry(state.interactions, interactionId, { actorId, action: actionKind, result: structuredClone(result), ...(digest === undefined ? {} : { digest }) });
         if (actionKind === "create") pruneCreateRefusals(state.interactions, interactionId);
       }
       if (changed || recordInteraction || !reads.has(actionKind)) {
-        save(state);
+        save(state, teamingNotices);
       }
       return structuredClone(result) as Results[TAction["kind"]];
     },

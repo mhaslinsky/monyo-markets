@@ -1,6 +1,6 @@
 import { isAdminId, isPromoSlide, PROMO_LIMIT, PROMO_TEXT_LIMITS, redemptionLines } from "@monyo-markets/contract";
 import type { AckFn, types, ViewErrorsResponseAction, ViewOutput, ViewUpdateResponseAction, webApi } from "@slack/bolt";
-import type { Action, MarketView, openEngine, SiteManage, SiteTrade } from "../engine/index.ts";
+import type { Action, MarketView, openEngine, SiteManage, SiteTrade, TeamingNotice } from "../engine/index.ts";
 import { assertCanEditExclusions, assertCanResolveMarket } from "../engine/index.ts";
 import { channelMembership } from "../membership/index.ts";
 import { UnconfirmedSaveError } from "../storage/index.ts";
@@ -536,21 +536,40 @@ export function marketHandlers({
     await syncPost(actorId, marketId);
   }
 
-  async function report(actorId: string, marketId: string) {
-    const market = engine.act(actorId, { kind: "market", marketId });
-    const results = await Promise.allSettled(engine.adminIds().map(async (adminId) => {
-      const { channel } = await client.conversations.open({ users: adminId });
+  async function notifyReviewers(recipients: readonly string[], text: string, failure: string) {
+    const results = await Promise.allSettled([...new Set(recipients)].map(async (userId) => {
+      const { channel } = await client.conversations.open({ users: userId });
       if (!channel?.id) throw new Error("Slack did not return a DM channel");
-      await client.chat.postMessage({
-        channel: channel.id,
-        text: `Market reported by <@${actorId}>: ${escapeSlack(market.question)}\nCreated by <@${market.creatorId}> · ${market.id}`,
-        unfurl_links: false, unfurl_media: false,
-      });
+      const post = await client.chat.postMessage({ channel: channel.id, text, unfurl_links: false, unfurl_media: false });
+      if (!post.ok) throw new Error("Slack refused the DM");
     }));
     for (const result of results) {
-      if (result.status === "rejected") log("Market report delivery failed", result.reason);
+      if (result.status === "rejected") log(failure, result.reason);
     }
-    return results.every((result) => result.status === "fulfilled") ? "Reported." : "Report delivery incomplete.";
+    return results.every(result => result.status === "fulfilled");
+  }
+
+  async function report(actorId: string, marketId: string) {
+    const market = engine.act(actorId, { kind: "market", marketId });
+    const text = `Market reported by <@${actorId}>: ${escapeSlack(market.question)}\nCreated by <@${market.creatorId}> · ${market.id}`;
+    return await notifyReviewers(engine.adminIds(), text, "Market report delivery failed") ? "Reported." : "Report delivery incomplete.";
+  }
+
+  async function notifyTeamingFlag(notice: TeamingNotice, question: string) {
+    const { flag } = notice;
+    const market = `“${escapeSlack(question)}”`;
+    let text: string;
+    if (notice.kind === "flag") {
+      const minutes = Math.max(1, Math.ceil((Date.parse(flag.at) - Date.parse(flag.boughtAt)) / 60_000));
+      const trades = notice.activity.map(({ userId, trade, shares, side, credits }) =>
+        `<@${userId}> (${trade === "sell" ? "sold " : ""}${shares} ${escapeSlack(side)} for ${credits})`);
+      text = `Possible teaming on ${market}: <@${flag.sellerId}> lost ${flag.loss} buying and selling ${escapeSlack(flag.side)} within ${minutes} minute${minutes === 1 ? "" : "s"}. Traded in between: ${trades.join(", ")}.`;
+    } else {
+      const [{ userId, received, paid }] = flag.counterparties;
+      text = `Teaming update on ${market}: <@${userId}> cashed out ${received} for ${paid} paid.`;
+    }
+    const recipients = flag.reviewerIds ?? [...engine.adminIds(), ...engine.moderatorIds()];
+    await notifyReviewers(recipients, text, "Teaming flag delivery failed");
   }
 
   async function press(input: Interaction & { actionId: string; value: string; triggerId: string; ack: () => Promise<void>; respond: Respond }) {
@@ -723,6 +742,6 @@ export function marketHandlers({
     await syncPost(actorId, result.id, undefined, true);
   }
 
-  return { createDailyMarket, command, siteCreate, siteBankrupt, siteManage, siteTrade, submitCreate, submitExclude, submitTrade, submitResolve, press, syncPost,
+  return { createDailyMarket, command, notifyTeamingFlag, siteCreate, siteBankrupt, siteManage, siteTrade, submitCreate, submitExclude, submitTrade, submitResolve, press, syncPost,
     checkMember: membership.checkMember, verifyMembership: membership.verify, isActiveMember: membership.isActiveMember };
 }

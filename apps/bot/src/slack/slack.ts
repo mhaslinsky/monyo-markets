@@ -47,7 +47,10 @@ export function slackConfig(env: NodeJS.ProcessEnv) {
 }
 
 export function openSlackMarket(options: EngineOptions, slack: Omit<Parameters<typeof marketHandlers>[0], "engine" | "recordVerdict">) {
-  const engine = openEngine({ ...options, isActiveMember: (id) => handlers.isActiveMember(id) });
+  const engine = openEngine({
+    ...options, isActiveMember: (id) => handlers.isActiveMember(id),
+    onTeamingFlag: (notice, question) => handlers.notifyTeamingFlag(notice, question),
+  });
   const handlers = marketHandlers({ ...slack, engine, recordVerdict: tasteVerdictLog(options.dataDir, options.now, slack.log) });
   return { engine, handlers };
 }

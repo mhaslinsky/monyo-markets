@@ -34,11 +34,13 @@ const decision = (choice = "ok") => Response.json({ model: "d1.3-ultra", answers
 
 function fixture(context: TestContext, members: webApi.WebClient["conversations"]["members"] = async () => ({ ok: true, members: channelMembers }), schedule?: Parameters<typeof marketHandlers>[0]["schedule"],
   judgeOptions: Pick<Parameters<typeof tasteJudge>[0], "apiKey" | "fetch"> = { apiKey: tasteKey, fetch: async () => decision() },
-  listUsers: webApi.WebClient["users"]["list"] = async () => ({ ok: true, members: [] })) {
+  listUsers: webApi.WebClient["users"]["list"] = async () => ({ ok: true, members: [] }), moderators: string[] = [],
+  onPost?: (post: { channel: string; text?: string }) => void) {
   const dataDir = mkdtempSync(join(tmpdir(), "monyo-slack-"));
   let clock = 0;
-  const options = { dataDir, now: () => now, adminIds: ["UENV"], bankruptcyThreshold: 1001, botUserId: "UBOT" };
-  writeFileSync(join(dataDir, "state.json"), JSON.stringify({ ...emptyState(), admins: ["UADMIN"] }));
+  let tradeTime = now;
+  const options = { dataDir, now: () => tradeTime, adminIds: ["UENV"], bankruptcyThreshold: 1001, botUserId: "UBOT", liquidity: 100 };
+  writeFileSync(join(dataDir, "state.json"), JSON.stringify({ ...emptyState(), admins: ["UADMIN"], moderators }));
   const posts: { text?: string; blocks?: (types.Block | types.KnownBlock)[]; channel: string }[] = [];
   const replies: { text?: string; blocks?: (types.Block | types.KnownBlock)[]; response_type?: string }[] = [];
   const views: types.View[] = [];
@@ -54,12 +56,17 @@ function fixture(context: TestContext, members: webApi.WebClient["conversations"
     judge: tasteJudge({ ...judgeOptions, monotonicNow: () => clock, log: (message) => logs.push(message) }),
     client: {
       chat: {
-        postMessage: async (post) => { if (failures.post) throw new Error("Slack unavailable"); posts.push(post); return { ok: true, ...location }; },
+        postMessage: async (post) => {
+          if (failures.post) throw new Error("Slack unavailable");
+          posts.push(post);
+          onPost?.(post);
+          return { ok: true, ...location };
+        },
         update: async (post) => { posts.push(post); return { ok: true }; },
         postEphemeral: async (post) => { replies.push({ text: "text" in post ? post.text : undefined, blocks: "blocks" in post ? post.blocks : undefined }); return { ok: true }; },
       },
       views: { open: async ({ view }) => { views.push(view); return { ok: true }; } },
-      conversations: { open: async () => ({ ok: true, channel: { id: "DADMIN" } }) },
+      conversations: { open: async (request) => ({ ok: true, channel: { id: "users" in request && request.users === "UMOD" ? "DMOD" : "DADMIN" } }) },
     },
     createViews: { update: async (update) => { updates.push(update); return { ok: true }; } },
   });
@@ -91,11 +98,62 @@ function fixture(context: TestContext, members: webApi.WebClient["conversations"
     assert.ok(button.value);
     return button.value;
   }
-  const press = (actorId: string, actionId: string, value: string) =>
-    handlers.press({ ...interaction(actorId), actionId, value, respond });
+  const press = (actorId: string, actionId: string, value: string, interactionId?: string) =>
+    handlers.press({ ...interaction(actorId), ...(interactionId ? { interactionId } : {}), actionId, value, respond });
   const command = (text: string, actorId = "UPLAYER") => handlers.command({ ...interaction(actorId), text, respond });
-  return { ack, create, quote, confirmValue, press, command, posts, replies, views, errors, handlers, submission, engine, options, logs, loggedErrors, failures, updates, advance: (ms: number) => { clock += ms; } };
+  return { ack, create, quote, confirmValue, press, command, posts, replies, views, errors, handlers, submission, engine, options, logs, loggedErrors, failures, updates,
+    advance: (ms: number) => { clock += ms; }, atMinute: (minute: number) => { tradeTime = now + minute * 60_000; } };
 }
+
+for (const delayed of [false, true]) test(`a sell-back alerts reviewers and identifies the partner${delayed ? " after an unrelated sale and a late redemption" : ""}`, async context => {
+  const delivered = Promise.withResolvers<void>();
+  const { engine, press, posts, options, atMinute, handlers } = fixture(context, undefined, undefined, undefined, undefined,
+    ["UADMIN", "UMOD"], post => { if (post.channel === "DMOD" && post.text?.startsWith("Teaming update")) delivered.resolve(); });
+  const question = "Will someone throw up at the holiday party?";
+  const { id: marketId } = engine.act("UCREATOR", { kind: "create", question, criteria: "Party witnesses",
+    closeAt: now + 86_400_000, decideAt: now + 172_800_000 });
+  const quote = (actor: string, minute: number, side: string, amount: number, trade: "buy" | "sell" = "buy") => {
+    atMinute(minute);
+    return engine.act(actor, { kind: "quote", marketId, trade, side, amount });
+  };
+  const buy = (actor: string, minute: number, side: string, amount: number) =>
+    engine.act(actor, { kind: "confirm", quoteId: quote(actor, minute, side, amount).id });
+  const oldPosition = delayed ? buy("UOLD", 0, "YES", 25).quote : undefined;
+  const sellMinute = delayed ? 89 : 46;
+  buy("UPLAYER", 31, "NO", 800);
+  const partner = buy("UOTHER", 36, "YES", 50).quote;
+  const other = buy("UTHIRD", 42, "YES", 50).quote;
+  if (oldPosition) {
+    const oldSale = quote("UOLD", 45, "YES", oldPosition.shares, "sell");
+    assert.ok(oldSale.credits > 0);
+    engine.act("UOLD", { kind: "confirm", quoteId: oldSale.id });
+  }
+  const sell = quote("UPLAYER", sellMinute, "NO", 800, "sell");
+  await press("UPLAYER", "market_confirm", sell.id, "holiday-sell");
+  await press("UPLAYER", "market_confirm", sell.id, "holiday-sell");
+  const state = () => parseState(readFileSync(join(options.dataDir, "state.json")));
+  assert.equal(state().flags?.length, 1);
+  const reviewerDms = () => posts.filter(post => post.channel === "DADMIN" || post.channel === "DMOD");
+  assert.deepEqual(reviewerDms().map(post => post.channel), ["DADMIN", "DMOD"]);
+  engine.act("UADMIN", { kind: "setModerator", userId: "UMOD", enabled: false, reason: "Shift ended", source: "slack" }, "shift-ended");
+  const lastQuote = quote("UOTHER", sellMinute + (delayed ? 3 : 4), "NO", 50);
+  const cashout = { kind: "confirm", quoteId: lastQuote.id } as const;
+  assert.equal(handlers.siteTrade("UOTHER", "cash-out", "digest", cashout).status, 200);
+  assert.equal(handlers.siteTrade("UOTHER", "cash-out", "digest", cashout).status, 200);
+  assert.ok((lastQuote.redeemed ?? 0) > 100);
+  const [flag] = state().flags ?? [];
+  assert.equal(state().flags?.length, 1);
+  assert.equal(flag.sellerId, "UPLAYER");
+  if (!delayed) assert.equal(flag.loss, 690);
+  assert.deepEqual(flag.counterparties.map(({ userId, paid, received }) => [userId, paid, received]),
+    [["UOTHER", 100, lastQuote.redeemed]]);
+  await delivered.promise;
+  const dms = reviewerDms();
+  assert.deepEqual(dms.map(post => post.channel), ["DADMIN", "DMOD", "DADMIN", "DMOD"]);
+  assert.ok(dms[0].text?.includes(`<@UPLAYER> lost ${flag.loss} buying and selling NO within ${sellMinute - 31} minutes. Traded in between: <@UOTHER> (${partner.shares} YES for 50), <@UTHIRD> (${other.shares} YES for 50)`));
+  assert.equal(dms[2].text, `Teaming update on “${question}”: <@UOTHER> cashed out ${lastQuote.redeemed} for 100 paid.`);
+  if (!delayed) for (const dm of [dms[0], dms[2]]) context.diagnostic(dm.text ?? "");
+});
 
 for (const scenario of [
   { name: "YES/NO", fields: {}, status: 200 },
