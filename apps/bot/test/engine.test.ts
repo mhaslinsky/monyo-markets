@@ -258,7 +258,7 @@ test("choice settlement pays only the winner and void reverses the ledger", (con
   const loss = game.trade("ALICE", id, 20, "Snow");
   const exit = game.quote("ALICE", id, loss.shares, "Snow", "sell");
   assert.equal(game.act("OWNER", { kind: "leaderboard" }).find((row) => row.userId === "ALICE")?.equity,
-    1000 - loss.credits + exit.credits);
+    1000);
   assert.throws(() => game.act("ALICE", { kind: "bankrupt" }), /unsettled positions/);
   game.act("OWNER", { kind: "exclude", marketId: id, excludedIds: ["ALICE"] });
   assert.throws(() => game.confirm("ALICE", exit.id), /can't bet/);
@@ -590,21 +590,57 @@ test("bankruptcy month boundaries follow Eastern standard and daylight time", (c
   }
 });
 
-test("leaderboard ranks by cash plus whole liquidation proceeds, then ID", (context) => {
+test("leaderboard ranks by cash plus open bet cost, then ID", (context) => {
   const game = setup(context, { bankruptcyThreshold: 1001 });
   const { id } = game.create();
-  const bought = game.trade("BOB", id, 400);
+  const bought = game.trade("BOB", id, 100);
   game.balance("ZOE");
   game.balance("ALICE");
   game.act("LOSER", { kind: "bankrupt" });
-  const exit = game.quote("BOB", id, bought.shares, "YES", "sell");
+  const before = game.market(id).priceBasisPoints.YES;
+  game.trade("OWNER", id, 250);
+  assert.ok(game.market(id).priceBasisPoints.YES > before);
   const board = game.act("OWNER", { kind: "leaderboard" });
-  assert.deepEqual(board.map(({ userId }) => userId), ["ALICE", "OWNER", "ZOE", "BOB", "LOSER"]);
-  assert.equal(board.find(({ userId }) => userId === "BOB")?.equity, game.balance("BOB") + exit.credits);
+  assert.deepEqual(board.map(({ userId }) => userId), ["ALICE", "BOB", "OWNER", "ZOE", "LOSER"]);
+  assert.equal(board.find(({ userId }) => userId === "BOB")?.equity, 1000);
   assert.equal(board.at(-1)?.bankruptcyCount, 1);
+
+  assert.equal(bought.shares % 2, 0);
+  game.trade("BOB", id, bought.shares / 2, "YES", "sell");
+  const equity = () => game.act("OWNER", { kind: "leaderboard" }).find(({ userId }) => userId === "BOB")?.equity;
+  assert.equal(equity(), game.balance("BOB") + bought.credits / 2);
+  const fill = game.trade("BOB", id, 2, "NO");
+  assert.equal(fill.redeemed, fill.shares);
+  const remaining = bought.credits * (bought.shares / 2 - fill.shares) / bought.shares;
+  assert.equal(equity(), game.balance("BOB") + Math.round(remaining));
+  const cash = game.balance("BOB");
+  game.close(id);
+  game.resolve(id);
+  assert.equal(equity(), cash + bought.shares / 2 - fill.shares);
 });
 
-test("leaderboard values matched pairs at par and sells only excess shares", (context) => {
+test("restart reseeds stale cost after a rollback sells all shares", (context) => {
+  const game = setup(context);
+  const { id } = game.create();
+  const bought = game.trade("ALICE", id, 100);
+  const beforeSale = parseState(readFileSync(game.path)).markets[id].positions.ALICE;
+  game.trade("ALICE", id, bought.shares, "YES", "sell");
+  const saved = parseState(readFileSync(game.path));
+  const position = saved.markets[id].positions.ALICE;
+  position.costMicros = beforeSale.costMicros;
+  position.costShares = beforeSale.costShares;
+  writeFileSync(game.path, JSON.stringify(saved));
+  const log = context.mock.method(console, "log", () => {});
+  game.restart();
+  const row = game.act("OWNER", { kind: "leaderboard" }).find(({ userId }) => userId === "ALICE");
+  assert.equal(row?.equity, saved.players.ALICE.balance);
+  const repaired = parseState(readFileSync(game.path)).markets[id].positions.ALICE;
+  assert.deepEqual(repaired.costMicros, { YES: "0", NO: "0" });
+  assert.deepEqual(repaired.costShares, repaired.shares);
+  assert.deepEqual(log.mock.calls[0]?.arguments, ["Seeded position costs: 1 from trades, 0 from liquidation value"]);
+});
+
+test("legacy positions with incomplete history are seeded at liquidation value", (context) => {
   const game = setup(context);
   const { id } = game.create();
   const saved = parseState(readFileSync(game.path));
@@ -620,12 +656,32 @@ test("leaderboard values matched pairs at par and sells only excess shares", (co
   const row = game.act("OWNER", { kind: "leaderboard" }).find(({ userId }) => userId === "ALICE");
   const before = game.balance("ALICE");
   assert.equal(row?.equity, before + pairs + excess.credits);
+  assert.deepEqual(parseState(readFileSync(game.path)).markets[id].positions.ALICE.costMicros,
+    { YES: String((pairs / 2 + excess.credits) * 1_000_000), NO: String(pairs * 500_000) });
   const fill = game.trade("ALICE", id, 1, "NO");
   assert.equal(fill.redeemed, no + fill.shares);
   assert.equal(game.balance("ALICE"), before + fill.redeemed - fill.credits);
   assert.deepEqual(parseState(readFileSync(game.path)).economy?.at(-1), {
     at: new Date(start).toISOString(), kind: "buy", amount: fill.redeemed - fill.credits, userId: "ALICE", marketId: id,
   });
+});
+
+test("legacy choice positions replay recorded buys and sells once", (context) => {
+  const game = setup(context);
+  const { id } = game.createChoice(["Rain", "Snow", "Clear"]);
+  const bought = game.trade("ALICE", id, 80, "Rain");
+  game.trade("ALICE", id, 20, "Snow");
+  game.trade("ALICE", id, 30, "Rain", "sell");
+  const saved = parseState(readFileSync(game.path));
+  delete saved.markets[id].positions.ALICE.costMicros;
+  writeFileSync(game.path, JSON.stringify(saved));
+  game.restart();
+  const rainCost = 80_000_000 - Math.floor(80_000_000 * 30 / bought.shares);
+  assert.deepEqual(parseState(readFileSync(game.path)).markets[id].positions.ALICE.costMicros,
+    { Rain: String(rainCost), Snow: "20000000", Clear: "0" });
+  const seeded = readFileSync(game.path);
+  game.restart();
+  assert.deepEqual(readFileSync(game.path), seeded);
 });
 
 test("opposite buys cancel fewer, equal or more shares than the holding", async (context) => {
@@ -664,11 +720,10 @@ test("a change in pair count refreshes a quote at the same gap", (context) => {
 test("leaderboard keeps closed unsettled holdings in equity", (context) => {
   const game = setup(context);
   const { id } = game.create();
-  const { shares } = game.trade("ALICE", id, 50);
-  const exit = game.quote("ALICE", id, shares, "YES", "sell");
+  const { credits } = game.trade("ALICE", id, 50);
   game.close(id);
   const row = game.act("OWNER", { kind: "leaderboard" }).find(({ userId }) => userId === "ALICE");
-  assert.equal(row?.equity, game.balance("ALICE") + exit.credits);
+  assert.equal(row?.equity, game.balance("ALICE") + credits);
 });
 
 test("empty first boot without an admin seed, full restart recovery and byte-for-byte backup", (context) => {

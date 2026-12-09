@@ -37,7 +37,8 @@ export const faq = {
   },
   settled: {
     title: "Who decides the result?",
-    answer: ["The creator, an admin, or a moderator picks the winner. Winning shares pay out. Admins and moderators can void a market and undo every trade."],
+    answer: ["The creator, an admin, or a moderator picks the winner. Winning shares pay out. Admins and moderators can void a market and undo every trade.",
+      " Open bets count at what you paid until the market settles."],
   },
   bankruptcy: {
     title: "What if I go broke?",
