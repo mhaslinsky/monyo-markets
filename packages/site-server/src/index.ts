@@ -20,7 +20,7 @@ export { CREATE_PATH, CREATE_SUBMIT_PATH, createAnnouncementNotice, createMarket
 
 export { isQuoteFor, tradeClient } from "./trade-client.ts";
 export type { TradeOrder, TradeResult } from "./trade-client.ts";
-export { createTradeRoute, marketPath, tradeForms, tradePath } from "./trade-route.ts";
+export { createTradeActions, createTradeRoute, marketPath, tradeForms, tradePath } from "./trade-route.ts";
 export type { TradePanelState } from "./trade-route.ts";
 export { createBonyoChat } from "./bonyo-chat.ts";
 export { faq } from "./faq-content.ts";

@@ -4,3 +4,18 @@ export const bonyoMessageLimit = 500;
 export const bonyoHistoryLimit = 6;
 
 export type BonyoTurn = { role: "player" | "bonyo"; text: string };
+
+type BetDetails = {
+  marketId: string;
+  question: string;
+  side: string;
+  amount: number;
+  shares: number;
+  credits: number;
+  redeemed?: number;
+};
+
+export type BonyoBetCard = BetDetails & (
+  | { kind: "quote"; token: string; refreshed: boolean }
+  | { kind: "filled"; balance: number }
+);
