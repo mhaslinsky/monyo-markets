@@ -24,7 +24,9 @@ export type Player = {
   lastBankruptcy?: Bankruptcy;
 };
 type OutcomeCounts = Record<string, number>;
-export type Position = { shares: OutcomeCounts; netCredits: number; costMicros?: Record<string, string> };
+export type Position = {
+  shares: OutcomeCounts; netCredits: number; costMicros?: Record<string, string>; costShares?: OutcomeCounts;
+};
 export type Market = {
   kind?: "binary" | "choice";
   choices?: string[];
@@ -74,7 +76,7 @@ export type TradeRecord = {
   redeemed?: number;
   at: string;
 };
-export type PositionView = Omit<Position, "costMicros"> & { marketId: string; status: MarketStatus; choices?: string[] };
+export type PositionView = Pick<Position, "shares" | "netCredits"> & { marketId: string; status: MarketStatus; choices?: string[] };
 type ChoiceHolding = { question: string; choices: string[]; shares: OutcomeCounts };
 export type BalanceView = Player & { choiceHoldings?: ChoiceHolding[] };
 export type LeaderboardRow = { userId: string; equity: number; bankruptcyCount: number; choiceHoldings?: ChoiceHolding[] };
@@ -287,7 +289,8 @@ function isBankruptcy(value: unknown): boolean {
 
 function isPosition(value: unknown, choices: string[] | undefined): value is Record<string, unknown> {
   if (!isRecord(value) || !isShares(value.shares, choices) || !isInteger(value.netCredits)) return false;
-  const { costMicros } = value;
+  const { costMicros, costShares } = value;
+  if (costShares !== undefined && !isShares(costShares, choices)) return false;
   const sides = choices ?? ["YES", "NO"];
   return costMicros === undefined || (isRecord(costMicros) && Object.keys(costMicros).length === sides.length
     && sides.every(side => {

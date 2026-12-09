@@ -56,8 +56,14 @@ function liquidationCost(market: Market, shares: Position["shares"]): NonNullabl
   }));
 }
 
+function currentCost(position: Position) {
+  const { costMicros, costShares, shares } = position;
+  // An older bot can update shares without updating their stored cost.
+  if (costMicros && costShares && Object.keys(costMicros).every(side => costShares[side] === shares[side])) return costMicros;
+}
+
 export function openPositionCostMicros(market: Market, position: Position): bigint {
-  const cost = position.costMicros ?? liquidationCost(market, position.shares);
+  const cost = currentCost(position) ?? liquidationCost(market, position.shares);
   return Object.values(cost).reduce((total, credits) => total + BigInt(credits), 0n);
 }
 
@@ -91,11 +97,11 @@ function replayCost(market: Market, position: Position, trades: TradeRecord[]) {
 
 export function seedPositionCosts(state: State) {
   const counts = { history: 0, liquidation: 0 };
-  const legacy = Object.values(state.markets).flatMap(market => market.settlement?.status === "voided" ? []
-    : Object.entries(market.positions).filter(([, position]) =>
-      !position.costMicros && Object.values(position.shares).some(shares => shares > 0))
+  const needsCost = Object.values(state.markets).flatMap(market =>
+    Object.entries(market.positions).filter(([, position]) =>
+      !currentCost(position) && (position.costMicros || Object.values(position.shares).some(shares => shares > 0)))
       .map(([userId, position]) => ({ market, userId, position })));
-  if (legacy.length === 0) return counts;
+  if (needsCost.length === 0) return counts;
 
   const tradesByMarket = new Map<string, Map<string, TradeRecord[]>>();
   for (const fill of state.trades) {
@@ -105,10 +111,11 @@ export function seedPositionCosts(state: State) {
     marketTrades.set(fill.userId, playerTrades);
     playerTrades.push(fill);
   }
-  for (const { market, userId, position } of legacy) {
+  for (const { market, userId, position } of needsCost) {
     const trades = tradesByMarket.get(market.id)?.get(userId);
     const recovered = trades && replayCost(market, position, trades);
     position.costMicros = recovered ?? liquidationCost(market, position.shares);
+    position.costShares = { ...position.shares };
     counts[recovered ? "history" : "liquidation"]++;
   }
   return counts;

@@ -313,6 +313,7 @@ function voidMarket(context: ActionContext, market: Market): MarketView {
   for (const [userId, position] of Object.entries(market.positions)) {
     recordCredits(state, position, { at: instant(now), kind: "refund", amount: -position.netCredits, userId, marketId: market.id });
     delete position.costMicros;
+    delete position.costShares;
     position.shares = emptyShares(market.choices);
   }
   market.outstanding = emptyShares(market.choices);
@@ -408,6 +409,7 @@ function confirmTrade(context: ActionContext, quoteId: string): Results["confirm
     market.outstanding.YES -= redeemed;
     market.outstanding.NO -= redeemed;
   }
+  position.costShares = { ...position.shares };
   recordCredits(state, position, {
     at: instant(now), kind: original.trade, amount: redeemed - direction * original.credits, userId: actorId, marketId: market.id,
   });

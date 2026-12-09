@@ -598,7 +598,7 @@ test("leaderboard ranks by cash plus open bet cost, then ID", (context) => {
   game.balance("ALICE");
   game.act("LOSER", { kind: "bankrupt" });
   const before = game.market(id).priceBasisPoints.YES;
-  game.trade("OWNER", id, 300);
+  game.trade("OWNER", id, 250);
   assert.ok(game.market(id).priceBasisPoints.YES > before);
   const board = game.act("OWNER", { kind: "leaderboard" });
   assert.deepEqual(board.map(({ userId }) => userId), ["ALICE", "BOB", "OWNER", "ZOE", "LOSER"]);
@@ -617,6 +617,27 @@ test("leaderboard ranks by cash plus open bet cost, then ID", (context) => {
   game.close(id);
   game.resolve(id);
   assert.equal(equity(), cash + bought.shares / 2 - fill.shares);
+});
+
+test("restart reseeds stale cost after a rollback sells all shares", (context) => {
+  const game = setup(context);
+  const { id } = game.create();
+  const bought = game.trade("ALICE", id, 100);
+  const beforeSale = parseState(readFileSync(game.path)).markets[id].positions.ALICE;
+  game.trade("ALICE", id, bought.shares, "YES", "sell");
+  const saved = parseState(readFileSync(game.path));
+  const position = saved.markets[id].positions.ALICE;
+  position.costMicros = beforeSale.costMicros;
+  position.costShares = beforeSale.costShares;
+  writeFileSync(game.path, JSON.stringify(saved));
+  const log = context.mock.method(console, "log", () => {});
+  game.restart();
+  const row = game.act("OWNER", { kind: "leaderboard" }).find(({ userId }) => userId === "ALICE");
+  assert.equal(row?.equity, saved.players.ALICE.balance);
+  const repaired = parseState(readFileSync(game.path)).markets[id].positions.ALICE;
+  assert.deepEqual(repaired.costMicros, { YES: "0", NO: "0" });
+  assert.deepEqual(repaired.costShares, repaired.shares);
+  assert.deepEqual(log.mock.calls[0]?.arguments, ["Seeded position costs: 1 from trades, 0 from liquidation value"]);
 });
 
 test("legacy positions with incomplete history are seeded at liquidation value", (context) => {
