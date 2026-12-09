@@ -1,0 +1,32 @@
+after-chromium-light-360: select 973.3-1021.3 input 973.3-1021.3 | tile-to-icon gap 14 (button 0) | icon centre y 436.5 tile centre y 436.5 | button h 44 w 44
+after-chromium-light-360 (sell mode): select 973.3-1021.3 input 973.3-1021.3
+after-chromium-light-412: select 942-990 input 942-990 | tile-to-icon gap 14 (button 0) | icon centre y 405.2 tile centre y 405.2 | button h 44 w 44
+after-chromium-light-412 (sell mode): select 942-990 input 942-990
+after-chromium-light-840: select 892.4-940.4 input 892.4-940.4 | tile-to-icon gap 14 (button 0) | icon centre y 373 tile centre y 373 | button h 44 w 44
+after-chromium-light-840 (sell mode): select 892.4-940.4 input 892.4-940.4
+after-chromium-light-1280: select 323.8-371.8 input 323.8-371.8 | tile-to-icon gap 6 (button 0) | icon centre y 400 tile centre y 400 | button h 28 w 28
+after-chromium-light-1280 (sell mode): select 323.8-371.8 input 323.8-371.8
+after-chromium-dark-360: select 973.3-1021.3 input 973.3-1021.3 | tile-to-icon gap 14 (button 0) | icon centre y 436.5 tile centre y 436.5 | button h 44 w 44
+after-chromium-dark-360 (sell mode): select 973.3-1021.3 input 973.3-1021.3
+after-chromium-dark-412: select 942-990 input 942-990 | tile-to-icon gap 14 (button 0) | icon centre y 405.2 tile centre y 405.2 | button h 44 w 44
+after-chromium-dark-412 (sell mode): select 942-990 input 942-990
+after-chromium-dark-840: select 892.4-940.4 input 892.4-940.4 | tile-to-icon gap 14 (button 0) | icon centre y 373 tile centre y 373 | button h 44 w 44
+after-chromium-dark-840 (sell mode): select 892.4-940.4 input 892.4-940.4
+after-chromium-dark-1280: select 323.8-371.8 input 323.8-371.8 | tile-to-icon gap 6 (button 0) | icon centre y 400 tile centre y 400 | button h 28 w 28
+after-chromium-dark-1280 (sell mode): select 323.8-371.8 input 323.8-371.8
+after-webkit-light-360: select 973.9-1021.9 input 973.9-1021.9 | tile-to-icon gap 14 (button 0) | icon centre y 436.5 tile centre y 436.5 | button h 44 w 44
+after-webkit-light-360 (sell mode): select 973.9-1021.9 input 973.9-1021.9
+after-webkit-light-412: select 942.6-990.6 input 942.6-990.6 | tile-to-icon gap 14 (button 0) | icon centre y 405.2 tile centre y 405.2 | button h 44 w 44
+after-webkit-light-412 (sell mode): select 942.6-990.6 input 942.6-990.6
+after-webkit-light-840: select 893-941 input 893-941 | tile-to-icon gap 14 (button 0) | icon centre y 373 tile centre y 373 | button h 44 w 44
+after-webkit-light-840 (sell mode): select 893-941 input 893-941
+after-webkit-light-1280: select 324.4-372.4 input 324.4-372.4 | tile-to-icon gap 6 (button 0) | icon centre y 400 tile centre y 400 | button h 28 w 28
+after-webkit-light-1280 (sell mode): select 324.4-372.4 input 324.4-372.4
+after-webkit-dark-360: select 973.9-1021.9 input 973.9-1021.9 | tile-to-icon gap 14 (button 0) | icon centre y 436.5 tile centre y 436.5 | button h 44 w 44
+after-webkit-dark-360 (sell mode): select 973.9-1021.9 input 973.9-1021.9
+after-webkit-dark-412: select 942.6-990.6 input 942.6-990.6 | tile-to-icon gap 14 (button 0) | icon centre y 405.2 tile centre y 405.2 | button h 44 w 44
+after-webkit-dark-412 (sell mode): select 942.6-990.6 input 942.6-990.6
+after-webkit-dark-840: select 893-941 input 893-941 | tile-to-icon gap 14 (button 0) | icon centre y 373 tile centre y 373 | button h 44 w 44
+after-webkit-dark-840 (sell mode): select 893-941 input 893-941
+after-webkit-dark-1280: select 324.4-372.4 input 324.4-372.4 | tile-to-icon gap 6 (button 0) | icon centre y 400 tile centre y 400 | button h 28 w 28
+after-webkit-dark-1280 (sell mode): select 324.4-372.4 input 324.4-372.4
