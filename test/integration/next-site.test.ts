@@ -316,12 +316,14 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     const moderatorCookie = signer.sign(SESSION_COOKIE, { userId: "UMOD" }, 43_200).split(";")[0];
     const unsigned = await requestRaw("/admin", { accept: "text/html" });
     assert.match(await unsigned.text(), /Sign in with Slack/);
-    for (const cookie of [nonmemberCookie, moderatorCookie]) {
-      const denied = await requestRaw("/admin", { cookie, accept: "text/html" });
-      assert.equal(denied.status, 403);
-      assert.match(await denied.text(), /Admin access required/);
-      assert.doesNotMatch(await (await requestRaw("/", { cookie })).text(), /href="\/admin"/);
-    }
+    assert.equal((await requestRaw("/admin", { cookie: nonmemberCookie })).status, 404);
+    assert.doesNotMatch(await (await requestRaw("/", { cookie: nonmemberCookie })).text(), /href="\/admin"/);
+    const moderator = await requestRaw("/admin", { cookie: moderatorCookie });
+    assert.equal(moderator.status, 200);
+    const moderatorBody = await moderator.text();
+    assert.match(moderatorBody, /Moderator console/);
+    assert.match(moderatorBody, /href="\/admin"/);
+    assert.doesNotMatch(moderatorBody, /Earlier correction|id="players"/);
     const admin = await requestRaw("/admin?q=U456", { cookie: memberCookie });
     assert.equal(admin.status, 200);
     const body = await admin.text();
@@ -1333,9 +1335,15 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   checkHtml("/create", parse(createHtml));
 
   await context.test("console Resolve and Void links open the market management panel", async linkCase => {
-    linkCase.after(() => writeFileSync(statePath, JSON.stringify(emptyState())));
+    linkCase.after(() => { writeDirectory(); writeFileSync(statePath, JSON.stringify(emptyState())); });
+    writeDirectory("C123", authTime, ["U123", "U789"]);
+    const moderatorCookie = signer.sign(SESSION_COOKIE, { userId: "U789" }, 43_200).split(";")[0];
+    const alternateId = "6e258f57-8cb0-46ef-a16d-fdd45a55ed2e";
+    const flaggedAt = new Date(authTime - 60_000).toISOString();
+    const boughtAt = new Date(authTime - 120_000).toISOString();
     const writeMarket = (creatorId: string) => writeFileSync(statePath, JSON.stringify({ ...marketSnapshot, admins: ["U123"], moderators: ["U789"],
-      markets: { [marketId]: { ...market, creatorId, earlyClosed: true } } }));
+      markets: { [marketId]: { ...market, creatorId, earlyClosed: true, createdAt: boughtAt }, [alternateId]: { ...market, id: alternateId } },
+      flags: [{ id: "flag-1", marketId, sellerId: "U789", side: "YES", loss: 275, at: flaggedAt, boughtAt, counterparties: [] }] }));
     writeMarket("U456");
     const admin = await requestRaw("/admin", { cookie: memberCookie });
     assert.equal(admin.status, 200);
@@ -1347,6 +1355,18 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     const detailHtml = await detail.text();
     assert.match(detailHtml, /<details[^>]*id="manage-market"[^>]*open/);
     assert.match(detailHtml, /<input[^>]*name="end"[^>]*value="2026-12-01T06:59"/);
+    const moderator = await requestRaw(`/admin?edit=${marketId}`, { cookie: moderatorCookie });
+    assert.equal(moderator.status, 200);
+    const moderatorMarkup = await moderator.text();
+    assert.match(moderatorMarkup, /Possible teaming[\s\S]*275[\s\S]*Undo trades in this window/);
+    for (const label of ["Close betting", "Resolve", "Void"]) assert.match(moderatorMarkup, new RegExp(`>${label}</a>`));
+    assert.doesNotMatch(moderatorMarkup, /id="market-editor"|>Edit<|>Reopen</);
+    const playerPath = "/admin/players/U123";
+    assert.equal((await requestRaw(playerPath, { cookie: moderatorCookie })).status, 403);
+    const payload = new URLSearchParams({ kind: "adjustBalance", direction: "grant", amount: "10", reason: "Correction",
+      csrf: actionCsrf(config.secret).token(moderatorCookie.slice(SESSION_COOKIE.length + 1)) }).toString();
+    assert.equal((await requestRaw(playerPath + "/submit", { cookie: moderatorCookie, origin: authOrigin,
+      "content-type": "application/x-www-form-urlencoded" }, "POST", payload)).status, 403);
     writeMarket("U123");
     assert.doesNotMatch(await (await requestRaw("/admin", { cookie: memberCookie })).text(), />(Resolve|Void)<\/a>/);
   });

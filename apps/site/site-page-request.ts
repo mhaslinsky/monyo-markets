@@ -1,6 +1,6 @@
 import { activeTheme, avatarDetails, getEntry, lobbyMarkets, MARKET_BOT_PROFILE, number, view } from "@monyo-markets/contract";
 import { tickerContents } from "@monyo-markets/contract/lobby-display";
-import { CREATE_PATH, hasAdminAccess, renderMarket, TRADE_COOKIE, tradeForms } from "@monyo-markets/site-server";
+import { CREATE_PATH, hasAdminAccess, hasStaffAccess, renderMarket, TRADE_COOKIE, tradeForms } from "@monyo-markets/site-server";
 import { headers } from "next/headers";
 import { connection } from "next/server.js";
 import { cache } from "react";
@@ -56,7 +56,8 @@ export const readSitePage = cache(async () => {
     ? tradeForms(trade, () => now).state(access.cookies.get(TRADE_COOKIE), access.userId, market.stored.id)
     : undefined;
   const display: ShellDisplay = {
-    stamp, viewerId: access.userId, isAdmin: hasAdminAccess(state, access.userId), bonyoChat: config.modelHelper !== undefined, theme: activeTheme(now, state.themeOverride),
+    stamp, viewerId: access.userId, bonyoChat: config.modelHelper !== undefined, theme: activeTheme(now, state.themeOverride),
+    consoleLabel: hasAdminAccess(state, access.userId) ? "Admin" : hasStaffAccess(state, access.userId) ? "Moderator" : undefined,
     filledBuyPath: panel?.kind === "filled" && panel.quote.trade === "buy" ? pathname ?? undefined : undefined,
     openCount: candidates.filter(({ status }) => status !== "locked").length,
     wallet: { balance: number.format(getEntry(state.players, access.userId)?.balance ?? 1000), avatar: avatarDetails(access.userId, directory.profiles, true) },
