@@ -88,6 +88,8 @@ test("Bonyo grounds Haiku in public market fields and shared FAQ and glossary te
     positions: { "private-investor": { shares: { YES: 20 }, netCredits: 10 } },
   };
   state.markets.open = market;
+  state.markets.conditional = { ...market, id: "conditional", question: "Will the trail get covered?",
+    condition: { marketId: market.id, outcome: "YES" } };
   state.markets.closed = { ...market, id: "closed", question: "Closed market", earlyClosed: true };
   for (let count = 0; count < 20; count++) {
     state.markets[`market-${count}`] = { ...market, id: `market-${count}`, createdAt: new Date(midnight - 200_000).toISOString() };
@@ -99,7 +101,10 @@ test("Bonyo grounds Haiku in public market fields and shared FAQ and glossary te
   assert.match(call.system, /up to 100 a week, until you have 2,000.*Play money/);
   assert.match(call.system, /Will the leaves fall.*"label":"YES","percent":"50".*Dec 8, 12:00 AM ET/);
   const marketData = call.system.split("\nOpen markets: ")[1];
-  assert.equal(JSON.parse(marketData).length, 20);
+  const markets = JSON.parse(marketData);
+  assert.equal(markets.length, 20);
+  assert.deepEqual(markets.find((entry: { question: string }) => entry.question === "Will the trail get covered?")?.condition,
+    { question: market.question, outcome: "YES", status: "pending" });
   assert.doesNotMatch(call.system + call.prompt, /private-|Closed market/);
   assert.deepEqual(JSON.parse(call.prompt), { ...payload, history: [{ role: "player", text: "Hello" }] });
 });

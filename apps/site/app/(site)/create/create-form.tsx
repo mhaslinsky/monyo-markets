@@ -1,15 +1,12 @@
 "use client";
 
 import type { PlayerDisplay } from "@monyo-markets/contract";
+import type { CreateDraft } from "@monyo-markets/site-server";
 import { Player } from "../player.tsx";
 import { Fragment, useEffect, useState } from "react";
 import { flushSync } from "react-dom";
 
-type Values = {
-  question: string; criteria: string; marketKind: string; choices: string;
-  close: string; decide: string; excludedIds: string[]; creatorWontBet?: boolean;
-};
-const blank: Values = { question: "", criteria: "", marketKind: "binary", choices: "", close: "", decide: "", excludedIds: [] };
+const blank: CreateDraft["values"] = { question: "", criteria: "", marketKind: "binary", choices: "", close: "", decide: "", excludedIds: [] };
 const card = "min-w-0 overflow-hidden rounded-[17px] border border-line bg-surface shadow-card";
 const section = "grid gap-3 px-4 py-4 wide:px-5";
 const heading = "text-[18px] font-black tracking-[-.01em] uppercase italic text-text";
@@ -25,12 +22,19 @@ function previewTime(value: string) {
   return Number.isFinite(instant) ? `${date.format(instant)} ET` : "Choose a time";
 }
 
-export function CreateForm({ action, csrf, request, creator, players, draft }: {
+type ConditionOption = {
+  value: string;
+  label: string;
+  excludedPlayers: PlayerDisplay[];
+};
+
+export function CreateForm({ action, csrf, request, creator, players, draft, conditionOptions, initialCondition, unavailable }: {
   action: string; csrf: string; request: string; creator: PlayerDisplay; players: PlayerDisplay[];
-  draft?: { values: Values; notice: string };
+  draft?: CreateDraft; conditionOptions: ConditionOption[]; initialCondition: string; unavailable?: string;
 }) {
   const initial = draft?.values ?? blank;
   const [values, setValues] = useState(initial);
+  const [conditionPair, setConditionPair] = useState(initialCondition);
   const [checking, setChecking] = useState(false);
   useEffect(() => {
     const reset = () => setChecking(false);
@@ -41,7 +45,11 @@ export function CreateForm({ action, csrf, request, creator, players, draft }: {
   const multiple = values.marketKind === "choice";
   const labels = multiple ? values.choices.split(/\r?\n/).map(label => label.trim()).filter(Boolean).slice(0, 10) : ["YES", "NO"];
   const excluded = players.filter(player => values.excludedIds.includes(player.id));
-  const previewExcluded = values.creatorWontBet ? [creator, ...excluded] : excluded;
+  const selectedCondition = conditionOptions.find(option => option.value === conditionPair);
+  const pickedExclusions = values.creatorWontBet ? [creator, ...excluded] : excluded;
+  const previewExcluded = Array.from(new Map(
+    [...pickedExclusions, ...(selectedCondition?.excludedPlayers ?? [])].map(player => [player.id, player]),
+  ).values());
 
   return <div className="grid items-start gap-4 wide:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] wide:gap-5">
     <form className={`${card} group`} method="post" action={action}
@@ -82,6 +90,15 @@ export function CreateForm({ action, csrf, request, creator, players, draft }: {
       </section>
       <section className={`${section} border-t border-line`} aria-labelledby="create-rules">
         <h2 id="create-rules" className={heading}>Betting rules</h2>
+        <label className={field}>Only if
+          <select name="conditionPair" className={control} required defaultValue={initialCondition}
+            onChange={event => setConditionPair(event.currentTarget.value)}>
+            {unavailable !== undefined && <option value="" disabled>Unavailable{unavailable && ` · ${unavailable}`}</option>}
+            <option value="none">No condition</option>
+            {conditionOptions.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+          </select>
+          {unavailable !== undefined && <span className="text-xs font-medium text-no">Replace or clear the unavailable condition.</span>}
+        </label>
         <div className="grid gap-3 min-[620px]:grid-cols-2">
           <div className={field}>
             <label htmlFor="create-close">Betting closes (ET)</label>
@@ -142,6 +159,7 @@ export function CreateForm({ action, csrf, request, creator, players, draft }: {
           </div>
           {values.criteria && <p className="text-sm whitespace-pre-wrap wrap-anywhere">{values.criteria}</p>}
           <dl className="grid gap-2 border-t border-line pt-3 text-sm">
+            {selectedCondition && <div><dt className="font-bold">Only if</dt><dd className="m-0 text-text-2">{selectedCondition.label}</dd></div>}
             <div><dt className="font-bold">Betting closes</dt><dd className="m-0 text-text-2">{previewTime(values.close)}</dd></div>
             <div><dt className="font-bold">Decided by</dt><dd className="m-0 text-text-2">{previewTime(values.decide)}</dd></div>
             <div><dt className="font-bold">Can’t bet</dt><dd className="m-0 text-text-2">{previewExcluded.length ? previewExcluded.map((player, index) =>

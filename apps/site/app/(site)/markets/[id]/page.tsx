@@ -1,9 +1,9 @@
 import {
-  canUseCreatorFallback, eastern, getEntry, leadingOutcomes, marketPageEntry, moderatorDecisionNotice, marketSlackLink,
-  oddsPercent, outcomes, payout, ranked, relativeTime,
+  canUseCreatorFallback, eastern, getEntry, leadingOutcomes, linkState, marketPageEntry, moderatorDecisionNotice, marketSlackLink,
+  oddsPercent, outcomes, payout, ranked, relativeTime, status,
 } from "@monyo-markets/contract";
-import type { LobbyMarket } from "@monyo-markets/contract";
-import { actionCsrf, CREATE_NOTICE_COOKIE, createAnnouncementNotice, tradeForms } from "@monyo-markets/site-server";
+import type { LobbyMarket, Market, State } from "@monyo-markets/contract";
+import { actionCsrf, CREATE_NOTICE_COOKIE, createAnnouncementNotice, marketPath, tradeForms } from "@monyo-markets/site-server";
 import { cardArtDrawing } from "@monyo-markets/site-server/lobby-card-art";
 import Link from "next/link";
 import { cache, Suspense } from "react";
@@ -66,6 +66,30 @@ function MarketStatus({ market, status }: LobbyMarket) {
   if (status === "locked") return <span className="pill pill-locked"><Icon name="lock" />Awaiting result</span>;
   if (status === "soon") return <span className="pill pill-soon"><Flame />Closing soon</span>;
   return livePill;
+}
+
+function MarketCondition({ market, markets, now }: { market: Market; markets: State["markets"]; now: number }) {
+  const { condition, settlement } = market;
+  if (!condition) return null;
+  const parent = getEntry(markets, condition.marketId);
+  let note;
+  if (settlement?.status === "voided") {
+    if (settlement.voidCause === "condition") note = "Condition not met";
+  } else if (!parent) {
+    note = "Linked market unavailable";
+  } else {
+    const result = linkState(condition, markets);
+    note = {
+      pending: status(parent, now) === "open" ? "Betting open" : "Awaiting result",
+      met: "Condition met", missed: "Condition missed", voided: "Linked market voided",
+    }[result];
+    if (parent.settlement?.status === "resolved") note = `Resolved ${parent.settlement.winner} · ${note}`;
+  }
+  return <div className="mt-3 grid gap-1 rounded-[10px] border border-line bg-surface p-3 text-sm">
+    <p><strong>Only if</strong>{" "}<Link className="font-bold underline" href={marketPath(encodeURIComponent(condition.marketId))}>
+      {parent?.question ?? "Linked market"}</Link> resolves <strong>{condition.outcome}</strong></p>
+    {note && <p className="font-bold text-text-2">{note}</p>}
+  </div>;
 }
 
 async function MarketOdds({ id }: MarketProps) {
@@ -174,6 +198,7 @@ async function MarketContent({ params, searchParams }: RouteProps) {
         </div>
         <Countdown entry={entry} />
       </div>
+      <MarketCondition market={snapshot.stored} markets={snapshot.state.markets} now={snapshot.now} />
       {!market.settlement && market.creatorHasBet && !canUseCreatorFallback(snapshot.state, market.creatorId) && <p className="mt-3 rounded-[10px] bg-locked-tint px-3 py-2.5 font-bold text-text-2">
         {moderatorDecisionNotice}
       </p>}

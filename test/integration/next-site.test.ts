@@ -1307,6 +1307,11 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       assert.deepEqual([action.actorId, action.itemId, action.expectedPrice], ["U123", "retired-title", 75]);
       return response.writeHead(422).end('{"kind":"refused","text":"Unknown shop item."}');
     }
+    if (action.kind === "create") {
+      assert.ok(request.headers["x-action-signature"] === signature);
+      assert.deepEqual(action.condition, { marketId, outcome: "YES" });
+      return response.writeHead(422).end('{"kind":"refused","text":"Decided by must be at or after the condition market\'s decision time."}');
+    }
     if (action.kind === "quote" || action.kind === "confirm") {
       trades.push(action);
       return response.end(JSON.stringify({ kind: "quoted", revision, quote: { id: "quote-1", actorId: action.actorId,
@@ -1365,6 +1370,35 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   assert.match(createHtml, /action="\/create\/submit"/);
   assert.match(createHtml, /Close betting when the event happens, not after\./);
   checkHtml("/create", parse(createHtml));
+
+  await context.test("a closed condition in a restored draft must be replaced or cleared", async draftCase => {
+    draftCase.after(() => writeFileSync(statePath, JSON.stringify(emptyState())));
+    const create = "/create";
+    const writeParent = (earlyClosed: boolean) => writeFileSync(statePath,
+      JSON.stringify({ ...marketSnapshot, markets: { [marketId]: { ...market, earlyClosed,
+        decideAt: "2026-12-22T22:00:00.000Z", excludedIds: ["U123", "U789"] } } }));
+    writeParent(false);
+    const form = await (await requestRaw(create, { cookie: memberCookie })).text();
+    const request = /name="request" value="([^"]+)"/.exec(form)?.[1];
+    const conditionPair = `${marketId}:YES`;
+    assert.ok(request);
+    assert.match(form, new RegExp(`<option value="${conditionPair}">`));
+    const fields = new URLSearchParams({ csrf: actionCsrf(authSecret).token(memberCookie.slice(SESSION_COOKIE.length + 1)),
+      request, question: "Will the crowd sing along?", criteria: "Check the recording", marketKind: "binary",
+      choices: "", close: "2026-12-19T17:00", decide: "2026-12-20T17:00", conditionPair, "exclude-U789": "on" });
+    const refused = await requestRaw(`${create}/submit`, { cookie: memberCookie, origin: authOrigin,
+      "content-type": "application/x-www-form-urlencoded" }, "POST", fields.toString());
+    assert.equal(refused.status, 303);
+    const draftCookie = refused.headers.getSetCookie()[0].split(";")[0];
+    assert.match(await (await requestRaw(create, { cookie: `${memberCookie}; ${draftCookie}` })).text(),
+      /Can’t bet<\/dt><dd[^>]*><a[^>]*href="\/players\/U789"[^>]*>[^<]+<\/a>, <a[^>]*href="\/players\/U123"[^>]*>[^<]+<\/a><\/dd>/);
+    writeParent(true);
+    const restored = await (await requestRaw(create, { cookie: `${memberCookie}; ${draftCookie}` })).text();
+    assert.match(restored, /<select[^>]*name="conditionPair"[^>]*required|<select[^>]*required[^>]*name="conditionPair"/);
+    assert.match(restored, /<option[^>]*disabled[^>]*selected[^>]*>[^<]*Unavailable/);
+    assert.match(restored, /<option value="none">No condition<\/option>/);
+    assert.doesNotMatch(restored, new RegExp(`<option value="${conditionPair}">`));
+  });
 
   await context.test("console Resolve and Void links open the market management panel", async linkCase => {
     linkCase.after(() => { writeDirectory(); writeFileSync(statePath, JSON.stringify(emptyState())); });

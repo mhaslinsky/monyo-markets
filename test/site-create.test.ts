@@ -35,3 +35,40 @@ test("unchanged drafts replay and an edit can create with a fresh ID", async () 
   assert.equal(created.status, 303);
   assert.match(String(created.headers["Set-Cookie"]), /__Secure-monyo-create-notice=/);
 });
+
+test("site create forwards a complete condition, omits an empty one, and rejects half a pair", async () => {
+  const origin = "https://monyo.example";
+  const secret = "fixture secret".repeat(4);
+  const session = "fixture-session";
+  const parent = "725a8f94-c0e7-4882-bd51-a7284eb8ddcb";
+  const calls: Record<string, unknown>[] = [];
+  const route = createMarketRoute({ origin, secret, action: { secret, url: new URL("http://127.0.0.1/action") } },
+    () => ({ value: emptyState(), fallback: false }), () => 1_765_000_000_000, async (_url, options) => {
+      calls.push(JSON.parse(String(options?.body)));
+      return Response.json({ kind: "refused", text: "Try again." }, { status: 422 });
+    });
+  const send = (request: string, fields: Record<string, string>) => route.submit({ method: "POST", origin, fetchSite: "same-origin",
+    body: new Request(origin + "/create/submit", { method: "POST", body: new URLSearchParams({
+      csrf: actionCsrf(secret).token(session), request, question: "Will the concert sell out?", criteria: "Official record",
+      close: "2026-12-19T17:00", decide: "2026-12-20T17:00", marketKind: "binary", choices: "", ...fields,
+    }) }),
+  }, session, "U123");
+  const draftOf = (response: Awaited<ReturnType<typeof send>>) =>
+    route.readDraft(session, parseCookies(String(response.headers["Set-Cookie"]).split(";")[0]).get(CREATE_COOKIE));
+
+  const response = await send(route.requestToken(session), { conditionMarketId: parent, conditionOutcome: "YES" });
+  assert.equal(response.status, 303);
+  assert.deepEqual(calls[0]?.condition, { marketId: parent, outcome: "YES" });
+  const draft = draftOf(response);
+  assert.equal(draft?.values.conditionMarketId, parent);
+  assert.equal(draft.values.conditionOutcome, "YES");
+  assert.ok(draft.request);
+  await send(draft.request, { conditionMarketId: parent, conditionOutcome: "NO" });
+  assert.deepEqual(calls[1]?.condition, { marketId: parent, outcome: "NO" });
+  assert.notEqual(calls[1].requestId, calls[0].requestId);
+  await send(draft.request, {});
+  assert.equal(Object.hasOwn(calls[2], "condition"), false);
+  const half = draftOf(await send(route.requestToken(session), { conditionMarketId: parent }));
+  assert.equal(half?.notice, "Choose a condition market and outcome.");
+  assert.equal(calls.length, 3);
+});

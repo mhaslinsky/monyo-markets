@@ -1,4 +1,4 @@
-import { AUDIT_REASON_LIMIT, isAdminId, planTradeUndo, tradeUndoTime } from "@monyo-markets/contract";
+import { activeMarketDependents, AUDIT_REASON_LIMIT, isAdminId, linkState, planTradeUndo, tradeUndoTime } from "@monyo-markets/contract";
 import type { Market, ResolvePlayer, State } from "@monyo-markets/contract";
 import { easternDateTime, MANAGE_COOKIE, marketControls, marketPath } from "@monyo-markets/site-server";
 import type { protectedSession } from "../../../../auth.ts";
@@ -12,6 +12,26 @@ const danger = `${button} bg-no-tint! text-no!`;
 const field = "w-full rounded-[10px] border border-line bg-surface p-2 font-[inherit] text-inherit";
 const summary = "cursor-pointer py-2 text-sm font-bold";
 const sheet = "absolute top-full right-0 z-20 max-w-[calc(100vw-32px)] rounded-[12px] border border-line-2 bg-surface p-3.5 [box-shadow:var(--shadow)]";
+
+function DependentVoids({ markets, marketId, decision }: {
+  markets: State["markets"]; marketId: string; decision: { kind: "resolve"; winner: string } | { kind: "void" };
+}) {
+  const settlement: Market["settlement"] = decision.kind === "resolve"
+    ? { status: "resolved", winner: decision.winner } : { status: "voided" };
+  const projected = { [marketId]: { settlement } };
+  const dependents = activeMarketDependents(Object.values(markets), marketId)
+    .filter(({ condition }) => linkState(condition, projected) !== "met");
+  if (dependents.length === 0) return null;
+  return <div className="rounded-[10px] bg-no-tint p-2.5 text-sm wrap-anywhere">
+    <p className="m-0 font-bold text-no">These markets will be voided</p>
+    <ul className="m-0 mt-1 grid list-disc gap-1 pl-4">
+      {dependents.map(dependent => <li key={dependent.id}>
+        <a className="underline" href={marketPath(dependent.id)}>{dependent.question}</a>
+        {dependent.settlement?.status === "resolved" && <strong className="block text-no">Payouts will be taken back</strong>}
+      </li>)}
+    </ul>
+  </div>;
+}
 
 export function ManageMarket({ access, displayPlayer, market, state, now, initiallyOpen }: {
   access: Access; displayPlayer: ResolvePlayer; market: Market; state: State; now: number; initiallyOpen: boolean;
@@ -62,6 +82,7 @@ export function ManageMarket({ access, displayPlayer, market, state, now, initia
           {pending.decision.kind === "resolve" ? `Resolve with ${pending.decision.winner} as winner?` : "Void this market?"}
         </p>
         {pending.decision.kind === "void" && <p className="m-0 text-sm text-text-2">All trades will be reversed.</p>}
+        <DependentVoids markets={state.markets} marketId={market.id} decision={pending.decision} />
         <div className="flex flex-wrap gap-2">
           <form method="post" action={action}>
             {hidden(pending.decision.kind, pending.requestId)}

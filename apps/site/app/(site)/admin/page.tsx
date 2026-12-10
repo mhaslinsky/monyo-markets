@@ -44,7 +44,9 @@ function Reason() {
   </label>;
 }
 
-function MarketActions({ market, controls, queue }: { market: Market; controls: Controls; queue?: boolean }) {
+function MarketActions({ market, controls, queue, voidedDependents }: {
+  market: Market; controls: Controls; queue?: boolean; voidedDependents?: Market[];
+}) {
   const allowed = marketControls(controls.state, market, controls.userId, controls.now);
   const path = `${marketPath(market.id)}/manage`;
   const manage = `${marketPath(market.id)}?manage=1#manage-market`;
@@ -59,6 +61,12 @@ function MarketActions({ market, controls, queue }: { market: Market; controls: 
         <ManageFields csrf={controls.csrf} kind="reopenMarket" />
         <input type="hidden" name="expectedSettlement" value={JSON.stringify(market.settlement)} />
         <p className="m-0 text-text-2">Reopening reverses payouts. Betting stays closed.</p>
+        {Boolean(voidedDependents?.length) && <div className="text-sm wrap-anywhere">
+          <p className="m-0 font-bold">These markets stay voided</p>
+          <ul className="m-0 mt-1 list-disc pl-4">{voidedDependents?.map(dependent => <li key={dependent.id}>
+            <a className="underline" href={marketPath(dependent.id)}>{dependent.question}</a>
+          </li>)}</ul>
+        </div>}
         <Reason />
         <button className={action}>Reopen market</button>
       </form>
@@ -216,6 +224,8 @@ async function Console({ searchParams }: { searchParams: ConsoleParams }) {
     : [];
   const matches = players.filter(id => `${displayPlayer(id).name} ${id}`.toLowerCase().includes(query.toLowerCase()));
   const markets = Object.values(state.markets).sort((left, right) => right.createdAt.localeCompare(left.createdAt));
+  const voidedDependents = selected === "markets" && isAdmin ? Map.groupBy(markets.filter(market =>
+    market.settlement?.status === "voided" && market.settlement.voidCause === "condition"), market => market.condition?.marketId) : undefined;
   const closed = markets.filter(market => !marketResolutionRefusal(market, status(market, now), state.markets));
   const management = config.action && marketManagement();
   const controls = management && { csrf: management.csrf(access.session), userId: access.userId, state, now, isAdmin };
@@ -270,7 +280,7 @@ async function Console({ searchParams }: { searchParams: ConsoleParams }) {
               <a className="font-bold text-text" href={marketPath(market.id)}>{market.question}</a>
               <p className="m-0 text-sm text-text-2"><Player player={displayPlayer(market.creatorId)} nameOnly /> · <span className="capitalize">{status(market, now)}</span></p>
             </div>
-            {controls && <MarketActions market={market} controls={controls} />}
+            {controls && <MarketActions market={market} controls={controls} voidedDependents={voidedDependents?.get(market.id)} />}
           </article>)}
         </section>
       </div>}
