@@ -62,6 +62,8 @@ function priceColor(color: string) {
 
 const tickerItem = "inline-flex items-center gap-2 border-r border-[rgba(255,255,255,.1)] pr-5 pl-3.5";
 const tickerHalf = "inline-flex flex-[1_0_auto]";
+const tickerBand = "h-[34px] border-t border-[rgba(255,255,255,.06)] bg-[#090c14]";
+const tickerContent = "[@media(width>1240px)]:h-full [@media(width>1240px)]:border-t-0 [@media(width>1240px)]:pl-[calc((100%_-_1240px)/2_+_--spacing(6))]";
 
 function OddsTicker({ ticker, className = "" }: { ticker?: TickerDisplay; className?: string }) {
   const { items, repeatCount } = ticker ?? { items: [], repeatCount: 0 };
@@ -78,7 +80,7 @@ function OddsTicker({ ticker, className = "" }: { ticker?: TickerDisplay; classN
       {Array.from({ length: repeatCount }, (_, index) => <Fragment key={index}>{markets}</Fragment>)}
     </span>}
   </>;
-  return <div className={`flex h-[34px] items-center overflow-hidden border-t border-[rgba(255,255,255,.06)] bg-[#090c14] text-[12.5px] text-[#dde4f0] ${className}`} aria-label="Current odds">
+  return <div className={`${tickerBand} ${tickerContent} flex items-center overflow-hidden text-[12.5px] text-[#dde4f0] ${className}`} aria-label="Current odds">
     <span className="inline-flex h-full flex-none items-center gap-[7px] bg-live pr-[22px] pl-3.5 text-[11px] font-black tracking-[.14em] text-white uppercase [clip-path:polygon(0_0,100%_0,calc(100%-10px)_100%,0_100%)]">
       <span className="dot" />Odds
     </span>
@@ -126,7 +128,9 @@ export function SiteChrome({ page, current, display, bonyoShades, children }: {
         </Link>
         {wallet ? <Wallet {...wallet} /> : <LoadingWallet />}
       </div>
-      <OddsTicker ticker={ticker} className={viewerId ? mascotTicker : undefined} />
+      <div className={`${tickerBand} contents [@media(width>1240px)]:block`}>
+        <OddsTicker ticker={ticker} className={viewerId ? mascotTicker : undefined} />
+      </div>
       {viewerId && <div className="pointer-events-none absolute inset-0 overflow-clip">
         <div className="relative mx-auto h-full max-w-[1240px]">
           {bonyoChat ? <BonyoChat key={viewerId}>{mascot}</BonyoChat> : mascot}
