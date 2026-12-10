@@ -66,7 +66,7 @@ export const patchNotes: readonly [PatchNote, ...PatchNote[]] = [
     date: "2026-12-09",
     lines: [
       "If you bet on your own market, a moderator closes and decides it.",
-      "New markets are deeper.",
+      "New markets are deeper, and one buy is capped at a quarter of the market's depth, at least 100 credits.",
       "The leaderboard counts open bets at what you paid until they settle.",
       "Admins and moderators get a Slack DM when a player goes bankrupt.",
       "Admins and moderators can undo trades in a time window.",

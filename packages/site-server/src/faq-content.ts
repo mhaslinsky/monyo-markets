@@ -30,7 +30,7 @@ export const faq = {
       "If someone in the game changes the result anyway, moderators decide the market as if they hadn't. At the Dec 10 All Hands, the first question came from a player, so it didn't count.",
       "No betting on confidential company information: things you know from work that aren't public. Public chatter and your own read are fine.",
       "Teaming up to hand another player credits isn't allowed. Moderators reverse it.",
-      "Markets can't bet on other markets' odds.",
+      "Markets can't bet on other markets' odds. Anyone can move another market's price for a few credits and sell straight back.",
     ],
   },
   payout: {
