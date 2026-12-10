@@ -651,14 +651,15 @@ test("scheduled close refuses new and previously quoted trades", (context) => {
   assert.throws(() => game.quote("ALICE", market.id, 20), /not open/);
 });
 
-test("excluded holders can sell but cannot quote or confirm buys", (context) => {
+for (const parentExcluded of [false, true]) test(`holders excluded on ${parentExcluded ? "the condition market" : "this market"} can sell but cannot quote or confirm buys`, context => {
   const game = setup(context);
-  const { id } = game.create();
+  const exclusionMarket = game.create();
+  const { id } = parentExcluded ? game.create("UBOB", undefined, { marketId: exclusionMarket.id, outcome: "YES" }) : exclusionMarket;
   game.trade("ALICE", id, 40);
   const buy = game.quote("ALICE", id, 40);
   const sell = game.quote("ALICE", id, 1, "YES", "sell");
   game.act("UADMIN", { kind: "setModerator", userId: "UMOD", enabled: true, reason: "On call", source: "site" }, "grant");
-  game.act("UMOD", { kind: "exclude", marketId: id, excludedIds: ["ALICE"] });
+  game.act("UMOD", { kind: "exclude", marketId: exclusionMarket.id, excludedIds: ["ALICE"] });
   assert.equal(parseState(readFileSync(game.path)).auditLog?.find(entry => entry.action === "exclude")?.adminId, "UMOD");
   assert.throws(() => game.quote("ALICE", id, 40), /You can't bet on this market/);
   assert.throws(() => game.confirm("ALICE", buy.id), /You can't bet on this market/);

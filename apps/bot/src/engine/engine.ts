@@ -461,7 +461,13 @@ function tradeTerms(context: ActionContext, market: Market, input: Trade) {
   const { outstanding, liquidity } = market;
   if (input.trade === "buy") {
     if (market.creatorWontBet && context.actorId === market.creatorId) throw new Error("You said you won't bet on this market.");
-    if (market.excludedIds.includes(context.actorId)) throw new Error("You can't bet on this market.");
+    const condition = market.condition;
+    const parent = condition ? getEntry(context.state.markets, condition.marketId) : undefined;
+    const excludedFromMarket = market.excludedIds.includes(context.actorId);
+    const excludedFromParent = parent?.excludedIds.includes(context.actorId);
+    if (excludedFromMarket || excludedFromParent) {
+      throw new Error("You can't bet on this market.");
+    }
     const cap = marketBuyCap(liquidity);
     if (input.amount > cap) throw new Error(`Most you can bet here at once: ${number.format(cap)}`);
     if (context.player.balance < input.amount) throw new Error("Insufficient credits");
