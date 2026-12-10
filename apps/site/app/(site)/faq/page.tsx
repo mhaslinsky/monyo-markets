@@ -12,6 +12,7 @@ import { glossary } from "../term-info.tsx";
 export const metadata = { title: "FAQ · Monyo Markets" };
 
 const terms = Object.keys(faq) as (keyof typeof faq)[];
+const extraLabels = { "weekly-drop": "Weekly drop", "market-odds": "Market rules" };
 const card = "border border-line bg-surface shadow-card";
 const kicker = "block text-[10.5px] font-black tracking-[.14em] uppercase";
 const cell = "rounded-[12px] bg-surface-2 px-3 py-2.5 [box-shadow:inset_0_0_0_1px_var(--line)]";
@@ -78,8 +79,9 @@ function BonyoCard() {
 }
 
 function FaqCard({ term }: { term: keyof typeof faq }) {
+  const label = term === "weekly-drop" || term === "market-odds" ? extraLabels[term] : glossary[term].label;
   return <article id={term} className={`${card} scroll-mt-[110px] rounded-[14px] px-4 py-3.5 wide:px-[18px] ${term === "bankruptcy" ? "wide:col-start-1 wide:row-start-3 wide:self-start" : ""}`}>
-    <span className={`${kicker} text-hype`}>{term === "weekly-drop" ? "Weekly drop" : glossary[term].label}</span>
+    <span className={`${kicker} text-hype`}>{label}</span>
     <h2 className="mt-[3px] text-[17px]/[1.25] font-black tracking-[-.01em]">{faq[term].title}</h2>
     <p className="mt-[5px] text-[14.5px]/[1.5] text-text-2 wide:text-[14px] [&_b]:font-extrabold [&_b]:text-text">{faq[term].answer.map((span, index) => typeof span === "string"
       ? <Fragment key={index}>{span}</Fragment> : <b key={index}>{span.bold}</b>)}</p>

@@ -1,14 +1,14 @@
 import { setTimeout as waitFor } from "node:timers/promises";
-import { createModelClient } from "@monyo-markets/contract";
 import type { ModelRequest, ModelResult, State } from "@monyo-markets/contract";
 import { webApi } from "@slack/bolt";
 import type { Action } from "../engine/index.ts";
+import { modelHelperConfig } from "../model-helper.ts";
 import { dayMs, proposal, redact } from "./proposal.ts";
 import type { Proposal } from "./proposal.ts";
 import { statusMarket } from "./status-market.ts";
 import { statusSources } from "./status-sources.ts";
 
-type Config = { mode: "on" | "dry"; hour: number; model: ReturnType<typeof createModelClient> };
+type Config = { mode: "on" | "dry"; hour: number; model: NonNullable<ReturnType<typeof modelHelperConfig>["model"]> };
 type Client = {
   users: Pick<webApi.WebClient["users"], "conversations">;
   conversations: Pick<webApi.WebClient["conversations"], "history">;
@@ -69,21 +69,16 @@ const system = [
   `Allowed IDs: ${statusSources.map(({ id }) => id).join(", ")}. The bot will set the line, counting window and settlement terms.`,
 ].join(" ");
 
-export function dailyMarketConfig(env: NodeJS.ProcessEnv): Config | undefined {
+export function dailyMarketConfig(env: NodeJS.ProcessEnv, helper = modelHelperConfig(env)): Config | undefined {
   const mode = env.DAILY_MARKET ?? "off";
   if (mode === "off") return;
   if (mode !== "on" && mode !== "dry") throw new Error("DAILY_MARKET must be off, on or dry");
   const rawHour = env.DAILY_MARKET_HOUR ?? "10";
   const hour = Number(rawHour);
   if (!/^\d{1,2}$/.test(rawHour) || hour > 23) throw new Error("DAILY_MARKET_HOUR must be 0 to 23");
-  const token = env.MODEL_HELPER_TOKEN?.trim();
-  if (!token) throw new Error("MODEL_HELPER_TOKEN is required for daily markets");
-  const baseUrl = env.MODEL_HELPER_URL?.trim() || "http://host.docker.internal:48765";
-  try {
-    return { mode, hour, model: createModelClient({ baseUrl, token }) };
-  } catch {
-    throw new Error("Invalid MODEL_HELPER_URL");
-  }
+  if (!helper.model) throw new Error(helper.error === "MODEL_HELPER_TOKEN is missing"
+    ? "MODEL_HELPER_TOKEN is required for daily markets" : helper.error);
+  return { mode, hour, model: helper.model };
 }
 
 function utf8Prefix(bytes: Buffer, limit: number): string {

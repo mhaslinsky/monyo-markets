@@ -23,6 +23,10 @@ export const faq = {
     title: "What does 53% mean?",
     answer: ["It’s the price of one share and the crowd’s best guess. A 53% YES share costs about ", { bold: "0.53 credits" }, "."],
   },
+  "market-odds": {
+    title: "Can a market bet on another market's odds?",
+    answer: ["No. Anyone can move another market's price for a few credits and sell straight back."],
+  },
   payout: {
     title: "How much can I win?",
     answer: ["“Pays 1.89x” means about ", { bold: "1.89 credits back per credit spent" }, " at today’s price if you win. Your quote shows exactly how many shares you’ll get."],
@@ -44,4 +48,4 @@ export const faq = {
     title: "What if I go broke?",
     answer: ["You can ", { bold: "reset to 500" }, " once a month if you have under 50 credits and hold no shares in markets still waiting for a result. It adds a skull on the leaderboard."],
   },
-} satisfies Record<GlossaryTerm | "weekly-drop", { title: string; answer: AnswerSpan[] }>;
+} satisfies Record<GlossaryTerm | "weekly-drop" | "market-odds", { title: string; answer: AnswerSpan[] }>;
