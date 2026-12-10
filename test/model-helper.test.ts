@@ -39,7 +39,7 @@ test("authenticates, validates and maps requests to Claude arguments", async con
   ]]);
 });
 
-test("maps Claude quota and gateway errors to 429", async context => {
+test("maps the captured Claude usage limit to 429", async context => {
   const stdout = readFileSync(new URL("./fixtures/claude-limited.json", import.meta.url), "utf8");
   const errors = [stdout, ...["API Error: 429", "API Error: quota exceeded", "API Error: gateway refused"]
     .map(result => JSON.stringify({ is_error: true, result }))];

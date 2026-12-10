@@ -18,7 +18,7 @@ import { buyFill, DEFAULT_MARKET_LIQUIDITY, emptyState, MARKET_ART_IDS } from "@
 import type { Market, TradeRecord } from "@monyo-markets/contract";
 import { pickMarketArt } from "@monyo-markets/contract/card-art";
 import { SITE_SCRIPT } from "@monyo-markets/contract/site-countdown";
-import { actionCsrf, faq, legacySiteHeaders, parseCookies, PROBE_COOKIE, SESSION_COOKIE, siteConfig, signedCookies, STATE_COOKIE, tradeForms } from "@monyo-markets/site-server";
+import { actionCsrf, faq, legacySiteHeaders, parseCookies, patchNotes, PROBE_COOKIE, SESSION_COOKIE, siteConfig, signedCookies, STATE_COOKIE, tradeForms } from "@monyo-markets/site-server";
 import { checkLeaderboard } from "../fixtures/next-leaderboard.ts";
 import { authNonce, authOrigin, authSecret, authTime, slack } from "../fixtures/slack-auth.ts";
 
@@ -1346,9 +1346,9 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     snapshot.players.U123 = { balance: 1000, allowancePeriodStart: 0, bankruptcyCount: 0, bankruptcyMonth: null };
     writeFileSync(statePath, JSON.stringify(snapshot));
     assert.match(await (await requestRaw("/", { cookie: memberCookie })).text(), /<dialog[^>]*>/);
-    snapshot.players.U123.notesSeen = 2026120902;
+    snapshot.players.U123.notesSeen = patchNotes[1]!.id;
     writeFileSync(statePath, JSON.stringify(snapshot));
-    assert.match(await (await requestRaw("/", { cookie: memberCookie })).text(), /<dialog[^>]*>[\s\S]*Creators get a reminder to block anyone who can change the result\./);
+    assert.match(await (await requestRaw("/", { cookie: memberCookie })).text(), new RegExp(`<dialog[^>]*>[\\s\\S]*?<time datetime="${patchNotes[0].date}"`));
   });
   await context.test("patch notes enforce authentication and the original method", async () => {
     const path = "/me/patch-notes";
