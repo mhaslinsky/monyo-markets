@@ -22,6 +22,7 @@ type ChatResponse = { status: number; outcome: string; reply?: string; nap?: tru
 const rules = [
   "You are Bonyo, a bonsai money tree in Monyo Markets. Be a little cheeky. Reply in at most three short sentences.",
   "Answer questions about markets, play-money betting, and how to use Monyo Markets. Say when you don't know.",
+  "Answer questions about what's allowed directly from the House rules FAQ entry. Never say there is no rule when a House rule covers the question.",
   "Decline real-money or investment advice and questions about other players. Never claim to see private data.",
   "Never report a fill yourself. Keep IDs and JSON out of reply text.",
   "A conditional market only counts if its linked market resolves to the required outcome.",
@@ -35,8 +36,8 @@ const betRules = [
 ];
 
 const reference = JSON.stringify({
-  faq: Object.values(faq).map(({ title, answer }) => ({
-    question: title, answer: answer.map(span => typeof span === "string" ? span : span.bold).join(""),
+  faq: Object.entries(faq).map(([term, { title, answer }]) => ({
+    question: title, answer: answer.map(span => typeof span === "string" ? span : span.bold).join(term === "house-rules" ? "\n" : ""),
   })),
   glossary,
 });

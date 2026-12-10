@@ -2,6 +2,11 @@ export type PatchNote = { id: number; date: string; lines: string[] };
 
 export const patchNotes: readonly [PatchNote, ...PatchNote[]] = [
   {
+    id: 2026121011,
+    date: "2026-12-10",
+    lines: ["The FAQ lists the house rules, and Bonyo knows them."],
+  },
+  {
     id: 2026121010,
     date: "2026-12-10",
     lines: ["There's no limit on a single buy anymore."],
@@ -61,7 +66,7 @@ export const patchNotes: readonly [PatchNote, ...PatchNote[]] = [
     date: "2026-12-09",
     lines: [
       "If you bet on your own market, a moderator closes and decides it.",
-      "New markets are deeper, and one buy is capped at a quarter of the market's depth, at least 100 credits.",
+      "New markets are deeper.",
       "The leaderboard counts open bets at what you paid until they settle.",
       "Admins and moderators get a Slack DM when a player goes bankrupt.",
       "Admins and moderators can undo trades in a time window.",

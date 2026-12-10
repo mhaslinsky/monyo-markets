@@ -512,7 +512,8 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     checkHtml("/faq", parse(markup));
     assert.match(markup, /<h1 class="h1">FAQ<\/h1>/);
     assert.match(markup, /One trade, start to finish/);
-    assert.match(markup, /<p id="teaming-rule"[^>]*>Teaming up so one player loses credits to another isn&#x27;t allowed\. Moderators reverse it\./);
+    assert.match(markup, /<h2 id="market-odds"[^>]*>House rules<\/h2><ul id="teaming-rule"/);
+    assert.equal(markup.match(/Teaming up to hand another player credits isn&#x27;t allowed\. Moderators reverse it\./g)?.length, 1);
     assert.ok(markup.includes(faq.credits.title));
     assert.ok(markup.replaceAll("<!-- -->", "").includes(faq.credits.answer.map(span =>
       typeof span === "string" ? span : `<b>${span.bold}</b>`).join("")));
