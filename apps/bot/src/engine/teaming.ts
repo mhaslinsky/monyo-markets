@@ -14,6 +14,7 @@ function saleCost(trades: TradeRecord[], saleIndex: number, sharesHeld: number) 
   let sharesToMatch = sale.shares;
   let paid = 0;
   let firstBuyIndex = -1;
+  let lastBuyIndex = -1;
   for (let index = saleIndex - 1; index >= 0 && sharesToMatch > 0; index--) {
     const buy = trades[index];
     if (buy.userId !== sale.userId || buy.side !== sale.side || buy.trade !== "buy") continue;
@@ -24,8 +25,17 @@ function saleCost(trades: TradeRecord[], saleIndex: number, sharesHeld: number) 
     paid += buy.credits * (matched / buy.shares);
     sharesToMatch -= matched;
     firstBuyIndex = index;
+    if (lastBuyIndex === -1) lastBuyIndex = index;
   }
-  return { firstBuyIndex, loss: paid - sale.credits };
+  return { firstBuyIndex, lastBuyIndex, loss: paid - sale.credits };
+}
+
+function qualifyingLoss(trades: TradeRecord[], saleIndex: number, sharesHeld: number) {
+  const cost = saleCost(trades, saleIndex, sharesHeld);
+  const sale = trades[saleIndex];
+  const between = cost.loss > 0
+    ? trades.slice(cost.firstBuyIndex + 1, saleIndex).filter(fill => fill.userId !== sale.userId) : [];
+  if (between.length) return { ...cost, between };
 }
 
 function addTrade(player: Counterparty, trade: TradeRecord): Counterparty {
@@ -55,14 +65,12 @@ function sellBackLosses(trades: TradeRecord[], sellerId: string, afterSale: Posi
       continue;
     }
     holdings[trade.side] += trade.shares;
-    const cost = saleCost(trades, index, holdings[trade.side]);
-    const between = cost.loss > 0
-      ? trades.slice(cost.firstBuyIndex + 1, index).filter(fill => fill.userId !== sellerId) : [];
-    if (!between.length) continue;
+    const cost = qualifyingLoss(trades, index, holdings[trade.side]);
+    if (!cost) continue;
     if (index === trades.length - 1) latestSaleQualified = true;
     loss += cost.loss;
     earliestBuy = Math.min(earliestBuy, cost.firstBuyIndex);
-    for (const fill of between) {
+    for (const fill of cost.between) {
       if (fill.trade === "buy" && fill.side !== trade.side) oppositeBuyers.add(fill.userId);
     }
   }
@@ -75,18 +83,19 @@ function flagSale(state: State, sale: TradeRecord, id: string, shares: Position[
     && flag.marketId === sale.marketId && Date.parse(flag.at) > cutoff);
   const marketTrades = state.trades.filter(trade => !trade.undoId && trade.marketId === sale.marketId
     && Date.parse(trade.at) >= cutoff && trade.at <= sale.at);
-  const { loss, earliestBuy, oppositeBuyers, latestSaleQualified } = sellBackLosses(marketTrades, sale.userId, shares);
-  const boughtAt = marketTrades[earliestBuy]?.at;
   if (openIndex !== -1) {
     const flag = flags[openIndex];
-    flags[openIndex] = {
-      ...flag,
-      boughtAt: boughtAt && boughtAt < flag.boughtAt ? boughtAt : flag.boughtAt,
-      relatedAt: sale.at,
-      loss: Math.max(flag.loss, Math.round(loss)),
-    };
+    const held = shares[sale.side] + sale.shares + (sale.redeemed ?? 0);
+    const cost = qualifyingLoss(marketTrades, marketTrades.length - 1, held);
+    if (cost && marketTrades[cost.firstBuyIndex].at >= flag.boughtAt
+      && marketTrades[cost.lastBuyIndex].at <= (flag.lastSaleAt ?? flag.at)) {
+      const exactLoss = (flag.exactLoss ?? flag.loss) + cost.loss;
+      flags[openIndex] = { ...flag, relatedAt: sale.at, lastSaleAt: sale.at, loss: Math.round(exactLoss), exactLoss };
+    }
     return;
   }
+  const { loss, earliestBuy, oppositeBuyers, latestSaleQualified } = sellBackLosses(marketTrades, sale.userId, shares);
+  const boughtAt = marketTrades[earliestBuy]?.at;
   if (!latestSaleQualified || !boughtAt || loss < 200) return;
   const activity = marketTrades.slice(earliestBuy + 1, -1).filter(trade => trade.userId !== sale.userId);
 
@@ -100,7 +109,7 @@ function flagSale(state: State, sale: TradeRecord, id: string, shares: Position[
   const winners = candidates.filter(player => player.received > player.paid);
   const flag: TeamingFlag = {
     id, at: sale.at, boughtAt, relatedAt: sale.at, marketId: sale.marketId, sellerId: sale.userId, side: sale.side,
-    loss: Math.round(loss), counterparties: winners.length ? winners : candidates,
+    loss: Math.round(loss), exactLoss: loss, counterparties: winners.length ? winners : candidates,
     reviewerIds: [...new Set([...(state.admins ?? []), ...(state.moderators ?? [])])],
     ...(!winners.length && candidates.length ? { followRedemptions: true } : {}),
   };

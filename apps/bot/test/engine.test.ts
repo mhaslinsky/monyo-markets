@@ -1401,6 +1401,30 @@ test("undoing the holiday party window preserves the later fills and restores ma
   assert.equal(notices.mock.callCount(), 1);
 });
 
+test("the flagged undo leaves a fresh losing position and an intervening player alone", context => {
+  const game = setup(context, { liquidity: 100 });
+  const { id: marketId } = game.create();
+  const shares = Array.from({ length: 8 }, () => game.trade("UALICE", marketId, 100, "NO").shares)
+    .reduce((total, bought) => total + bought, 0);
+  for (const buyer of ["UBLAKE", "UCASEY"]) game.trade(buyer, marketId, 50, "YES");
+  game.setTime(start + 60_000);
+  game.trade("UALICE", marketId, shares, "NO", "sell");
+  game.trade("UBLAKE", marketId, 50, "NO");
+  const flagged = parseState(readFileSync(game.path)).flags?.[0];
+  assert.ok(flagged);
+  game.setTime(start + 120_000);
+  const fresh = game.trade("UALICE", marketId, 100, "NO");
+  game.trade("UDREW", marketId, 50, "YES");
+  assert.ok(game.trade("UALICE", marketId, fresh.shares, "NO", "sell").credits < fresh.credits);
+  const before = parseState(readFileSync(game.path));
+  assert.deepEqual(before.flags, [flagged]);
+  const window = flaggedTradeWindow(flagged, before.trades);
+  const { preview } = planTradeUndo(before, marketId, window);
+  game.setTime(start + 180_000);
+  game.act("UADMIN", { kind: "undoTrades", marketId, ...window, preview });
+  assert.deepEqual(parseState(readFileSync(game.path)).trades.slice(-3), before.trades.slice(-3));
+});
+
 test("undo refuses a window containing shares already sold after it", context => {
   const game = setup(context);
   const { id: marketId } = game.create();

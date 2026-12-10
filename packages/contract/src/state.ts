@@ -84,11 +84,13 @@ export type TeamingFlag = {
   at: string;
   boughtAt: string;
   relatedAt?: string;
+  lastSaleAt?: string;
   undoId?: string;
   marketId: string;
   sellerId: string;
   side: string;
   loss: number;
+  exactLoss?: number;
   counterparties: { userId: string; paid: number; received: number }[];
   reviewerIds?: string[];
   followRedemptions?: true;
@@ -492,6 +494,8 @@ function isTeamingFlag(value: unknown): boolean {
   return isRecord(value) && isText(value.id) && isText(value.marketId) && isText(value.sellerId)
     && isText(value.side) && isUtcDate(value.at) && isUtcDate(value.boughtAt) && isInteger(value.loss, 200)
     && (value.relatedAt === undefined || isUtcDate(value.relatedAt))
+    && (value.lastSaleAt === undefined || isUtcDate(value.lastSaleAt))
+    && (value.exactLoss === undefined || (typeof value.exactLoss === "number" && Math.round(value.exactLoss) === value.loss))
     && (value.undoId === undefined || isText(value.undoId))
     && (!Object.hasOwn(value, "followRedemptions") || value.followRedemptions === true)
     && (!Object.hasOwn(value, "reviewerIds") || isAdminIds(value.reviewerIds))
