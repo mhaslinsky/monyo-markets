@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { isMarketId } from "@monyo-markets/contract";
+import { isMarketId, isMarketLink } from "@monyo-markets/contract";
 import type { State } from "@monyo-markets/contract";
 import { actionCsrf, actionThrottle, signedAction } from "./actions.ts";
 import { createActionForm } from "./balance-probe.ts";
@@ -12,8 +12,11 @@ import { marketPath } from "./trade-route.ts";
 export const CREATE_PATH = "/create";
 export const CREATE_SUBMIT_PATH = `${CREATE_PATH}/submit`;
 const names = ["question", "criteria", "marketKind", "choices", "close", "decide"] as const;
-type Values = Record<typeof names[number], string> & { excludedIds: string[]; creatorWontBet?: true };
-type Draft = { values: Values; notice: string; request?: string };
+const conditionNames = ["conditionMarketId", "conditionOutcome", "conditionPair"] as const;
+type Values = Record<typeof names[number], string> & {
+  excludedIds: string[]; creatorWontBet?: boolean; conditionMarketId?: string; conditionOutcome?: string;
+};
+export type CreateDraft = { values: Values; notice: string; request?: string };
 const draftSeconds = 300;
 const draftLimit = 128;
 const noticeSeconds = 30;
@@ -50,7 +53,7 @@ export function createMarketRoute(config: Config, readState: Snapshot, now: () =
   const form = createActionForm(config, 24_576);
   const csrf = actionCsrf(config.secret);
   const throttle = actionThrottle(now);
-  const drafts = new Map<string, { owner: string; draft: Draft; expiresAt: number }>();
+  const drafts = new Map<string, { owner: string; draft: CreateDraft; expiresAt: number }>();
   const owner = (session: string) => csrf.token(session);
   function requestToken(session: string, id: string = randomUUID(), digest = "") {
     const payload = `${id}.${digest}`;
@@ -80,14 +83,22 @@ export function createMarketRoute(config: Config, readState: Snapshot, now: () =
     if (extra !== undefined || !isMarketId(id) || !csrf.valid(`create:${session}:${id}.${previousDigest}`, signature)) return empty(403);
     const excludedIds: string[] = [];
     for (const [name, value] of fields) {
-      if (name === "csrf" || name === "request" || names.some(field => field === name)) continue;
+      if (name === "csrf" || name === "request" || names.some(field => field === name) || conditionNames.some(field => field === name)) continue;
       if (name === "creatorWontBet" && value === "on") continue;
       if (!/^exclude-[UW][A-Z0-9]{1,31}$/.test(name) || value !== "on") return empty(400);
       excludedIds.push(name.slice("exclude-".length));
     }
     if (!names.every(name => fields.has(name))) return empty(400);
+    const pair = fields.get("conditionPair");
+    if (pair !== undefined && (fields.has("conditionMarketId") || fields.has("conditionOutcome"))) return empty(400);
+    const separator = pair?.indexOf(":") ?? -1;
+    if (pair && pair !== "none" && separator < 0) return empty(400);
+    const conditionMarketId = separator >= 0 ? pair?.slice(0, separator) : fields.get("conditionMarketId");
+    const conditionOutcome = separator >= 0 ? pair?.slice(separator + 1) : fields.get("conditionOutcome");
     const values = { ...Object.fromEntries(names.map(name => [name, fields.get(name)])), excludedIds: excludedIds.sort(),
-      ...(fields.has("creatorWontBet") && { creatorWontBet: true }) } as Values;
+      ...(fields.has("creatorWontBet") && { creatorWontBet: true }),
+      ...(conditionMarketId && { conditionMarketId }), ...(conditionOutcome && { conditionOutcome }),
+    } as Values;
     const digest = createHash("sha256").update(JSON.stringify(values)).digest("hex");
     const originalDigest = previousDigest || digest;
     const requestId = digest === originalDigest ? id : editedRequestId(session, id, digest);
@@ -103,6 +114,8 @@ export function createMarketRoute(config: Config, readState: Snapshot, now: () =
 
     const { question, criteria, marketKind } = values;
     if (marketKind !== "binary" && marketKind !== "choice") return empty(400);
+    const condition = conditionMarketId || conditionOutcome ? { marketId: conditionMarketId, outcome: conditionOutcome } : undefined;
+    if (condition && !isMarketLink(condition)) return restore("Choose a condition market and outcome.", retry);
     const closeAt = easternInstant(values.close);
     const decideAt = easternInstant(values.decide);
     if (closeAt === undefined) return restore("Enter a valid Eastern closing time.");
@@ -112,7 +125,7 @@ export function createMarketRoute(config: Config, readState: Snapshot, now: () =
     try {
       const response = await post({
         kind: "create", actorId, requestId, question, criteria, marketKind, choices, closeAt, decideAt, excludedIds,
-        ...(values.creatorWontBet && { creatorWontBet: true }),
+        ...(values.creatorWontBet && { creatorWontBet: true }), ...(condition && { condition }),
       }, AbortSignal.timeout(20_000));
       const result = await response.json();
       if (response.ok && result?.kind === "created" && typeof result.marketId === "string" && isMarketId(result.marketId) &&

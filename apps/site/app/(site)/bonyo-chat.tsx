@@ -42,6 +42,10 @@ function BetCard({ card, disabled, decide, dismiss }: {
     className="rounded-xl border border-hype/50 bg-surface-2 p-3 wrap-anywhere">
     <h3 className="font-black">{card.kind === "filled" ? "Bet filled" : card.refreshed ? "Quote refreshed" : "Place this bet?"}</h3>
     <p className="mt-1 font-semibold">{card.question}</p>
+    {card.condition && <p className="mt-1 text-sm">Only if{" "}
+      <a className="font-bold underline" href={`/markets/${encodeURIComponent(card.condition.marketId)}`} onClick={dismiss}>
+        {card.condition.question ?? "the linked market"}</a> resolves <strong>{card.condition.outcome}</strong>
+    </p>}
     <dl className="my-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
       <dt>Side</dt><dd>{card.side}</dd>
       <dt>Amount</dt><dd>{credits(card.amount)}</dd>
