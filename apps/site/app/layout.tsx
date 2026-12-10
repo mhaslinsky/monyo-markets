@@ -13,7 +13,11 @@ export const viewport: Viewport = { themeColor: appColor };
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
-      <head><link rel="apple-touch-icon" href={touchIconPath} /></head>
+      <head>
+        <link rel="apple-touch-icon" href={touchIconPath} />
+        <link rel="icon" href="/favicon.ico" sizes="48x48" />
+        <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+      </head>
       <body>
         {children}
         <script defer src={registrationPath} />

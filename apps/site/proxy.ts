@@ -1,5 +1,5 @@
 import {
-  CALLBACK_PATH, callbackFailure, getSession, html, legacySiteHeaders, page, requestUrl, START_PATH,
+  CALLBACK_PATH, callbackFailure, getSession, html, page, requestUrl, START_PATH,
   playerAdminRefusal,
 } from "@monyo-markets/site-server";
 import { hasStaffAccess } from "@monyo-markets/site-server";
@@ -17,9 +17,10 @@ import { decodeLocalPath, trailingSlashLocationHeader, trailingSlashRoute } from
 
 import { appIcons, manifestPath, offlinePath, registrationPath, touchIconPath, workerPath } from "./pwa.ts";
 
-const faviconPath = "/favicon.ico";
 const publicPaths = new Set([
-  "/healthz", faviconPath, "/robots.txt", "/plain.css", "/site.js", START_PATH, CALLBACK_PATH, trailingSlashRoute,
+  // Browsers can request tab icons before sign-in.
+  "/favicon.ico", "/icon.svg",
+  "/healthz", "/robots.txt", "/plain.css", "/site.js", START_PATH, CALLBACK_PATH, trailingSlashRoute,
   manifestPath, offlinePath, registrationPath, touchIconPath, workerPath, ...appIcons.map(icon => icon.src),
 ]);
 const sessionOnly = new Set(["/auth/logout", "/refused"]);
@@ -148,13 +149,6 @@ export function proxy(request: NextRequest) {
       console.error(resultsRequest ? "Results snapshot unavailable" : "Leaderboard snapshot unavailable", error);
       return reject(500);
     }
-  }
-  if (pathname === faviconPath) {
-    if (request.method === "GET") return new NextResponse(null, { status: 204, headers: legacySiteHeaders });
-    return new NextResponse(null, {
-      status: 405,
-      headers: { ...legacySiteHeaders, Allow: "GET" },
-    });
   }
   if (decoded === "/500" || decoded?.toLowerCase() === "/_global-error") {
     headers.set("Content-Type", "text/html; charset=utf-8");
