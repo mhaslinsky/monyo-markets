@@ -83,6 +83,9 @@ function FaqCard({ term }: { term: keyof typeof faq }) {
     <h2 className="mt-[3px] text-[17px]/[1.25] font-black tracking-[-.01em]">{faq[term].title}</h2>
     <p className="mt-[5px] text-[14.5px]/[1.5] text-text-2 wide:text-[14px] [&_b]:font-extrabold [&_b]:text-text">{faq[term].answer.map((span, index) => typeof span === "string"
       ? <Fragment key={index}>{span}</Fragment> : <b key={index}>{span.bold}</b>)}</p>
+    {term === "closes" && <p id="teaming-rule" className="mt-2 scroll-mt-[110px] text-[14.5px]/[1.5] text-text-2 wide:text-[14px]">
+      Teaming up so one player loses credits to another isn't allowed. Moderators reverse it.
+    </p>}
   </article>;
 }
 

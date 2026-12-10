@@ -62,16 +62,49 @@ function setup(context: TestContext, config: Partial<EngineOptions> = {}, initia
 for (const scenario of [
   { reason: "the loss is small", budgets: [10], counterparty: true, minutes: 15 },
   { reason: "no one else traded", budgets: Array<number>(8).fill(100), counterparty: false, minutes: 15 },
-  { reason: "the other trader is outside the hour", budgets: Array<number>(8).fill(100), counterparty: true, minutes: 75 },
+  { reason: "the buys are outside the day", budgets: Array<number>(8).fill(100), counterparty: true, minutes: 1441 },
 ]) test(`a sell-back raises no flag when ${scenario.reason}`, context => {
   const game = setup(context, { liquidity: 100 });
-  const { id } = game.create();
+  const { id } = game.create("OWNER", start + 2 * day);
   const shares = scenario.budgets.reduce((total, budget) => total + game.trade("UPLAYER", id, budget, "NO").shares, 0);
   if (scenario.counterparty) game.trade("UOTHER", id, 50, "YES");
   game.setTime(start + scenario.minutes * 60_000);
   game.trade("UPLAYER", id, shares, "NO", "sell");
   assert.equal(parseState(readFileSync(game.path)).flags, undefined);
 });
+
+for (const { minutes, pieces } of [{ minutes: 15, pieces: 8 }, { minutes: 75, pieces: 1 }]) {
+  test(`sell-back losses flag once after ${minutes} minutes in ${pieces} sale(s)`, context => {
+    const notify = context.mock.fn();
+    const game = setup(context, { liquidity: 100, onTeamingFlag: notify });
+    const { id } = game.create();
+    const buyShares = () => {
+      const shares = Array.from({ length: 8 }, () => game.trade("UPLAYER", id, 100, "NO").shares).reduce((total, bought) => total + bought, 0);
+      for (const buyer of ["UOTHER", "UTHIRD"]) game.trade(buyer, id, 50, "YES");
+      return shares;
+    };
+    const shares = buyShares();
+    const chunk = Math.floor(shares / pieces);
+    let proceeds = 0;
+    for (let piece = 1; piece <= pieces; piece++) {
+      game.setTime(start + (minutes + piece - 1) * 60_000);
+      proceeds += game.trade("UPLAYER", id, piece === pieces ? shares - chunk * (pieces - 1) : chunk, "NO", "sell").credits;
+      if (piece === 1 && pieces > 1) assert.equal(notify.mock.callCount(), 0);
+      if (piece === pieces - 1) assert.equal(notify.mock.callCount(), 1);
+    }
+    const before = parseState(readFileSync(game.path));
+    assert.ok(before.flags?.[0]);
+    assert.equal(notify.mock.callCount(), 1);
+    game.setTime(start + (minutes + pieces) * 60_000);
+    const window = flaggedTradeWindow(before.flags[0], before.trades);
+    const { preview } = planTradeUndo(before, id, window);
+    game.act("UADMIN", { kind: "undoTrades", marketId: id, ...window, preview });
+    assert.equal(parseState(readFileSync(game.path)).trades.filter(trade => trade.trade === "sell" && trade.undoId).length, pieces);
+    assert.equal(before.flags[0].loss, 800 - proceeds);
+    game.trade("UPLAYER", id, buyShares(), "NO", "sell");
+    assert.equal(notify.mock.callCount(), 2);
+  });
+}
 
 test("a sell-back returns its receipt despite a failed alert and only counts its shares once", context => {
   const notify = context.mock.fn(() => { throw new Error("Delivery unavailable"); });
@@ -1366,6 +1399,30 @@ test("undoing the holiday party window preserves the later fills and restores ma
   assert.deepEqual(marketHistory(afterView, after.trades).records, before.trades.slice(firstLater));
   assert.throws(() => game.act("UADMIN", action), /No trades to undo/);
   assert.equal(notices.mock.callCount(), 1);
+});
+
+test("the flagged undo leaves a fresh losing position and an intervening player alone", context => {
+  const game = setup(context, { liquidity: 100 });
+  const { id: marketId } = game.create();
+  const shares = Array.from({ length: 8 }, () => game.trade("UALICE", marketId, 100, "NO").shares)
+    .reduce((total, bought) => total + bought, 0);
+  for (const buyer of ["UBLAKE", "UCASEY"]) game.trade(buyer, marketId, 50, "YES");
+  game.setTime(start + 60_000);
+  game.trade("UALICE", marketId, shares, "NO", "sell");
+  game.trade("UBLAKE", marketId, 50, "NO");
+  const flagged = parseState(readFileSync(game.path)).flags?.[0];
+  assert.ok(flagged);
+  game.setTime(start + 120_000);
+  const fresh = game.trade("UALICE", marketId, 100, "NO");
+  game.trade("UDREW", marketId, 50, "YES");
+  assert.ok(game.trade("UALICE", marketId, fresh.shares, "NO", "sell").credits < fresh.credits);
+  const before = parseState(readFileSync(game.path));
+  assert.deepEqual(before.flags, [flagged]);
+  const window = flaggedTradeWindow(flagged, before.trades);
+  const { preview } = planTradeUndo(before, marketId, window);
+  game.setTime(start + 180_000);
+  game.act("UADMIN", { kind: "undoTrades", marketId, ...window, preview });
+  assert.deepEqual(parseState(readFileSync(game.path)).trades.slice(-3), before.trades.slice(-3));
 });
 
 test("undo refuses a window containing shares already sold after it", context => {
