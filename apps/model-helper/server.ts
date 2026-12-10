@@ -141,7 +141,9 @@ export function createModelServer({
           if (shimRefused(output.stderr) || gatewayRefused(output.stderr)) {
             return reply(502, { error: "Claude request failed" }, "gateway refused");
           }
-          if (gatewayLimited(output.stderr)) return reply(429, { limited: true });
+          if (gatewayLimited(output.stderr)) {
+            return reply(429, { limited: true });
+          }
         }
         const result = JSON.parse(output.stdout);
         if (result?.is_error === true && typeof result.result === "string") {
