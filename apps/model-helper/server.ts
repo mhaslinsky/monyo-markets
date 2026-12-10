@@ -4,13 +4,32 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { IncomingMessage } from "node:http";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import type { ModelRequest } from "../../packages/contract/src/model-client.ts";
 
 const bodyLimit = 64 * 1024;
+const defaultLauncherPath = join(homedir(), ".claude/bin/claude-launch-shim.mts");
 
-type ClaudeOutput = { stdout: string; failed: boolean; timedOut?: boolean; outputTooLarge?: boolean };
+type ClaudeOutput = {
+  stdout: string;
+  stderr?: string;
+  failed: boolean;
+  timedOut?: boolean;
+  outputTooLarge?: boolean;
+};
 type RunClaude = (args: string[], signal: AbortSignal) => Promise<ClaudeOutput>;
+
+function shimRefused(stderr: string) {
+  return /^claude-shim: refusing to start;/m.test(stderr) ||
+    /^(?:Claude gateway (?:route missing or invalid|unavailable)|Start Claude through Cairn|Claude executable unavailable)$/m.test(stderr);
+}
+
+function gatewayLimited(message: string) {
+  return /\bhit your[^\n]*limit\b/i.test(message) ||
+    /\b(?:rate[ _-]limit(?:ed|_error)?|quota (?:exceeded|exhausted))\b/i.test(message) ||
+    /\b(?:gateway|proxy) (?:refused|rejected)\b/i.test(message) ||
+    /\b(?:API Error:|HTTP(?:\/[\d.]+)?)\s*429\b/i.test(message);
+}
 
 function parseRequest(body: unknown): ModelRequest | undefined {
   if (typeof body !== "object" || body === null) return;
@@ -58,12 +77,12 @@ export function createModelServer({
       caller.abort();
       log(JSON.stringify({ model, durationMs: Math.round(performance.now() - start), outcome: "disconnected" }));
     });
-    const reply = (status: number, body: object) => {
+    const reply = (status: number, body: object, reason?: string) => {
       if (caller.signal.aborted || response.destroyed) return;
       replied = true;
       response.writeHead(status, { "content-type": "application/json" });
       response.end(JSON.stringify(body));
-      log(JSON.stringify({ model, durationMs: Math.round(performance.now() - start), outcome: status }));
+      log(JSON.stringify({ model, durationMs: Math.round(performance.now() - start), outcome: status, reason }));
     };
     if (request.method === "GET" && request.url === "/healthz") return reply(200, { ok: true });
     if (request.method !== "POST" || request.url !== "/v1/complete") return reply(404, { error: "Not found" });
@@ -109,9 +128,15 @@ export function createModelServer({
         ], caller.signal);
         if (output.outputTooLarge) return reply(502, { error: "Claude output too large" });
         if (output.timedOut) return reply(502, { error: "Claude timed out" });
+        if (output.failed && output.stderr) {
+          if (shimRefused(output.stderr)) {
+            return reply(502, { error: "Claude request failed" }, "gateway refused");
+          }
+          if (gatewayLimited(output.stderr)) return reply(429, { limited: true });
+        }
         const result = JSON.parse(output.stdout);
         if (result?.is_error === true && typeof result.result === "string" &&
-            /hit your[^\n]*limit/i.test(result.result)) return reply(429, { limited: true });
+            gatewayLimited(result.result)) return reply(429, { limited: true });
         if (output.failed || result?.is_error !== false || typeof result.result !== "string") {
           return reply(502, { error: "Claude failed" });
         }
@@ -127,17 +152,27 @@ export function createModelServer({
   });
 }
 
-async function runClaude(args: string[], signal: AbortSignal): Promise<ClaudeOutput> {
+export function createClaudeRunner(launcherPath = defaultLauncherPath): RunClaude {
+  // The launchd job starts with a system-only PATH.
+  const env = {
+    ...process.env,
+    PATH: [dirname(process.execPath), join(homedir(), ".local/bin"), process.env.PATH]
+      .filter(Boolean).join(delimiter),
+  };
+  return (args, signal) => runClaude(launcherPath, env, args, signal);
+}
+
+async function runClaude(launcherPath: string, env: NodeJS.ProcessEnv, args: string[], signal: AbortSignal): Promise<ClaudeOutput> {
   const cwd = await mkdtemp(join(tmpdir(), "monyo-model-"));
   try {
     signal.throwIfAborted();
     return await new Promise(resolve => {
-      const child = execFile(join(homedir(), ".local/bin/claude"), args, {
-        cwd, timeout: 60_000, killSignal: "SIGKILL",
-      }, (error, stdout) => {
+      const child = execFile(launcherPath, args, {
+        cwd, env, timeout: 60_000, killSignal: "SIGKILL",
+      }, (error, stdout, stderr) => {
         signal.removeEventListener("abort", kill);
         resolve({
-          stdout, failed: error !== null, timedOut: error?.killed,
+          stdout, stderr, failed: error !== null, timedOut: error?.killed,
           outputTooLarge: error?.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER",
         });
       });
@@ -156,7 +191,7 @@ if (import.meta.main) {
   if (!tokenFile) throw new Error("MODEL_HELPER_TOKEN_FILE is required");
   const token = (await readFile(tokenFile, "utf8")).trim();
   createModelServer({
-    token, runClaude, models: {
+    token, runClaude: createClaudeRunner(process.env.MODEL_HELPER_LAUNCHER_PATH), models: {
       haiku: process.env.MODEL_HELPER_HAIKU_MODEL ?? "claude-haiku-5-5",
       sonnet: process.env.MODEL_HELPER_SONNET_MODEL ?? "claude-sonnet-5-5",
     },
