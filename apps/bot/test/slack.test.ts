@@ -59,7 +59,7 @@ function fixture(context: TestContext, members: webApi.WebClient["conversations"
       chat: {
         postMessage: async (post) => {
           if (failures.post || (failures.dm && post.channel.startsWith("D"))) throw new Error("Slack unavailable");
-          (post.text?.startsWith("Block anyone who can change the result of ") ? reminders : posts).push(post);
+          ("text" in post && post.text?.startsWith("Block anyone who can change the result of ") ? reminders : posts).push(post);
           onPost?.(post);
           return { ok: true, ...location };
         },
