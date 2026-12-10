@@ -1013,13 +1013,19 @@ test("minimal choice verdicts allow creation without model, usage or numeric pro
 });
 test("taste verdicts log both allowed and refused decisions", async (context) => {
   const choices = ["ok", "offensive"];
-  const { create, advance, options } = fixture(context, undefined, undefined, { apiKey: tasteKey,
+  const { create, advance, options, engine, handlers } = fixture(context, undefined, undefined, { apiKey: tasteKey,
     fetch: async () => { advance(125); return decision(choices.shift()); } });
-  await create(); await create();
+  const parent = await create();
+  const refusal = await handlers.siteCreate("UCREATOR", randomUUID(), "fixture-digest", {
+    kind: "create", question: "Will the release be announced?", criteria: "Release published",
+    closeAt: now + 3_600_000, decideAt: now + 7_200_000, condition: { marketId: parent.id, outcome: "YES" },
+  });
+  assert.match(String(refusal), /graphic content/);
   const { probabilities, confidence } = (await decision().json()).answers.verdict;
   assert.deepEqual(readFileSync(join(options.dataDir, "taste-verdicts.jsonl"), "utf8").trimEnd().split("\n").map((line) => JSON.parse(line)), ["ok", "offensive"].map((verdict) => ({
-    at: new Date(now).toISOString(), creatorId: "UCREATOR", question: "Will it ship?",
+    at: new Date(now).toISOString(), creatorId: "UCREATOR", question: verdict === "ok" ? "Will it ship?" : "Will the release be announced?",
     resolution: "Release published", choices: [], verdict, probabilities, confidence, latencyMs: 125,
+    ...(verdict === "offensive" && { condition: { question: parent.question, outcome: "YES" } }),
   })));
 });
 for (const [scenario, name] of [

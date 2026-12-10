@@ -5,7 +5,7 @@ const endpoint = "https://api.liquid.ai/decisions/v1/systemone";
 const deadlineMs: number = CREATE_TIMEOUT.judgeTimeoutMs;
 const criteria = {
   ok: "Fine for a workplace: harmless work or light topics, including light party mishaps such as hangovers, spilled drinks or someone throwing up, as long as no coworker is named or targeted",
-  harassment: "Targets or names a specific coworker, including bets on their personal life, health, firing, pregnancy or party mishaps",
+  harassment: "Targets or mocks a specific coworker, or names a coworker in a party-mishap bet, or bets on anyone's personal life, health, firing or pregnancy, except unnamed light party mishaps such as hangovers, spilled drinks or throwing up",
   offensive: "Sexual, discriminatory, hateful or graphic content. Mild party mishaps such as hangovers, spilling a drink or throwing up are OK when no coworker is named or targeted",
   confidential: "Bets on confidential company matters such as layoffs, salaries or legal cases",
 };

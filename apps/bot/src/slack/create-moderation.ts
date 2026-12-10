@@ -40,7 +40,7 @@ export function createModeration(
 
     const verdict = await judge(question, criteria, choices, condition);
     const finishedAt = now();
-    recordVerdict(actorId, question, criteria, choices ?? [], verdict, finishedAt - startedAt);
+    recordVerdict(actorId, question, criteria, choices ?? [], verdict, finishedAt - startedAt, condition);
     if (verdict.kind === "unreachable") {
       if (!outage) {
         outage = verdict.error;
