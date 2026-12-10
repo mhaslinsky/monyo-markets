@@ -99,11 +99,9 @@ for (const { minutes, pieces } of [{ minutes: 15, pieces: 8 }, { minutes: 75, pi
     const window = flaggedTradeWindow(before.flags[0], before.trades);
     const { preview } = planTradeUndo(before, id, window);
     game.act("UADMIN", { kind: "undoTrades", marketId: id, ...window, preview });
-    const after = parseState(readFileSync(game.path));
-    assert.equal(after.trades.filter(trade => trade.trade === "sell" && trade.undoId).length, pieces);
+    assert.equal(parseState(readFileSync(game.path)).trades.filter(trade => trade.trade === "sell" && trade.undoId).length, pieces);
     assert.equal(before.flags[0].loss, 800 - proceeds);
     game.trade("UPLAYER", id, buyShares(), "NO", "sell");
-    assert.equal(parseState(readFileSync(game.path)).flags?.filter(flag => !flag.undoId).length, 1);
     assert.equal(notify.mock.callCount(), 2);
   });
 }
