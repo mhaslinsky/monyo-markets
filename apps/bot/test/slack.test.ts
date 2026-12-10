@@ -189,11 +189,15 @@ for (const scenario of [
   { name: "unsigned", fields: {}, status: 401, text: "Invalid signature." },
 ]) test(`site create: ${scenario.name}`, async context => {
   let judgeDown = scenario.name === "judge recovery";
+  let judgeState: string | undefined;
   const completeOdds = async ({ prompt }: ModelRequest): Promise<ModelResult> => scenario.odds ??
     { kind: "ok", text: JSON.parse(prompt).choices?.[0] === "Budget market YES above 60%" ? "yes" : "no" };
   const { handlers, engine, posts, reminders, failures, logs } = fixture(context, undefined, undefined, {
-    apiKey: tasteKey, fetch: async () => judgeDown ? new Response(null, { status: 503 }) : decision(scenario.name === "judge refusal" ? "harassment" : "ok"),
     askOdds: { complete: completeOdds },
+    apiKey: tasteKey, fetch: async (_url, request) => {
+      judgeState = JSON.parse(String(request?.body)).state;
+      return judgeDown ? new Response(null, { status: 503 }) : decision(scenario.name === "judge refusal" ? "harassment" : "ok");
+    },
   });
   failures.post = scenario.name === "announcement failure";
   await handlers.verifyMembership();
@@ -230,6 +234,9 @@ for (const scenario of [
   if (scenario.name === "unsigned") return;
   if (scenario.skipped) assert.deepEqual(logs, [`market-on-market check skipped: ${scenario.skipped}`]);
   if (scenario.status === 200) {
+    if (condition || scenario.name === "YES/NO") {
+      assert.equal(judgeState, `Market question: ${payload.question} Resolution: ${payload.criteria}${condition ? '\nOnly counts if this market resolves "YES": "Will the office budget pass?"' : ""}`);
+    }
     const market = engine.readMarket(result.marketId);
     if (condition) assert.deepEqual(market.condition, condition);
     else assert(!Object.hasOwn(market, "condition"));
@@ -1006,13 +1013,19 @@ test("minimal choice verdicts allow creation without model, usage or numeric pro
 });
 test("taste verdicts log both allowed and refused decisions", async (context) => {
   const choices = ["ok", "offensive"];
-  const { create, advance, options } = fixture(context, undefined, undefined, { apiKey: tasteKey,
+  const { create, advance, options, engine, handlers } = fixture(context, undefined, undefined, { apiKey: tasteKey,
     fetch: async () => { advance(125); return decision(choices.shift()); } });
-  await create(); await create();
+  const parent = await create();
+  const refusal = await handlers.siteCreate("UCREATOR", randomUUID(), "fixture-digest", {
+    kind: "create", question: "Will the release be announced?", criteria: "Release published",
+    closeAt: now + 3_600_000, decideAt: now + 7_200_000, condition: { marketId: parent.id, outcome: "YES" },
+  });
+  assert.match(String(refusal), /graphic content/);
   const { probabilities, confidence } = (await decision().json()).answers.verdict;
   assert.deepEqual(readFileSync(join(options.dataDir, "taste-verdicts.jsonl"), "utf8").trimEnd().split("\n").map((line) => JSON.parse(line)), ["ok", "offensive"].map((verdict) => ({
-    at: new Date(now).toISOString(), creatorId: "UCREATOR", question: "Will it ship?",
+    at: new Date(now).toISOString(), creatorId: "UCREATOR", question: verdict === "ok" ? "Will it ship?" : "Will the release be announced?",
     resolution: "Release published", choices: [], verdict, probabilities, confidence, latencyMs: 125,
+    ...(verdict === "offensive" && { condition: { question: parent.question, outcome: "YES" } }),
   })));
 });
 for (const [scenario, name] of [

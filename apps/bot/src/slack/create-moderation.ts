@@ -1,5 +1,5 @@
 import type { TasteAuditAction } from "@monyo-markets/contract";
-import type { tasteJudge } from "./taste-judge.ts";
+import type { JudgeCondition, tasteJudge } from "./taste-judge.ts";
 import type { tasteVerdictLog } from "./taste-verdict-log.ts";
 
 const minuteMs = 60_000;
@@ -31,14 +31,16 @@ export function createModeration(
   const attempts = new Map<string, { refusals: number[]; expiresAt: number; blocked: boolean }>();
   let outage: string | undefined;
 
-  return async (actorId: string, question: string, criteria: string, choices?: string[]): Promise<Moderation> => {
+  return async (
+    actorId: string, question: string, criteria: string, choices?: string[], condition?: JudgeCondition,
+  ): Promise<Moderation> => {
     const prior = attempts.get(actorId);
     const startedAt = now();
     if (prior?.blocked && prior.expiresAt > startedAt) return { refusal: retryIn(prior.expiresAt - startedAt) };
 
-    const verdict = await judge(question, criteria, choices);
+    const verdict = await judge(question, criteria, choices, condition);
     const finishedAt = now();
-    recordVerdict(actorId, question, criteria, choices ?? [], verdict, finishedAt - startedAt);
+    recordVerdict(actorId, question, criteria, choices ?? [], verdict, finishedAt - startedAt, condition);
     if (verdict.kind === "unreachable") {
       if (!outage) {
         outage = verdict.error;

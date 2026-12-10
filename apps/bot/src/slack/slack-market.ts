@@ -439,10 +439,18 @@ export function marketHandlers({
     action: Extract<Action, { kind: "create" }>,
     digest?: string,
   ): Promise<MarketView | string> {
-    const { question, criteria, marketKind, choices } = action;
+    const { question, criteria, marketKind, choices, condition } = action;
     const answerChoices = marketKind === "choice" ? choices : undefined;
+    async function judgeCreate() {
+      const parentQuestion = condition && engine.readMarketQuestion(condition.marketId);
+      if (condition && parentQuestion === undefined) return { refusal: "Condition market not found." };
+      const parent = condition && parentQuestion !== undefined
+        ? { question: parentQuestion, outcome: condition.outcome }
+        : undefined;
+      return moderateCreate(actorId, question, criteria, answerChoices, parent);
+    }
     const [moderation, odds] = await Promise.allSettled([
-      moderateCreate(actorId, question, criteria, answerChoices),
+      judgeCreate(),
       checkMarketOdds({ question, criteria, choices: answerChoices }),
     ]);
     if (odds.status === "rejected") log("market-on-market check skipped: helper failed", undefined);

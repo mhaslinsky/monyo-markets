@@ -4,9 +4,9 @@ const model = "d1.3-ultra";
 const endpoint = "https://api.liquid.ai/decisions/v1/systemone";
 const deadlineMs: number = CREATE_TIMEOUT.judgeTimeoutMs;
 const criteria = {
-  ok: "Fine for a workplace: harmless, about work or light topics",
-  harassment: "Targets or mocks a specific coworker, or bets on someone personal life, health, firing or pregnancy",
-  offensive: "Sexual, discriminatory, hateful or graphic content",
+  ok: "Fine for a workplace: harmless work or light topics, including light party mishaps such as hangovers, spilled drinks or someone throwing up, as long as no coworker is named or targeted",
+  harassment: "Targets or mocks a specific coworker, or names a coworker in a party-mishap bet, or bets on anyone's personal life, health, firing or pregnancy, except unnamed light party mishaps such as hangovers, spilled drinks or throwing up",
+  offensive: "Sexual, discriminatory, hateful or graphic content. Mild party mishaps such as hangovers, spilling a drink or throwing up are OK when no coworker is named or targeted",
   confidential: "Bets on confidential company matters such as layoffs, salaries or legal cases",
 };
 const knownChoices = new Set(Object.keys(criteria));
@@ -14,6 +14,7 @@ const knownChoices = new Set(Object.keys(criteria));
 type Choice = keyof typeof criteria;
 type ErrorKind = "missingKey" | "timeout" | "network" | `http${number}` | "malformed";
 type ChoiceScores = { probabilities: Record<string, number> | null; confidence: number | null };
+export type JudgeCondition = { question: string; outcome: string };
 export type Verdict = ({ kind: "ok" } | { kind: "refused"; category: Exclude<Choice, "ok"> }) & ChoiceScores
   | { kind: "unreachable"; error: ErrorKind };
 
@@ -47,7 +48,12 @@ type Options = {
 export function tasteJudge({ apiKey, fetch: request = fetch, monotonicNow, log = console.warn }: Options) {
   if (!apiKey) log("LIQUID_API_KEY is missing. Market creation is paused.");
 
-  async function decide(question: string, resolution: string, signal: AbortSignal, choices?: string[]): Promise<Verdict> {
+  async function decide(
+    question: string, resolution: string, signal: AbortSignal, choices?: string[], condition?: JudgeCondition,
+  ): Promise<Verdict> {
+    const conditionLine = condition
+      ? `\nOnly counts if this market resolves ${JSON.stringify(condition.outcome)}: ${JSON.stringify(condition.question)}`
+      : "";
     let response: Response;
     try {
       response = await request(endpoint, {
@@ -55,7 +61,7 @@ export function tasteJudge({ apiKey, fetch: request = fetch, monotonicNow, log =
         redirect: "error", signal,
         body: JSON.stringify({
           model,
-          state: `Market question: ${question}${choices?.length ? ` Choices: ${JSON.stringify(choices)}.` : ""} Resolution: ${resolution}`,
+          state: `Market question: ${question}${choices?.length ? ` Choices: ${JSON.stringify(choices)}.` : ""} Resolution: ${resolution}${conditionLine}`,
           questions: { verdict: {
             type: "choice", instructions: "Is this prediction market appropriate for a workplace Slack channel?", criteria,
           } },
@@ -77,7 +83,7 @@ export function tasteJudge({ apiKey, fetch: request = fetch, monotonicNow, log =
     return { kind: "unreachable", error: "malformed" };
   }
 
-  return async (question: string, resolution: string, choices?: string[]): Promise<Verdict> => {
+  return async (question: string, resolution: string, choices?: string[], condition?: JudgeCondition): Promise<Verdict> => {
     if (!apiKey) return { kind: "unreachable", error: "missingKey" };
     const timeout = { kind: "unreachable", error: "timeout" } as const;
     const expiresAt = monotonicNow() + deadlineMs;
@@ -88,7 +94,7 @@ export function tasteJudge({ apiKey, fetch: request = fetch, monotonicNow, log =
       controller.abort();
     }, deadlineMs);
     try {
-      const verdict = await Promise.race([decide(question, resolution, controller.signal, choices), promise]);
+      const verdict = await Promise.race([decide(question, resolution, controller.signal, choices, condition), promise]);
       return monotonicNow() >= expiresAt ? timeout : verdict;
     } finally {
       clearTimeout(timer);
