@@ -1332,6 +1332,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   assert.equal(createPage.status, 200);
   const createHtml = await createPage.text();
   assert.match(createHtml, /action="\/create\/submit"/);
+  assert.match(createHtml, /Close betting when the event happens, not after\./);
   checkHtml("/create", parse(createHtml));
 
   await context.test("console Resolve and Void links open the market management panel", async linkCase => {

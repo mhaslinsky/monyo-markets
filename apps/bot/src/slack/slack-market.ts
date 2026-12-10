@@ -59,7 +59,7 @@ const message = (error: unknown) => error instanceof Error ? error.message : "Ma
 const marketPosted = "Market posted.";
 const moderatorActions = new Set([
   "market_resolve_choice", "market_resolve_yes", "market_resolve_no", "market_void",
-  "market_page_prev", "market_page_next",
+  "market_page_prev", "market_page_next", "market_exclude",
 ]);
 
 async function findSlackUser(listUsers: ListUsers, name: string): Promise<string | undefined> {
@@ -506,6 +506,7 @@ export function marketHandlers({
     } finally {
       inFlightCreates.delete(actorId);
     }
+    if (typeof result !== "string") remindCreator(actorId, result.question);
     const announcement = typeof result === "string" ? undefined : announce(result.id);
     try {
       await createViews.update({ view_id: view.id, view: outcomeView(result) });
@@ -517,7 +518,7 @@ export function marketHandlers({
   }
 
   async function submitExclude({ actorId, interactionId, view, ack }: Submission) {
-    if (!await admitted(actorId, (reply) => fieldError(ack, "excluded", reply.text))) return;
+    if (!isModerator(actorId) && !await admitted(actorId, (reply) => fieldError(ack, "excluded", reply.text))) return;
     const marketId = view.private_metadata;
     try {
       engine.act(actorId, {
@@ -588,6 +589,11 @@ export function marketHandlers({
     return notifyPlayers(new Map(recipients.map(userId => [userId, text])), failure);
   }
 
+  function remindCreator(actorId: string, question: string) {
+    const text = `Block anyone who can change the result of ${escapeSlack(question)}. You can edit Who can't bet on the market page.`;
+    void notifyPlayers(new Map([[actorId, text]]), "Creator reminder DM failed");
+  }
+
   async function report(actorId: string, marketId: string) {
     const market = engine.act(actorId, { kind: "market", marketId });
     const text = `Market reported by <@${actorId}>: ${escapeSlack(market.question)}\nCreated by <@${market.creatorId}> · ${market.id}`;
@@ -631,7 +637,7 @@ export function marketHandlers({
       switch (actionId) {
         case "market_exclude": {
           const market = engine.readMarket(value);
-          assertCanEditExclusions(actorId, isAdmin(actorId), market);
+          assertCanEditExclusions(actorId, isAdmin(actorId) || isModerator(actorId), market);
           await client.views.open({ trigger_id: triggerId, view: excludeModal(market) });
           return;
         }
@@ -776,6 +782,7 @@ export function marketHandlers({
         result = message(error);
       }
       if (typeof result === "string") return result;
+      remindCreator(actorId, result.question);
       const announcementFailed = !await writeMarketPost(actorId, result.id);
       if (announcementFailed) engine.recordSiteAnnouncementFailure(interactionId);
       return created(result.id, announcementFailed);

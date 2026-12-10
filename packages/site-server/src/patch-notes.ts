@@ -11,6 +11,7 @@ export const patchNotes: readonly [PatchNote, ...PatchNote[]] = [
       "Admins and moderators get a Slack DM when a player goes bankrupt.",
       "Admins and moderators can undo trades in a time window.",
       "Moderators can open the console to review markets and teaming flags.",
+      "Creators get a reminder to block anyone who can change the result.",
     ],
   },
   {
