@@ -215,7 +215,7 @@ export function createManageRoute(config: Config, read: (force?: boolean) => { v
       if (response.ok && result?.kind === "updated" && typeof result.announcementFailed === "boolean" &&
         Number.isSafeInteger(result.revision) && result.revision >= 0) {
         if (result.announcementFailed) return redirect({ notice: "Market updated. Slack update failed." });
-        const redirected = await redirectAfterActionWrite(result.revision, read, notice => sign({ notice }), { location });
+        const redirected: AuthResponse = await redirectAfterActionWrite(result.revision, read, notice => sign({ notice }), { location });
         const header = redirected.headers["Set-Cookie"];
         const value = typeof header === "string" ? header : undo ? sign({ notice: "Trades undone." }) : admin
           ? sign({ notice: kind === "reopenMarket" ? "Market reopened." : "Market updated." })
