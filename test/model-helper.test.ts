@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import type { TestContext } from "node:test";
-import { createModelServer } from "../apps/model-helper/server.ts";
+import { createClaudeRunner, createModelServer } from "../apps/model-helper/server.ts";
 import { createModelClient } from "../packages/contract/src/index.ts";
 
 const input = { model: "haiku", system: "-system", prompt: "--prompt", maxTokens: 30 } as const;
@@ -37,12 +39,35 @@ test("authenticates, validates and maps requests to Claude arguments", async con
   ]]);
 });
 
-test("maps the captured Claude usage limit to 429", async context => {
+test("maps limits and exhausted failover to 429 and logs refusals as 502", async context => {
   const stdout = readFileSync(new URL("./fixtures/claude-limited.json", import.meta.url), "utf8");
-  const { post } = await start(context, async () => ({ stdout, failed: true }));
+  const resultError = (result: string) => ({ stdout: JSON.stringify({ is_error: true, result }) });
+  const proxyError = 'API Error: 502 {"type":"error","error":{"type":"proxy_error","message":"Upstream error; see the proxy log"}}';
+  const cases = [
+    [{ stdout }, 429], [resultError("API Error: 429"), 429], [resultError("API Error: quota exceeded"), 429],
+    [resultError(proxyError), 429], [{ stdout: "", stderr: proxyError }, 429],
+    [resultError("API Error: gateway refused"), 502], [{ stdout: "", stderr: "Proxy rejected the connection" }, 502],
+  ] as const;
+  let reason: string | undefined;
+  const outputs = cases.map(([output]) => output);
+  const { post } = await start(context, async () => ({ ...outputs.shift()!, failed: true }), line => { reason = JSON.parse(line).reason; });
+  for (const [, status] of cases) {
+    const response = await post(JSON.stringify(input));
+    assert.equal(response.status, status);
+    const detail = status === 429 ? await response.json() : reason;
+    assert.deepEqual(detail, status === 429 ? { limited: true } : "gateway refused");
+  }
+});
+
+test("runs the configured launcher and logs a shim refusal as 502", async context => {
+  const directory = mkdtempSync(join(tmpdir(), "monyo-launcher-test-"));
+  context.after(() => rmSync(directory, { recursive: true, force: true }));
+  const launcher = join(directory, "claude.mts");
+  writeFileSync(launcher, '#!/usr/bin/env node\nconsole.error("Claude gateway unavailable: preflight timed out");\nprocess.exitCode = 78;\n', { mode: 0o700 });
+  const logs: string[] = [];
+  const { post } = await start(context, createClaudeRunner(launcher), line => logs.push(line));
   const response = await post(JSON.stringify(input));
-  assert.equal(response.status, 429);
-  assert.deepEqual(await response.json(), { limited: true });
+  assert.deepEqual([response.status, JSON.parse(logs[0]).reason], [502, "gateway refused"]);
 });
 
 test("maps invalid output, Claude errors, failed exits and timeouts to 502", async context => {
