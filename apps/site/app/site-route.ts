@@ -1,9 +1,12 @@
+export const faqPath = "/faq";
+export const whatsNewPath = "/faq/whats-new";
+
 export function siteRoute(pathname: string | null, viewerId?: string) {
   const path = pathname?.replace(/\/+$/, "") || (pathname?.startsWith("/") ? "/" : "");
   if (path === "/" || path === "/create" || /^\/markets\/[^/]+$/.test(path)) return { page: "p-markets", tab: "markets" } as const;
   if (path === "/results") return { page: "p-markets p-results", tab: "results" } as const;
   if (path === "/leaderboard") return { page: "p-markets p-leaderboard", tab: "leaderboard" } as const;
-  if (path === "/faq") return { page: "p-markets", tab: "faq" } as const;
+  if (path === faqPath || path === whatsNewPath) return { page: "p-markets", tab: "faq" } as const;
   if (path === "/admin") return { page: "p-markets p-admin", tab: "admin" } as const;
   if (path === "/me") return { page: "p-profile", tab: "me" } as const;
   const player = /^\/players\/([^/]+)$/.exec(path);
