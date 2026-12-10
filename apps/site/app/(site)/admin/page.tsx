@@ -203,7 +203,8 @@ async function Console({ searchParams }: { searchParams: ConsoleParams }) {
   const isAdmin = hasAdminAccess(state, access.userId);
   const { tab, q: playerSearch, edit } = await searchParams;
   const tabs = consoleTabs.filter(([id]) => id !== "players" || isAdmin);
-  const selected = tabs.find(([id]) => id === tab)?.[0] ?? "markets";
+  const requested = tab ?? (isAdmin && playerSearch !== undefined ? "players" : "markets");
+  const selected = tabs.find(([id]) => id === requested)?.[0] ?? "markets";
   const query = typeof playerSearch === "string" ? playerSearch.trim().slice(0, 120) : "";
   const name = (id: string) => access.directory.profiles.get(id)?.name ?? id;
   const editing = selected === "markets" && isAdmin && typeof edit === "string" ? getEntry(state.markets, edit) : undefined;

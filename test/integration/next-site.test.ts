@@ -333,6 +333,12 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     assert.match(body, /Admin console/);
     assert.match(body, /href="\/admin"/);
     assert.match(body, /<a href="\/admin\/players\/U456"/, "player search row opens the admin player page");
+    for (const [path, cookie, section] of [
+      ["/admin?q=U456", memberCookie, "players"], ["/admin?q=U456", moderatorCookie, "markets"],
+      ["/admin?tab=unknown&q=U456", memberCookie, "markets"],
+    ]) {
+      assert.match(await (await requestRaw(path, { cookie })).text(), new RegExp(`<section id="${section}"`));
+    }
     const sections = ["markets", "players", "audit", "economy"];
     for (const [tab, expected] of [["unknown", "markets"], ...sections.map(section => [section, section])]) {
       const markup = await (await requestRaw(`/admin?tab=${tab}`, { cookie: memberCookie })).text();

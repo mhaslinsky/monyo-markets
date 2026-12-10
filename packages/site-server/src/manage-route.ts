@@ -160,7 +160,7 @@ export function createManageRoute(config: Config, read: (force?: boolean) => { v
     const { marketId, userId, session } = viewer;
     const market = marketPath(marketId);
     const flag = kind === "undoTrades" && fields.has("flag") && !fields.has("confirmation");
-    let location = admin ? "/admin?tab=markets" : flag ? "/admin?tab=economy#economy" : market;
+    let location = admin ? "/admin?tab=markets" : flag ? "/admin?tab=economy" : market;
     let cookiePath = admin || flag ? "/admin" : market;
     const sign = (data: object) => receipts.sign(MANAGE_COOKIE,
       { ...data, owner: form.token(session), userId, marketId }, receiptSeconds, cookiePath);
@@ -189,7 +189,7 @@ export function createManageRoute(config: Config, read: (force?: boolean) => { v
       if (!pending?.undo || pending.requestId !== requestId || !isTradeWindow(pending.undo.startAt, pending.undo.endAt)) return reply(403);
       if (pending.fromFlag) {
         clearPreview = true;
-        location = "/admin?tab=economy#economy";
+        location = "/admin?tab=economy";
         cookiePath = "/admin";
       }
       undo = { kind, ...pending.undo } as const;
