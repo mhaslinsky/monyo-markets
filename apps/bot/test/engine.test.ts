@@ -407,12 +407,17 @@ test("audit saves atomically and retains the newest entries at the cap", (contex
   assert.throws(() => parseState(Buffer.from(JSON.stringify({ ...saved, auditLog: [...saved.auditLog!, log![0]] }))), /auditLog/);
 });
 
+test("an 800-credit buy fills on a default market when the balance covers it", (context) => {
+  const { create, trade, balance } = setup(context);
+  assert.equal(trade("ALICE", create().id, 800).credits, 800);
+  assert.equal(balance("ALICE"), 200);
+});
+
 test("prices move together and fills retain the newest 5,000 trade prices", (context) => {
   const game = setup(context);
   const market = game.create();
   assert.equal(market.liquidity, 1_000);
   assert.deepEqual(market.priceBasisPoints, { YES: 5000, NO: 5000 });
-  assert.throws(() => game.quote("ALICE", market.id, 251), { message: "Most you can bet here at once: 250" });
   const { shares, credits } = game.trade("ALICE", market.id, 250);
   const prices = game.market(market.id).priceBasisPoints;
   const state = parseState(readFileSync(game.path));

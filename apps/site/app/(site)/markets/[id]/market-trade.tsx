@@ -1,4 +1,4 @@
-import { marketBuyCap, number, oddsPercent, outcomes, redemptionLines } from "@monyo-markets/contract";
+import { number, oddsPercent, outcomes, redemptionLines } from "@monyo-markets/contract";
 import type { MarketView, Quote } from "@monyo-markets/contract";
 import { tradePath } from "@monyo-markets/site-server";
 import type { TradePanelState } from "@monyo-markets/site-server";
@@ -63,7 +63,6 @@ export function TradePanel({ market, balance, csrf, quoteToken, confirmToken, st
   const action = tradePath(market.id);
   const pending = state?.kind === "quote" ? state.quote : undefined;
   const sell = pending?.trade === "sell";
-  const buyCap = number.format(marketBuyCap(market.liquidity));
   const form = <form className="group px-4 pt-3 pb-4" method="post" action={action}>
     <input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="request" value={quoteToken} />
     <fieldset className="m-0 grid grid-cols-2 gap-1 rounded-[13px] border border-line bg-surface-2 p-1">
@@ -88,9 +87,6 @@ export function TradePanel({ market, balance, csrf, quoteToken, confirmToken, st
           defaultValue={pending?.amount} />
       </div>
     </div>
-    <p className="mt-2 text-[12px] text-text-2 group-has-[#trade-sell:checked]:hidden">
-      Up to {buyCap} credits per buy
-    </p>
     <button className="btn btn-ghost mt-3 w-full cursor-pointer border-0">Get quote</button>
   </form>;
   return <section id="trade" className="min-w-0 scroll-mt-[124px] overflow-hidden rounded-[17px] border border-[color-mix(in_srgb,var(--hype)_42%,var(--line))] bg-surface [box-shadow:var(--shadow)]">

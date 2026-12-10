@@ -1,4 +1,4 @@
-import { buyFill, DEFAULT_MARKET_LIQUIDITY, marketBuyCap, number, oddsPercent, priceBasisPoints } from "@monyo-markets/contract";
+import { buyFill, DEFAULT_MARKET_LIQUIDITY, oddsPercent, priceBasisPoints } from "@monyo-markets/contract";
 import { Fragment, Suspense } from "react";
 import { readSitePage } from "../../../site-page-request.ts";
 import { Bonyo } from "../../bonyo.tsx";
@@ -25,9 +25,8 @@ const startingShares = { YES: 0, NO: 0 };
 const startingOdds = oddsPercent(priceBasisPoints(startingShares.YES - startingShares.NO, DEFAULT_MARKET_LIQUIDITY));
 const example = buyFill(startingShares, "YES", 10, DEFAULT_MARKET_LIQUIDITY);
 
-const exampleCap = marketBuyCap(DEFAULT_MARKET_LIQUIDITY);
-const cappedBuy = buyFill(startingShares, "YES", exampleCap, DEFAULT_MARKET_LIQUIDITY);
-const oddsAfterCappedBuy = oddsPercent(priceBasisPoints(cappedBuy.shares, DEFAULT_MARKET_LIQUIDITY));
+const largerBuy = buyFill(startingShares, "YES", 250, DEFAULT_MARKET_LIQUIDITY);
+const oddsAfterLargerBuy = oddsPercent(priceBasisPoints(largerBuy.shares, DEFAULT_MARKET_LIQUIDITY));
 
 function WorkedTrade() {
   return <section className={`${card} mb-1 rounded-[16px] bg-[radial-gradient(360px_160px_at_100%_0%,color-mix(in_srgb,var(--hype)_16%,transparent),transparent_70%)] p-4 wide:col-span-2 wide:col-start-2 wide:row-start-1 wide:mb-0`} aria-labelledby="worked-trade">
@@ -57,7 +56,7 @@ function WorkedTrade() {
     </div>
     <p className="mt-2.5 text-[13px] text-text-2">Each share pays 1 credit if its side wins. Starting at {startingOdds}% YES, {example.credits} credits buys {example.shares} shares.</p>
     <p className="mt-2 text-[13px] text-text-2">
-      On a new YES/NO market, a {number.format(exampleCap)}-credit buy takes YES from 50% to about {oddsAfterCappedBuy}%.
+      On a new YES/NO market, a {largerBuy.credits}-credit buy takes YES from 50% to about {oddsAfterLargerBuy}%.
     </p>
   </section>;
 }
