@@ -18,6 +18,7 @@ import { marketHandlers } from "../src/slack/index.ts";
 import { marketList, marketPost } from "../src/slack/index.ts";
 import { openSlackMarket, slackConfig, startSlack } from "../src/slack/index.ts";
 import { emptyState, isKnownAuditEntry, parseState } from "@monyo-markets/contract";
+import type { ShopItem } from "@monyo-markets/contract";
 import { tasteJudge } from "../src/slack/taste-judge.ts";
 import { appendAudit } from "../src/admin/index.ts";
 
@@ -35,11 +36,11 @@ const decision = (choice = "ok") => Response.json({ model: "d1.3-ultra", answers
 function fixture(context: TestContext, members: webApi.WebClient["conversations"]["members"] = async () => ({ ok: true, members: channelMembers }), schedule?: Parameters<typeof marketHandlers>[0]["schedule"],
   judgeOptions: Pick<Parameters<typeof tasteJudge>[0], "apiKey" | "fetch"> = { apiKey: tasteKey, fetch: async () => decision() },
   listUsers: webApi.WebClient["users"]["list"] = async () => ({ ok: true, members: [] }), moderators: string[] = [],
-  onPost?: (post: { channel: string; text?: string }) => void) {
+  onPost?: (post: { channel: string; text?: string }) => void, shopCatalog?: readonly ShopItem[]) {
   const dataDir = mkdtempSync(join(tmpdir(), "monyo-slack-"));
   let clock = 0;
   let tradeTime = now;
-  const options = { dataDir, now: () => tradeTime, adminIds: ["UENV"], bankruptcyThreshold: 1001, botUserId: "UBOT", liquidity: 100 };
+  const options = { dataDir, now: () => tradeTime, adminIds: ["UENV"], bankruptcyThreshold: 1001, botUserId: "UBOT", liquidity: 100, shopCatalog };
   writeFileSync(join(dataDir, "state.json"), JSON.stringify({ ...emptyState(), admins: ["UADMIN"], moderators }));
   const posts: { text?: string; blocks?: (types.Block | types.KnownBlock)[]; channel: string }[] = [];
   const reminders: typeof posts = [];
@@ -1176,6 +1177,56 @@ for (const scenario of ["confirmation", "engine refusal", "replay", "another pla
     ]);
   });
 }
+
+test("signed shop forms return prices and replay one durable purchase", async context => {
+  const item = { id: "market-maker", kind: "title", label: "Market Maker", price: 75 } as const;
+  const { engine, handlers, options } = fixture(context, undefined, undefined, undefined, undefined, [], undefined, [item]);
+  await handlers.verifyMembership();
+  const secret = "test".repeat(8);
+  const listener = await startActionListener({ secret, port: 0, host: "127.0.0.1" }, {
+    now: () => now, startedAt: now - 5000, checkMember: handlers.checkMember,
+    readBalance: engine.readBalance, trade: handlers.siteTrade, shop: handlers.siteShop,
+  });
+  context.after(() => listener[Symbol.asyncDispose]());
+  const address = listener.address();
+  assert.ok(address && typeof address !== "string");
+  const action = { secret, url: new URL(`http://127.0.0.1:${address.port}/action`) };
+  const { createShopRoute, signedAction } = await import("@monyo-markets/site-server");
+  const origin = "https://markets.example";
+  const route = createShopRoute({ origin, secret, action }, () => now);
+  const viewer = { userId: "UPLAYER", session: "player-session" };
+  const requestId = randomUUID();
+  const purchase = { kind: "shopBuy", itemId: item.id, expectedPrice: "75", requestId };
+  const send = (fields: Record<string, string>) => route.submit({
+    method: "POST", origin, fetchSite: "same-origin",
+    body: new Request(origin, { method: "POST", body: new URLSearchParams({ csrf: route.csrf(viewer.session), ...fields }) }),
+  }, viewer);
+  const mismatch = await send({ ...purchase, expectedPrice: "70" });
+  assert.equal(mismatch.status, 422);
+  assert.equal(JSON.parse(mismatch.body).price, 75);
+  assert.match((await send({ ...purchase, itemId: "retired-title" })).body, /Unknown shop item/);
+  const first = await send(purchase);
+  assert.equal(first.status, 200);
+  assert.deepEqual(JSON.parse(first.body), { kind: "purchased", itemId: item.id, price: 75, balance: 925 });
+  assert.deepEqual(await send(purchase), first);
+  assert.equal((await send({ ...purchase, expectedPrice: "70" })).status, 409);
+  assert.match((await send({ ...purchase, requestId: randomUUID() })).body, /already own/);
+  assert.equal((await send({ kind: "equip", slot: "title", itemId: item.id, requestId: randomUUID() })).status, 200);
+  const post = signedAction(action, () => now);
+  for (const payload of [{ ...purchase, requestId: randomUUID() }, { kind: "equip", slot: "avatar", itemId: item.id, requestId: randomUUID() }]) {
+    assert.equal((await post({ actorId: viewer.userId, ...payload }, AbortSignal.timeout(2000))).status, 400);
+  }
+  const state = parseState(readFileSync(join(options.dataDir, "state.json")));
+  assert.deepEqual(state.economy?.filter(entry => entry.kind === "shop"),
+    [{ kind: "shop", itemId: item.id, userId: viewer.userId, amount: -75, at: new Date(now).toISOString() }]);
+  engine[Symbol.dispose]();
+  const reopened = openEngine(options);
+  context.after(() => reopened[Symbol.dispose]());
+  assert.equal(reopened.readBalance(viewer.userId).player?.balance, 925);
+  assert.deepEqual(reopened.readBalance(viewer.userId).player?.owned, [item.id]);
+  const buy = { kind: "shopBuy", itemId: item.id, expectedPrice: 75 } as const;
+  assert.equal(reopened.act(viewer.userId, buy, `site:shopBuy:${requestId}`, requestDigest(viewer.userId, buy)).balance, 925);
+});
 
 test("website admin grants use current channel membership after the Slack cache expires", async context => {
   const { engine, handlers, advance } = fixture(context, async () => ({ ok: true, members: ["UADMIN", "UOTHER"] }));

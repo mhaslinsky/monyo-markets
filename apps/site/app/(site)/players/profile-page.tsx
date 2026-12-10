@@ -1,11 +1,15 @@
+import { randomUUID } from "node:crypto";
+import { getEntry, shopCatalog } from "@monyo-markets/contract";
 import { htmlString, renderProfileContent } from "@monyo-markets/site-server/profile-content";
-import { BANKRUPTCY_COOKIE } from "@monyo-markets/site-server";
+import { BANKRUPTCY_COOKIE, SHOP_PATH } from "@monyo-markets/site-server";
 import { bankruptcyRoute } from "../../../bankruptcy.ts";
+import { shopRoute } from "../../../shop.ts";
 import { cache, Suspense } from "react";
 import { readSitePage } from "../../../site-page-request.ts";
 import { RefreshOnShow } from "../../refresh-on-show.tsx";
 import { ShellData } from "../../site-frame.tsx";
 import { PageMain } from "../page-main.tsx";
+import { ShopTab } from "../me/shop-tab.tsx";
 import { ProfileLinks } from "./profile-links.tsx";
 
 const readProfile = cache(async () => {
@@ -36,9 +40,15 @@ async function ProfileIsland({ ownRoute }: { ownRoute: boolean }) {
   } : undefined;
   const { content } = renderProfileContent(state, viewer, subject, displayPlayer, now,
     ownRoute ? "me" : `player-${subject}`, undefined, bankruptcy);
+  const profileLinks = <ProfileLinks className={layout} html={htmlString(content)} />;
+  const showShop = ownRoute && access && config?.action && shopCatalog.length > 0;
+  const owned = showShop ? getEntry(state.players, viewer)?.owned : undefined;
   return <>
     <ShellData display={display} />
-    <ProfileLinks className={layout} html={htmlString(content)} />
+    {showShop ? <ShopTab action={SHOP_PATH} csrf={shopRoute().csrf(access.session)}
+      offers={shopCatalog.filter(item => !owned?.includes(item.id)).map(item => ({ ...item, requestId: randomUUID() }))}>
+      {profileLinks}
+    </ShopTab> : profileLinks}
     {viewer === subject && <form className="sign-out" method="post" action="/auth/logout"><button>Sign out</button></form>}
   </>;
 }

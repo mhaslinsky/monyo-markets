@@ -2,12 +2,12 @@ import { canUseCreatorFallback, isAdminId, isPromoSlide, number, PROMO_LIMIT, PR
 import { signed } from "@monyo-markets/contract/results";
 import type { AckFn, types, ViewErrorsResponseAction, ViewOutput, ViewUpdateResponseAction, webApi } from "@slack/bolt";
 import type { Action, MarketView, openEngine, SiteManage, SiteTrade, TeamingNotice } from "../engine/index.ts";
-import { assertCanEditExclusions, assertCanResolveMarket } from "../engine/index.ts";
+import { assertCanEditExclusions, assertCanResolveMarket, ShopPriceChanged, ShopRequestConflict } from "../engine/index.ts";
 import { channelMembership } from "../membership/index.ts";
 import { UnconfirmedSaveError } from "../storage/index.ts";
 import { themeOptions } from "@monyo-markets/contract";
 import { createModal, createStatusModal, creditsLine, escapeSlack, excludeModal, marketList, marketPost, quoteMessage, resolveModal, tradeModal } from "./slack-views.ts";
-import type { BalanceView, Player, TasteAuditAction, TradeWindow } from "@monyo-markets/contract";
+import type { BalanceView, Player, ShopAction, TasteAuditAction, TradeWindow } from "@monyo-markets/contract";
 import { createModeration, creationPaused } from "./create-moderation.ts";
 import type { tasteJudge } from "./taste-judge.ts";
 import type { tasteVerdictLog } from "./taste-verdict-log.ts";
@@ -721,6 +721,21 @@ export function marketHandlers({
     return { kind: "updated" as const, balance: player.balance, announcementFailed, revision: engine.readBalance(actorId).revision };
   }
 
+  function siteShop(actorId: string, requestId: string, digest: string, action: ShopAction) {
+    try {
+      if (action.kind === "shopBuy") {
+        return { kind: "purchased" as const, ...engine.act(actorId, action, `site:shopBuy:${requestId}`, digest) };
+      }
+      engine.act(actorId, action);
+      return { kind: "equipped" as const };
+    } catch (error) {
+      if (error instanceof ShopRequestConflict) return { conflict: true } as const;
+      if (error instanceof ShopPriceChanged) return { kind: "priceChanged" as const, price: error.price, text: error.message };
+      if (!(error instanceof Error) || Object.getPrototypeOf(error) !== Error.prototype) throw error;
+      return error.message;
+    }
+  }
+
   async function siteManage(actorId: string, requestId: string, digest: string, action: SiteManage) {
     const interactionId = `site:manage:${requestId}`;
     const updated = (announcementFailed: boolean) =>
@@ -799,6 +814,6 @@ export function marketHandlers({
     await syncPost(actorId, result.id, undefined, true);
   }
 
-  return { createDailyMarket, command, notifyTradeUndo, notifyTeamingFlag, siteCreate, siteBankrupt, siteManage, siteTrade, submitCreate, submitExclude, submitTrade, submitResolve, press, syncPost,
+  return { createDailyMarket, command, notifyTradeUndo, notifyTeamingFlag, siteCreate, siteBankrupt, siteShop, siteManage, siteTrade, submitCreate, submitExclude, submitTrade, submitResolve, press, syncPost,
     checkMember: membership.checkMember, verifyMembership: membership.verify, isActiveMember: membership.isActiveMember };
 }

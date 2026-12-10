@@ -7,6 +7,8 @@ import { isMarketArt } from "./market-art.ts";
 import type { MarketArt } from "./market-art.ts";
 import { isAdminId } from "./player-id.ts";
 import { isThemeOverride } from "./themes.ts";
+import { isShopItemId, isShopPrice, isShopSlot, ownedItemLimit } from "./shop.ts";
+import type { EquippedItems, ShopPurchase } from "./shop.ts";
 
 export { isAdminId };
 
@@ -25,6 +27,8 @@ export type Player = {
   bankruptcyCount: number;
   bankruptcyMonth: string | null;
   lastBankruptcy?: Bankruptcy;
+  owned?: string[];
+  equipped?: EquippedItems;
 };
 type OutcomeCounts = Record<string, number>;
 export type Position = {
@@ -124,6 +128,8 @@ export type Results = {
   quote: Quote;
   confirm: { kind: "requoted"; quote: Quote } | { kind: "filled"; quote: Quote; balance: number };
   bankrupt: Player;
+  shopBuy: ShopPurchase;
+  equip: null;
   balance: BalanceView;
   positions: PositionView[];
   market: MarketView;
@@ -135,7 +141,7 @@ export type Results = {
 };
 
 type InteractionAction = Exclude<keyof Results, "setArt" | "setTheme" | "adjustBalance" | "setAdmin" | "setModerator"
-  | "editMarket" | "reopenMarket" | "clearCreatorBetLock" | "undoTrades" | "undoBankruptcy" | "resetPlayer" | "setAnnouncement" | "setPromos"> | "createRefusal" | "sitePlayerAdmin";
+  | "editMarket" | "reopenMarket" | "clearCreatorBetLock" | "undoTrades" | "undoBankruptcy" | "resetPlayer" | "setAnnouncement" | "setPromos" | "equip"> | "createRefusal" | "sitePlayerAdmin";
 
 type UnrecognizedAuditEntry = Pick<AuditEntry, "adminId" | "subject" | "at" | "source" | "requestId" | "reason">
   & { action: string };
@@ -307,7 +313,11 @@ function isPlayer(value: unknown): boolean {
   return isRecord(value) && isInteger(value.balance) && isInteger(value.allowancePeriodStart)
     && isInteger(value.bankruptcyCount, 0) && (value.bankruptcyMonth === null || isText(value.bankruptcyMonth))
     && (value.lastBankruptcy === undefined || isBankruptcy(value.lastBankruptcy))
-    && (value.notesSeen === undefined || isInteger(value.notesSeen, 1));
+    && (value.notesSeen === undefined || isInteger(value.notesSeen, 1))
+    && (value.owned === undefined || (Array.isArray(value.owned) && value.owned.length <= ownedItemLimit
+      && value.owned.every(isShopItemId) && new Set(value.owned).size === value.owned.length))
+    && (value.equipped === undefined || (isRecord(value.equipped)
+      && Object.entries(value.equipped).every(([slot, id]) => isShopSlot(slot) && isShopItemId(id))));
 }
 
 function isBankruptcy(value: unknown): boolean {
@@ -433,6 +443,7 @@ const resultValidators = {
   quote: isQuote,
   confirm: isConfirmation,
   bankrupt: isPlayer,
+  shopBuy: (value) => isRecord(value) && isShopItemId(value.itemId) && isShopPrice(value.price) && isInteger(value.balance, 0),
   balance: (value) => isRecord(value) && isPlayer(value) && isChoiceHoldings(value.choiceHoldings),
   market: isMarketView,
   markets: (value) => Array.isArray(value) && value.every(isMarketView),
@@ -441,7 +452,7 @@ const resultValidators = {
 } satisfies Record<InteractionAction, Validator>;
 
 const reservedInteractionActions = new Set(
-  [...Object.keys(resultValidators), ...ADMIN_ACTIONS, "setArt", "setTheme", "setAnnouncement", "setPromos"].map((action) => action.toLowerCase()),
+  [...Object.keys(resultValidators), ...ADMIN_ACTIONS, "setArt", "setTheme", "setAnnouncement", "setPromos", "equip"].map((action) => action.toLowerCase()),
 );
 
 export function isKnownInteractionAction(action: string): action is InteractionAction {
@@ -454,7 +465,7 @@ function validateInteractions(entries: unknown): void {
   let unknown = 0;
   for (const entry of Object.values(entries)) {
     if (!isRecord(entry) || !isText(entry.action)) throw new Error(invalid);
-    if (entry.action === "sitePlayerAdmin" &&
+    if ((entry.action === "sitePlayerAdmin" || entry.action === "shopBuy") &&
         (typeof entry.digest !== "string" || !/^[0-9a-f]{64}$/.test(entry.digest))) throw new Error(invalid);
     if ((entry.action === "create" || entry.action === "createRefusal") &&
         ((entry.digest !== undefined && (typeof entry.digest !== "string" || !/^[0-9a-f]{64}$/.test(entry.digest))) ||
@@ -490,7 +501,8 @@ function isTrade(value: unknown, markets: Record<string, Market>): boolean {
 function isEconomyRecord(value: unknown): boolean {
   return isRecord(value) && isUtcDate(value.at) && economyKinds.some(kind => kind === value.kind)
     && isInteger(value.amount) && value.amount !== 0 && isText(value.userId)
-    && (!Object.hasOwn(value, "marketId") || isText(value.marketId));
+    && (!Object.hasOwn(value, "marketId") || isText(value.marketId))
+    && (!Object.hasOwn(value, "itemId") || isShopItemId(value.itemId));
 }
 
 function isTeamingFlag(value: unknown): boolean {
@@ -544,7 +556,8 @@ export function parseState(bytes: Buffer): State {
     throw new Error("Invalid state field: flags");
   }
   if (Object.hasOwn(state, "economy") && (!Array.isArray(state.economy)
-    || state.economy.length > economyLimit || !state.economy.every(isEconomyRecord))) {
+    || !state.economy.every(isEconomyRecord)
+    || (state.economy.length > economyLimit && state.economy.some(record => record.kind !== "shop")))) {
     throw new Error("Invalid state field: economy");
   }
   if (Object.hasOwn(state, "economyLoggedWeek") && !isUtcDate(state.economyLoggedWeek)) {

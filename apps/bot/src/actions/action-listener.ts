@@ -4,8 +4,8 @@ import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isResolvedSettlement } from "@monyo-markets/contract";
 import { isExcludedIds } from "@monyo-markets/contract";
-import { AUDIT_REASON_LIMIT, isAdminId, isTradeWindow } from "@monyo-markets/contract";
-import type { Player } from "@monyo-markets/contract";
+import { AUDIT_REASON_LIMIT, isAdminId, isShopItemId, isShopPrice, isShopSlot, isTradeWindow } from "@monyo-markets/contract";
+import type { Player, ShopAction, ShopPurchase } from "@monyo-markets/contract";
 import type { Action as EngineAction, SiteManage, SiteReply, SiteTrade } from "../engine/index.ts";
 import { UnconfirmedSaveError } from "../storage/index.ts";
 
@@ -24,9 +24,11 @@ type Bankrupt = { kind: "bankrupt" };
 type AcknowledgeNotes = { kind: "acknowledgeNotes"; noteId: number };
 type Reset = Updated & { balance: number };
 type Balance = { player: Player | null; revision: number };
-type Result = ({ kind: "ok" } & Balance) | SiteReply["body"] | Created | Updated | Reset | { kind: "notesAcknowledged" } | { kind: "refused"; text: string };
+type ShopOutcome = ({ kind: "purchased" } & ShopPurchase) | { kind: "equipped" }
+  | { kind: "priceChanged"; price: number; text: string };
+type Result = ({ kind: "ok" } & Balance) | SiteReply["body"] | Created | Updated | Reset | ShopOutcome | { kind: "notesAcknowledged" } | { kind: "refused"; text: string };
 type Base = { actorId: string; requestId: string; at: number };
-type Action = Base & ({ kind: "balance" } | SiteTrade | Create | SiteManage | Bankrupt | AcknowledgeNotes);
+type Action = Base & ({ kind: "balance" } | SiteTrade | Create | SiteManage | Bankrupt | AcknowledgeNotes | ShopAction);
 
 type Services = {
   now: () => number;
@@ -37,6 +39,7 @@ type Services = {
   create?: (actorId: string, requestId: string, digest: string, action: Create) => Promise<Created | string | { conflict: true }>;
   manage?: (actorId: string, requestId: string, digest: string, action: SiteManage) => Promise<Updated | string | { conflict: true }>;
   bankrupt?: (actorId: string, requestId: string, digest: string) => Promise<Reset | string | { conflict: true }>;
+  shop?: (actorId: string, requestId: string, digest: string, action: ShopAction) => ShopOutcome | string | { conflict: true };
   trade: (actorId: string, requestId: string, digest: string, action: SiteTrade) => SiteReply | { status: 409 };
 };
 
@@ -65,6 +68,8 @@ const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const payloadFields = {
   acknowledgeNotes: ["noteId"],
   bankrupt: [],
+  shopBuy: ["itemId", "expectedPrice"],
+  equip: ["slot", "itemId"],
   balance: [], quote: ["marketId", "trade", "side", "amount"], confirm: ["quoteId"],
   clearCreatorBetLock: ["marketId", "reason"],
   close: ["marketId", "reason"], resolve: ["marketId", "winner"], void: ["marketId"], exclude: ["marketId", "excludedIds"],
@@ -106,6 +111,8 @@ function management(action: Action): SiteManage | undefined {
 }
 
 function validPayload(value: Record<string, unknown>) {
+  if (value.kind === "shopBuy") return isShopItemId(value.itemId) && isShopPrice(value.expectedPrice);
+  if (value.kind === "equip") return isShopSlot(value.slot) && (value.itemId === null || isShopItemId(value.itemId));
   if (value.kind === "acknowledgeNotes") {
     return typeof value.noteId === "number" && Number.isSafeInteger(value.noteId) && value.noteId > 0;
   }
@@ -183,7 +190,7 @@ function siteTrade(action: Base & SiteTrade): SiteTrade {
 }
 
 /** Binds a stored website result to its actor and payload; `at` and requestId are left out so retries match. */
-export function requestDigest(actorId: string, action: SiteTrade | Create | SiteManage | Bankrupt): string {
+export function requestDigest(actorId: string, action: SiteTrade | Create | SiteManage | Bankrupt | ShopAction): string {
   return createHash("sha256").update(JSON.stringify([actorId, action])).digest("hex");
 }
 
@@ -267,6 +274,16 @@ export async function startActionListener(config: Config, services: Services) {
         const outcome = await services.bankrupt(actorId, requestId, requestDigest(actorId, { kind: "bankrupt" }));
         if (typeof outcome === "string") return refuse(422, outcome);
         return "conflict" in outcome ? refuse(409, "Request already used.") : send(200, outcome);
+      }
+      if (action.kind === "shopBuy" || action.kind === "equip") {
+        if (!services.shop) return refuse(404, "Action not found.");
+        const { kind, itemId } = action;
+        const shop = kind === "shopBuy" ? { kind, itemId, expectedPrice: action.expectedPrice }
+          : { kind, itemId: action.itemId, slot: action.slot };
+        const outcome = services.shop(actorId, requestId, requestDigest(actorId, shop), shop);
+        if (typeof outcome === "string") return refuse(422, outcome);
+        if ("conflict" in outcome) return refuse(409, "Request already used.");
+        return send(outcome.kind === "priceChanged" ? 422 : 200, outcome);
       }
       if (action.kind === "create") {
         if (!services.create) return refuse(404, "Action not found.");

@@ -10,7 +10,8 @@ import type { TestContext } from "node:test";
 import { openEngine } from "../src/engine/index.ts";
 import { buyFill, choiceBuyFill, choicePriceBasisPoints, choiceSellProceeds, priceBasisPoints } from "@monyo-markets/contract";
 import type { EngineOptions } from "../src/engine/index.ts";
-import { emptyState, flaggedTradeWindow, isKnownAuditEntry, marketHistory, parseState, planTradeUndo } from "@monyo-markets/contract";
+import { appendEconomy, emptyState, flaggedTradeWindow, isKnownAuditEntry, marketHistory, parseState, planTradeUndo, resolveFlair } from "@monyo-markets/contract";
+import { requestDigest } from "../src/actions/index.ts";
 import { UnconfirmedSaveError } from "../src/storage/index.ts";
 import type { State } from "@monyo-markets/contract";
 
@@ -23,7 +24,7 @@ function setup(context: TestContext, config: Partial<EngineOptions> = {}, initia
   const dataDir = mkdtempSync(join(tmpdir(), "monyo-engine-"));
   const options = { dataDir, now: () => now, adminIds: ["UADMIN"], ...config };
   let engine = openEngine(options);
-  const act: typeof engine.act = (actor, action, interactionId) => engine.act(actor, action, interactionId);
+  const act: typeof engine.act = (...args) => engine.act(...args);
   const create = (creator = "OWNER", closeAt = now + day) =>
     act(creator, { kind: "create", question: "Will it rain?", criteria: "Official weather report", closeAt, decideAt: closeAt + day });
   const createChoice = (choices?: string[]) => act("OWNER", {
@@ -58,6 +59,59 @@ function setup(context: TestContext, config: Partial<EngineOptions> = {}, initia
     restart: () => { engine[Symbol.dispose](); engine = openEngine(options); },
   };
 }
+
+test("shop spend counts across month end and purchased cosmetics survive both resets", context => {
+  const purchaseAt = Date.parse("2026-04-30T23:00:00-04:00");
+  const item = { id: "market-maker", kind: "title", label: "Market Maker", price: 975 } as const;
+  const frame = { id: "gold-ring", kind: "frame", label: "Gold Ring", price: 50 } as const;
+  const catalog = [item, frame];
+  const game = setup(context, { shopCatalog: catalog, allowanceAmount: 0 }, purchaseAt);
+  const buy = (itemId: string, expectedPrice: number) => {
+    const action = { kind: "shopBuy", itemId, expectedPrice } as const;
+    return game.act("UALICE", action, `site:shopBuy:${itemId}-request`, requestDigest("UALICE", action));
+  };
+  const equip = (itemId: string | null, slot: "title" | "frame" = "title") =>
+    game.act("UALICE", { kind: "equip", slot, itemId }, "equip-request");
+  assert.throws(() => equip(item.id), /owned item/);
+  assert.deepEqual(buy(item.id, item.price), { itemId: item.id, price: 975, balance: 25 });
+  assert.throws(() => buy(frame.id, frame.price), /Insufficient credits/);
+  assert.throws(() => equip(item.id, "frame"), /owned item/);
+  equip(item.id);
+  const equipped = readFileSync(game.path);
+  equip(item.id);
+  assert.deepEqual(readFileSync(game.path), equipped);
+  equip(null);
+  assert.deepEqual(resolveFlair(game.act("UALICE", { kind: "balance" }), catalog), {});
+  equip(item.id);
+  game.setTime(purchaseAt + day);
+  assert.throws(() => game.act("UALICE", { kind: "bankrupt" }), /Recent shop spending/);
+  game.setTime(purchaseAt + 30 * day);
+  const bankrupt = game.act("UALICE", { kind: "bankrupt" });
+  const reset = game.act("UADMIN", { kind: "resetPlayer", playerId: "UALICE", source: "slack", reason: "Reset account" }, "reset-request");
+  for (const player of [bankrupt, reset]) {
+    assert.deepEqual(player.owned, [item.id]);
+    assert.deepEqual(resolveFlair(player, catalog), { title: item });
+  }
+  assert.equal(parseState(readFileSync(game.path)).interactions["equip-request"], undefined);
+});
+
+test("saved cosmetics load after a catalog edit and refunds reduce net shop spend", context => {
+  const game = setup(context);
+  game.balance("UALICE");
+  const state = parseState(readFileSync(game.path));
+  assert.equal(state.players.UALICE.owned, undefined);
+  const player = state.players.UALICE;
+  Object.assign(player, { balance: 25, owned: ["retired-title"], equipped: { title: "retired-title" } });
+  const entry = { at: new Date(start).toISOString(), kind: "shop", userId: "UALICE", itemId: "retired-title" } as const;
+  appendEconomy(state, { ...entry, amount: -35 });
+  appendEconomy(state, { ...entry, amount: 15 });
+  game.stop();
+  writeFileSync(game.path, JSON.stringify(state));
+  game.restart();
+  const reset = game.act("UALICE", { kind: "bankrupt" });
+  assert.deepEqual(reset.owned, ["retired-title"]);
+  assert.deepEqual(resolveFlair(reset), {});
+});
 
 for (const scenario of [
   { reason: "the loss is small", budgets: [10], counterparty: true, minutes: 15 },

@@ -6,6 +6,7 @@ import {
   DEFAULT_ALLOWANCE_PERIOD, DEFAULT_BANKRUPTCY_RESET, DEFAULT_BANKRUPTCY_THRESHOLD, economyKinds, economyWeekMs,
   economyWeekStart, economyWeeks, getEntry, isAdminId, isAdminIds, isAnnouncementText, isChoiceList, isExcludedIds,
   isKnownInteractionAction, isMarketArt, isPromoList, isThemeOverride, planTradeUndo, putEntry, themeOptions,
+  isShopItemId, isShopPrice, isShopSlot, ownedItemLimit, shopCatalog,
 } from "@monyo-markets/contract";
 import type {
   AuditEntry, AuditSource, EconomyRecord, Market, MarketArt, MarketView, Player, Position, PromoSlide, Quote, Results, SitePlayerAction, State, TasteAuditAction, TradeRecord, TradeWindow, UndoTrades,
@@ -17,6 +18,7 @@ import {
   marketBuyCap, number, opposite, sellProceeds,
 } from "@monyo-markets/contract";
 import type { Shares, Side } from "@monyo-markets/contract";
+import type { ShopAction, ShopBuy, ShopEquip, ShopItem, ShopPurchase } from "@monyo-markets/contract";
 import { openStateStore } from "../storage/index.ts";
 import type { StateWriter } from "../storage/index.ts";
 import { bankruptcyPartners } from "./bankruptcy-partners.ts";
@@ -41,6 +43,7 @@ export type EngineOptions = {
   allowancePeriod?: "weekly" | "monthly" | "quarterly";
   bankruptcyThreshold?: number;
   bankruptcyReset?: number;
+  shopCatalog?: readonly ShopItem[];
   quoteLifetimeMs?: number;
   siteRequestLimit?: number;
   writeState?: StateWriter;
@@ -95,6 +98,7 @@ export type Action =
   | { kind: "setAnnouncement"; text: string | null }
   | { kind: "setPromos"; promos: PromoSlide[] }
   | { kind: "bankrupt" | "balance" | "positions" | "markets" | "leaderboard" }
+  | ShopAction
   | UndoTrades
   | AdminAction;
 
@@ -117,6 +121,17 @@ const ADMIN_BALANCE_LIMIT = 1_000_000_000;
 const siteRequestHorizonMs = 15 * 60 * 1000;
 
 const weekMs = 7 * 24 * 60 * 60 * 1000;
+
+export class ShopPriceChanged extends Error {
+  readonly price: number;
+
+  constructor(price: number) {
+    super("Price changed. Review the new price.");
+    this.price = price;
+  }
+}
+
+export class ShopRequestConflict extends Error {}
 
 function integer(value: number, name: string, minimum = Number.MIN_SAFE_INTEGER): number {
   if (!Number.isSafeInteger(value) || value < minimum) {
@@ -167,8 +182,16 @@ function settings(options: EngineOptions) {
   }
   const liquidity = integer(options.liquidity ?? DEFAULT_MARKET_LIQUIDITY, "Liquidity", 10);
   if (liquidity > 100_000) throw new Error("Liquidity must be at most 100000");
+  const items = new Map<string, ShopItem>();
+  for (const item of options.shopCatalog ?? shopCatalog) {
+    if (!isShopItemId(item.id) || !isShopPrice(item.price) || !isShopSlot(item.kind) || items.has(item.id)) {
+      throw new Error("Invalid shop catalog item");
+    }
+    items.set(item.id, { ...item });
+  }
   return {
     liquidity,
+    shopCatalog: items,
     unsettledLimit: integer(options.unsettledLimit ?? 5, "Unsettled limit", 0),
     weeklyCreationLimit: integer(options.weeklyCreationLimit ?? 10, "Weekly creation limit", 0),
     allowanceAmount: integer(options.allowanceAmount ?? DEFAULT_ALLOWANCE_AMOUNT, "Allowance", 0),
@@ -294,6 +317,36 @@ function recordCredits(state: State, position: Position, record: EconomyRecord):
   player.balance = integer(player.balance + record.amount, "Balance");
   position.netCredits = integer(position.netCredits + record.amount, "Net credits");
   appendEconomy(state, record);
+}
+
+function chargeCredits({ state, player, actorId, now }: ActionContext,
+  price: number, details: Pick<EconomyRecord, "kind" | "itemId">): void {
+  if (player.balance < price) throw new Error("Insufficient credits.");
+  player.balance -= price;
+  appendEconomy(state, { ...details, at: instant(now), amount: -price, userId: actorId });
+}
+
+function shopBuy(context: ActionContext, { itemId, expectedPrice }: ShopBuy): ShopPurchase {
+  const { player, config } = context;
+  const item = config.shopCatalog.get(itemId);
+  if (!item) throw new Error("Unknown shop item.");
+  if (player.owned?.includes(itemId)) throw new Error("You already own this item.");
+  if (item.price !== expectedPrice) throw new ShopPriceChanged(item.price);
+  if ((player.owned?.length ?? 0) >= ownedItemLimit) throw new Error("Item limit reached.");
+  chargeCredits(context, item.price, { kind: "shop", itemId });
+  (player.owned ??= []).push(itemId);
+  return { itemId, price: item.price, balance: player.balance };
+}
+
+function equip(player: Player | undefined, catalog: Settings["shopCatalog"], { slot, itemId }: ShopEquip): boolean {
+  if (!isShopSlot(slot)) throw new Error("Unknown cosmetic slot.");
+  if (itemId !== null && (!player?.owned?.includes(itemId) || catalog.get(itemId)?.kind !== slot)) {
+    throw new Error("Choose an owned item for this slot.");
+  }
+  if (!player || player.equipped?.[slot] === (itemId ?? undefined)) return false;
+  if (itemId === null) delete player.equipped?.[slot];
+  else (player.equipped ??= {})[slot] = itemId;
+  return true;
 }
 
 const creatorConflict = "You bet on this market, so a moderator will decide it.";
@@ -750,6 +803,7 @@ function applyAction(context: ActionContext, action: Exclude<Action, AdminAction
     case "quote": return quoteTrade(context, action);
     case "confirm": return confirmTrade(context, action.quoteId);
     case "bankrupt": return bankrupt(context);
+    case "shopBuy": return shopBuy(context, action);
     case "balance": return { ...player, ...choiceHoldings(Object.values(state.markets).filter(isUnsettled), actorId) };
     case "market": return view(findMarket(state, action.marketId), now, state.trades);
     case "markets": return markets(state, now);
@@ -831,10 +885,13 @@ export function openEngine(options: EngineOptions) {
       && entry.requestId?.startsWith(`${interactionId}:`)) ?? -1;
   }
 
-  function getReplay(actorId: string, action: Action["kind"] | "createRefusal", interactionId: string) {
+  function getReplay(actorId: string, action: Action["kind"] | "createRefusal", interactionId: string, digest?: string) {
     text(interactionId, "Interaction ID");
     const prior = getEntry(current.interactions, interactionId);
     if (prior) {
+      if (action === "shopBuy" && (prior.actorId !== actorId || prior.action !== action || prior.digest !== digest)) {
+        throw new ShopRequestConflict();
+      }
       if (!isKnownInteractionAction(prior.action)) throw new Error("That request was already handled.");
       if (prior.actorId !== actorId || prior.action !== action) throw new Error("Interaction ID already used");
     }
@@ -1090,8 +1147,11 @@ export function openEngine(options: EngineOptions) {
         || actionKind === "undoBankruptcy" || actionKind === "resetPlayer"
         || (actionKind === "close" && ("reason" in action || "source" in action));
       const siteClose = actionKind === "close" && digest !== undefined;
+      if (actionKind === "shopBuy" && (!interactionId?.startsWith("site:shopBuy:") || !digest || !/^[0-9a-f]{64}$/.test(digest))) {
+        throw new Error("Shop purchases require a site request.");
+      }
       const recordInteraction = interactionId !== undefined && (siteClose || (!adminAction && actionKind !== "setArt"
-        && actionKind !== "setTheme" && actionKind !== "setAnnouncement" && actionKind !== "setPromos"));
+        && actionKind !== "setTheme" && actionKind !== "setAnnouncement" && actionKind !== "setPromos" && actionKind !== "equip"));
       if (actionKind === "setTheme" && !adminIds().includes(actorId)) {
         throw new Error("Only an admin can change the theme.");
       }
@@ -1104,7 +1164,7 @@ export function openEngine(options: EngineOptions) {
         }
       }
       if (recordInteraction) {
-        const prior = getReplay(actorId, actionKind, interactionId);
+        const prior = getReplay(actorId, actionKind, interactionId, digest);
         if (prior) return structuredClone(prior.result) as Results[TAction["kind"]];
       }
 
@@ -1134,6 +1194,9 @@ export function openEngine(options: EngineOptions) {
         if (action.kind === "create") result = createMarket({ state, actorId, config, now }, action);
         else if (action.kind === "post") result = recordPost(state, action, now);
         else throw new Error("Unsupported bot action");
+      } else if (action.kind === "equip") {
+        changed = equip(getEntry(state.players, actorId), config.shopCatalog, action);
+        result = null;
       } else {
         const prepared = preparePlayer(state, actorId, now, config);
         changed = prepared.changed;
@@ -1144,7 +1207,7 @@ export function openEngine(options: EngineOptions) {
         putEntry(state.interactions, interactionId, { actorId, action: actionKind, result: structuredClone(result), ...(digest === undefined ? {} : { digest }) });
         if (actionKind === "create") pruneCreateRefusals(state.interactions, interactionId);
       }
-      if (changed || recordInteraction || !reads.has(actionKind)) {
+      if (changed || recordInteraction || (actionKind !== "equip" && !reads.has(actionKind))) {
         save(state, teamingNotices);
       }
       return structuredClone(result) as Results[TAction["kind"]];
