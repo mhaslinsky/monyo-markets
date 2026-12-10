@@ -2,7 +2,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import sharp from "sharp";
 
-const source = await readFile(new URL("../apps/site/app/icon.svg", import.meta.url));
+const source = await readFile(new URL("../apps/site/public/icon.svg", import.meta.url));
 const sizes = [16, 32, 48];
 const frames = await Promise.all(sizes.map(size => sharp(source, { density: size * 3 }).png().toBuffer()));
 const headerBytes = 6;
@@ -23,4 +23,4 @@ for (const [index, frame] of frames.entries()) {
   imageOffset += frame.length;
 }
 
-await writeFile(new URL("../apps/site/app/favicon.ico", import.meta.url), Buffer.concat([directory, ...frames]));
+await writeFile(new URL("../apps/site/public/favicon.ico", import.meta.url), Buffer.concat([directory, ...frames]));
