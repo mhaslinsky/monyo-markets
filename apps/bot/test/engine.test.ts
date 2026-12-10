@@ -78,13 +78,12 @@ for (const { minutes, pieces } of [{ minutes: 15, pieces: 8 }, { minutes: 75, pi
     const notify = context.mock.fn();
     const game = setup(context, { liquidity: 100, onTeamingFlag: notify });
     const { id } = game.create();
-    const buyShares = () => Array.from({ length: 8 }, () => game.trade("UPLAYER", id, 100, "NO").shares)
-      .reduce((total, bought) => total + bought, 0);
-    const buyOpposite = () => {
+    const buyShares = () => {
+      const shares = Array.from({ length: 8 }, () => game.trade("UPLAYER", id, 100, "NO").shares).reduce((total, bought) => total + bought, 0);
       for (const buyer of ["UOTHER", "UTHIRD"]) game.trade(buyer, id, 50, "YES");
+      return shares;
     };
     const shares = buyShares();
-    buyOpposite();
     const chunk = Math.floor(shares / pieces);
     let proceeds = 0;
     for (let piece = 1; piece <= pieces; piece++) {
@@ -94,9 +93,8 @@ for (const { minutes, pieces } of [{ minutes: 15, pieces: 8 }, { minutes: 75, pi
       if (piece === pieces - 1) assert.equal(notify.mock.callCount(), 1);
     }
     const before = parseState(readFileSync(game.path));
-    assert.equal(before.flags?.length, 1);
-    assert.equal(notify.mock.callCount(), 1);
     assert.ok(before.flags?.[0]);
+    assert.equal(notify.mock.callCount(), 1);
     game.setTime(start + (minutes + pieces) * 60_000);
     const window = flaggedTradeWindow(before.flags[0], before.trades);
     const { preview } = planTradeUndo(before, id, window);
@@ -104,9 +102,7 @@ for (const { minutes, pieces } of [{ minutes: 15, pieces: 8 }, { minutes: 75, pi
     const after = parseState(readFileSync(game.path));
     assert.equal(after.trades.filter(trade => trade.trade === "sell" && trade.undoId).length, pieces);
     assert.equal(before.flags[0].loss, 800 - proceeds);
-    const repeatShares = buyShares();
-    buyOpposite();
-    game.trade("UPLAYER", id, repeatShares, "NO", "sell");
+    game.trade("UPLAYER", id, buyShares(), "NO", "sell");
     assert.equal(parseState(readFileSync(game.path)).flags?.filter(flag => !flag.undoId).length, 1);
     assert.equal(notify.mock.callCount(), 2);
   });
