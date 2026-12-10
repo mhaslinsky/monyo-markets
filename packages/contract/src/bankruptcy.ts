@@ -32,16 +32,16 @@ export function allowancePeriodStart(now: number, period: AllowancePeriod): numb
 export function bankruptcyEligibility(
   state: State, actorId: string, player: Player | undefined, now: number, threshold = DEFAULT_BANKRUPTCY_THRESHOLD,
 ) {
-  if (!player) return { reason: "Balance is above the bankruptcy limit" };
+  if (!player || player.balance >= threshold) return { reason: "Balance is above the bankruptcy limit" };
   let recentSpend = 0n;
   for (const record of state.economy ?? []) {
     if (record.kind !== "shop" || record.userId !== actorId) continue;
     const at = Date.parse(record.at);
     if (at > now - shopSpendWindowMs && at <= now) recentSpend -= BigInt(record.amount);
   }
+  if (recentSpend < 0n) recentSpend = 0n;
   if (BigInt(player.balance) + recentSpend >= BigInt(threshold)) {
-    return { reason: player.balance >= threshold ? "Balance is above the bankruptcy limit"
-      : "Recent shop spending counts toward the bankruptcy limit" };
+    return { reason: "Recent shop spending counts toward the bankruptcy limit" };
   }
   for (const market of Object.values(state.markets).filter(isUnsettled)) {
     const position = getEntry(market.positions, actorId);

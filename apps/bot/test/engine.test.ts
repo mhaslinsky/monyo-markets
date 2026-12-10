@@ -10,7 +10,7 @@ import type { TestContext } from "node:test";
 import { openEngine } from "../src/engine/index.ts";
 import { buyFill, choiceBuyFill, choicePriceBasisPoints, choiceSellProceeds, priceBasisPoints } from "@monyo-markets/contract";
 import type { EngineOptions } from "../src/engine/index.ts";
-import { appendEconomy, emptyState, flaggedTradeWindow, isKnownAuditEntry, marketHistory, parseState, planTradeUndo, resolveFlair } from "@monyo-markets/contract";
+import { appendEconomy, bankruptcyEligibility, emptyState, flaggedTradeWindow, isKnownAuditEntry, marketHistory, parseState, planTradeUndo, resolveFlair } from "@monyo-markets/contract";
 import { requestDigest } from "../src/actions/index.ts";
 import { UnconfirmedSaveError } from "../src/storage/index.ts";
 import type { State } from "@monyo-markets/contract";
@@ -93,6 +93,13 @@ test("shop spend counts across month end and purchased cosmetics survive both re
     assert.deepEqual(resolveFlair(player, catalog), { title: item });
   }
   assert.equal(parseState(readFileSync(game.path)).interactions["equip-request"], undefined);
+});
+
+test("a recent shop refund cannot qualify a player above the bankruptcy limit", () => {
+  const state = emptyState();
+  const player = { balance: 60, allowancePeriodStart: start, bankruptcyCount: 0, bankruptcyMonth: null };
+  appendEconomy(state, { at: new Date(start - day).toISOString(), kind: "shop", amount: 20, userId: "UALICE", itemId: "retired-title" });
+  assert.deepEqual(bankruptcyEligibility(state, "UALICE", player, start), { reason: "Balance is above the bankruptcy limit" });
 });
 
 test("saved cosmetics load after a catalog edit and refunds reduce net shop spend", context => {
