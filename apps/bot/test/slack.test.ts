@@ -245,9 +245,8 @@ for (const scenario of [
   }
 });
 
-test("one failed Slack update does not stop condition void updates or the channel notice", { timeout: 20_000 }, async context => {
+for (const origin of ["https://markets.example.com", undefined]) test(`Slack voids dependents ${origin ? "after site settlement, even when a post update fails" : "after Slack settlement when the site origin is unset"}`, { timeout: 20_000 }, async context => {
   const delivered = Promise.withResolvers<void>();
-  const origin = "https://markets.example.com";
   const game = fixture(context, undefined, undefined, undefined, undefined, [],
     post => { if (post.text?.startsWith("Condition not met")) delivered.resolve(); }, undefined, origin);
   const terms = { kind: "create", question: "Will it rain?", criteria: "Official record",
@@ -259,14 +258,20 @@ test("one failed Slack update does not stop condition void updates or the channe
   game.engine.act("UCREATOR", { kind: "post", marketId: children[1].id, channel: location.channel, ts: "1.002" });
   game.engine.act("UCREATOR", { kind: "close", marketId: parent.id });
   await game.command("list", "UADMIN");
-  assert.match(JSON.stringify(game.replies.at(-1)), /Settle on the site/);
-  await game.press("UADMIN", "market_resolve_no", parent.id);
+  const { blocks } = game.replies.at(-1) ?? {};
+  if (origin) assert.match(JSON.stringify(blocks), /Settle on the site/);
+  const controls = blocks?.find(block => block.type === "actions") as types.ActionsBlock;
+  assert.deepEqual(controls.elements.map(element => element.action_id), origin ? ["market_exclude"]
+    : ["market_resolve_yes", "market_resolve_no", "market_exclude", "market_void"]);
   game.failures.updateTs = "1.001";
-  game.engine.act("UCREATOR", { kind: "resolve", marketId: parent.id, winner: "NO" });
+  await game.press("UADMIN", "market_resolve_no", parent.id);
+  if (origin) await game.handlers.siteManage("UADMIN", randomUUID(), "digest", { kind: "resolve", marketId: parent.id, winner: "NO" });
   await delivered.promise;
-  assert.deepEqual(game.posts.map(post => post.channel), [location.channel, location.channel]);
-  assert.equal(game.posts[0].text, `Snow?\nVoided · Condition not met\nOnly if: <${origin}/markets/${parent.id}|Will it rain?> resolves YES`);
-  assert.match(game.posts[1].text ?? "", /3 markets voided/);
+  const posts = game.posts.filter(post => !post.text?.startsWith("Will it rain?"));
+  assert.deepEqual(posts.map(post => post.channel), [location.channel, location.channel]);
+  const title = origin ? `<${origin}/markets/${parent.id}|Will it rain?>` : "Will it rain?";
+  assert.equal(posts[0].text, `Snow?\nVoided · Condition not met\nOnly if: ${title} resolves YES`);
+  assert.match(posts[1].text ?? "", /3 markets voided/);
   assert.ok(game.logs.includes("Market post update failed"));
 });
 

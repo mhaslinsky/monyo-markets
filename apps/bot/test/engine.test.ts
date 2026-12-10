@@ -60,22 +60,25 @@ function setup(context: TestContext, config: Partial<EngineOptions> = {}, initia
   };
 }
 
-test("conditional creation checks the parent, outcome, dates and exclusions and edits expire quotes", context => {
+test("conditional creation validates the link and market edits preserve exclusions and expire quotes", context => {
   const game = setup(context);
   const terms = { kind: "create", question: "Will the storm reach Boston?", criteria: "Official report",
     closeAt: start + day, decideAt: start + 2 * day } as const;
-  const parent = game.act("UOWNER", { ...terms, marketKind: "choice", choices: ["Rain", "Snow"], excludedIds: ["UALICE", "UCAROL"] });
+  const parent = game.act("UOWNER", { ...terms, marketKind: "choice", choices: ["Rain", "Snow"], excludedIds: ["UALICE", "UCREATOR"] });
   const create = (marketId: string, outcome = "Rain", decideAt = terms.decideAt) =>
     game.act("UCREATOR", { ...terms, decideAt, condition: { marketId, outcome }, excludedIds: ["UALICE", "UBOB"] });
   const child = create(parent.id);
-  assert.deepEqual(child.excludedIds, ["UALICE", "UBOB", "UCAROL"]);
+  assert.deepEqual(child.excludedIds, ["UALICE", "UBOB", "UCREATOR"]);
   assert.throws(() => create(child.id), /already has a condition/);
   assert.throws(() => create(parent.id, "Sunny"), /Condition outcome/);
   assert.throws(() => create(parent.id, "Rain", terms.decideAt - 1), /at or after.*condition market/);
   const pending = game.quote("UDAN", child.id, 100);
-  game.act("UADMIN", { kind: "editMarket", marketId: parent.id, criteria: "Boston Logan weather station",
-    reason: "Clarify the source", source: "site" }, "edit-parent");
+  game.act("UADMIN", { ...adminDetails, kind: "editMarket", marketId: parent.id, criteria: "Boston Logan weather station", excludedIds: ["UCREATOR"] }, "edit-parent");
   assert.throws(() => game.confirm("UDAN", pending.id), /This quote was already used or has expired/);
+  assert.deepEqual(game.act("UCREATOR", { kind: "exclude", marketId: child.id, excludedIds: [] }).excludedIds, ["UCREATOR"]);
+  game.act("UADMIN", { ...adminDetails, kind: "editMarket", marketId: child.id, excludedIds: ["UALICE"] }, "edit-exclusions");
+  assert.deepEqual(parseState(readFileSync(game.path)).markets[child.id].excludedIds, ["UALICE", "UCREATOR"]);
+  assert.throws(() => game.quote("UCREATOR", child.id, 100), /can't bet/);
   game.act("UOWNER", { kind: "close", marketId: parent.id });
   assert.throws(() => create(parent.id), /must be open/);
   assert.throws(() => create("342443fa-764e-491a-9577-14cc333469e3"), /Condition market not found/);
@@ -84,15 +87,15 @@ test("conditional creation checks the parent, outcome, dates and exclusions and 
 for (const settle of ["resolve", "void"] as const) test(`a parent ${settle} that fails the condition refunds the dependent once`, context => {
   const game = setup(context);
   const parent = game.create("UOWNER");
-  const condition = { marketId: parent.id, outcome: "YES" };
-  const child = game.create("UBOB", undefined, condition);
+  const child = game.create("UBOB", undefined, { marketId: parent.id, outcome: "YES" });
+  assert(child.condition);
   game.trade("UALICE", child.id, 100);
   const resolveChild = () => game.act("UBOB", { kind: "resolve", marketId: child.id, winner: "YES" });
   if (settle === "resolve") game.act("UBOB", { kind: "close", marketId: child.id });
   assert.throws(resolveChild, /Waiting/);
   const state = () => parseState(readFileSync(game.path));
-  assert.equal(linkState(condition, {}), "voided");
-  assert.equal(linkState(condition, state().markets), "pending");
+  assert.equal(linkState(child.condition, {}), "voided");
+  assert.equal(linkState(child.condition, state().markets), "pending");
   game.act("UOWNER", { kind: "close", marketId: parent.id });
   const action = settle === "resolve" ? { kind: settle, marketId: parent.id, winner: "NO" } : { kind: settle, marketId: parent.id };
   const actorId = settle === "resolve" ? "UOWNER" : "UADMIN";
@@ -102,7 +105,7 @@ for (const settle of ["resolve", "void"] as const) test(`a parent ${settle} that
   assert.deepEqual(apply(), apply());
   const saved = state();
   assert.equal(saved.revision, (revision ?? 0) + 1);
-  assert.equal(linkState(condition, saved.markets), settle === "resolve" ? "missed" : "voided");
+  assert.equal(linkState(child.condition, saved.markets), settle === "resolve" ? "missed" : "voided");
   assert.equal(game.balance("UALICE"), 1000);
   assert.throws(resolveChild, /Condition failed/);
   assert.deepEqual(saved.markets[child.id].settlement, { status: "voided", settledAt: child.createdAt, voidCause: "condition" });
@@ -116,14 +119,14 @@ test("a corrected parent result claws back a resolved dependent's payout", conte
   const parent = game.create("UOWNER");
   const condition = { marketId: parent.id, outcome: "YES" };
   const child = game.create("UBOB", undefined, condition);
-  const trade = game.trade("UALICE", child.id, 100);
+  const { shares } = game.trade("UALICE", child.id, 100);
   game.act("UOWNER", { kind: "close", marketId: parent.id });
   game.act("UBOB", { kind: "close", marketId: child.id });
   const resolve = (marketId: string, winner: string) => game.act("UADMIN", { kind: "resolve", marketId, winner });
   const { settlement: expectedSettlement } = resolve(parent.id, "YES");
   assert.equal(linkState(condition, parseState(readFileSync(game.path)).markets), "met");
   resolve(child.id, "YES");
-  assert.equal(game.balance("UALICE"), 900 + trade.shares);
+  assert.equal(game.balance("UALICE"), 900 + shares);
   game.act("UADMIN", { kind: "reopenMarket", marketId: parent.id, expectedSettlement,
     reason: "Official report corrected", source: "slack" }, "correct-result");
   resolve(parent.id, "NO");

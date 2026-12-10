@@ -255,9 +255,13 @@ function findMarket(state: State, marketId: string): Market {
   return market;
 }
 
-function copyExcludedIds(ids: string[]): string[] {
+function marketExclusions(state: State, ids: string[], condition?: MarketLink): string[] {
   if (!isExcludedIds(ids)) throw new Error("Invalid excluded player IDs.");
-  return [...ids];
+  if (!condition) return [...ids];
+  // Players barred from the condition market could otherwise bet here and force a refund.
+  const parent = getEntry(state.markets, condition.marketId);
+  if (!parent) return [...ids];
+  return Array.from(new Set([...ids, ...parent.excludedIds]));
 }
 
 export function assertCanEditExclusions(actorId: string, staff: boolean, market: Pick<Market, "creatorId" | "settlement">): void {
@@ -294,9 +298,11 @@ function validateCreation({ state, actorId, config, now }: Pick<ActionContext, "
     throw new Error("Weekly creation limit reached");
   }
 
-  const excludedIds = copyExcludedIds(input.excludedIds === undefined ? [] : input.excludedIds);
+  const requestedExclusions = input.excludedIds === undefined ? [] : input.excludedIds;
   const condition = input.condition;
-  if (condition === undefined) return { closeAt, decideAt, choices, excludedIds };
+  if (condition === undefined) {
+    return { closeAt, decideAt, choices, excludedIds: marketExclusions(state, requestedExclusions) };
+  }
   if (!isMarketLink(condition)) throw new Error("Choose a condition market and outcome.");
   const parent = getEntry(state.markets, condition.marketId);
   if (!parent) throw new Error("Condition market not found.");
@@ -310,9 +316,13 @@ function validateCreation({ state, actorId, config, now }: Pick<ActionContext, "
   if (input.decideAt < Date.parse(parent.decideAt ?? parent.closeAt)) {
     throw new Error("Decided by must be at or after the condition market's decision time.");
   }
-  // Players barred from the condition market could otherwise bet here and force a refund.
-  return { closeAt, decideAt, choices, condition: { ...condition },
-    excludedIds: [...new Set([...excludedIds, ...parent.excludedIds])] };
+  return {
+    closeAt,
+    decideAt,
+    choices,
+    condition: { ...condition },
+    excludedIds: marketExclusions(state, requestedExclusions, condition),
+  };
 }
 
 function createMarket(context: Pick<ActionContext, "state" | "actorId" | "config" | "now">, input: Creation): MarketView {
@@ -601,7 +611,7 @@ function applyMarketModeration(
     case "void": result = voidMarket(context, market); break;
     case "exclude":
       assertCanEditExclusions(actorId, staff, market);
-      market.excludedIds = copyExcludedIds(action.excludedIds);
+      market.excludedIds = marketExclusions(state, action.excludedIds, market.condition);
       result = view(market, now);
       break;
   }
@@ -672,7 +682,9 @@ function applyAdminMarket(state: State, action: AdminMarketAction, entry: AuditD
       }
       if (action.decideAt !== undefined) market.decideAt = decisionInstant(action.decideAt);
       assertDecisionOrder(market.closeAt, market.decideAt);
-      if (action.excludedIds !== undefined) market.excludedIds = copyExcludedIds(action.excludedIds);
+      if (action.excludedIds !== undefined) {
+        market.excludedIds = marketExclusions(state, action.excludedIds, market.condition);
+      }
     }
     const after = fields();
     if (isDeepStrictEqual(before, after)) throw new Error("Market is unchanged");

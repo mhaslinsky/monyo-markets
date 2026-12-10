@@ -197,7 +197,8 @@ export function marketList(
     const canResolve = !conflictedCreator && (canManageMarket || moderator)
       && !marketResolutionRefusal(market, market.status, marketsById);
     const canVoid = (admin || moderator) && !conflictedCreator && market.status !== "voided";
-    const settleOnSite = (canResolve || canVoid) && activeMarketDependents(markets, market.id).length > 0;
+    const settleOnSite = Boolean(siteOrigin) && (canResolve || canVoid)
+      && activeMarketDependents(markets, market.id).length > 0;
     const conditionQuestion = market.condition && getEntry(marketsById, market.condition.marketId)?.question;
     blocks.push(...marketPost(market, siteOrigin, fallback, { conditionQuestion, settleOnSite }).blocks
       .filter(block => block.type === "section"));

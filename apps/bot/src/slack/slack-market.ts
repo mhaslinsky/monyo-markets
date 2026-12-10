@@ -579,7 +579,9 @@ export function marketHandlers({
   }
 
   function assertSlackSettlement(marketId: string) {
-    if (engine.hasMarketDependents(marketId)) throw new Error("Settle this market on the site.");
+    if (siteOrigin && engine.hasMarketDependents(marketId)) {
+      throw new Error("Settle this market on the site.");
+    }
   }
 
   async function notifyConditionVoid({ actorId, parentId, marketIds }: ConditionVoidNotice) {
