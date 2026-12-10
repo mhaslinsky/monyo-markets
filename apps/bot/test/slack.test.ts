@@ -189,11 +189,15 @@ for (const scenario of [
   { name: "unsigned", fields: {}, status: 401, text: "Invalid signature." },
 ]) test(`site create: ${scenario.name}`, async context => {
   let judgeDown = scenario.name === "judge recovery";
+  let judgeState: string | undefined;
   const completeOdds = async ({ prompt }: ModelRequest): Promise<ModelResult> => scenario.odds ??
     { kind: "ok", text: JSON.parse(prompt).choices?.[0] === "Budget market YES above 60%" ? "yes" : "no" };
   const { handlers, engine, posts, reminders, failures, logs } = fixture(context, undefined, undefined, {
-    apiKey: tasteKey, fetch: async () => judgeDown ? new Response(null, { status: 503 }) : decision(scenario.name === "judge refusal" ? "harassment" : "ok"),
     askOdds: { complete: completeOdds },
+    apiKey: tasteKey, fetch: async (_url, request) => {
+      judgeState = JSON.parse(String(request?.body)).state;
+      return judgeDown ? new Response(null, { status: 503 }) : decision(scenario.name === "judge refusal" ? "harassment" : "ok");
+    },
   });
   failures.post = scenario.name === "announcement failure";
   await handlers.verifyMembership();
@@ -230,6 +234,9 @@ for (const scenario of [
   if (scenario.name === "unsigned") return;
   if (scenario.skipped) assert.deepEqual(logs, [`market-on-market check skipped: ${scenario.skipped}`]);
   if (scenario.status === 200) {
+    if (condition || scenario.name === "YES/NO") {
+      assert.equal(judgeState, `Market question: ${payload.question} Resolution: ${payload.criteria}${condition ? '\nOnly counts if this market resolves "YES": "Will the office budget pass?"' : ""}`);
+    }
     const market = engine.readMarket(result.marketId);
     if (condition) assert.deepEqual(market.condition, condition);
     else assert(!Object.hasOwn(market, "condition"));
