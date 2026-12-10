@@ -318,20 +318,29 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     assert.match(await unsigned.text(), /Sign in with Slack/);
     assert.equal((await requestRaw("/admin", { cookie: nonmemberCookie })).status, 404);
     assert.doesNotMatch(await (await requestRaw("/", { cookie: nonmemberCookie })).text(), /href="\/admin"/);
-    const moderator = await requestRaw("/admin", { cookie: moderatorCookie });
+    const moderator = await requestRaw("/admin?tab=players", { cookie: moderatorCookie });
     assert.equal(moderator.status, 200);
     const moderatorBody = await moderator.text();
     assert.match(moderatorBody, /Moderator console/);
     assert.match(moderatorBody, /href="\/admin"/);
-    assert.doesNotMatch(moderatorBody, /Earlier correction|id="players"/);
-    const admin = await requestRaw("/admin?q=U456", { cookie: memberCookie });
+    assert.match(moderatorBody, /id="markets"/);
+    assert.doesNotMatch(moderatorBody, /tab=players|id="players"/);
+    const admin = await requestRaw("/admin?tab=players&q=U456", { cookie: memberCookie });
     assert.equal(admin.status, 200);
     const body = await admin.text();
     assert.match(body, /Admin console/);
     assert.match(body, /href="\/admin"/);
     assert.match(body, /<a href="\/admin\/players\/U456"/, "player search row opens the admin player page");
-    assert.match(body, /Latest correction[\s\S]*Earlier correction/);
-    const economySection = body.match(/<section id="economy"[\s\S]*?<\/section>/)?.[0] ?? "";
+    const sections = ["markets", "players", "audit", "economy"];
+    for (const [tab, expected] of [["unknown", "markets"], ...sections.map(section => [section, section])]) {
+      const markup = await (await requestRaw(`/admin?tab=${tab}`, { cookie: memberCookie })).text();
+      assert.deepEqual(sections.filter(section => markup.includes(`id="${section}"`)), [expected]);
+      assert.match(markup, /Needs attention/);
+    }
+    const auditBody = await (await requestRaw("/admin?tab=audit", { cookie: memberCookie })).text();
+    assert.match(auditBody, /Latest correction[\s\S]*Earlier correction/);
+    const economyBody = await (await requestRaw("/admin?tab=economy", { cookie: memberCookie })).text();
+    const economySection = economyBody.match(/<section id="economy"[\s\S]*?<\/section>/)?.[0] ?? "";
     assert.match(economySection, /Economy[\s\S]*Credits in balances[\s\S]*880[\s\S]*<table/);
     assert.match(economySection, /2026-11-30[\s\S]*Total[\s\S]*880[\s\S]*signup[\s\S]*1,000[\s\S]*admin[\s\S]*-120/);
     assert.equal(economySection.match(/<time /g)?.length, 8);
@@ -1359,7 +1368,8 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     const moderator = await requestRaw(`/admin?edit=${marketId}`, { cookie: moderatorCookie });
     assert.equal(moderator.status, 200);
     const moderatorMarkup = await moderator.text();
-    assert.match(moderatorMarkup, /Possible teaming[\s\S]*275[\s\S]*Undo trades in this window/);
+    const moderatorEconomy = await (await requestRaw("/admin?tab=economy", { cookie: moderatorCookie })).text();
+    assert.match(moderatorEconomy, /Possible teaming[\s\S]*275[\s\S]*Undo trades in this window/);
     for (const label of ["Close betting", "Resolve", "Void"]) assert.match(moderatorMarkup, new RegExp(`>${label}</a>`));
     assert.doesNotMatch(moderatorMarkup, /id="market-editor"|>Edit<|>Reopen</);
     const playerPath = "/admin/players/U123";

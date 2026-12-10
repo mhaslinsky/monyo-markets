@@ -59,7 +59,7 @@ async function PlayerAdmin({ params }: { params: Promise<{ id: string }> }) {
     : change?.kind === "resetPlayer" ? "Reset player" : "Undo bankruptcy";
 
   return <div className="grid gap-4">
-    <a href="/admin" className="w-fit text-sm font-bold text-text underline underline-offset-4">Back to admin</a>
+    <a href="/admin?tab=players#players" className="w-fit text-sm font-bold text-text underline underline-offset-4">Back to admin</a>
     <section className={`${card} bg-player-card`}>
       <p className={muted}>{id}</p>
       <h1 className="m-0 wrap-anywhere text-3xl font-black">{name}</h1>

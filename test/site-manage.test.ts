@@ -64,7 +64,8 @@ for (const payload of [
     assert.equal(posted.length, 0);
     const response = await send(viewer.userId, " Correction ");
     assert.equal(response.status, 303);
-    assert.equal(response.headers.Location, "/admin");
+    assert.equal(response.headers.Location, "/admin?tab=markets");
+    assert.match(String(response.headers["Set-Cookie"]), /; Path=\/admin;/);
     const expected = payload.kind === "editMarket"
       ? { question: payload.question, criteria: payload.criteria, excludedIds: ["UPLAYER"], closeAt: null, decideAt: null }
       : { expectedSettlement: JSON.parse(payload.expectedSettlement) };
