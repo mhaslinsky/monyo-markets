@@ -1,9 +1,5 @@
 export const DEFAULT_MARKET_LIQUIDITY = 1_000;
 
-export function marketBuyCap(liquidity: number): number {
-  return Math.max(100, Math.floor(liquidity / 4));
-}
-
 export type Side = "YES" | "NO";
 export type Shares = Record<Side, number>;
 

@@ -15,7 +15,7 @@ import { appendAudit, auditMarketFields, summarizePayout } from "../admin/index.
 import { applyFillCost, seedPositionCosts } from "@monyo-markets/contract";
 import {
   assertChoiceLimit, buyFill, choiceBuyFill, choiceSellProceeds, DEFAULT_MARKET_LIQUIDITY,
-  marketBuyCap, number, opposite, sellProceeds,
+  opposite, sellProceeds,
 } from "@monyo-markets/contract";
 import type { Shares, Side } from "@monyo-markets/contract";
 import type { ShopAction, ShopBuy, ShopEquip, ShopItem, ShopPurchase } from "@monyo-markets/contract";
@@ -468,8 +468,6 @@ function tradeTerms(context: ActionContext, market: Market, input: Trade) {
     if (excludedFromMarket || excludedFromParent) {
       throw new Error("You can't bet on this market.");
     }
-    const cap = marketBuyCap(liquidity);
-    if (input.amount > cap) throw new Error(`Most you can bet here at once: ${number.format(cap)}`);
     if (context.player.balance < input.amount) throw new Error("Insufficient credits");
     const fill = market.choices
       ? choiceBuyFill(outstanding, input.side, input.amount, liquidity)
