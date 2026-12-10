@@ -49,7 +49,7 @@ function MarketActions({ market, controls, queue }: { market: Market; controls: 
   const path = `${marketPath(market.id)}/manage`;
   const manage = `${marketPath(market.id)}?manage=1#manage-market`;
   return <div className="flex flex-wrap items-start gap-x-4">
-    {!queue && controls.isAdmin && isUnsettled(market) && <a className={action} href={`?edit=${market.id}#market-editor`}>Edit</a>}
+    {!queue && controls.isAdmin && isUnsettled(market) && <a className={action} href={`?tab=markets&edit=${market.id}#market-editor`}>Edit</a>}
     {!queue && !controls.isAdmin && allowed.close && <a className={action} href={manage}>Close betting</a>}
     {allowed.resolve && <a className={action} href={manage}>Resolve</a>}
     {!queue && allowed.void && <a className={action} href={manage}>Void</a>}
@@ -98,7 +98,7 @@ function MarketEditor({ market, csrf, players, name, editCloseTime }: { market: 
         </div>
       </fieldset>
       <Reason />
-      <div className="flex gap-4"><button className={action}>Save edit</button><a className={action} href="/admin">Cancel</a></div>
+      <div className="flex gap-4"><button className={action}>Save edit</button><a className={action} href="/admin?tab=markets#markets">Cancel</a></div>
     </form>
   </section>;
 }
@@ -190,49 +190,56 @@ function Economy({ state, now, name, csrf }: { state: State; now: number; name: 
   </section>;
 }
 
-async function Console({ searchParams }: { searchParams: Promise<{ q?: string; edit?: string }> }) {
+const consoleTabs = [
+  ["markets", "Markets"], ["players", "Players"], ["audit", "Audit log"], ["economy", "Economy"],
+] as const;
+type ConsoleParams = Promise<{ tab?: string; q?: string; edit?: string }>;
+
+async function Console({ searchParams }: { searchParams: ConsoleParams }) {
   const request = await readSitePage();
   if ("error" in request) throw request.error;
   const { access, config, display, state, now } = request;
   if (!access || !state || !hasStaffAccess(state, access.userId)) notFound();
   const isAdmin = hasAdminAccess(state, access.userId);
-  const { q: playerSearch, edit } = await searchParams;
+  const { tab, q: playerSearch, edit } = await searchParams;
+  const tabs = consoleTabs.filter(([id]) => id !== "players" || isAdmin);
+  const requested = tab ?? (isAdmin && playerSearch !== undefined ? "players" : "markets");
+  const selected = tabs.find(([id]) => id === requested)?.[0] ?? "markets";
   const query = typeof playerSearch === "string" ? playerSearch.trim().slice(0, 120) : "";
   const name = (id: string) => access.directory.profiles.get(id)?.name ?? id;
-  const players = isAdmin
+  const editing = selected === "markets" && isAdmin && typeof edit === "string" ? getEntry(state.markets, edit) : undefined;
+  const players = selected === "players" || editing
     ? [...new Set([...access.directory.members, ...Object.keys(state.players)])].filter(isAdminId)
       .sort((left, right) => name(left).localeCompare(name(right)))
     : [];
   const matches = players.filter(id => `${name(id)} ${id}`.toLowerCase().includes(query.toLowerCase()));
   const markets = Object.values(state.markets).sort((left, right) => right.createdAt.localeCompare(left.createdAt));
   const closed = markets.filter(market => status(market, now) === "closed");
-  const editing = isAdmin && typeof edit === "string" ? getEntry(state.markets, edit) : undefined;
   const management = config.action && marketManagement();
   const controls = management && { csrf: management.csrf(access.session), userId: access.userId, state, now, isAdmin };
-  const notice = isAdmin && management && management.adminNotice(access.session, access.cookies.get(MANAGE_COOKIE));
-  const audit = recentAdminAudit(state, isAdmin);
+  const notice = management && management.adminNotice(access.session, access.cookies.get(MANAGE_COOKIE));
+  const audit = selected === "audit" ? recentAdminAudit(state, isAdmin) : [];
 
   return <>
     <ShellData display={display} />
     <h1 className="h1 m-0 mb-3">{isAdmin ? "Admin console" : "Moderator console"}</h1>
-    <nav className="mb-4 flex flex-wrap gap-x-5" aria-label={isAdmin ? "Admin sections" : "Moderator sections"}>
-      <a className={action} href="#markets">Markets</a>
-      {isAdmin && <a className={action} href="#players">Players</a>}
-      <a className={action} href="#audit">Audit log</a><a className={action} href="#economy">Economy</a>
-    </nav>
     {notice && <p role="status" className={`${card} m-0 mb-4`}>{notice}</p>}
-    <Economy state={state} now={now} name={name} csrf={controls ? controls.csrf : undefined} />
-    <div className="grid items-start gap-4 wide:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] wide:grid-rows-[auto_1fr]">
-      <section className={`${card} border-gold-line`}>
-        <h2 className={heading}>Needs attention</h2>
-        {!closed.length && <p className="m-0 mt-2 text-text-2">No markets awaiting a result.</p>}
-        {closed.map(market => <article key={market.id} className="mt-3 border-t border-line pt-3">
-          <a className="font-bold text-text" href={marketPath(market.id)}>{market.question}</a>
-          <p className="m-0 text-sm text-text-2">{name(market.creatorId)} · Close time {time(market.closeAt)}</p>
-          {controls && <MarketActions market={market} controls={controls} queue />}
-        </article>)}
-      </section>
-      <section id="audit" className={`${card} scroll-mt-28 wide:row-span-2`}>
+    <section className={`${card} mb-4 border-gold-line`}>
+      <h2 className={heading}>Needs attention</h2>
+      {!closed.length && <p className="m-0 mt-2 text-text-2">No markets awaiting a result.</p>}
+      {closed.map(market => <article key={market.id} className="mt-3 border-t border-line pt-3">
+        <a className="font-bold text-text" href={marketPath(market.id)}>{market.question}</a>
+        <p className="m-0 text-sm text-text-2">{name(market.creatorId)} · Close time {time(market.closeAt)}</p>
+        {controls && <MarketActions market={market} controls={controls} queue />}
+      </article>)}
+    </section>
+    <nav className="mb-4 flex flex-wrap gap-2" aria-label={isAdmin ? "Admin sections" : "Moderator sections"}>
+      {tabs.map(([id, label]) => <a key={id} href={`/admin?tab=${id}`}
+        className="chip no-underline aria-[current=page]:border-text! aria-[current=page]:bg-text! aria-[current=page]:text-bg!"
+        aria-current={selected === id ? "page" : undefined}>{label}</a>)}
+    </nav>
+    {selected === "economy" && <Economy state={state} now={now} name={name} csrf={controls ? controls.csrf : undefined} />}
+    {selected === "audit" && <section id="audit" className={`${card} scroll-mt-28`}>
         <h2 className={heading}>Latest changes</h2>
         {!audit.length && <p className="m-0 mt-2 text-text-2">No audit entries yet.</p>}
         {audit.map((entry, index) => <article key={index} className="mt-3 grid gap-1 break-words border-t border-line pt-3">
@@ -249,8 +256,8 @@ async function Console({ searchParams }: { searchParams: Promise<{ q?: string; e
           {entry.reason && (!isKnownAuditEntry(entry) || !entry.creatorConflictFallback || entry.reason !== creatorFallbackReason) && <p className="m-0">{entry.reason}</p>}
           <p className="m-0 text-sm text-text-2">{name(entry.adminId)}</p>
         </article>)}
-      </section>
-      <div className="grid min-w-0 gap-4">
+      </section>}
+    {selected === "markets" && <div className="grid min-w-0 gap-4">
         {editing && controls && isUnsettled(editing) && <MarketEditor market={editing} csrf={controls.csrf} players={players} name={name}
           editCloseTime={marketControls(state, editing, controls.userId, now).editCloseTime} />}
         <section id="markets" className={`${card} scroll-mt-28`}>
@@ -264,28 +271,28 @@ async function Console({ searchParams }: { searchParams: Promise<{ q?: string; e
             {controls && <MarketActions market={market} controls={controls} />}
           </article>)}
         </section>
-        {isAdmin && <section id="players" className={`${card} scroll-mt-28`}>
-          <h2 className={heading}>Players</h2>
-          <form action="/admin#players" className="my-3 flex items-center gap-3">
-            <input className={field} name="q" type="search" aria-label="Search players" placeholder="Name or Slack ID"
-              maxLength={120} defaultValue={query} />
-            <button className={action}>Search</button>
-          </form>
-          {!matches.length && <p className="m-0 text-text-2">No matching players.</p>}
-          <ul className="m-0 list-none p-0">
-            {matches.map(id => <li key={id} className="border-t border-line">
-              <a href={adminPlayerPath(id)} className="flex justify-between gap-2 py-2 text-text">
-                <strong className="break-words">{name(id)}</strong>
-                <span className="shrink-0 text-sm text-text-2">{number.format(getEntry(state.players, id)?.balance ?? 1000)} credits</span>
-              </a>
-            </li>)}
-          </ul>
-        </section>}
-      </div>
-    </div>
+      </div>}
+    {selected === "players" && <section id="players" className={`${card} scroll-mt-28`}>
+      <h2 className={heading}>Players</h2>
+      <form action="/admin" className="my-3 flex items-center gap-3">
+        <input type="hidden" name="tab" value="players" />
+        <input className={field} name="q" type="search" aria-label="Search players" placeholder="Name or Slack ID"
+          maxLength={120} defaultValue={query} />
+        <button className={action}>Search</button>
+      </form>
+      {!matches.length && <p className="m-0 text-text-2">No matching players.</p>}
+      <ul className="m-0 list-none p-0">
+        {matches.map(id => <li key={id} className="border-t border-line">
+          <a href={adminPlayerPath(id)} className="flex justify-between gap-2 py-2 text-text">
+            <strong className="break-words">{name(id)}</strong>
+            <span className="shrink-0 text-sm text-text-2">{number.format(getEntry(state.players, id)?.balance ?? 1000)} credits</span>
+          </a>
+        </li>)}
+      </ul>
+    </section>}
   </>;
 }
 
-export default function AdminPage({ searchParams }: { searchParams: Promise<{ q?: string; edit?: string }> }) {
+export default function AdminPage({ searchParams }: { searchParams: ConsoleParams }) {
   return <PageMain><Suspense fallback={<p>Loading console…</p>}><Console searchParams={searchParams} /></Suspense></PageMain>;
 }

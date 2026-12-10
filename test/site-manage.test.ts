@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { emptyState } from "@monyo-markets/contract";
-import { createManageRoute, MANAGE_COOKIE, parseCookies, recentAdminAudit } from "@monyo-markets/site-server";
+import { createManageRoute, MANAGE_COOKIE, parseCookies, recentAdminAudit, signedCookies } from "@monyo-markets/site-server";
 
 const origin = "https://markets.example";
 const viewer = { userId: "UADMIN", session: "session", marketId: "00000000-0000-4000-8000-000000000001" };
@@ -64,7 +64,8 @@ for (const payload of [
     assert.equal(posted.length, 0);
     const response = await send(viewer.userId, " Correction ");
     assert.equal(response.status, 303);
-    assert.equal(response.headers.Location, "/admin");
+    assert.equal(response.headers.Location, "/admin?tab=markets");
+    assert.match(String(response.headers["Set-Cookie"]), /; Path=\/admin;/);
     const expected = payload.kind === "editMarket"
       ? { question: payload.question, criteria: payload.criteria, excludedIds: ["UPLAYER"], closeAt: null, decideAt: null }
       : { expectedSettlement: JSON.parse(payload.expectedSettlement) };
@@ -78,6 +79,32 @@ for (const payload of [
     }
   });
 }
+
+test("flag undo returns to Economy with its notice visible", async () => {
+  const secret = "test".repeat(8);
+  const now = () => Date.parse("2026-12-01T12:00:00Z");
+  const state = { ...emptyState(), admins: [viewer.userId] };
+  const route = createManageRoute({ origin, secret, action: { secret, url: new URL("http://127.0.0.1/action") } },
+    () => ({ value: state, fallback: false }), now, async () =>
+      Response.json({ kind: "updated", revision: 0, announcementFailed: false }));
+  const kind = "undoTrades";
+  const request = route.requestId();
+  const csrf = route.csrf(viewer.session);
+  const receipt = signedCookies(secret, now).sign(MANAGE_COOKIE, {
+    ...viewer, owner: csrf, kind, requestId: request, fromFlag: true, preview: "reviewed-trades",
+    startAt: "2026-12-01T11:58:00.000Z", endAt: "2026-12-01T11:59:00.000Z",
+  }, 300);
+  const confirmation = parseCookies(receipt).get(MANAGE_COOKIE);
+  assert.ok(confirmation);
+  for (const [fields, notice] of [[{ flag: "resolved-flag" }, "Enter a valid trade window."],
+    [{ confirmation }, "Trades undone."]] as const) {
+    const body = new Request(origin, { method: "POST", body: new URLSearchParams({ kind, request, csrf, ...fields }) });
+    const response = await route.submit({ method: "POST", body, origin, fetchSite: "same-origin" }, viewer);
+    assert.deepEqual([response.status, response.headers.Location], [303, "/admin?tab=economy"], notice);
+    const cookie = [response.headers["Set-Cookie"]].flat()[0];
+    assert.equal(route.adminNotice(viewer.session, parseCookies(cookie).get(MANAGE_COOKIE)), notice);
+  }
+});
 
 test("admin audit shows the 30 most recent entries in descending time order", () => {
   const auditLog = Array.from({ length: 32 }, (_, index) => ({
