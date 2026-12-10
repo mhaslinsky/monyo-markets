@@ -1,4 +1,4 @@
-import { AUDIT_REASON_LIMIT, findMarket, getEntry, isAdminId, isUnsettled, number, playerEquity, positions, resolvePlayer } from "@monyo-markets/contract";
+import { AUDIT_REASON_LIMIT, findMarket, getEntry, isAdminId, isUnsettled, number, playerEquity, positions } from "@monyo-markets/contract";
 import { adminPlayerPath, PLAYER_ADMIN_COOKIE } from "@monyo-markets/site-server";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -26,7 +26,7 @@ const reasonField = <label className="grid gap-1 text-sm font-bold">Reason
 </label>;
 
 async function PlayerAdmin({ params }: { params: Promise<{ id: string }> }) {
-  const { access, state, now, config } = await readSitePage();
+  const { access, state, now, config, displayPlayer } = await readSitePage();
   if (!access || !state || !state.admins?.includes(access.userId)) return null;
   const { id } = await params;
   if (!isAdminId(id) || id.length > 32) notFound();
@@ -35,8 +35,7 @@ async function PlayerAdmin({ params }: { params: Promise<{ id: string }> }) {
 
   const admin = state.admins.includes(id);
   const moderator = state.moderators?.includes(id) === true;
-  const { profiles } = access.directory;
-  const display = resolvePlayer(id, profiles);
+  const display = displayPlayer(id);
   const held = positions(state, id, now).filter(position => Object.values(position.shares).some(shares => shares > 0));
   const audit = (state.auditLog ?? []).filter(entry => entry.subject === id);
   const route = playerAdministration();
@@ -136,7 +135,7 @@ async function PlayerAdmin({ params }: { params: Promise<{ id: string }> }) {
         {!audit.length && <p className={muted}>No audit entries</p>}
         {audit.map((entry, index) => <article key={entry.requestId ?? index} className="mt-2 grid gap-1 border-t border-line pt-2">
           <h3 className="m-0 text-sm font-extrabold">{Object.hasOwn(auditNames, entry.action) ? auditNames[entry.action] : entry.action}</h3>
-          <p className={muted}><Player player={resolvePlayer(entry.adminId, profiles)} nameOnly /> · <time dateTime={entry.at}>{time.format(new Date(entry.at))} ET</time></p>
+          <p className={muted}><Player player={displayPlayer(entry.adminId)} nameOnly /> · <time dateTime={entry.at}>{time.format(new Date(entry.at))} ET</time></p>
           {"changes" in entry && entry.changes.map(({ field, before, after }) => <p key={field.join(".")} className={`${muted} wrap-anywhere`}>
             {field.join(" · ")} {String(before)} → {String(after)}
           </p>)}

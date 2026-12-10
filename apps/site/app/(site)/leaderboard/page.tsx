@@ -9,17 +9,17 @@ import { PageMain } from "../page-main.tsx";
 export const metadata = { title: "Leaderboard · Monyo Markets" };
 
 async function LeaderboardContent() {
-  const { state, access, display, missing } = await readSitePage();
+  const { state, access, display, displayPlayer, missing } = await readSitePage();
   if (missing) throw new Error("Missing leaderboard snapshot checked by proxy");
   if (!access) return <ShellData display={display} />;
-  const { userId: viewer, directory: { profiles } } = access;
+  const { userId: viewer } = access;
   const logError = (id: string, error: unknown) => console.error("Leaderboard render failed", id, error);
   const { players, rows, unranked } = leaderboardStandings(state, logError);
   return <><ShellData display={display} />
     <LeaderboardHeading count={players.size} unranked={unranked} />
     <div className="grid gap-[18px] wide:grid-cols-[minmax(0,1fr)_372px] wide:items-start wide:gap-6">
-      <Rankings rows={rows} viewer={viewer} profiles={profiles} unranked={unranked} />
-      <Court players={[...players.values()]} profiles={profiles} />
+      <Rankings rows={rows} viewer={viewer} displayPlayer={displayPlayer} unranked={unranked} />
+      <Court players={[...players.values()]} displayPlayer={displayPlayer} />
     </div>
   </>;
 }

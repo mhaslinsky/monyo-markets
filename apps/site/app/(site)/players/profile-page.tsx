@@ -1,4 +1,3 @@
-import { resolvePlayer } from "@monyo-markets/contract";
 import { htmlString, renderProfileContent } from "@monyo-markets/site-server/profile-content";
 import { BANKRUPTCY_COOKIE } from "@monyo-markets/site-server";
 import { bankruptcyRoute } from "../../../bankruptcy.ts";
@@ -10,18 +9,18 @@ import { PageMain } from "../page-main.tsx";
 import { ProfileLinks } from "./profile-links.tsx";
 
 const readProfile = cache(async () => {
-  const { access, profile, now, display, missing, config } = await readSitePage();
+  const { access, profile, now, display, displayPlayer, missing, config } = await readSitePage();
   if (missing) throw new Error("Missing profile snapshot checked by proxy");
   if (!access) return { display };
   if (!profile || profile.viewer !== access.userId) throw new Error("Missing profile snapshot checked by proxy");
-  return { profile: { ...profile, profiles: access.directory.profiles, now }, display, access, config };
+  return { profile: { ...profile, displayPlayer, now }, display, access, config };
 });
 
 export async function profileMetadata() {
   const { profile } = await readProfile();
   if (!profile) return {};
-  const { subject, viewer, profiles } = profile;
-  return { title: `${subject === viewer ? "Me" : resolvePlayer(subject, profiles).name} · Monyo Markets` };
+  const { subject, viewer, displayPlayer } = profile;
+  return { title: `${subject === viewer ? "Me" : displayPlayer(subject).name} · Monyo Markets` };
 }
 
 const layout = "grid gap-[18px] min-[1000px]:grid-cols-[384px_minmax(0,1fr)] min-[1000px]:items-start min-[1000px]:gap-6";
@@ -29,13 +28,13 @@ const layout = "grid gap-[18px] min-[1000px]:grid-cols-[384px_minmax(0,1fr)] min
 async function ProfileIsland({ ownRoute }: { ownRoute: boolean }) {
   const { profile, display, access, config } = await readProfile();
   if (!profile) return <ShellData display={display} />;
-  const { state, viewer, subject, profiles, now } = profile;
+  const { state, viewer, subject, displayPlayer, now } = profile;
   const route = ownRoute && viewer === subject && config?.action && access ? bankruptcyRoute() : undefined;
   const bankruptcy = route && access ? {
     csrf: route.csrf(access.session),
     panel: route.panel(access, access.cookies.get(BANKRUPTCY_COOKIE)),
   } : undefined;
-  const { content } = renderProfileContent(state, viewer, subject, profiles, now,
+  const { content } = renderProfileContent(state, viewer, subject, displayPlayer, now,
     ownRoute ? "me" : `player-${subject}`, undefined, bankruptcy);
   return <>
     <ShellData display={display} />

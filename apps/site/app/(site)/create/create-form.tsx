@@ -40,10 +40,8 @@ export function CreateForm({ action, csrf, request, creator, players, draft }: {
 
   const multiple = values.marketKind === "choice";
   const labels = multiple ? values.choices.split(/\r?\n/).map(label => label.trim()).filter(Boolean).slice(0, 10) : ["YES", "NO"];
-  const excluded = [
-    ...(values.creatorWontBet ? [creator] : []),
-    ...players.filter(player => values.excludedIds.includes(player.id)),
-  ];
+  const excluded = players.filter(player => values.excludedIds.includes(player.id));
+  const previewExcluded = values.creatorWontBet ? [creator, ...excluded] : excluded;
 
   return <div className="grid items-start gap-4 wide:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] wide:gap-5">
     <form className={`${card} group`} method="post" action={action}
@@ -146,7 +144,7 @@ export function CreateForm({ action, csrf, request, creator, players, draft }: {
           <dl className="grid gap-2 border-t border-line pt-3 text-sm">
             <div><dt className="font-bold">Betting closes</dt><dd className="m-0 text-text-2">{previewTime(values.close)}</dd></div>
             <div><dt className="font-bold">Decided by</dt><dd className="m-0 text-text-2">{previewTime(values.decide)}</dd></div>
-            <div><dt className="font-bold">Can’t bet</dt><dd className="m-0 text-text-2">{excluded.length ? excluded.map((player, index) =>
+            <div><dt className="font-bold">Can’t bet</dt><dd className="m-0 text-text-2">{previewExcluded.length ? previewExcluded.map((player, index) =>
               <Fragment key={player.id}>{index > 0 && ", "}<Player player={player} nameOnly /></Fragment>) : "No one"}</dd></div>
           </dl>
         </div>

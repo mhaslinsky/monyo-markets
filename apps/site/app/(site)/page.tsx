@@ -52,10 +52,10 @@ function LobbyContent({ announcement, featured, summary, filters, create, childr
 async function MarketList() {
   const request = await readSitePage();
   if ("error" in request) throw request.error;
-  const { access, config, state, now, candidates, display } = request;
+  const { access, config, state, now, candidates, display, displayPlayer } = request;
   if (!state) return <ShellData display={display} />;
   const viewer = {
-    id: access.userId, profiles: access.directory.profiles, workspaceUrl: config.slackWorkspaceUrl, now, canTrade: Boolean(config.action),
+    id: access.userId, displayPlayer, workspaceUrl: config.slackWorkspaceUrl, now, canTrade: Boolean(config.action),
     holdings: new Map(positions(state, access.userId, now).map(holding => [holding.marketId, holding])),
   };
   const { cards, featured, notice } = renderLobbyMarkets(state, now,

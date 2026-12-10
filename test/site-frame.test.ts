@@ -5,7 +5,7 @@ import { newestShell } from "../apps/site/app/site-display.ts";
 import { siteRoute } from "../apps/site/app/site-route.ts";
 
 test("a stamped refusal clears the current wallet and cached page data cannot restore it", () => {
-  const member = { stamp: { epoch: 50, sequence: 100 }, wallet: { balance: "1,200", player: resolvePlayer("U123", new Map()) } };
+  const member = { stamp: { epoch: 50, sequence: 100 }, wallet: { balance: "1,200", player: resolvePlayer("U123", new Map(), true) } };
   const refusal = { stamp: { epoch: 51, sequence: 1 } };
   assert.equal(newestShell(member, refusal), refusal);
   assert.equal(newestShell(refusal, member), refusal);

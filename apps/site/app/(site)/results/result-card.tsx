@@ -1,9 +1,8 @@
 import { isMarketId, number, oddsPercent } from "@monyo-markets/contract";
-import type { SiteProfile } from "@monyo-markets/contract";
+import type { ResolvePlayer } from "@monyo-markets/contract";
 import { closingOdds, settlementDate, signed } from "@monyo-markets/contract/results";
 import type { Result, ViewerResult } from "@monyo-markets/contract/results";
 import Link from "next/link.js";
-import { resolvePlayer } from "@monyo-markets/contract";
 import { Player } from "../player.tsx";
 import { Coin, Icon } from "../lobby-cards.tsx";
 
@@ -69,7 +68,7 @@ function ClosingOdds({ market, odds, winner, featured }: Result & { featured: bo
   </div>;
 }
 
-export function resultCard(result: Result, profiles: ReadonlyMap<string, SiteProfile>, featured: boolean) {
+export function resultCard(result: Result, displayPlayer: ResolvePlayer, featured: boolean) {
   const { market, kind, winner, paid, viewer, settledAt, badge } = result;
   return <article key={market.id} className={["res relative overflow-hidden rounded-[18px] border bg-surface p-4 [box-shadow:var(--shadow)]",
     winner ? "border-win-line" : "border-line",
@@ -90,7 +89,7 @@ export function resultCard(result: Result, profiles: ReadonlyMap<string, SitePro
       {isMarketId(market.id) ? <Link className="flex min-h-11 items-center text-text no-underline hover:underline" href={`/markets/${market.id}`}>
         {market.question}</Link> : market.question}</h2>
     <div className={`res-by flex flex-wrap items-center gap-2 text-[13px] text-text-2 ${featured ? "wide:col-start-1 wide:row-start-3" : ""}`}>
-      <Player player={resolvePlayer(market.creatorId, profiles)} prefix="by " />
+      <Player player={displayPlayer(market.creatorId)} prefix="by " />
       {market.choices && <span className="chip-kind">Multiple choice</span>}
     </div>
     {winner && <div className={["stamp mt-3.5 mb-3 inline-flex max-w-full items-center gap-2 rounded-[10px] bg-stamp py-1.5 pr-3.5 pl-2.5 text-[21px]",

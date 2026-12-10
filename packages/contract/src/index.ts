@@ -12,7 +12,7 @@ export { applyFillCost, openPositionCostMicros, roundCostCredits, seedPositionCo
 export { MARKET_BOT_PROFILE, parseProfiles } from "./profiles.ts";
 export type { SiteProfile } from "./profiles.ts";
 export {
-  ANNOUNCEMENT_TEXT_LIMIT, appendTrade, DEFAULT_BANKRUPTCY_THRESHOLD, emptyState, getEntry,
+  ANNOUNCEMENT_TEXT_LIMIT, appendTrade, canViewPlayerProfile, DEFAULT_BANKRUPTCY_THRESHOLD, emptyState, getEntry,
   isAdminId, isAdminIds, isAnnouncementId, isAnnouncementText, isChoiceList, isExcludedIds,
   isKnownAuditEntry, isKnownInteractionAction, isPromoList, isPromoSlide, PROMO_LIMIT, PROMO_TEXT_LIMITS, isValidRedemption, parseState, putEntry, schemaVersion,
   TEAMING_FLAG_LIMIT,
@@ -32,7 +32,7 @@ export {
 } from "./lobby.ts";
 export type { LobbyMarket, Outcome } from "./lobby.ts";
 export { resolvePlayer } from "./player-display.ts";
-export type { PlayerDisplay } from "./player-display.ts";
+export type { PlayerDisplay, ResolvePlayer } from "./player-display.ts";
 export { redemptionLines } from "./trade-receipt.ts";
 export { findMarket, marketHistory, marketPageEntry, plotWidth, plotY } from "./market-page.ts";
 export { createModelClient } from "./model-client.ts";

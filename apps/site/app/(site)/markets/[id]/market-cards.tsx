@@ -1,8 +1,6 @@
 import { eastern, number, outcomes } from "@monyo-markets/contract";
-import type { MarketView, Position, SiteProfile } from "@monyo-markets/contract";
+import type { MarketView, PlayerDisplay, Position, ResolvePlayer } from "@monyo-markets/contract";
 import type { ReactNode } from "react";
-import { resolvePlayer } from "@monyo-markets/contract";
-import type { PlayerDisplay } from "@monyo-markets/contract";
 import { Player } from "../../player.tsx";
 import { Coin, Icon } from "../../lobby-cards.tsx";
 
@@ -24,8 +22,8 @@ function outcomeColor(color: string) {
   return `${color} [color:var(--c,var(--text))]`;
 }
 
-export function MarketRules({ market, creator, profiles }: {
-  market: MarketView; creator: PlayerDisplay; profiles: ReadonlyMap<string, SiteProfile>;
+export function MarketRules({ market, creator, displayPlayer }: {
+  market: MarketView; creator: PlayerDisplay; displayPlayer: ResolvePlayer;
 }) {
   return <section className={card}>
     <h2 className={`${cardTitle} mb-3`}>How it's decided</h2>
@@ -39,7 +37,7 @@ export function MarketRules({ market, creator, profiles }: {
       <h3 className="flex items-center gap-[7px] text-[12px] font-black tracking-[.12em] text-no uppercase"><Icon name="excluded" />Can't bet</h3>
       {market.excludedIds.length ? <ul className={`${list} mt-2.5 flex flex-wrap gap-2`}>{market.excludedIds.map(id =>
         <li key={id} className="flex items-center gap-2.5 rounded-[99px] bg-no-tint py-1.5 pr-3.5 pl-1.5 text-[14px] [box-shadow:inset_0_0_0_1px_var(--no-line)]">
-          <Player player={resolvePlayer(id, profiles)} className="font-bold" /></li>)}</ul>
+          <Player player={displayPlayer(id)} className="font-bold" /></li>)}</ul>
         : <p className="mt-1.5 text-text-2">No exclusions</p>}
     </div>
   </section>;

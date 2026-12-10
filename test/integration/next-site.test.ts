@@ -792,13 +792,13 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
             [0, /is-live[\s\S]*Longshot/], [1, /Most action[\s\S]*pays –[\s\S]*class="tile-px">0<small>%/],
             [2, /pill-soon[\s\S]*Closing soon[\s\S]*New[\s\S]*Can(?:'|&#x27;)t bet: (?:<!-- -->)?<a[^>]*href="\/players\/U123">&lt;Sam &amp; Co&gt;<\/a>[\s\S]*>51<small>%[\s\S]*>50<small>%[\s\S]*Open in Slack/],
             [3, />100<small>%[\s\S]*pays 2000\.00x[\s\S]*>&lt;1<small>%/],
-            [5, /aria-hidden="true">UP<\/span><span>by Unknown player<\/span>[\s\S]*<b class="[^"]*">10<\/b> shares in play[\s\S]*70% on YES/],
+            [5, /<span class="inline-flex min-w-0 items-center gap-2 wrap-anywhere"><span class="av [^"]*" aria-hidden="true">UP<\/span><span>by Unknown player<\/span><\/span>[\s\S]*<b class="[^"]*">10<\/b> shares in play[\s\S]*70% on YES/],
             [7, /is-locked[\s\S]*Awaiting result[\s\S]*>Zulu<\/span>[\s\S]*>Alpha<\/span>/], [8, /is-locked[\s\S]*Closed early/],
           ] as const) assert.match(cards[index], pattern);
           assert.doesNotMatch(cards[1] + cards[2], /Infinity|Bet in Slack|example\.com\/photo|<Sam|<script>/);
           assert.doesNotMatch(cards[4] + cards[6] + cards[8], /ch-fav|Longshot/);
           assert.deepEqual([...new Set(cards.join("").match(/href="[^"]+"/g))],
-            ['href="/players/U123"', `href="/markets/${id}"`, 'href="https://fixture.slack.com/archives/C123/p1001"', 'href="/players/U999"']);
+            ['href="/players/U123"', `href="/markets/${id}"`, 'href="https://fixture.slack.com/archives/C123/p1001"']);
           assert.match(payload, new RegExp(`aria-label="Closing soonest"[\\s\\S]*?>Last call<[\\s\\S]*?class="clock" data-close-at="${at(71)}"`));
           assert.deepEqual(live.match(/data-market-art="[^"]+"/g), ['data-market-art="sun"']);
           assert.match(live, /class="market-sleeve [^"]*"[\s\S]*?<svg class="market-art" data-market-art="sun"/);

@@ -1,5 +1,5 @@
-import { AUDIT_REASON_LIMIT, creatorFallbackReason, creditSupply, economyKinds, economyWeeks, economyWeekStart, getEntry, isAdminId, isKnownAuditEntry, isUnsettled, number, openPositionCostMicros, resolvePlayer, roundCostCredits, status } from "@monyo-markets/contract";
-import type { AuditChange, Market, PlayerDisplay, State } from "@monyo-markets/contract";
+import { AUDIT_REASON_LIMIT, creatorFallbackReason, creditSupply, economyKinds, economyWeeks, economyWeekStart, getEntry, isAdminId, isKnownAuditEntry, isUnsettled, number, openPositionCostMicros, roundCostCredits, status } from "@monyo-markets/contract";
+import type { AuditChange, Market, ResolvePlayer, State } from "@monyo-markets/contract";
 import { hasAdminAccess, hasStaffAccess, MANAGE_COOKIE, marketControls, marketPath, recentAdminAudit } from "@monyo-markets/site-server";
 import { notFound } from "next/navigation";
 import { Fragment, Suspense } from "react";
@@ -29,7 +29,6 @@ function time(value: string) {
 }
 
 type Controls = { csrf: string; userId: string; state: State; now: number; isAdmin: boolean };
-type DisplayPlayer = (id: string) => PlayerDisplay;
 
 function ManageFields({ csrf, kind }: { csrf: string; kind: string }) {
   return <>
@@ -67,7 +66,7 @@ function MarketActions({ market, controls, queue }: { market: Market; controls: 
   </div>;
 }
 
-function MarketEditor({ market, csrf, players, displayPlayer, editCloseTime }: { market: Market; csrf: string; players: string[]; displayPlayer: DisplayPlayer; editCloseTime: boolean }) {
+function MarketEditor({ market, csrf, players, displayPlayer, editCloseTime }: { market: Market; csrf: string; players: string[]; displayPlayer: ResolvePlayer; editCloseTime: boolean }) {
   const people = [...new Set([...players, ...market.excludedIds])].sort((left, right) => displayPlayer(left).name.localeCompare(displayPlayer(right).name));
   return <section id="market-editor" className={`${card} grid scroll-mt-28 gap-3`}>
     <h2 className={heading}>Edit market</h2>
@@ -104,7 +103,7 @@ function MarketEditor({ market, csrf, players, displayPlayer, editCloseTime }: {
   </section>;
 }
 
-function auditValue(fieldName: string, value: AuditChange["before"], displayPlayer: DisplayPlayer) {
+function auditValue(fieldName: string, value: AuditChange["before"], displayPlayer: ResolvePlayer) {
   if (value === null) return "None";
   if (fieldName === "excludedIds" && Array.isArray(value)) return value.length
     ? value.map((id, index) => <Fragment key={id}>{index > 0 && ", "}<Player player={displayPlayer(String(id))} nameOnly /></Fragment>)
@@ -122,7 +121,7 @@ const labels: Record<string, string> = {
   undoTrades: "Undid trades", exclude: "Changed exclusions", closeAt: "Close time", decideAt: "Decision time", excludedIds: "Who can’t bet",
 };
 
-function Economy({ state, now, displayPlayer, csrf }: { state: State; now: number; displayPlayer: DisplayPlayer; csrf?: string }) {
+function Economy({ state, now, displayPlayer, csrf }: { state: State; now: number; displayPlayer: ResolvePlayer; csrf?: string }) {
   const weeks = economyWeeks(state, economyWeekStart(now), 8);
   const flags = state.flags?.slice(-10).reverse() ?? [];
   let positionValue = 0n;
@@ -202,7 +201,7 @@ type ConsoleParams = Promise<{ tab?: string; q?: string; edit?: string }>;
 async function Console({ searchParams }: { searchParams: ConsoleParams }) {
   const request = await readSitePage();
   if ("error" in request) throw request.error;
-  const { access, config, display, state, now } = request;
+  const { access, config, display, displayPlayer, state, now } = request;
   if (!access || !state || !hasStaffAccess(state, access.userId)) notFound();
   const isAdmin = hasAdminAccess(state, access.userId);
   const { tab, q: playerSearch, edit } = await searchParams;
@@ -210,7 +209,6 @@ async function Console({ searchParams }: { searchParams: ConsoleParams }) {
   const requested = tab ?? (isAdmin && playerSearch !== undefined ? "players" : "markets");
   const selected = tabs.find(([id]) => id === requested)?.[0] ?? "markets";
   const query = typeof playerSearch === "string" ? playerSearch.trim().slice(0, 120) : "";
-  const displayPlayer = (id: string) => resolvePlayer(id, access.directory.profiles);
   const editing = selected === "markets" && isAdmin && typeof edit === "string" ? getEntry(state.markets, edit) : undefined;
   const players = selected === "players" || editing
     ? [...new Set([...access.directory.members, ...Object.keys(state.players)])].filter(isAdminId)

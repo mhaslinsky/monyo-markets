@@ -1,6 +1,6 @@
 import { MARKET_BOT_PROFILE } from "./profiles.ts";
 import type { SiteProfile } from "./profiles.ts";
-import { isAdminId } from "./state.ts";
+import { isAdminId } from "./player-id.ts";
 
 export const adminPlayerPath = (playerId: string) => `/admin/players/${encodeURIComponent(playerId)}`;
 
@@ -12,17 +12,18 @@ function avatarDetails(id: string, name: string, image: SiteProfile["image"] | u
   return { image, initials, classes: `av choice-${color + 1}`, alt: image === MARKET_BOT_PROFILE.image ? MARKET_BOT_PROFILE.name : "" };
 }
 
-export function resolvePlayer(id: string, profiles: ReadonlyMap<string, SiteProfile>) {
+export function resolvePlayer(id: string, profiles: ReadonlyMap<string, SiteProfile>, canViewProfile: boolean) {
   const profile = profiles.get(id);
   const name = profile?.name ?? "Unknown player";
   return {
     id, name, firstName: profile ? name.trim().split(/\s+/)[0] : name,
     avatar: avatarDetails(id, name, profile?.image),
-    profilePath: isAdminId(id) && profile?.image !== MARKET_BOT_PROFILE.image ? `/players/${id}` : null,
+    profilePath: canViewProfile && isAdminId(id) && profile?.image !== MARKET_BOT_PROFILE.image ? `/players/${id}` : null,
   };
 }
 
 export type PlayerDisplay = ReturnType<typeof resolvePlayer>;
+export type ResolvePlayer = (id: string) => PlayerDisplay;
 
 export const playerLinkClass = "no-underline hover:underline";
 export const playerWithAvatarClass = "inline-flex min-w-0 items-center gap-2 wrap-anywhere";

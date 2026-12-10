@@ -1,8 +1,8 @@
 import {
-  eastern, resolvePlayer, holdingLabel, HOUR, isMarketId, leadingOutcomes, marketSlackLink, marketVolume,
+  eastern, holdingLabel, HOUR, isMarketId, leadingOutcomes, marketSlackLink, marketVolume,
   number, oddsPercent, outcomes, payout, positions, ranked, relativeTime, viewerCanBet,
 } from "@monyo-markets/contract";
-import type { LobbyMarket, MarketView, SiteProfile } from "@monyo-markets/contract";
+import type { LobbyMarket, MarketView, ResolvePlayer } from "@monyo-markets/contract";
 import { Fragment } from "react";
 import { Player } from "./player.tsx";
 import { cardArtDrawing } from "@monyo-markets/site-server/lobby-card-art";
@@ -14,7 +14,7 @@ export { Coin, Flame, Icon } from "../site-icons.tsx";
 
 type Viewer = {
   id: string;
-  profiles: ReadonlyMap<string, SiteProfile>;
+  displayPlayer: ResolvePlayer;
   holdings: ReadonlyMap<string, ReturnType<typeof positions>[number]>;
   workspaceUrl: string;
   now: number;
@@ -25,7 +25,7 @@ const chip = "inline-flex min-h-6 max-w-full items-center gap-[5px] rounded-[99p
 
 function creator(market: MarketView, viewer: Viewer) {
   const shares = holdingLabel(viewer.holdings.get(market.id));
-  return <><Player player={resolvePlayer(market.creatorId, viewer.profiles)} prefix="by " className="relative z-2" />
+  return <><Player player={viewer.displayPlayer(market.creatorId)} prefix="by " linkClassName="relative z-2" />
     {market.choices && <span className="chip-kind">Multiple choice</span>}
     {market.creatorId === viewer.id && <span className={`${chip} px-[9px] text-hype [box-shadow:inset_0_0_0_1px_color-mix(in_srgb,var(--hype)_55%,transparent)]`}>Your market</span>}
     {shares && <span className={`${chip} pr-[9px] pl-1 [&_.i-coin]:shrink-0 bg-gold-tint text-gold [box-shadow:inset_0_0_0_1px_var(--gold-line)]`}><Coin /><span className="truncate" title={`You hold ${shares}`}>{`You hold ${shares}`}</span></span>}
@@ -136,7 +136,7 @@ export function marketCard(entry: LobbyMarket, viewer: Viewer, mostActive: boole
     <div className="mkt-by flex flex-wrap items-center gap-x-2 gap-y-1.5 text-[15px] text-text-2 wrap-anywhere [grid-area:by]">{creator(market, viewer)}</div>
     {excluded.length > 0 && <span className="mt-2 flex items-center gap-1.5 text-[12.5px] text-text-2 wrap-anywhere [grid-area:x] [&_.i]:size-3.5 [&_.i]:text-no">
       <Icon name="excluded" /><span>Can't bet: {excluded.map((id, index) => <Fragment key={id}>
-        {index > 0 && ", "}<Player player={resolvePlayer(id, viewer.profiles)} nameOnly className="relative z-2" />
+        {index > 0 && ", "}<Player player={viewer.displayPlayer(id)} nameOnly linkClassName="relative z-2" />
       </Fragment>)}</span></span>}
     <div className={`mkt-odds${status === "locked" ? " is-final" : ""} mt-3 grid grid-cols-2 gap-2 [grid-area:odds] wide:mt-0 wide:self-center`}>{marketOdds(entry)}</div>
     <div className="mt-3 flex flex-wrap items-center gap-x-2.5 gap-y-2 [grid-area:foot] wide:mt-0 wide:flex-col wide:items-stretch wide:justify-center wide:gap-x-2 wide:self-center wide:text-center">
