@@ -19,7 +19,7 @@ async function MarketForm() {
   const conditionOptions = Object.values(state.markets)
     .filter(market => !market.condition && status(market, now) === "open")
     .flatMap(market => (market.choices ?? ["YES", "NO"]).map(outcome => ({
-      value: `${market.id}:${outcome}`, label: `${market.question} · ${outcome}`,
+      value: `${market.id}:${outcome}`, label: `${outcome} · ${market.question}`,
     })));
   const draftMarketId = draft?.values.conditionMarketId;
   const draftOutcome = draft?.values.conditionOutcome;
