@@ -1312,9 +1312,9 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     snapshot.players.U123 = { balance: 1000, allowancePeriodStart: 0, bankruptcyCount: 0, bankruptcyMonth: null };
     writeFileSync(statePath, JSON.stringify(snapshot));
     assert.match(await (await requestRaw("/", { cookie: memberCookie })).text(), /<dialog[^>]*>/);
-    snapshot.players.U123.notesSeen = 20261209;
+    snapshot.players.U123.notesSeen = 2026120902;
     writeFileSync(statePath, JSON.stringify(snapshot));
-    assert.match(await (await requestRaw("/", { cookie: memberCookie })).text(), /<dialog[^>]*>[\s\S]*New markets are deeper,[^<]*at least 100 credits/);
+    assert.match(await (await requestRaw("/", { cookie: memberCookie })).text(), /<dialog[^>]*>[\s\S]*Creators get a reminder to block anyone who can change the result\./);
   });
   await context.test("patch notes enforce authentication and the original method", async () => {
     const path = "/me/patch-notes";
