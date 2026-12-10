@@ -10,6 +10,10 @@ import type { ModelRequest } from "../../packages/contract/src/model-client.ts";
 const bodyLimit = 64 * 1024;
 const defaultLauncherPath = join(homedir(), ".claude/bin/claude-launch-shim.mts");
 
+// TeamClaude sends this when account failover ends without a usable response.
+// The helper maps it to 429 so Bonyo can show its retry message.
+const teamClaudeUnavailable = "Upstream error; see the proxy log";
+
 type ClaudeOutput = {
   stdout: string;
   stderr?: string;
@@ -20,14 +24,19 @@ type ClaudeOutput = {
 type RunClaude = (args: string[], signal: AbortSignal) => Promise<ClaudeOutput>;
 
 function shimRefused(stderr: string) {
+  const requiredGatewayRefusal = /^(?:Claude gateway (?:route missing or invalid|unavailable)|Start Claude through Cairn|Claude executable unavailable)\b/m;
   return /^claude-shim: refusing to start;/m.test(stderr) ||
-    /^(?:Claude gateway (?:route missing or invalid|unavailable)|Start Claude through Cairn|Claude executable unavailable)$/m.test(stderr);
+    requiredGatewayRefusal.test(stderr);
+}
+
+function gatewayRefused(message: string) {
+  return /\b(?:gateway|proxy) (?:refused|rejected)\b/i.test(message);
 }
 
 function gatewayLimited(message: string) {
   return /\bhit your[^\n]*limit\b/i.test(message) ||
     /\b(?:rate[ _-]limit(?:ed|_error)?|quota (?:exceeded|exhausted))\b/i.test(message) ||
-    /\b(?:gateway|proxy) (?:refused|rejected)\b/i.test(message) ||
+    message.includes(teamClaudeUnavailable) ||
     /\b(?:API Error:|HTTP(?:\/[\d.]+)?)\s*429\b/i.test(message);
 }
 
@@ -129,14 +138,20 @@ export function createModelServer({
         if (output.outputTooLarge) return reply(502, { error: "Claude output too large" });
         if (output.timedOut) return reply(502, { error: "Claude timed out" });
         if (output.failed && output.stderr) {
-          if (shimRefused(output.stderr)) {
+          if (shimRefused(output.stderr) || gatewayRefused(output.stderr)) {
             return reply(502, { error: "Claude request failed" }, "gateway refused");
           }
           if (gatewayLimited(output.stderr)) return reply(429, { limited: true });
         }
         const result = JSON.parse(output.stdout);
-        if (result?.is_error === true && typeof result.result === "string" &&
-            gatewayLimited(result.result)) return reply(429, { limited: true });
+        if (result?.is_error === true && typeof result.result === "string") {
+          if (gatewayRefused(result.result)) {
+            return reply(502, { error: "Claude failed" }, "gateway refused");
+          }
+          if (gatewayLimited(result.result)) {
+            return reply(429, { limited: true });
+          }
+        }
         if (output.failed || result?.is_error !== false || typeof result.result !== "string") {
           return reply(502, { error: "Claude failed" });
         }

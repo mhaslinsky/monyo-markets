@@ -4,7 +4,7 @@ export const patchNotes: readonly [PatchNote, ...PatchNote[]] = [
   {
     id: 2026121003,
     date: "2026-12-10",
-    lines: ["Ask Bonyo now uses a shared pool of model accounts."],
+    lines: ["Bonyo naps a lot less."],
   },
   {
     id: 2026121002,
