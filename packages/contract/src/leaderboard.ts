@@ -1,11 +1,9 @@
-import type { SiteProfile } from "./profiles.ts";
 import type { LeaderboardRow, State } from "./state.ts";
 import { leaderboard } from "./views.ts";
 
-type Profiles = ReadonlyMap<string, SiteProfile>;
 export type LogError = (id: string, error: unknown) => void;
-export type PlayerStanding = LeaderboardRow & { name: string; balance: number; rank: number };
-export type PlayerBalance = Pick<PlayerStanding, "userId" | "name" | "balance" | "bankruptcyCount">;
+export type PlayerStanding = LeaderboardRow & { balance: number; rank: number };
+export type PlayerBalance = Pick<PlayerStanding, "userId" | "balance" | "bankruptcyCount">;
 
 export const bustLine = 50;
 const number = new Intl.NumberFormat("en-US");
@@ -25,9 +23,9 @@ function standings(state: State, logError: LogError): LeaderboardRow[] {
   }
 }
 
-export function leaderboardStandings(state: State, profiles: Profiles, logError: LogError) {
+export function leaderboardStandings(state: State, logError: LogError) {
   const players = new Map(Object.entries(state.players).map(([userId, { balance, bankruptcyCount }]) =>
-    [userId, { userId, name: profiles.get(userId)?.name ?? userId, balance, bankruptcyCount }]));
+    [userId, { userId, balance, bankruptcyCount }]));
   const rows = standings(state, logError).map((row, index): PlayerStanding => ({
     ...players.get(row.userId)!, ...row, rank: index + 1,
   }));
@@ -55,9 +53,8 @@ export function podiumGap(player: PlayerStanding, rows: PlayerStanding[]) {
 
 export function rankingCaption(player: PlayerStanding, previous: PlayerStanding, self: boolean) {
   const gap = equityGap(previous, player);
-  const firstName = previous.name.trim().split(/\s+/)[0];
   return previous.equity === player.equity ? "Tied"
-    : self ? `${gap} to tie ${firstName}` : `${gap} back`;
+    : self ? `${gap} to tie ` : `${gap} back`;
 }
 
 export function courtResets(players: PlayerBalance[]) {

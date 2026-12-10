@@ -4,7 +4,7 @@ import {
 } from "@monyo-markets/site-server";
 import { hasStaffAccess } from "@monyo-markets/site-server";
 import type { AuthResponse } from "@monyo-markets/site-server";
-import { findMarket, getEntry, isAdminId } from "@monyo-markets/contract";
+import { canViewPlayerProfile, findMarket } from "@monyo-markets/contract";
 import { NextResponse } from "next/server.js";
 import type { NextRequest } from "next/server.js";
 import { authResponse, isBackgroundRequest, navigationRefusal, protectedRefusal, protectedSession } from "./auth.ts";
@@ -102,8 +102,7 @@ export function proxy(request: NextRequest) {
     const subject = player ? decodeURIComponent(player[1]) : access.userId;
     try {
       const state = readStateSnapshot();
-      if (player && (!isAdminId(subject) ||
-        (!getEntry(state.players, subject) && !access.directory.members.has(subject)))) return reject(404);
+      if (player && !canViewPlayerProfile(subject, state.players, access.directory.members)) return reject(404);
       siteRequest.profile = { state, viewer: access.userId, subject };
     } catch {
       headers.set("Content-Type", "text/html; charset=utf-8");

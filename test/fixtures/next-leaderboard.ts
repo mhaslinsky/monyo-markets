@@ -86,17 +86,20 @@ export async function checkLeaderboard({
     assert.match(ranked, /class="pod-eq [^"]*">145/);
     const court = await load({ markets, players: { U123: player(45), U102: player(50, 2), U103: player(49, 1) } });
     assert.match(court, /<b class="[^"]*">3<\/b> resets/);
-    for (const name of ["&lt;A &amp; B&gt;", "U103"]) assert.ok(court.includes(`<b>${name}</b> <span class="pill lb-bust-flag bg-no-tint text-no">Under 50</span>`));
-    assert.doesNotMatch(court, /<b>U102<\/b> <span class="pill lb-bust-flag[ "]/);
+    assert.match(court, /href="\/players\/U103"><span class="av [^"]*" aria-hidden="true">UP<\/span><span>Unknown player<\/span><\/a>/);
+    for (const [id, name] of [["U123", "&lt;A &amp; B&gt;"], ["U103", "Unknown player"]]) {
+      assert.ok(court.includes(`href="/players/${id}">${name}</a></b> <span class="pill lb-bust-flag bg-no-tint text-no">Under 50</span>`));
+    }
+    assert.doesNotMatch(court, /href="\/players\/U102">Unknown player<\/a><\/b> <span class="pill lb-bust-flag[ "]/);
     assert.match(court, /×2<em class="[^"]*">Repeat offender<\/em>/);
     assert.deepEqual([...court.matchAll(/<progress class="lb-reset-bar [^"]*" aria-hidden="true" max="2" value="([12])"/g)].map(([, value]) => value), ["2", "1"]);
     assert.match(court, /id="court-h"[^>]*><svg(?=[^>]* aria-hidden="true")(?=[^>]* focusable="false")[^>]*>/);
     const overflow = await load({ markets, players: { U123: player(Number.MAX_SAFE_INTEGER), U102: player(100) } });
     assert.match(overflow, /1 player couldn&#x27;t be ranked/);
-    assert.match(overflow, /class="pod-name [^"]*"><a class="[^"]*" href="\/players\/U102">U102</);
+    assert.match(overflow, /class="pod-name [^"]*"><a class="[^"]*" href="\/players\/U102">Unknown player</);
     assert.match(await load(), /No players yet[\s\S]*<b class="[^"]*">0<\/b> resets/);
     const ties = await load({ players: { U102: player(300), U101: player(300), U100: player(100), U123: player(100), U789: player(100) } });
-    assert.match(ties, /class="pod pod-1 (?:(?!<\/div>)[\s\S])*class="pod-name [^"]*"><a class="[^"]*" href="\/players\/U101">U101<(?:(?!<\/div>)[\s\S])*class="pod-sub [^"]*">Tied/);
+    assert.match(ties, /class="pod pod-1 (?:(?!<\/div>)[\s\S])*class="pod-name [^"]*"><a class="[^"]*" href="\/players\/U101">Unknown player<(?:(?!<\/div>)[\s\S])*class="pod-sub [^"]*">Tied/);
     assert.deepEqual(ties.match(/class="lrow-eq [^"]*">100<\/b><small class="[^"]*">Tied/g)?.length, 2);
     assert.deepEqual((await load({ players: { U102: player(300), U123: player(200), U103: player(100) } }))
       .match(/class="pod pod-[123] [^"]*\bis-me animate-row-glow\b/g)?.map(match => match.slice(11, 16)), ["pod-2"]);

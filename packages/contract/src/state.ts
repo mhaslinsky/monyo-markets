@@ -5,7 +5,10 @@ import { ADMIN_ACTIONS, AUDIT_LOG_LIMIT, AUDIT_REASON_LIMIT, TASTE_AUDIT_ACTIONS
 import type { AuditEntry } from "./audit.ts";
 import { isMarketArt } from "./market-art.ts";
 import type { MarketArt } from "./market-art.ts";
+import { isAdminId } from "./player-id.ts";
 import { isThemeOverride } from "./themes.ts";
+
+export { isAdminId };
 
 export const schemaVersion = 1;
 export const DEFAULT_BANKRUPTCY_THRESHOLD = 50;
@@ -358,8 +361,8 @@ function isMarketFields(value: unknown): value is Record<string, unknown> & { ch
     && isSettlement(value.settlement, labels);
 }
 
-export function isAdminId(value: unknown): value is string {
-  return typeof value === "string" && /^[UW][A-Z0-9]{2,}$/.test(value);
+export function canViewPlayerProfile(id: string, players: State["players"], members: ReadonlySet<string>) {
+  return isAdminId(id) && (Boolean(getEntry(players, id)) || members.has(id));
 }
 
 export function isAdminIds(value: unknown): value is string[] {

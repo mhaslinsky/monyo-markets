@@ -7,7 +7,8 @@ import { actionCsrf, CREATE_NOTICE_COOKIE, createAnnouncementNotice, tradeForms 
 import { cardArtDrawing } from "@monyo-markets/site-server/lobby-card-art";
 import Link from "next/link";
 import { cache, Suspense } from "react";
-import { avatar, Icon, livePill, oddsShine } from "../../lobby-cards.tsx";
+import { Player } from "../../player.tsx";
+import { Icon, livePill, oddsShine } from "../../lobby-cards.tsx";
 import { LobbyCountdown } from "../../lobby-countdown.tsx";
 import { MarketRules, MarketStats, PositionCard } from "./market-cards.tsx";
 import { ManageMarket } from "./market-manage.tsx";
@@ -25,14 +26,14 @@ type RouteProps = { params: Promise<{ id: string }>; searchParams: Promise<{ man
 type MarketProps = { id: string };
 
 const readMarketRender = cache(async (id: string) => {
-  const { access, market, config, now, display, missing, trade, panel } = await readSitePage();
+  const { access, market, config, now, display, displayPlayer, missing, trade, panel } = await readSitePage();
   if (missing) throw new Error("Missing market snapshot checked by proxy");
   if (!access) return { display };
   if (market?.stored.id !== id) throw new Error("Missing market snapshot checked by proxy");
   const { state, stored } = market;
   const entry = marketPageEntry(stored, now, state.trades);
   return {
-    display, access, state, stored, now, entry, manage: Boolean(config.action), workspaceUrl: config.slackWorkspaceUrl,
+    display, access, displayPlayer, state, stored, now, entry, manage: Boolean(config.action), workspaceUrl: config.slackWorkspaceUrl,
     announcementNotice: createAnnouncementNotice(config.secret, () => now, access.cookies.get(CREATE_NOTICE_COOKIE), access.session, id),
     trade, panel, open: entry.status !== "locked",
   };
@@ -148,14 +149,13 @@ async function MarketContent({ params, searchParams }: RouteProps) {
   const { id } = await params;
   const snapshot = await readMarketRender(id);
   if (!snapshot.entry) return <ShellData display={snapshot.display} />;
-  const { display, entry, access } = snapshot;
+  const { display, entry, access, displayPlayer } = snapshot;
   const { market } = entry;
-  const { directory: { profiles } } = access;
-  const name = profiles.get(market.creatorId)?.name ?? market.creatorId;
+  const creator = displayPlayer(market.creatorId);
   const { art, drawing } = cardArtDrawing(market);
   return <><ShellData display={display} />
     <div className={`${crumbs} gap-2`}>{back}<MarketStatus {...entry} />
-      {snapshot.manage && <ManageMarket access={access} market={snapshot.stored} state={snapshot.state} now={snapshot.now}
+      {snapshot.manage && <ManageMarket access={access} displayPlayer={displayPlayer} market={snapshot.stored} state={snapshot.state} now={snapshot.now}
         initiallyOpen={(await searchParams).manage === "1"} />}
     </div>
     <section className={hero}>
@@ -168,9 +168,9 @@ async function MarketContent({ params, searchParams }: RouteProps) {
       </div>
       <div className="mt-3.5 flex flex-wrap items-center gap-x-4 gap-y-3 wide:justify-between">
         <div className="mk-creator inline-flex min-h-12 items-center gap-2.5 rounded-[14px] border border-line bg-surface py-1.5 pr-2.5 pl-1.5">
-          {avatar(market.creatorId, profiles)}
+          <Player player={creator} avatarOnly />
           <span><small className="block text-[11px] font-extrabold tracking-[.08em] text-text-2 uppercase">Created by</small>
-            <b className="block text-[14.5px]">{name}</b></span>
+            <b className="block text-[14.5px]"><Player player={creator} nameOnly /></b></span>
         </div>
         <Countdown entry={entry} />
       </div>
@@ -185,7 +185,7 @@ async function MarketContent({ params, searchParams }: RouteProps) {
       <div className={`${stack} max-wide:hidden`}><MarketStats market={market} /></div>
     </aside>
     <div className={`${stack} wide:col-1 wide:row-3`}>
-      <MarketRules market={market} name={name} profiles={profiles} />
+      <MarketRules market={market} creator={creator} displayPlayer={displayPlayer} />
       <Suspense fallback={null}><OddsHistory id={id} /></Suspense>
       <div className={`${stack} wide:hidden`}><MarketStats market={market} /></div>
     </div>

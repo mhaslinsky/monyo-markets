@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { AUDIT_REASON_LIMIT, getEntry, isAdminId } from "@monyo-markets/contract";
+import { adminPlayerPath } from "@monyo-markets/contract/player-display";
 import type { SitePlayerAction, State } from "@monyo-markets/contract";
 import { actionThrottle, redirectAfterActionWrite, signedAction } from "./actions.ts";
 import { createActionForm } from "./balance-probe.ts";
@@ -9,7 +10,7 @@ import type { AuthResponse } from "./site-auth-routes.ts";
 import { PLAYER_ADMIN_COOKIE } from "./site-auth.ts";
 import { signedCookies } from "./site-cookies.ts";
 
-export const adminPlayerPath = (playerId: string) => `/admin/players/${encodeURIComponent(playerId)}`;
+export { adminPlayerPath };
 
 const receiptSeconds = 300;
 const reply = (status: number, headers: AuthResponse["headers"] = {}): AuthResponse => ({ status, headers, body: "" });

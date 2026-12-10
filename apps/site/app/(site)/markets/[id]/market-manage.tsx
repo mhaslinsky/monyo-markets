@@ -1,8 +1,9 @@
 import { AUDIT_REASON_LIMIT, isAdminId, planTradeUndo, tradeUndoTime } from "@monyo-markets/contract";
-import type { Market, State } from "@monyo-markets/contract";
+import type { Market, ResolvePlayer, State } from "@monyo-markets/contract";
 import { easternDateTime, MANAGE_COOKIE, marketControls, marketPath } from "@monyo-markets/site-server";
 import type { protectedSession } from "../../../../auth.ts";
 import { marketManagement } from "../../../../manage.ts";
+import { Player } from "../../player.tsx";
 import { Icon } from "../../lobby-cards.tsx";
 
 type Access = Extract<ReturnType<typeof protectedSession>, { userId: string }>;
@@ -12,8 +13,8 @@ const field = "w-full rounded-[10px] border border-line bg-surface p-2 font-[inh
 const summary = "cursor-pointer py-2 text-sm font-bold";
 const sheet = "absolute top-full right-0 z-20 max-w-[calc(100vw-32px)] rounded-[12px] border border-line-2 bg-surface p-3.5 [box-shadow:var(--shadow)]";
 
-export function ManageMarket({ access, market, state, now, initiallyOpen }: {
-  access: Access; market: Market; state: State; now: number; initiallyOpen: boolean;
+export function ManageMarket({ access, displayPlayer, market, state, now, initiallyOpen }: {
+  access: Access; displayPlayer: ResolvePlayer; market: Market; state: State; now: number; initiallyOpen: boolean;
 }) {
   const management = marketManagement();
   const viewer = { session: access.session, userId: access.userId, marketId: market.id };
@@ -28,10 +29,10 @@ export function ManageMarket({ access, market, state, now, initiallyOpen }: {
   </>;
   const pending = panel?.decision && controls[panel.decision.kind] ? panel : undefined;
   const undo = controls.undoTrades && panel?.undo ? panel : undefined;
-  const { profiles, members } = access.directory;
+  const { members } = access.directory;
   const people = controls.exclude
     ? [...new Set([...members].filter(isAdminId).concat(market.excludedIds))]
-      .map(id => ({ id, name: profiles.get(id)?.name ?? id }))
+      .map(displayPlayer)
       .sort((left, right) => left.name.localeCompare(right.name))
     : [];
 
@@ -46,7 +47,7 @@ export function ManageMarket({ access, market, state, now, initiallyOpen }: {
     <div className={`${sheet} ${undo ? "w-[480px]" : "w-[300px]"}`}>
       {notice}
       {undo?.undo ? <div className="grid gap-2">
-        <UndoReview state={state} marketId={market.id} window={undo.undo} name={id => profiles.get(id)?.name ?? id}>
+        <UndoReview state={state} marketId={market.id} window={undo.undo} displayPlayer={displayPlayer}>
           <form method="post" action={action}>
             {hidden("undoTrades", undo.requestId)}
             <input type="hidden" name="confirmation" value={undo.proof} />
@@ -115,8 +116,9 @@ export function ManageMarket({ access, market, state, now, initiallyOpen }: {
           <form method="post" action={action} className="grid justify-items-start gap-2">
             {hidden("exclude")}
             <div className="grid max-h-48 w-full gap-1 overflow-auto rounded-[10px] border border-line p-2">
-              {people.map(({ id, name }) => <label key={id} className="flex items-center gap-2 text-sm">
-                <input type="checkbox" name={`exclude-${id}`} defaultChecked={market.excludedIds.includes(id)} />{name}
+              {people.map(player => <label key={player.id} className="flex items-center gap-2 text-sm">
+                <input type="checkbox" name={`exclude-${player.id}`} defaultChecked={market.excludedIds.includes(player.id)} />
+                <Player player={player} nameOnly noLink />
               </label>)}
             </div>
             <button className={button}>Save exclusions</button>
@@ -143,9 +145,9 @@ export function ManageMarket({ access, market, state, now, initiallyOpen }: {
   </details>;
 }
 
-function UndoReview({ state, marketId, window, name, children }: {
+function UndoReview({ state, marketId, window, displayPlayer, children }: {
   state: State; marketId: string; window: { startAt: string; endAt: string; preview: string };
-  name: (id: string) => string; children: React.ReactNode;
+  displayPlayer: ResolvePlayer; children: React.ReactNode;
 }) {
   try {
     const { trades, players, conflicts, preview } = planTradeUndo(state, marketId, window);
@@ -155,13 +157,13 @@ function UndoReview({ state, marketId, window, name, children }: {
       <p className="m-0">{tradeUndoTime(window.startAt)} to {tradeUndoTime(window.endAt)} ET</p>
       <ul className="m-0 grid max-h-52 gap-1 overflow-y-auto pl-5">
         {trades.map((trade, index) => <li key={index}>
-          {name(trade.userId)} · {trade.trade} {trade.shares} {trade.side} · {trade.credits} credits
+          <Player player={displayPlayer(trade.userId)} nameOnly /> · {trade.trade} {trade.shares} {trade.side} · {trade.credits} credits
           {trade.redeemed ? ` · ${trade.redeemed} pairs cashed out` : ""} · {tradeUndoTime(trade.at)} ET
         </li>)}
       </ul>
       <h3 className="m-0 text-sm font-extrabold">Balance changes</h3>
       <ul className="m-0 grid max-h-40 gap-1 overflow-y-auto pl-5">
-        {Array.from(players, ([id, { delta }]) => <li key={id}>{name(id)} · {delta > 0 ? "+" : ""}{delta} credits</li>)}
+        {Array.from(players, ([id, { delta }]) => <li key={id}><Player player={displayPlayer(id)} nameOnly /> · {delta > 0 ? "+" : ""}{delta} credits</li>)}
       </ul>
       {conflicts.length ? <>
         <ul className="m-0 pl-5 text-no">{conflicts.map(conflict => <li key={conflict}>{conflict}</li>)}</ul>

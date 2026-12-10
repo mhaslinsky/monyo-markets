@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { playerAdministration } from "../../../../../player-admin.ts";
 import { readSitePage } from "../../../../../site-page-request.ts";
+import { Player } from "../../../player.tsx";
 import { PageMain } from "../../../page-main.tsx";
 
 export const metadata = { title: "Manage player · Monyo Markets" };
@@ -25,7 +26,7 @@ const reasonField = <label className="grid gap-1 text-sm font-bold">Reason
 </label>;
 
 async function PlayerAdmin({ params }: { params: Promise<{ id: string }> }) {
-  const { access, state, now, config } = await readSitePage();
+  const { access, state, now, config, displayPlayer } = await readSitePage();
   if (!access || !state || !state.admins?.includes(access.userId)) return null;
   const { id } = await params;
   if (!isAdminId(id) || id.length > 32) notFound();
@@ -34,7 +35,7 @@ async function PlayerAdmin({ params }: { params: Promise<{ id: string }> }) {
 
   const admin = state.admins.includes(id);
   const moderator = state.moderators?.includes(id) === true;
-  const name = access.directory.profiles.get(id)?.name ?? id;
+  const display = displayPlayer(id);
   const held = positions(state, id, now).filter(position => Object.values(position.shares).some(shares => shares > 0));
   const audit = (state.auditLog ?? []).filter(entry => entry.subject === id);
   const route = playerAdministration();
@@ -62,7 +63,7 @@ async function PlayerAdmin({ params }: { params: Promise<{ id: string }> }) {
     <a href="/admin?tab=players#players" className="w-fit text-sm font-bold text-text underline underline-offset-4">Back to admin</a>
     <section className={`${card} bg-player-card`}>
       <p className={muted}>{id}</p>
-      <h1 className="m-0 wrap-anywhere text-3xl font-black">{name}</h1>
+      <h1 className="m-0 wrap-anywhere text-3xl font-black"><Player player={display} nameOnly noLink /></h1>
       <p className={muted}>{admin && moderator ? "Admin · Moderator" : admin ? "Admin" : moderator ? "Moderator" : "Player"}</p>
       <dl className="m-0 mt-4 grid grid-cols-3 gap-2">
         <div><dt className={muted}>Balance</dt><dd className="m-0 font-extrabold">{player ? number.format(player.balance) + " cr" : "No balance"}</dd></div>
@@ -134,7 +135,7 @@ async function PlayerAdmin({ params }: { params: Promise<{ id: string }> }) {
         {!audit.length && <p className={muted}>No audit entries</p>}
         {audit.map((entry, index) => <article key={entry.requestId ?? index} className="mt-2 grid gap-1 border-t border-line pt-2">
           <h3 className="m-0 text-sm font-extrabold">{Object.hasOwn(auditNames, entry.action) ? auditNames[entry.action] : entry.action}</h3>
-          <p className={muted}>{access.directory.profiles.get(entry.adminId)?.name ?? entry.adminId} · <time dateTime={entry.at}>{time.format(new Date(entry.at))} ET</time></p>
+          <p className={muted}><Player player={displayPlayer(entry.adminId)} nameOnly /> · <time dateTime={entry.at}>{time.format(new Date(entry.at))} ET</time></p>
           {"changes" in entry && entry.changes.map(({ field, before, after }) => <p key={field.join(".")} className={`${muted} wrap-anywhere`}>
             {field.join(" · ")} {String(before)} → {String(after)}
           </p>)}

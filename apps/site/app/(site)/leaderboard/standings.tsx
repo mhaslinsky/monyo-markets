@@ -1,14 +1,12 @@
-import Link from "next/link.js";
 import { number } from "@monyo-markets/contract";
-import type { SiteProfile } from "@monyo-markets/contract";
+import type { ResolvePlayer } from "@monyo-markets/contract";
 import {
   bustLine, courtResets, podiumGap, rankingCaption, resetLabel, underLine,
 } from "@monyo-markets/contract/leaderboard";
 import type { PlayerBalance, PlayerStanding } from "@monyo-markets/contract/leaderboard";
 import { Fragment } from "react";
-import { avatar, Coin, Flame } from "../lobby-cards.tsx";
-
-type Profiles = ReadonlyMap<string, SiteProfile>;
+import { Player } from "../player.tsx";
+import { Coin, Flame } from "../lobby-cards.tsx";
 
 const crown = <svg className="i" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
   <path d="M3 7.5 7.6 11 12 4.5l4.4 6.5L21 7.5l-1.8 11H4.8z" /><rect x="4.8" y="19.5" width="14.4" height="2" rx="1" />
@@ -41,11 +39,6 @@ function BustFlag({ player }: { player: PlayerBalance }) {
   return underLine(player) && <span className={bustFlag}><Flame />{`Under ${bustLine}`}</span>;
 }
 
-function PlayerName({ userId, name }: Pick<PlayerBalance, "userId" | "name">) {
-  return /^[UW][A-Z0-9]{2,}$/.test(userId)
-    ? <Link className="no-underline hover:underline" href={`/players/${userId}`}>{name}</Link> : <span>{name}</span>;
-}
-
 const glow = "animate-row-glow";
 const podiumPlace = {
   1: {
@@ -63,17 +56,18 @@ const stepRise = ["before:absolute before:inset-0 before:rounded-[inherit] befor
   "before:bg-[linear-gradient(180deg,color-mix(in_srgb,var(--medal)_30%,var(--surface)),var(--surface))]",
   "before:[box-shadow:inset_0_1.5px_0_color-mix(in_srgb,var(--medal)_75%,transparent)]"].join(" ");
 
-function PodiumEntry({ player, rows, self, profiles }: {
-  player: PlayerStanding; rows: PlayerStanding[]; self: boolean; profiles: Profiles;
+function PodiumEntry({ player, rows, self, displayPlayer }: {
+  player: PlayerStanding; rows: PlayerStanding[]; self: boolean; displayPlayer: ResolvePlayer;
 }) {
+  const display = displayPlayer(player.userId);
   const gap = podiumGap(player, rows);
   const { place, equity, step } = podiumPlace[player.rank as 1 | 2 | 3];
   return <div className={`pod ${place}${self ? ` is-me ${glow}` : ""} relative flex flex-col items-center gap-[3px] text-center text-text no-underline`}
     role="listitem">
     {player.rank === 1 && <span className="-mb-0.5 inline-flex animate-crown-bob text-[#ffc83d] [filter:drop-shadow(0_0_10px_rgba(255,200,61,.7))] [&_.i]:size-[30px]">{crown}</span>}
-    <span className={`pod-av relative ${medalRing}`}>{avatar(player.userId, profiles)}</span>
+    <span className={`pod-av relative ${medalRing}`}><Player player={display} avatarOnly /></span>
     <span className="pod-name mt-2.5 text-[13.5px]/[1.15] font-extrabold wrap-anywhere wide:text-[15px]">
-      <PlayerName userId={player.userId} name={player.name} />{self && <> {you}</>}</span>
+      <Player player={display} nameOnly />{self && <> {you}</>}</span>
     <span className={`pod-eq font-mono font-extrabold tracking-[-.03em] wrap-anywhere ${equity}`}>{number.format(player.equity)}</span>
     {gap && <span className="pod-sub text-[11.5px] font-bold text-text-3">{gap}</span>}
     <ResetChip count={player.bankruptcyCount} className={podiumChip} /><BustFlag player={player} />
@@ -85,17 +79,18 @@ function PodiumEntry({ player, rows, self, profiles }: {
 const rowShape = "lrow grid min-h-[70px] grid-cols-[18px_40px_minmax(0,1fr)_fit-content(34%)] items-center gap-2 rounded-[14px] border py-2.5 pr-3.5 pl-2.5 no-underline";
 const caption = "block text-[11.5px] font-bold";
 
-function RankingRow({ player, previous, self, profiles }: {
-  player: PlayerStanding; previous: PlayerStanding; self: boolean; profiles: Profiles;
+function RankingRow({ player, previous, self, displayPlayer }: {
+  player: PlayerStanding; previous: PlayerStanding; self: boolean; displayPlayer: ResolvePlayer;
 }) {
+  const display = displayPlayer(player.userId);
   const row = self ? `is-me ${glow} border-gold-line bg-me-row [box-shadow:var(--shadow),0_0_0_3px_var(--gold-tint)]`
     : "border-line bg-surface [box-shadow:var(--shadow)]";
   return <div className={`${rowShape} ${row}`} role="listitem">
     <span className={`text-center font-mono text-[17px] font-extrabold ${self ? "text-gold" : "text-text-3"}`}>{player.rank}</span>
-    {avatar(player.userId, profiles)}
+    <Player player={display} avatarOnly />
     <span>
       <span className="lrow-name flex flex-wrap items-center gap-[7px] text-[15px] font-extrabold wrap-anywhere">
-        <PlayerName userId={player.userId} name={player.name} />{self && you}</span>
+        <Player player={display} nameOnly />{self && you}</span>
       <span className="mt-1 flex flex-wrap items-center gap-1.5 text-[12px] text-text-3">
         {self && <span className="lrow-bal inline-flex items-center gap-1 font-mono font-bold [&_.i-coin]:size-[13px]"><Coin />{number.format(player.balance)}</span>}
         <ResetChip count={player.bankruptcyCount} className={rowChip} /><BustFlag player={player} />
@@ -103,7 +98,8 @@ function RankingRow({ player, previous, self, profiles }: {
     </span>
     <span className="min-w-0 text-right wrap-anywhere">
       <b className="lrow-eq block font-mono text-[21px] font-extrabold tracking-[-.03em] wrap-anywhere">{number.format(player.equity)}</b>
-      <small className={`${caption} ${self ? "text-gold" : "text-text-3"}`}>{rankingCaption(player, previous, self)}</small></span>
+      <small className={`${caption} ${self ? "text-gold" : "text-text-3"}`}>{rankingCaption(player, previous, self)}
+        {self && player.equity !== previous.equity && <Player player={displayPlayer(previous.userId)} nameOnly firstName />}</small></span>
   </div>;
 }
 
@@ -124,19 +120,19 @@ const podium = ["grid grid-cols-[minmax(0,1fr)_minmax(0,1.14fr)_minmax(0,1fr)] i
   "wide:px-7 wide:pt-[22px] wide:[box-shadow:var(--shadow)]"].join(" ");
 const columns = "hidden grid-cols-[18px_40px_minmax(0,1fr)_auto] gap-3 pt-2 pr-3.5 pl-2.5 text-[11px] font-black tracking-[.12em] text-text-3 uppercase wide:grid";
 
-export function Rankings({ rows, viewer, profiles, unranked }: {
-  rows: PlayerStanding[]; viewer: string; profiles: Profiles; unranked: number;
+export function Rankings({ rows, viewer, displayPlayer, unranked }: {
+  rows: PlayerStanding[]; viewer: string; displayPlayer: ResolvePlayer; unranked: number;
 }) {
   return <div>
     {rows.length > 0 ? <div className={podium} role="list" aria-label="Top players">
       {rows.slice(0, 3).map(player => <PodiumEntry key={player.userId}
-        player={player} rows={rows} self={player.userId === viewer} profiles={profiles} />)}
+        player={player} rows={rows} self={player.userId === viewer} displayPlayer={displayPlayer} />)}
     </div> : <p className="sub">{unranked ? "No ranks available" : "No players yet"}</p>}
     {rows.length > 3 && <div className="mt-2.5 flex flex-col gap-2">
       <div className={columns} aria-hidden="true"><span>#</span><span className="col-[2/4]">Player</span><span>Equity</span></div>
       <div className="grid gap-2" role="list" aria-label="Remaining standings">
         {rows.slice(3).map(player => <RankingRow key={player.userId}
-          player={player} previous={rows[player.rank - 2]} self={player.userId === viewer} profiles={profiles} />)}
+          player={player} previous={rows[player.rank - 2]} self={player.userId === viewer} displayPlayer={displayPlayer} />)}
       </div>
     </div>}
   </div>;
@@ -146,7 +142,7 @@ const court = ["relative rounded-[16px] border border-transparent p-4 [box-shado
   "bg-[linear-gradient(160deg,color-mix(in_srgb,var(--no-fill)_11%,var(--surface)),var(--surface)_60%)]",
   "after:pointer-events-none after:absolute after:-inset-px after:rounded-[inherit] after:border after:border-no-line after:animate-court-shake"].join(" ");
 
-export function Court({ players, profiles }: { players: PlayerBalance[]; profiles: Profiles }) {
+export function Court({ players, displayPlayer }: { players: PlayerBalance[]; displayPlayer: ResolvePlayer }) {
   const { resetters, resets } = courtResets(players);
   return <aside className="lb-rail wide:sticky wide:top-[122px]">
     <section className={court} aria-labelledby="court-h">
@@ -157,14 +153,14 @@ export function Court({ players, profiles }: { players: PlayerBalance[]; profile
       </div>
       {resetters.length > 0 && <ol className="m-0 flex list-none flex-col gap-2.5 p-0">{resetters.map(player =>
         <li key={player.userId} className="grid grid-cols-[minmax(0,1fr)_84px_auto] items-center gap-2.5 text-[13.5px] font-bold">
-          <span className="lb-reset-player flex min-w-0 items-center gap-2 wrap-anywhere">{avatar(player.userId, profiles)}<span>{player.name}</span></span>
+          <Player player={displayPlayer(player.userId)} avatarSize="small" />
           <progress className="lb-reset-bar block h-2 w-full appearance-none overflow-hidden rounded-[99px] border-0 bg-surface-3 progress-stripes"
             aria-hidden="true" max={resetters[0].bankruptcyCount} value={player.bankruptcyCount} />
           <b className="text-right font-mono text-no">{`×${number.format(player.bankruptcyCount)}`}</b>
         </li>)}</ol>}
-      {players.filter(underLine).map(({ name, userId }) => <p key={userId}
+      {players.filter(underLine).map(({ userId }) => <p key={userId}
         className="mt-3.5 flex items-start gap-2 rounded-[10px] bg-no-tint px-3 py-2.5 text-[13px] wrap-anywhere [&>.i]:mt-px [&>.i]:size-4 [&>.i]:text-no">
-        <Flame /><span><b>{name}</b> {under}</span></p>)}
+        <Flame /><span><b><Player player={displayPlayer(userId)} nameOnly /></b> {under}</span></p>)}
       <p className="mt-3 text-[12px] text-text-3">Rank is based on equity.</p>
     </section>
   </aside>;

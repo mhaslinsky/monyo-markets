@@ -35,9 +35,9 @@ export function settledPositions(entries: MarketView[], byMarket: ReadonlyMap<Ma
     Date.parse(right.market.closeAt) - Date.parse(left.market.closeAt));
 }
 
-export function equityGap(row: LeaderboardRow, other: LeaderboardRow, ahead: string | null) {
+export function equityGap(row: LeaderboardRow, other: LeaderboardRow, ahead: boolean) {
   const gap = BigInt(row.equity) - BigInt(other.equity);
-  if (ahead) return gap === 0n ? `Tied with ${ahead}` : `${credits.format(-gap + 1n)} to pass ${ahead}`;
+  if (ahead) return gap === 0n ? "Tied with " : `${credits.format(-gap + 1n)} to pass `;
   if (gap === 0n) return "Tied with you";
   return gap > 0n ? `${credits.format(gap)} ahead of you` : `${credits.format(-gap)} behind you`;
 }

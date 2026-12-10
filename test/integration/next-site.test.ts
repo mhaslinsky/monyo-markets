@@ -332,7 +332,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     const body = await admin.text();
     assert.match(body, /Admin console/);
     assert.match(body, /href="\/admin"/);
-    assert.match(body, /<a href="\/admin\/players\/U456"/, "player search row opens the admin player page");
+    assert.match(body, /<a [^>]*href="\/admin\/players\/U456">Unknown player<\/a>/, "player search row opens the admin player page");
     for (const [path, cookie, section] of [
       ["/admin?q=U456", memberCookie, "players"], ["/admin?q=U456", moderatorCookie, "markets"],
       ["/admin?tab=unknown&q=U456", memberCookie, "markets"],
@@ -790,15 +790,15 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
             ["ten", "zero", "&lt;script&gt;&quot;&amp;", "exact odds", "tied", "shares", "over ten", "choice", "early"]);
           for (const [index, pattern] of [
             [0, /is-live[\s\S]*Longshot/], [1, /Most action[\s\S]*pays –[\s\S]*class="tile-px">0<small>%/],
-            [2, /pill-soon[\s\S]*Closing soon[\s\S]*New[\s\S]*Can&#x27;t bet: &lt;Sam &amp; Co&gt;[\s\S]*>51<small>%[\s\S]*>50<small>%[\s\S]*Open in Slack/],
+            [2, /pill-soon[\s\S]*Closing soon[\s\S]*New[\s\S]*Can(?:'|&#x27;)t bet: (?:<!-- -->)?<a[^>]*href="\/players\/U123">&lt;Sam &amp; Co&gt;<\/a>[\s\S]*>51<small>%[\s\S]*>50<small>%[\s\S]*Open in Slack/],
             [3, />100<small>%[\s\S]*pays 2000\.00x[\s\S]*>&lt;1<small>%/],
-            [5, /aria-hidden="true">U9<\/span><span>by U999<\/span>[\s\S]*<b class="[^"]*">10<\/b> shares in play[\s\S]*70% on YES/],
+            [5, /<span class="inline-flex min-w-0 items-center gap-2 wrap-anywhere"><span class="av [^"]*" aria-hidden="true">UP<\/span><span>by Unknown player<\/span><\/span>[\s\S]*<b class="[^"]*">10<\/b> shares in play[\s\S]*70% on YES/],
             [7, /is-locked[\s\S]*Awaiting result[\s\S]*>Zulu<\/span>[\s\S]*>Alpha<\/span>/], [8, /is-locked[\s\S]*Closed early/],
           ] as const) assert.match(cards[index], pattern);
           assert.doesNotMatch(cards[1] + cards[2], /Infinity|Bet in Slack|example\.com\/photo|<Sam|<script>/);
           assert.doesNotMatch(cards[4] + cards[6] + cards[8], /ch-fav|Longshot/);
           assert.deepEqual([...new Set(cards.join("").match(/href="[^"]+"/g))],
-            [`href="/markets/${id}"`, 'href="https://fixture.slack.com/archives/C123/p1001"']);
+            ['href="/players/U123"', `href="/markets/${id}"`, 'href="https://fixture.slack.com/archives/C123/p1001"']);
           assert.match(payload, new RegExp(`aria-label="Closing soonest"[\\s\\S]*?>Last call<[\\s\\S]*?class="clock" data-close-at="${at(71)}"`));
           assert.deepEqual(live.match(/data-market-art="[^"]+"/g), ['data-market-art="sun"']);
           assert.match(live, /class="market-sleeve [^"]*"[\s\S]*?<svg class="market-art" data-market-art="sun"/);
@@ -1011,6 +1011,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       assert.equal(response.status, 200);
       const markup = await response.text();
       assert.match(markup, /class="mk-creator[^"]*"><img[^>]*src="\/bonyo-idle-still\.webp"[^>]*alt="Monyo Markets"/);
+      assert.doesNotMatch(markup, /href="\/players\/UBOT"/);
       const asset = await requestRaw("/bonyo-idle-still.webp", { cookie: memberCookie });
       assert.equal(asset.status, 200);
       assert.equal(asset.headers.get("content-type"), "image/webp");
@@ -1141,7 +1142,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     assert.match(own, /data-theme="valentines"><div class="theme-fx theme-fx-valentines"[^>]*><span class="snow-layer" hidden=""><\/span><\/div><header class="/);
     const reads = join(home, "state-reads");
     writeFileSync(reads, "");
-    assert.match(await get("/players/%55123", otherCookie), /<h1 class="pcard-name [^"]*">&lt;Profile &amp; One&gt;/);
+    assert.match(await get("/players/%55123", otherCookie), /<h1 class="pcard-name [^"]*"><span>&lt;Profile &amp; One&gt;/);
     assert.equal(readFileSync(reads, "utf8"), "open\n");
     rmSync(reads);
     for (const [path, owner] of [["/me", "both"], ["/players/U123", "first"], ["/players/U789", "other"]]) {

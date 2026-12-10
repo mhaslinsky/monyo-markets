@@ -49,14 +49,14 @@ const emptyGrid = [empty, "group-has-[#result-all:checked]/results:group-has-[.r
   "group-has-[#result-void:checked]/results:group-has-[[data-w=void]]/grid:hidden"].join(" ");
 
 async function Results() {
-  const { state, now, access, display, missing } = await readSitePage();
+  const { state, now, access, display, displayPlayer, missing } = await readSitePage();
   if (missing) throw new Error("Missing results snapshot checked by proxy");
   if (!access) return <ShellData display={display} />;
-  const { userId, directory: { profiles } } = access;
+  const { userId } = access;
   const logError = (id: string, error: unknown) => console.error("Result render failed", id, error);
   const { results, dropped } = settledResults(state, userId, now, logError);
   const cards = results.flatMap((result, index) => {
-    const markup = renderMarket(result.market.id, logError, () => resultCard(result, profiles, index === 0));
+    const markup = renderMarket(result.market.id, logError, () => resultCard(result, displayPlayer, index === 0));
     return markup ? [{ result, markup }] : [];
   });
   const shown = cards.map(({ result }) => result);
