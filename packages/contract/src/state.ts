@@ -34,6 +34,7 @@ type OutcomeCounts = Record<string, number>;
 export type Position = {
   shares: OutcomeCounts; netCredits: number; costMicros?: Record<string, string>; costShares?: OutcomeCounts;
 };
+export type MarketLink = { readonly marketId: string; readonly outcome: string };
 export type Market = {
   kind?: "binary" | "choice";
   choices?: string[];
@@ -48,8 +49,9 @@ export type Market = {
   createdAt: string;
   closeAt: string;
   decideAt?: string;
+  readonly condition?: MarketLink;
   earlyClosed: boolean;
-  settlement: ({ status: "resolved"; winner: string } | { status: "voided" }) & { settledAt?: string } | null;
+  settlement: ({ status: "resolved"; winner: string } | { status: "voided"; voidCause?: "condition" }) & { settledAt?: string } | null;
   lastReopenedSettlementAt?: string;
   liquidity: number;
   outstanding: OutcomeCounts;
@@ -302,6 +304,12 @@ export function isChoiceList(value: unknown): value is string[] {
     && Array.from(value).every(isChoiceLabel) && new Set(value).size === value.length;
 }
 
+export function isMarketLink(value: unknown): value is MarketLink {
+  return isRecord(value) && Object.keys(value).length === 2
+    && Object.hasOwn(value, "marketId") && isText(value.marketId)
+    && Object.hasOwn(value, "outcome") && isChoiceLabel(value.outcome);
+}
+
 function isShares(value: unknown, choices: string[] | undefined): boolean {
   if (!isRecord(value)) return false;
   if (!choices) return isInteger(value.YES, 0) && isInteger(value.NO, 0);
@@ -343,12 +351,12 @@ function isPositionView(value: unknown): boolean {
     && isPosition(value, value.choices) && isText(value.marketId) && isStatus(value.status);
 }
 
-function isSettlement(value: unknown, labels: string[] | undefined): boolean {
+function isSettlement(value: unknown, labels: string[] | undefined, hasCondition: boolean): boolean {
   if (value === null) return true;
   if (!isRecord(value)) return false;
   if (value.settledAt !== undefined && !isUtcDate(value.settledAt)) return false;
-  if (value.status === "voided") return true;
-  return value.status === "resolved"
+  if (value.status === "voided") return !Object.hasOwn(value, "voidCause") || (hasCondition && value.voidCause === "condition");
+  return value.status === "resolved" && !Object.hasOwn(value, "voidCause")
     && (labels ? typeof value.winner === "string" && labels.includes(value.winner) : isSide(value.winner));
 }
 
@@ -363,12 +371,13 @@ function isMarketFields(value: unknown): value is Record<string, unknown> & { ch
   if (!Object.hasOwn(value, "excludedIds")) value.excludedIds = [];
   return isText(value.id) && isText(value.creatorId) && isText(value.question) && isText(value.criteria)
     && isExcludedIds(value.excludedIds)
+    && (!Object.hasOwn(value, "condition") || isMarketLink(value.condition))
     && (value.creatorWontBet === undefined || value.creatorWontBet === true)
     && (value.jobDeclaration === "not-about-a-job" || value.jobDeclaration === "about-my-own-job")
     && isUtcDate(value.createdAt) && isUtcDate(value.closeAt) && isInteger(value.liquidity, 1) && isShares(value.outstanding, labels)
     && (value.decideAt === undefined || isUtcDate(value.decideAt))
     && (value.post === undefined || (isRecord(value.post) && isText(value.post.channel) && isText(value.post.ts)))
-    && isSettlement(value.settlement, labels);
+    && isSettlement(value.settlement, labels, Object.hasOwn(value, "condition"));
 }
 
 export function canViewPlayerProfile(id: string, players: State["players"], members: ReadonlySet<string>) {

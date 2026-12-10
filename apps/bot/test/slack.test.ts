@@ -36,7 +36,7 @@ const decision = (choice = "ok") => Response.json({ model: "d1.3-ultra", answers
 function fixture(context: TestContext, members: webApi.WebClient["conversations"]["members"] = async () => ({ ok: true, members: channelMembers }), schedule?: Parameters<typeof marketHandlers>[0]["schedule"],
   judgeOptions: Pick<Parameters<typeof tasteJudge>[0], "apiKey" | "fetch"> = { apiKey: tasteKey, fetch: async () => decision() },
   listUsers: webApi.WebClient["users"]["list"] = async () => ({ ok: true, members: [] }), moderators: string[] = [],
-  onPost?: (post: { channel: string; text?: string }) => void, shopCatalog?: readonly ShopItem[]) {
+  onPost?: (post: { channel: string; text?: string }) => void, shopCatalog?: readonly ShopItem[], siteOrigin?: string) {
   const dataDir = mkdtempSync(join(tmpdir(), "monyo-slack-"));
   let clock = 0;
   let tradeTime = now;
@@ -50,9 +50,9 @@ function fixture(context: TestContext, members: webApi.WebClient["conversations"
   const errors: (ViewErrorsResponseAction | ViewUpdateResponseAction | undefined)[] = [];
   const logs: string[] = [];
   const loggedErrors: unknown[] = [];
-  const failures = { post: false, dm: false };
+  const failures = { post: false, dm: false, updateTs: "" };
   const { engine, handlers } = openSlackMarket(options, {
-    listUsers,
+    listUsers, siteOrigin,
     schedule, membershipClient: { members }, monotonicNow: () => clock, marketChannel: location.channel,
     log: (message, error) => { logs.push(message); loggedErrors.push(error); },
     judge: tasteJudge({ ...judgeOptions, monotonicNow: () => clock, log: (message) => logs.push(message) }),
@@ -64,7 +64,11 @@ function fixture(context: TestContext, members: webApi.WebClient["conversations"
           onPost?.(post);
           return { ok: true, ...location };
         },
-        update: async (post) => { posts.push(post); return { ok: true }; },
+        update: async (post) => {
+          if (post.ts === failures.updateTs) throw new Error("Slack update unavailable");
+          posts.push(post);
+          return { ok: true };
+        },
         postEphemeral: async (post) => { replies.push({ text: "text" in post ? post.text : undefined, blocks: "blocks" in post ? post.blocks : undefined }); return { ok: true }; },
       },
       views: { open: async ({ view }) => { views.push(view); return { ok: true }; } },
@@ -159,6 +163,7 @@ for (const delayed of [false, true]) test(`a sell-back alerts reviewers and iden
 
 for (const scenario of [
   { name: "YES/NO", fields: {}, status: 200 },
+  { name: "condition", fields: {}, status: 200 },
   { name: "announcement failure", fields: {}, status: 200 },
   { name: "multiple choice with pledge", fields: { marketKind: "choice", choices: ["Red", "Blue"], creatorWontBet: true }, status: 200 },
   { name: "past close", fields: { closeAt: now - 1 }, status: 422, text: "Betting must close in the future." },
@@ -184,10 +189,13 @@ for (const scenario of [
   context.after(() => listener[Symbol.asyncDispose]());
   const address = listener.address();
   assert.ok(address && typeof address !== "string");
+  const condition = scenario.name === "condition" ? { marketId: engine.act("UADMIN", { kind: "create", question: "Will it rain?",
+    criteria: "Official record", closeAt: now + 60_000, decideAt: now + 120_000 }).id, outcome: "YES" } : undefined;
   const payload = {
     kind: "create", actorId: "UCREATOR", requestId: randomUUID(), at: now,
     question: "Will it snow?", criteria: "Official record", closeAt: now + 60_000, decideAt: now + 120_000,
     marketKind: "binary", choices: [], excludedIds: ["UOTHER"], ...scenario.fields,
+    ...(condition && { condition }),
   };
   const body = JSON.stringify(payload);
   const key = Buffer.from(hkdfSync("sha256", secret, "", "monyo action channel v1", 32));
@@ -206,6 +214,8 @@ for (const scenario of [
   if (scenario.name === "unsigned") return;
   if (scenario.status === 200) {
     const market = engine.readMarket(result.marketId);
+    if (condition) assert.deepEqual(market.condition, condition);
+    else assert(!Object.hasOwn(market, "condition"));
     assert.equal(market.kind, scenario.fields.marketKind === "choice" ? "choice" : undefined);
     assert.deepEqual(market.excludedIds, ["UOTHER"]);
     assert.equal(market.creatorWontBet, scenario.fields.creatorWontBet);
@@ -227,11 +237,37 @@ for (const scenario of [
       ["DCREATOR", "Block anyone who can change the result of Will it snow?. You can edit Who can't bet on the market page."],
     ]);
     assert.equal(logs.includes("Creator reminder DM failed"), failures.post);
-    const changed = JSON.stringify({ ...payload, criteria: "Different criteria" });
+    const changed = JSON.stringify(condition ? { ...payload, condition: { ...condition, outcome: "NO" } }
+      : { ...payload, criteria: "Different criteria" });
     headers.set("X-Action-Signature", createHmac("sha256", key).update("v1\nPOST\n/action\n").update(changed).digest("hex"));
     assert.equal((await fetch(`http://127.0.0.1:${address.port}/action`, { method: "POST", body: changed, headers })).status, 409);
     assert.equal(posts.length, scenario.status === 200 && !failures.post ? 1 : 0);
   }
+});
+
+test("one failed Slack update does not stop condition void updates or the channel notice", { timeout: 20_000 }, async context => {
+  const delivered = Promise.withResolvers<void>();
+  const origin = "https://markets.example.com";
+  const game = fixture(context, undefined, undefined, undefined, undefined, [],
+    post => { if (post.text?.startsWith("Condition not met")) delivered.resolve(); }, undefined, origin);
+  const terms = { kind: "create", question: "Will it rain?", criteria: "Official record",
+    closeAt: now + 60_000, decideAt: now + 120_000 } as const;
+  const parent = game.engine.act("UCREATOR", terms);
+  const condition = { marketId: parent.id, outcome: "YES" };
+  const children = ["Fog?", "Snow?", "Hail?"].map(question => game.engine.act("UCREATOR", { ...terms, question, condition }));
+  game.engine.act("UCREATOR", { kind: "post", marketId: children[0].id, channel: location.channel, ts: "1.001" });
+  game.engine.act("UCREATOR", { kind: "post", marketId: children[1].id, channel: location.channel, ts: "1.002" });
+  game.engine.act("UCREATOR", { kind: "close", marketId: parent.id });
+  await game.command("list", "UADMIN");
+  assert.match(JSON.stringify(game.replies.at(-1)), /Settle on the site/);
+  await game.press("UADMIN", "market_resolve_no", parent.id);
+  game.failures.updateTs = "1.001";
+  game.engine.act("UCREATOR", { kind: "resolve", marketId: parent.id, winner: "NO" });
+  await delivered.promise;
+  assert.deepEqual(game.posts.map(post => post.channel), [location.channel, location.channel]);
+  assert.equal(game.posts[0].text, `Snow?\nVoided · Condition not met\nOnly if: <${origin}/markets/${parent.id}|Will it rain?> resolves YES`);
+  assert.match(game.posts[1].text ?? "", /3 markets voided/);
+  assert.ok(game.logs.includes("Market post update failed"));
 });
 
 test("daily market uses the taste judge and posts through the market handler", async (context) => {

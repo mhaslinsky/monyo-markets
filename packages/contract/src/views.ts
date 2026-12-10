@@ -1,7 +1,34 @@
 import { choicePriceBasisPoints, priceBasisPoints } from "./pricing.ts";
 import { openPositionCostMicros, roundCostCredits } from "./position-cost.ts";
 import { getEntry } from "./state.ts";
-import type { LeaderboardRow, Market, MarketStatus, MarketView, Results, State, TradeRecord } from "./state.ts";
+import type { LeaderboardRow, Market, MarketLink, MarketStatus, MarketView, Results, State, TradeRecord } from "./state.ts";
+
+type LinkedMarkets = Readonly<Record<string, Pick<Market, "settlement">>>;
+
+export function linkState(link: MarketLink, markets: LinkedMarkets): "pending" | "met" | "missed" | "voided" {
+  const settlement = getEntry(markets, link.marketId)?.settlement;
+  if (settlement === undefined || settlement?.status === "voided") return "voided";
+  if (settlement === null) return "pending";
+  return settlement.winner === link.outcome ? "met" : "missed";
+}
+
+export function marketResolutionRefusal(market: Pick<Market, "condition" | "settlement">, phase: MarketStatus,
+  markets: LinkedMarkets): string | undefined {
+  if (market.settlement?.status === "voided" && market.settlement.voidCause === "condition") return "Condition failed.";
+  if (market.condition) {
+    const condition = linkState(market.condition, markets);
+    if (condition === "pending") return "Waiting for the linked market.";
+    if (condition !== "met") return "Condition failed.";
+  }
+  if (phase !== "closed") return "Only a closed market can be resolved";
+}
+
+export function activeMarketDependents<TMarket extends Pick<Market, "condition" | "settlement">>(
+  markets: readonly TMarket[], marketId: string,
+): (TMarket & { condition: MarketLink })[] {
+  return markets.filter((market): market is TMarket & { condition: MarketLink } =>
+    market.condition?.marketId === marketId && market.settlement?.status !== "voided");
+}
 
 function integer(value: number, name: string, minimum = Number.MIN_SAFE_INTEGER): number {
   if (!Number.isSafeInteger(value) || value < minimum) {
@@ -32,9 +59,15 @@ export function hasTraded(market: Market, userId: string, trades: readonly Trade
     || trades.some(trade => trade.marketId === market.id && trade.userId === userId);
 }
 
-export function view(market: Market, now: number, trades: readonly TradeRecord[] = []): MarketView {
+export function creatorHasSettlementConflict(market: Market, trades: readonly TradeRecord[], markets: readonly Market[]): boolean {
+  return hasTraded(market, market.creatorId, trades) || activeMarketDependents(markets, market.id)
+    .some(dependent => hasTraded(dependent, market.creatorId, trades));
+}
+
+export function view(market: Market, now: number, trades: readonly TradeRecord[] = [],
+  relatedMarkets: readonly Market[] = []): MarketView {
   const { positions, earlyClosed, lastReopenedSettlementAt, ...stored } = market;
-  const summary = { ...stored, ...(hasTraded(market, market.creatorId, trades) && { creatorHasBet: true as const }) };
+  const summary = { ...stored, ...(creatorHasSettlementConflict(market, trades, relatedMarkets) && { creatorHasBet: true as const }) };
   if (market.choices) {
     return { ...summary, status: status(market, now),
       priceBasisPoints: choicePriceBasisPoints(market.outstanding, market.choices, market.liquidity) };
@@ -44,7 +77,8 @@ export function view(market: Market, now: number, trades: readonly TradeRecord[]
 }
 
 export function markets(state: State, now: number): Results["markets"] {
-  return Object.values(state.markets).map((entry) => view(entry, now, state.trades));
+  const entries = Object.values(state.markets);
+  return entries.map(entry => view(entry, now, state.trades, entries));
 }
 
 export function positions(state: State, actorId: string, now: number): Results["positions"] {

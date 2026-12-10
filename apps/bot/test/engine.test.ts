@@ -10,10 +10,10 @@ import type { TestContext } from "node:test";
 import { openEngine } from "../src/engine/index.ts";
 import { buyFill, choiceBuyFill, choicePriceBasisPoints, choiceSellProceeds, priceBasisPoints } from "@monyo-markets/contract";
 import type { EngineOptions } from "../src/engine/index.ts";
-import { appendEconomy, bankruptcyEligibility, emptyState, flaggedTradeWindow, isKnownAuditEntry, marketHistory, parseState, planTradeUndo, resolveFlair } from "@monyo-markets/contract";
+import { appendEconomy, bankruptcyEligibility, emptyState, flaggedTradeWindow, isKnownAuditEntry, linkState, marketHistory, parseState, planTradeUndo, resolveFlair } from "@monyo-markets/contract";
 import { requestDigest } from "../src/actions/index.ts";
 import { UnconfirmedSaveError } from "../src/storage/index.ts";
-import type { State } from "@monyo-markets/contract";
+import type { MarketLink, State } from "@monyo-markets/contract";
 
 const day = 86_400_000;
 const start = Date.parse("2026-04-06T00:00:00Z");
@@ -25,8 +25,8 @@ function setup(context: TestContext, config: Partial<EngineOptions> = {}, initia
   const options = { dataDir, now: () => now, adminIds: ["UADMIN"], ...config };
   let engine = openEngine(options);
   const act: typeof engine.act = (...args) => engine.act(...args);
-  const create = (creator = "OWNER", closeAt = now + day) =>
-    act(creator, { kind: "create", question: "Will it rain?", criteria: "Official weather report", closeAt, decideAt: closeAt + day });
+  const create = (creator = "OWNER", closeAt = now + day, condition?: MarketLink) =>
+    act(creator, { kind: "create", question: "Will it rain?", criteria: "Official weather report", closeAt, decideAt: closeAt + day, condition });
   const createChoice = (choices?: string[]) => act("OWNER", {
     kind: "create", marketKind: "choice", choices, question: "What will the weather be?",
     criteria: "Official weather report", closeAt: now + day, decideAt: now + 2 * day,
@@ -59,6 +59,77 @@ function setup(context: TestContext, config: Partial<EngineOptions> = {}, initia
     restart: () => { engine[Symbol.dispose](); engine = openEngine(options); },
   };
 }
+
+test("conditional creation checks the parent, outcome, dates and exclusions and edits expire quotes", context => {
+  const game = setup(context);
+  const terms = { kind: "create", question: "Will the storm reach Boston?", criteria: "Official report",
+    closeAt: start + day, decideAt: start + 2 * day } as const;
+  const parent = game.act("UOWNER", { ...terms, marketKind: "choice", choices: ["Rain", "Snow"], excludedIds: ["UALICE", "UCAROL"] });
+  const create = (marketId: string, outcome = "Rain", decideAt = terms.decideAt) =>
+    game.act("UCREATOR", { ...terms, decideAt, condition: { marketId, outcome }, excludedIds: ["UALICE", "UBOB"] });
+  const child = create(parent.id);
+  assert.deepEqual(child.excludedIds, ["UALICE", "UBOB", "UCAROL"]);
+  assert.throws(() => create(child.id), /already has a condition/);
+  assert.throws(() => create(parent.id, "Sunny"), /Condition outcome/);
+  assert.throws(() => create(parent.id, "Rain", terms.decideAt - 1), /at or after.*condition market/);
+  const pending = game.quote("UDAN", child.id, 100);
+  game.act("UADMIN", { kind: "editMarket", marketId: parent.id, criteria: "Boston Logan weather station",
+    reason: "Clarify the source", source: "site" }, "edit-parent");
+  assert.throws(() => game.confirm("UDAN", pending.id), /This quote was already used or has expired/);
+  game.act("UOWNER", { kind: "close", marketId: parent.id });
+  assert.throws(() => create(parent.id), /must be open/);
+  assert.throws(() => create("342443fa-764e-491a-9577-14cc333469e3"), /Condition market not found/);
+});
+
+for (const settle of ["resolve", "void"] as const) test(`a parent ${settle} that fails the condition refunds the dependent once`, context => {
+  const game = setup(context);
+  const parent = game.create("UOWNER");
+  const condition = { marketId: parent.id, outcome: "YES" };
+  const child = game.create("UBOB", undefined, condition);
+  game.trade("UALICE", child.id, 100);
+  const resolveChild = () => game.act("UBOB", { kind: "resolve", marketId: child.id, winner: "YES" });
+  if (settle === "resolve") game.act("UBOB", { kind: "close", marketId: child.id });
+  assert.throws(resolveChild, /Waiting/);
+  const state = () => parseState(readFileSync(game.path));
+  assert.equal(linkState(condition, {}), "voided");
+  assert.equal(linkState(condition, state().markets), "pending");
+  game.act("UOWNER", { kind: "close", marketId: parent.id });
+  const action = settle === "resolve" ? { kind: settle, marketId: parent.id, winner: "NO" } : { kind: settle, marketId: parent.id };
+  const actorId = settle === "resolve" ? "UOWNER" : "UADMIN";
+  const source = settle === "resolve" ? "slack" : "site";
+  const revision = state().revision;
+  const apply = () => game.act(actorId, action, "settle-parent", source === "site" ? "digest" : undefined);
+  assert.deepEqual(apply(), apply());
+  const saved = state();
+  assert.equal(saved.revision, (revision ?? 0) + 1);
+  assert.equal(linkState(condition, saved.markets), settle === "resolve" ? "missed" : "voided");
+  assert.equal(game.balance("UALICE"), 1000);
+  assert.throws(resolveChild, /Condition failed/);
+  assert.deepEqual(saved.markets[child.id].settlement, { status: "voided", settledAt: child.createdAt, voidCause: "condition" });
+  const entries = saved.auditLog?.filter(isKnownAuditEntry).filter(entry => entry.subject === child.id && entry.action === "void");
+  assert.deepEqual(entries?.map(({ adminId, source, requestId, reason, payout }) => ({ adminId, source, requestId, reason, payout })),
+    [{ adminId: actorId, source, requestId: "settle-parent", reason: `Condition not met (${parent.id})`, payout: { playersPaid: 1, totalCreditsPaid: "100" } }]);
+});
+
+test("a corrected parent result claws back a resolved dependent's payout", context => {
+  const game = setup(context);
+  const parent = game.create("UOWNER");
+  const condition = { marketId: parent.id, outcome: "YES" };
+  const child = game.create("UBOB", undefined, condition);
+  const trade = game.trade("UALICE", child.id, 100);
+  game.act("UOWNER", { kind: "close", marketId: parent.id });
+  game.act("UBOB", { kind: "close", marketId: child.id });
+  const resolve = (marketId: string, winner: string) => game.act("UADMIN", { kind: "resolve", marketId, winner });
+  const { settlement: expectedSettlement } = resolve(parent.id, "YES");
+  assert.equal(linkState(condition, parseState(readFileSync(game.path)).markets), "met");
+  resolve(child.id, "YES");
+  assert.equal(game.balance("UALICE"), 900 + trade.shares);
+  game.act("UADMIN", { kind: "reopenMarket", marketId: parent.id, expectedSettlement,
+    reason: "Official report corrected", source: "slack" }, "correct-result");
+  resolve(parent.id, "NO");
+  assert.equal(game.balance("UALICE"), 1000);
+  assert.equal(game.market(child.id).settlement?.status, "voided");
+});
 
 test("shop spend counts across month end and purchased cosmetics survive both resets", context => {
   const purchaseAt = Date.parse("2026-04-30T23:00:00-04:00");
@@ -620,11 +691,18 @@ test("a creator who bought hands off closing and resolution even after selling",
     .map(({ action, adminId }) => [action, adminId]), [["resolve", "UMOD"], ["close", "UMOD"], ["editMarket", "UADMIN"]]);
 });
 
-test("the only staff member can close, resolve and void their own traded market with an audit note", (context) => {
+for (const linked of [false, true]) test(`the only staff member can settle with an audit note after trading on ${linked ? "a linked market" : "their own market"}`, context => {
   const game = setup(context);
   game.act("UADMIN", { ...adminDetails, kind: "setModerator", userId: "UADMIN", enabled: true }, "same-staff");
   const { id: marketId } = game.create("UADMIN");
-  game.trade("UADMIN", marketId, 40);
+  const tradedId = linked ? game.create("UPLAYER", undefined, { marketId, outcome: "NO" }).id : marketId;
+  const { shares } = game.trade("UADMIN", tradedId, 40);
+  if (linked) {
+    game.trade("UADMIN", tradedId, shares, "YES", "sell");
+    game.act("UADMIN", { ...adminDetails, kind: "setModerator", userId: "UMOD", enabled: true }, "grant");
+    assert.throws(() => game.act("UADMIN", { kind: "close", marketId }), /You bet on a linked market/);
+    game.act("UADMIN", { ...adminDetails, kind: "setModerator", userId: "UMOD", enabled: false }, "revoke");
+  }
   assert.equal(game.act("UADMIN", { kind: "close", marketId }).status, "closed");
   assert.equal(game.act("UADMIN", { kind: "resolve", marketId, winner: "NO" }).status, "resolved");
   assert.equal(game.voidMarket(marketId).status, "voided");

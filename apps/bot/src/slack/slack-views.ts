@@ -1,4 +1,4 @@
-import { canUseCreatorFallback, moderatorDecisionNotice, redemptionLines } from "@monyo-markets/contract";
+import { activeMarketDependents, canUseCreatorFallback, getEntry, marketResolutionRefusal, moderatorDecisionNotice, redemptionLines } from "@monyo-markets/contract";
 import type { State } from "@monyo-markets/contract";
 import type { types, ViewOutput } from "@slack/bolt";
 import type { MarketView, Quote } from "../engine/index.ts";
@@ -115,7 +115,8 @@ export function resolveModal(marketId: string, choices: string[]): types.ModalVi
   ]), private_metadata: marketId };
 }
 
-export function marketPost(market: MarketView, siteOrigin?: string, creatorFallback = false) {
+export function marketPost(market: MarketView, siteOrigin?: string, creatorFallback = false,
+  { conditionQuestion, settleOnSite = false }: { conditionQuestion?: string; settleOnSite?: boolean } = {}) {
   const sectionLimit = 3000;
   const boundedText = (text: string, limit: number) =>
     escapeSlack(text).slice(0, limit).replace(/&[^;]*$|[\uD800-\uDBFF]$/g, "");
@@ -130,12 +131,19 @@ export function marketPost(market: MarketView, siteOrigin?: string, creatorFallb
     ? ""
     : ` · Decided by ${eastern.format(Date.parse(market.decideAt))} ET`;
   let details = voided
-    ? "\nVoided"
+    ? (market.settlement?.status === "voided" && market.settlement.voidCause === "condition" ? "\nVoided · Condition not met" : "\nVoided")
     : `\nCreated by <@${market.creatorId}> · ${status}\n`
       + `${prices} · Betting closes ${eastern.format(Date.parse(market.closeAt))} ET${decidedBy}`;
   if (!market.settlement && market.creatorHasBet && !creatorFallback) details += `\n${moderatorDecisionNotice}`;
+  if (market.condition) {
+    const { marketId, outcome } = market.condition;
+    const title = boundedText((conditionQuestion ?? marketId).replace(/[|\r\n]/g, " "), 160);
+    const question = siteOrigin ? `<${siteOrigin}/markets/${encodeURIComponent(marketId)}|${title}>` : title;
+    details += `\nOnly if: ${question} resolves ${escapeSlack(outcome)}`;
+  }
   if (!voided && siteOrigin) {
-    const link = ` · <${siteOrigin}/markets/${encodeURIComponent(market.id)}|Open on the site>`;
+    const label = settleOnSite ? "Settle on the site" : "Open on the site";
+    const link = ` · <${siteOrigin}/markets/${encodeURIComponent(market.id)}|${label}>`;
     if (details.length + link.length <= sectionLimit) details += link;
   }
   const sections = [boundedText(market.question, sectionLimit - details.length) + details];
@@ -179,17 +187,24 @@ export function marketList(
   const pageSize = 15;
   const first = page * pageSize;
   if (first >= markets.length) return { text: "No markets." };
+  const marketsById = Object.fromEntries(markets.map(market => [market.id, market]));
   const blocks: types.KnownBlock[] = [];
   for (const market of markets.slice(first, first + pageSize)) {
     const fallback = canUseCreatorFallback(roles, market.creatorId);
-    blocks.push(...marketPost(market, siteOrigin, fallback).blocks.filter((block) => block.type === "section"));
     const controls: types.Button[] = [];
     const canManageMarket = market.creatorId === actorId || admin;
     const conflictedCreator = market.creatorId === actorId && market.creatorHasBet && !fallback;
+    const canResolve = !conflictedCreator && (canManageMarket || moderator)
+      && !marketResolutionRefusal(market, market.status, marketsById);
+    const canVoid = (admin || moderator) && !conflictedCreator && market.status !== "voided";
+    const settleOnSite = (canResolve || canVoid) && activeMarketDependents(markets, market.id).length > 0;
+    const conditionQuestion = market.condition && getEntry(marketsById, market.condition.marketId)?.question;
+    blocks.push(...marketPost(market, siteOrigin, fallback, { conditionQuestion, settleOnSite }).blocks
+      .filter(block => block.type === "section"));
     if (market.status === "open" && market.creatorId === actorId && !conflictedCreator) {
       controls.push(button("Close", "market_close", market.id));
     }
-    if (market.status === "closed" && (canManageMarket || moderator) && !conflictedCreator) {
+    if (canResolve && !settleOnSite) {
       if (market.choices) controls.push(button("Resolve", "market_resolve_choice", market.id));
       else {
         controls.push(button("Resolve YES", "market_resolve_yes", market.id));
@@ -199,7 +214,7 @@ export function marketList(
     if (!market.settlement && (canManageMarket || moderator)) {
       controls.push(button("Who can't bet", "market_exclude", market.id));
     }
-    if ((admin || moderator) && !conflictedCreator && market.status !== "voided") {
+    if (canVoid && !settleOnSite) {
       controls.push(button("Void", "market_void", market.id));
     }
     if (controls.length) blocks.push({ type: "actions", elements: controls });

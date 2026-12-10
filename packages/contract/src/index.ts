@@ -13,18 +13,19 @@ export { MARKET_BOT_PROFILE, parseProfiles } from "./profiles.ts";
 export type { SiteProfile } from "./profiles.ts";
 export {
   ANNOUNCEMENT_TEXT_LIMIT, appendTrade, canViewPlayerProfile, DEFAULT_BANKRUPTCY_THRESHOLD, emptyState, getEntry,
-  isAdminId, isAdminIds, isAnnouncementId, isAnnouncementText, isChoiceList, isExcludedIds,
+  isAdminId, isAdminIds, isAnnouncementId, isAnnouncementText, isChoiceList, isExcludedIds, isMarketLink,
   isKnownAuditEntry, isKnownInteractionAction, isPromoList, isPromoSlide, PROMO_LIMIT, PROMO_TEXT_LIMITS, isValidRedemption, parseState, putEntry, schemaVersion,
   TEAMING_FLAG_LIMIT,
 } from "./state.ts";
 export type {
-  BalanceView, JobDeclaration, LeaderboardRow, Market, MarketStatus, MarketView, Player, Position,
+  BalanceView, JobDeclaration, LeaderboardRow, Market, MarketLink, MarketStatus, MarketView, Player, Position,
   PositionView, PromoSlide, Quote, Results, State, TeamingFlag, TradeRecord,
 } from "./state.ts";
 export { activeTheme, allowedThemeTokens, defineThemes, isThemeOverride, pickTheme, themeOptions, themes } from "./themes.ts";
 export type { SiteTheme } from "./themes.ts";
 export {
-  canUseCreatorFallback, choiceHoldings, hasTraded, isUnsettled, leaderboard, markets, moderatorDecisionNotice, playerEquity, positions, status, view,
+  activeMarketDependents, canUseCreatorFallback, choiceHoldings, creatorHasSettlementConflict, hasTraded, isUnsettled,
+  leaderboard, linkState, marketResolutionRefusal, markets, moderatorDecisionNotice, playerEquity, positions, status, view,
 } from "./views.ts";
 export {
   eastern, holdingLabel, HOUR, isMarketId, leadingOutcomes, lobbyMarkets, marketSlackLink, marketVolume, viewerCanBet,
