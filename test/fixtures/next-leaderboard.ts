@@ -87,10 +87,9 @@ export async function checkLeaderboard({
     const court = await load({ markets, players: { U123: player(45), U102: player(50, 2), U103: player(49, 1) } });
     assert.match(court, /<b class="[^"]*">3<\/b> resets/);
     assert.match(court, /href="\/players\/U103"><span class="av [^"]*" aria-hidden="true">UP<\/span><span>Unknown player<\/span><\/a>/);
-    for (const [id, name] of [["U123", "&lt;A &amp; B&gt;"], ["U103", "Unknown player"]]) {
-      assert.ok(court.includes(`href="/players/${id}">${name}</a></b> <span class="pill lb-bust-flag bg-no-tint text-no">Under 50</span>`));
-    }
-    assert.doesNotMatch(court, /href="\/players\/U102">Unknown player<\/a><\/b> <span class="pill lb-bust-flag[ "]/);
+    assert.deepEqual([...court.matchAll(/href="\/players\/(\w+)">[^<]+<\/a><\/b> <span class="pill lb-bust-flag [^"]*">Under 50</g)]
+      .map(([, userId]) => userId), ["U103"]);
+    assert.equal([...court.matchAll(/class="pill lb-bust-flag bg-no-tint text-no"><svg/g)].length, 1);
     assert.match(court, /×2<em class="[^"]*">Repeat offender<\/em>/);
     assert.deepEqual([...court.matchAll(/<progress class="lb-reset-bar [^"]*" aria-hidden="true" max="2" value="([12])"/g)].map(([, value]) => value), ["2", "1"]);
     assert.match(court, /id="court-h"[^>]*><svg(?=[^>]* aria-hidden="true")(?=[^>]* focusable="false")[^>]*>/);
