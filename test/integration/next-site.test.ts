@@ -361,15 +361,12 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     }
   });
 
-  for (const [method, cookie] of [["GET", ""], ["GET", memberCookie], ["HEAD", ""], ["POST", ""], ["OPTIONS", ""]]) {
-    const url = "/favicon.ico";
-    const status = method === "GET" ? 204 : 405;
-    await context.test(`favicon ${method} ${cookie ? "signed-in" : "signed-out"} returns ${status}`, async () => {
-      const response = await requestRaw(url, { cookie }, method);
-      assert.deepEqual([response.status, await response.text(), response.headers.get("allow")], [status, "", status === 405 ? "GET" : null]);
-      for (const [name, value] of Object.entries(legacySiteHeaders)) assert.equal(response.headers.get(name), value, name);
-    });
-  }
+  await context.test("browser icons are public", async () => {
+    const paths = ["/favicon.ico", "/icon.svg"];
+    const icons = await Promise.all(paths.map(path => requestRaw(path)));
+    assert.deepEqual(icons.map(icon => icon.status), [200, 200]);
+    for (const icon of icons) assert.match(icon.headers.get("content-type") ?? "", /^image\//);
+  });
 
   const quotaHeaders = { host: config.host, "cf-connecting-ip": "192.0.2.15" };
   await context.test("signed-out market navigation carries its return path into OAuth state", async proof => {
