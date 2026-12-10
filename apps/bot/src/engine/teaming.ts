@@ -41,6 +41,7 @@ function sellBackLosses(trades: TradeRecord[], sellerId: string, afterSale: Posi
   const oppositeBuyers = new Set<string>();
   let loss = 0;
   let earliestBuy = trades.length;
+  let latestSaleQualified = false;
   // Recover holdings at each sale so a later purchase cannot supply its cost.
   for (let index = trades.length - 1; index >= 0; index--) {
     const trade = trades[index];
@@ -57,29 +58,36 @@ function sellBackLosses(trades: TradeRecord[], sellerId: string, afterSale: Posi
     const cost = saleCost(trades, index, holdings[trade.side]);
     const between = cost.loss > 0
       ? trades.slice(cost.firstBuyIndex + 1, index).filter(fill => fill.userId !== sellerId) : [];
-    if (!between.length) {
-      if (index === trades.length - 1) break;
-      continue;
-    }
+    if (!between.length) continue;
+    if (index === trades.length - 1) latestSaleQualified = true;
     loss += cost.loss;
     earliestBuy = Math.min(earliestBuy, cost.firstBuyIndex);
     for (const fill of between) {
       if (fill.trade === "buy" && fill.side !== trade.side) oppositeBuyers.add(fill.userId);
     }
   }
-  return { loss, earliestBuy, oppositeBuyers };
+  return { loss, earliestBuy, oppositeBuyers, latestSaleQualified };
 }
 
-function flagSale(state: State, sale: TradeRecord, id: string, shares: Position["shares"]): TeamingNotice | undefined {
+function flagSale(state: State, sale: TradeRecord, id: string, shares: Position["shares"], flags: TeamingFlag[]): TeamingNotice | undefined {
   const cutoff = Date.parse(sale.at) - lossWindowMs;
-  if (state.flags?.some(flag => flag.sellerId === sale.userId && flag.marketId === sale.marketId
-    && Date.parse(flag.at) > cutoff)) return;
-
+  const openIndex = flags.findIndex(flag => !flag.undoId && flag.sellerId === sale.userId
+    && flag.marketId === sale.marketId && Date.parse(flag.at) > cutoff);
   const marketTrades = state.trades.filter(trade => !trade.undoId && trade.marketId === sale.marketId
     && Date.parse(trade.at) >= cutoff && trade.at <= sale.at);
-  const { loss, earliestBuy, oppositeBuyers } = sellBackLosses(marketTrades, sale.userId, shares);
-  if (loss < 200) return;
-  const boughtAt = marketTrades[earliestBuy].at;
+  const { loss, earliestBuy, oppositeBuyers, latestSaleQualified } = sellBackLosses(marketTrades, sale.userId, shares);
+  const boughtAt = marketTrades[earliestBuy]?.at;
+  if (openIndex !== -1) {
+    const flag = flags[openIndex];
+    flags[openIndex] = {
+      ...flag,
+      boughtAt: boughtAt && boughtAt < flag.boughtAt ? boughtAt : flag.boughtAt,
+      relatedAt: sale.at,
+      loss: Math.max(flag.loss, Math.round(loss)),
+    };
+    return;
+  }
+  if (!latestSaleQualified || !boughtAt || loss < 200) return;
   const activity = marketTrades.slice(earliestBuy + 1, -1).filter(trade => trade.userId !== sale.userId);
 
   const totals = new Map<string, Counterparty>();
@@ -122,7 +130,7 @@ export function checkTeaming(state: State, trade: TradeRecord, id: string, share
     if (flag.followRedemptions && !updated.followRedemptions) notices.push({ kind: "update", flag: updated });
     return updated;
   });
-  const opened = trade.trade === "sell" ? flagSale(state, trade, id, shares) : undefined;
+  const opened = trade.trade === "sell" ? flagSale(state, trade, id, shares, flags) : undefined;
   if (opened) {
     flags.push(opened.flag);
     notices.push(opened);
@@ -136,9 +144,10 @@ export function markUndoneFlags(state: State, marketId: string, trades: TradeRec
   for (const flag of state.flags ?? []) {
     if (flag.marketId !== marketId || flag.undoId) continue;
     const { startAt, endAt } = flaggedTradeWindow(flag, state.trades);
-    const trackedThrough = flag.followRedemptions ? new Date(Date.parse(flag.at) + windowMs).toISOString() : endAt;
+    const followThrough = new Date(Date.parse(flag.at) + windowMs).toISOString();
+    const trackedThrough = flag.followRedemptions && followThrough > endAt ? followThrough : endAt;
     if (trades.some(trade => trade.at >= startAt && (
-      (trade.userId === flag.sellerId && trade.side === flag.side && trade.at <= flag.at) ||
+      (trade.userId === flag.sellerId && trade.side === flag.side && trade.at <= endAt) ||
       (trade.at <= trackedThrough && flag.counterparties.some(player => player.userId === trade.userId))
     ))) flag.undoId = undoId;
   }
