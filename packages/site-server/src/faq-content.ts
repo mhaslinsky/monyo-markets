@@ -23,9 +23,15 @@ export const faq = {
     title: "What does 53% mean?",
     answer: ["It’s the price of one share and the crowd’s best guess. A 53% YES share costs about ", { bold: "0.53 credits" }, "."],
   },
-  "market-odds": {
-    title: "Can a market bet on another market's odds?",
-    answer: ["No. Anyone can move another market's price for a few credits and sell straight back."],
+  "house-rules": {
+    title: "House rules",
+    answer: [
+      `Don't bet on a market you can change the result of. Creators list those people as "can't bet".`,
+      "If someone in the game changes the result anyway, moderators decide the market as if they hadn't. At the Dec 10 All Hands, the first question came from a player, so it didn't count.",
+      "No betting on confidential company information: things you know from work that aren't public. Public chatter and your own read are fine.",
+      "Teaming up to hand another player credits isn't allowed. Moderators reverse it.",
+      "Markets can't bet on other markets' odds. Anyone can move another market's price for a few credits and sell straight back.",
+    ],
   },
   payout: {
     title: "How much can I win?",
@@ -48,4 +54,4 @@ export const faq = {
     title: "What if I go broke?",
     answer: ["You can ", { bold: "reset to 500" }, " once a month if you have under 50 credits and hold no shares in markets still waiting for a result. It adds a skull on the leaderboard."],
   },
-} satisfies Record<GlossaryTerm | "weekly-drop" | "market-odds", { title: string; answer: AnswerSpan[] }>;
+} satisfies Record<GlossaryTerm | "weekly-drop" | "house-rules", { title: string; answer: AnswerSpan[] }>;

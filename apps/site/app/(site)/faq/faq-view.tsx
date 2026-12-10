@@ -14,7 +14,6 @@ const views = [[faqPath, "FAQ"], [whatsNewPath, "What's New"]] as const;
 const pill = "chip no-underline aria-[current=page]:border-text! aria-[current=page]:bg-text! aria-[current=page]:text-bg! focus-visible:outline-3 focus-visible:-outline-offset-4 focus-visible:outline-hype";
 
 const terms = Object.keys(faq) as (keyof typeof faq)[];
-const extraLabels = { "weekly-drop": "Weekly drop", "market-odds": "Market rules" };
 const card = "border border-line bg-surface shadow-card";
 const kicker = "block text-[10.5px] font-black tracking-[.14em] uppercase";
 const cell = "rounded-[12px] bg-surface-2 px-3 py-2.5 [box-shadow:inset_0_0_0_1px_var(--line)]";
@@ -80,15 +79,16 @@ function BonyoCard() {
 }
 
 function FaqCard({ term }: { term: keyof typeof faq }) {
-  const label = term === "weekly-drop" || term === "market-odds" ? extraLabels[term] : glossary[term].label;
+  const label = term === "house-rules" ? undefined : term === "weekly-drop" ? "Weekly drop" : glossary[term].label;
   return <article id={term} className={`${card} scroll-mt-[110px] rounded-[14px] px-4 py-3.5 wide:px-[18px] ${term === "bankruptcy" ? "wide:col-start-1 wide:row-start-3 wide:self-start" : ""}`}>
-    <span className={`${kicker} text-hype`}>{label}</span>
-    <h2 className="mt-[3px] text-[17px]/[1.25] font-black tracking-[-.01em]">{faq[term].title}</h2>
-    <p className="mt-[5px] text-[14.5px]/[1.5] text-text-2 wide:text-[14px] [&_b]:font-extrabold [&_b]:text-text">{faq[term].answer.map((span, index) => typeof span === "string"
-      ? <Fragment key={index}>{span}</Fragment> : <b key={index}>{span.bold}</b>)}</p>
-    {term === "closes" && <p id="teaming-rule" className="mt-2 scroll-mt-[110px] text-[14.5px]/[1.5] text-text-2 wide:text-[14px]">
-      Teaming up so one player loses credits to another isn't allowed. Moderators reverse it.
-    </p>}
+    {label && <span className={`${kicker} text-hype`}>{label}</span>}
+    <h2 id={term === "house-rules" ? "market-odds" : undefined} className="mt-[3px] scroll-mt-[110px] text-[17px]/[1.25] font-black tracking-[-.01em]">{faq[term].title}</h2>
+    {term === "house-rules"
+      ? <ul id="teaming-rule" className="mt-[5px] list-disc space-y-1.5 scroll-mt-[110px] pl-5 text-[14.5px]/[1.5] text-text-2 wide:text-[14px]">
+        {faq[term].answer.map(rule => <li key={rule}>{rule}</li>)}
+      </ul>
+      : <p className="mt-[5px] text-[14.5px]/[1.5] text-text-2 wide:text-[14px] [&_b]:font-extrabold [&_b]:text-text">{faq[term].answer.map((span, index) => typeof span === "string"
+        ? <Fragment key={index}>{span}</Fragment> : <b key={index}>{span.bold}</b>)}</p>}
   </article>;
 }
 
