@@ -461,7 +461,7 @@ test("creator and admin permissions apply within the engine", (context) => {
   replace("OWNER", ["OWNER"]);
   assert.throws(() => game.quote("OWNER", market.id, 40), /You can't bet on this market/);
   replace("UADMIN", ["BOB"]);
-  assert.throws(() => replace("ALICE", []), /Only the creator or an admin/);
+  assert.throws(() => replace("ALICE", []), /Only the creator, an admin, or a moderator/);
   assert.throws(() => game.act("OWNER", { kind: "void", marketId: market.id }), /Only an admin/);
   assert.throws(() => game.close(market.id), /You bet on this market/);
   game.setTime(Date.parse(market.closeAt));
@@ -489,7 +489,9 @@ test("excluded holders can sell but cannot quote or confirm buys", (context) => 
   game.trade("ALICE", id, 40);
   const buy = game.quote("ALICE", id, 40);
   const sell = game.quote("ALICE", id, 1, "YES", "sell");
-  game.act("OWNER", { kind: "exclude", marketId: id, excludedIds: ["ALICE"] });
+  game.act("UADMIN", { kind: "setModerator", userId: "UMOD", enabled: true, reason: "On call", source: "site" }, "grant");
+  game.act("UMOD", { kind: "exclude", marketId: id, excludedIds: ["ALICE"] });
+  assert.equal(parseState(readFileSync(game.path)).auditLog?.find(entry => entry.action === "exclude")?.adminId, "UMOD");
   assert.throws(() => game.quote("ALICE", id, 40), /You can't bet on this market/);
   assert.throws(() => game.confirm("ALICE", buy.id), /You can't bet on this market/);
   assert.equal(game.confirm("ALICE", sell.id).kind, "filled");

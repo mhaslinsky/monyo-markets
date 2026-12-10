@@ -42,6 +42,7 @@ function fixture(context: TestContext, members: webApi.WebClient["conversations"
   const options = { dataDir, now: () => tradeTime, adminIds: ["UENV"], bankruptcyThreshold: 1001, botUserId: "UBOT", liquidity: 100 };
   writeFileSync(join(dataDir, "state.json"), JSON.stringify({ ...emptyState(), admins: ["UADMIN"], moderators }));
   const posts: { text?: string; blocks?: (types.Block | types.KnownBlock)[]; channel: string }[] = [];
+  const reminders: typeof posts = [];
   const replies: { text?: string; blocks?: (types.Block | types.KnownBlock)[]; response_type?: string }[] = [];
   const views: types.View[] = [];
   const updates: { view: types.View; view_id?: string; hash?: string }[] = [];
@@ -58,7 +59,7 @@ function fixture(context: TestContext, members: webApi.WebClient["conversations"
       chat: {
         postMessage: async (post) => {
           if (failures.post || (failures.dm && post.channel.startsWith("D"))) throw new Error("Slack unavailable");
-          posts.push(post);
+          ("text" in post && post.text?.startsWith("Block anyone who can change the result of ") ? reminders : posts).push(post);
           onPost?.(post);
           return { ok: true, ...location };
         },
@@ -66,7 +67,7 @@ function fixture(context: TestContext, members: webApi.WebClient["conversations"
         postEphemeral: async (post) => { replies.push({ text: "text" in post ? post.text : undefined, blocks: "blocks" in post ? post.blocks : undefined }); return { ok: true }; },
       },
       views: { open: async ({ view }) => { views.push(view); return { ok: true }; } },
-      conversations: { open: async (request) => ({ ok: true, channel: { id: "users" in request && request.users === "UMOD" ? "DMOD" : "DADMIN" } }) },
+      conversations: { open: async (request) => ({ ok: true, channel: { id: "users" in request && request.users === "UCREATOR" ? "DCREATOR" : "users" in request && request.users === "UMOD" ? "DMOD" : "DADMIN" } }) },
     },
     createViews: { update: async (update) => { updates.push(update); return { ok: true }; } },
   });
@@ -101,7 +102,7 @@ function fixture(context: TestContext, members: webApi.WebClient["conversations"
   const press = (actorId: string, actionId: string, value: string, interactionId?: string) =>
     handlers.press({ ...interaction(actorId), ...(interactionId ? { interactionId } : {}), actionId, value, respond });
   const command = (text: string, actorId = "UPLAYER") => handlers.command({ ...interaction(actorId), text, respond });
-  return { ack, create, quote, confirmValue, press, command, posts, replies, views, errors, handlers, submission, engine, options, logs, loggedErrors, failures, updates,
+  return { ack, create, quote, confirmValue, press, command, posts, reminders, replies, views, errors, handlers, submission, engine, options, logs, loggedErrors, failures, updates,
     advance: (ms: number) => { clock += ms; }, atMinute: (minute: number) => { tradeTime = now + minute * 60_000; } };
 }
 
@@ -169,7 +170,7 @@ for (const scenario of [
   { name: "unsigned", fields: {}, status: 401, text: "Invalid signature." },
 ]) test(`site create: ${scenario.name}`, async context => {
   let judgeDown = scenario.name === "judge recovery";
-  const { handlers, engine, posts, failures } = fixture(context, undefined, undefined, {
+  const { handlers, engine, posts, reminders, failures, logs } = fixture(context, undefined, undefined, {
     apiKey: tasteKey, fetch: async () => judgeDown ? new Response(null, { status: 503 }) : decision(scenario.name === "judge refusal" ? "harassment" : "ok"),
   });
   failures.post = scenario.name === "announcement failure";
@@ -221,6 +222,10 @@ for (const scenario of [
     const replay = await send();
     assert.equal(replay.status, scenario.status);
     assert.deepEqual(await replay.json(), result);
+    assert.deepEqual(reminders.map(({ channel, text }) => [channel, text]), failures.post ? [] : [
+      ["DCREATOR", "Block anyone who can change the result of Will it snow?. You can edit Who can't bet on the market page."],
+    ]);
+    assert.equal(logs.includes("Creator reminder DM failed"), failures.post);
     const changed = JSON.stringify({ ...payload, criteria: "Different criteria" });
     headers.set("X-Action-Signature", createHmac("sha256", key).update("v1\nPOST\n/action\n").update(changed).digest("hex"));
     assert.equal((await fetch(`http://127.0.0.1:${address.port}/action`, { method: "POST", body: changed, headers })).status, 409);
@@ -230,7 +235,7 @@ for (const scenario of [
 
 test("daily market uses the taste judge and posts through the market handler", async (context) => {
   let verdict = "harassment";
-  const { handlers, posts, engine, failures } = fixture(context, undefined, undefined, {
+  const { handlers, posts, reminders, engine, failures } = fixture(context, undefined, undefined, {
     apiKey: tasteKey, fetch: async () => decision(verdict),
   });
   const action = { kind: "create", question: "Will it snow?", criteria: "Official forecast",
@@ -242,6 +247,7 @@ test("daily market uses the taste judge and posts through the market handler", a
   assert.equal(await post("2026-12-04"), undefined);
   assert.equal(await post("2026-12-04"), "already handled");
   assert.deepEqual(posts.map(({ channel }) => channel), [location.channel]);
+  assert.deepEqual(reminders, []);
   assert.deepEqual(engine.playerIds(), []);
   failures.post = true;
   await assert.rejects(post("2026-12-05"), /Slack unavailable/);
@@ -334,7 +340,7 @@ test("Slack admins can add, list and remove moderators from legacy state", async
   await command("list", "UOUTSIDE");
   const controls = replies.at(-1)?.blocks?.find((block) => block.type === "actions") as types.ActionsBlock;
   assert.deepEqual(controls.elements.map((element) => (element as types.Button).action_id),
-    ["market_resolve_yes", "market_resolve_no", "market_void"]);
+    ["market_resolve_yes", "market_resolve_no", "market_exclude", "market_void"]);
   await press("UOUTSIDE", "market_resolve_yes", marketId);
   assert.equal(engine.readMarket(marketId).status, "resolved");
   await press("UOUTSIDE", "market_void", marketId);
@@ -750,7 +756,7 @@ test("a refused exclusion press leaves state unchanged", async (context) => {
   const before = readFileSync(path);
   advance(60_000);
   await press("UOUTSIDE", "market_exclude", id);
-  assert.match(replies.at(-1)?.text ?? "", /Only the creator or an admin/);
+  assert.match(replies.at(-1)?.text ?? "", /Only the creator, an admin, or a moderator/);
   assert.deepEqual(readFileSync(path), before);
 });
 
@@ -907,7 +913,7 @@ test("choice labels are included in the state sent to the judge", async (context
   assert.partialDeepStrictEqual(updates[0]?.view, { callback_id: "market_create", private_metadata: location.channel, blocks: [
     { type: "section", text: { text: "Markets can't include sexual, hateful, discriminatory or graphic content. Try rewording it." } },
     { block_id: "question", element: { initial_value: "A harmless question?" } }, { block_id: "criteria", element: { initial_value: "Release published" } },
-    { block_id: "close", element: { initial_date_time: now / 1000 + 3600 } },
+    { block_id: "close", element: { initial_date_time: now / 1000 + 3600 }, hint: { text: "Close betting when the event happens, not after." } },
     { block_id: "marketKind", element: { initial_option: { value: "choice" } } },
     { block_id: "choices", element: { initial_value: choices } }, { block_id: "excluded", element: { initial_users: ["UPLAYER"] } },
   ] });
@@ -979,7 +985,7 @@ test("run-once reports helper failures to its caller", (context) => {
 
 for (const [actorId, allowed] of [
   ["UCREATOR", ["close", "exclude", "resolve"]],
-  ["UOTHER", ["close", "resolve", "void"]],
+  ["UOTHER", ["close", "exclude", "resolve", "void"]],
   ["UADMIN", ["close", "exclude", "resolve", "void", "editMarket", "reopenMarket"]],
   ["UPLAYER", []],
 ] as const) test(`signed site management respects the permissions of ${actorId}`, async context => {
@@ -1001,7 +1007,7 @@ for (const [actorId, allowed] of [
   const key = Buffer.from(hkdfSync("sha256", secret, "", "monyo action channel v1", 32));
   for (const scenario of [
     { kind: "close", payload: { reason: "Closing early" }, refusal: "Only the creator, an admin, or a moderator can close this market." },
-    { kind: "exclude", payload: { excludedIds: ["UPLAYER"] }, refusal: "Only the creator or an admin can change who can't bet." },
+    { kind: "exclude", payload: { excludedIds: ["UPLAYER"] }, refusal: "Only the creator, an admin, or a moderator can change who can't bet." },
     { kind: "resolve", payload: { winner: "YES" }, refusal: "Only the creator, an admin, or a moderator can resolve this market." },
     { kind: "void", payload: {}, refusal: "Only an admin or moderator can void a market" },
     { kind: "editMarket", payload: { reason: "Correction", question: "Corrected question?", criteria: "New criteria",

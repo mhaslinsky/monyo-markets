@@ -81,10 +81,22 @@ export function CreateForm({ action, csrf, request, creator, players, draft }: {
       <section className={`${section} border-t border-line`} aria-labelledby="create-rules">
         <h2 id="create-rules" className={heading}>Betting rules</h2>
         <div className="grid gap-3 min-[620px]:grid-cols-2">
-          <label className={field}>Betting closes (ET)
-            <input name="close" className={control} type="datetime-local" required defaultValue={initial.close} />
-          </label>
-          <label className={field}>Decided by (ET)
+          <div className={field}>
+            <label htmlFor="create-close">Betting closes (ET)</label>
+            <input
+              id="create-close"
+              name="close"
+              className={control}
+              type="datetime-local"
+              required
+              defaultValue={initial.close}
+              aria-describedby="create-close-help"
+            />
+            <span id="create-close-help" className="text-xs font-medium">
+              Close betting when the event happens, not after.
+            </span>
+          </div>
+          <label className={`${field} self-start`}>Decided by (ET)
             <input name="decide" className={control} type="datetime-local" required defaultValue={initial.decide} />
           </label>
         </div>

@@ -51,7 +51,7 @@ export function marketControls(state: State, market: Market, userId: string, now
     resolve: phase === "closed" && !mustHandOff && (creator || admin || moderator),
     void: phase !== "voided" && !mustHandOff && (admin || moderator),
     close: phase === "open" && !mustHandOff && (creator || admin || moderator),
-    exclude: isUnsettled(market) && (creator || admin),
+    exclude: isUnsettled(market) && (creator || admin || moderator),
     editCloseTime: admin && !conflicted,
     reopen: admin && !conflicted && market.settlement?.status === "resolved",
     closeReason: (admin || moderator) && !creator,

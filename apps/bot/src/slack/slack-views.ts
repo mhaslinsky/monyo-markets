@@ -69,7 +69,10 @@ export function createModal(channel: string, values: ViewOutput["state"]["values
       ...(refusal ? [{ type: "section" as const, text: plain(refusal) }] : []),
       input("question", "Question", { ...textInput(250), initial_value: question }),
       input("criteria", "Resolution criteria", { ...textInput(500, true), initial_value: criteria }),
-      input("close", "Betting closes", { type: "datetimepicker", action_id: "value", initial_date_time: close }),
+      {
+        ...input("close", "Betting closes", { type: "datetimepicker", action_id: "value", initial_date_time: close }),
+        hint: plain("Close betting when the event happens, not after."),
+      },
       input("decide", "Decided by", { type: "datetimepicker", action_id: "value", initial_date_time: decide }),
       input("marketKind", "Market type", { ...marketTypes, initial_option: initialType }),
       { ...input("choices", "Choices", { ...textInput(1000, true), initial_value: choices }), optional: true, hint: plain("One choice per line") },
@@ -193,7 +196,7 @@ export function marketList(
         controls.push(button("Resolve NO", "market_resolve_no", market.id));
       }
     }
-    if (!market.settlement && canManageMarket) {
+    if (!market.settlement && (canManageMarket || moderator)) {
       controls.push(button("Who can't bet", "market_exclude", market.id));
     }
     if ((admin || moderator) && !conflictedCreator && market.status !== "voided") {

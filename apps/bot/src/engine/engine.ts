@@ -228,9 +228,9 @@ function copyExcludedIds(ids: string[]): string[] {
   return [...ids];
 }
 
-export function assertCanEditExclusions(actorId: string, admin: boolean, market: Pick<Market, "creatorId" | "settlement">): void {
-  if (actorId !== market.creatorId && !admin) {
-    throw new Error("Only the creator or an admin can change who can't bet.");
+export function assertCanEditExclusions(actorId: string, staff: boolean, market: Pick<Market, "creatorId" | "settlement">): void {
+  if (actorId !== market.creatorId && !staff) {
+    throw new Error("Only the creator, an admin, or a moderator can change who can't bet.");
   }
   if (!isUnsettled(market)) throw new Error("Market is already settled.");
 }
@@ -485,17 +485,19 @@ function applyMarketModeration(
   const { state, actorId, now, requestId } = context;
   const market = findMarket(state, action.marketId);
   const settlementAction = action.kind !== "exclude";
-  const canSettleAnyMarket = context.isAdmin || state.moderators?.includes(actorId) === true;
+  const moderator = state.moderators?.includes(actorId) === true;
+  const staff = context.isAdmin || moderator;
   if (action.kind === "resolve") {
-    assertCanResolveMarket(actorId, canSettleAnyMarket, market);
+    assertCanResolveMarket(actorId, staff, market);
   }
-  if (action.kind === "void" && !canSettleAnyMarket) {
+  if (action.kind === "void" && !staff) {
     throw new Error("Only an admin or moderator can void a market");
   }
 
   const creatorConflictFallback = settlementAction ? checkCreatorConflict(state, market, actorId, true) : undefined;
   const audited = action.kind === "void" || (action.kind === "resolve" && hasTraded(market, actorId, state.trades))
-    || (actorId !== market.creatorId && (action.kind === "resolve" || context.isAdmin));
+    || (actorId !== market.creatorId && (action.kind === "resolve" || context.isAdmin))
+    || (action.kind === "exclude" && moderator);
   const before = audited ? auditMarketFields(market, settlementAction) : undefined;
   const payout = audited && settlementAction
     ? summarizePayout(market, action.kind === "resolve" ? action.winner : undefined) : undefined;
@@ -504,7 +506,7 @@ function applyMarketModeration(
     case "resolve": result = resolveMarket(context, market, action.winner); break;
     case "void": result = voidMarket(context, market); break;
     case "exclude":
-      assertCanEditExclusions(actorId, context.isAdmin, market);
+      assertCanEditExclusions(actorId, staff, market);
       market.excludedIds = copyExcludedIds(action.excludedIds);
       result = view(market, now);
       break;
