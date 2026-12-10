@@ -35,7 +35,7 @@ const bustFlag = "pill lb-bust-flag bg-no-tint text-no";
 const under = <span className={bustFlag}>{`Under ${bustLine}`}</span>;
 const you = <span className="pill bg-gold-fill text-[#2a1d00]">You</span>;
 
-function BustFlag({ player }: { player: PlayerBalance }) {
+function BustFlag({ player }: { player: PlayerStanding }) {
   return underLine(player) && <span className={bustFlag}><Flame />{`Under ${bustLine}`}</span>;
 }
 
@@ -142,8 +142,11 @@ const court = ["relative rounded-[16px] border border-transparent p-4 [box-shado
   "bg-[linear-gradient(160deg,color-mix(in_srgb,var(--no-fill)_11%,var(--surface)),var(--surface)_60%)]",
   "after:pointer-events-none after:absolute after:-inset-px after:rounded-[inherit] after:border after:border-no-line after:animate-court-shake"].join(" ");
 
-export function Court({ players, displayPlayer }: { players: PlayerBalance[]; displayPlayer: ResolvePlayer }) {
+export function Court({ players, rows, displayPlayer }: {
+  players: PlayerBalance[]; rows: PlayerStanding[]; displayPlayer: ResolvePlayer;
+}) {
   const { resetters, resets } = courtResets(players);
+  const underLineIds = new Set(rows.filter(underLine).map(({ userId }) => userId));
   return <aside className="lb-rail wide:sticky wide:top-[122px]">
     <section className={court} aria-labelledby="court-h">
       <div className="mb-3.5 flex flex-wrap items-baseline justify-between gap-x-2.5 gap-y-1.5">
@@ -158,7 +161,7 @@ export function Court({ players, displayPlayer }: { players: PlayerBalance[]; di
             aria-hidden="true" max={resetters[0].bankruptcyCount} value={player.bankruptcyCount} />
           <b className="text-right font-mono text-no">{`×${number.format(player.bankruptcyCount)}`}</b>
         </li>)}</ol>}
-      {players.filter(underLine).map(({ userId }) => <p key={userId}
+      {players.filter(({ userId }) => underLineIds.has(userId)).map(({ userId }) => <p key={userId}
         className="mt-3.5 flex items-start gap-2 rounded-[10px] bg-no-tint px-3 py-2.5 text-[13px] wrap-anywhere [&>.i]:mt-px [&>.i]:size-4 [&>.i]:text-no">
         <Flame /><span><b><Player player={displayPlayer(userId)} nameOnly /></b> {under}</span></p>)}
       <p className="mt-3 text-[12px] text-text-3">Rank is based on equity.</p>

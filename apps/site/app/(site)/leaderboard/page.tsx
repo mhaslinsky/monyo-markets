@@ -19,7 +19,7 @@ async function LeaderboardContent() {
     <LeaderboardHeading count={players.size} unranked={unranked} />
     <div className="grid gap-[18px] wide:grid-cols-[minmax(0,1fr)_372px] wide:items-start wide:gap-6">
       <Rankings rows={rows} viewer={viewer} displayPlayer={displayPlayer} unranked={unranked} />
-      <Court players={[...players.values()]} displayPlayer={displayPlayer} />
+      <Court players={[...players.values()]} rows={rows} displayPlayer={displayPlayer} />
     </div>
   </>;
 }

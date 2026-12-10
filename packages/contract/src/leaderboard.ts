@@ -33,8 +33,8 @@ export function leaderboardStandings(state: State, logError: LogError) {
   return { players, rows, unranked };
 }
 
-export function underLine(player: PlayerBalance) {
-  return player.balance < bustLine;
+export function underLine(player: Pick<PlayerStanding, "equity">) {
+  return player.equity < bustLine;
 }
 
 function equityGap(higher: PlayerStanding, lower: PlayerStanding) {
