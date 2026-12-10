@@ -1305,6 +1305,11 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     const body = await text(request);
     const signature = createHmac("sha256", Buffer.from(key)).update("v1\nPOST\n/action\n").update(body).digest("hex");
     const action = JSON.parse(body);
+    if (action.kind === "shopBuy") {
+      assert.ok(request.headers["x-action-signature"] === signature);
+      assert.deepEqual([action.actorId, action.itemId, action.expectedPrice], ["U123", "retired-title", 75]);
+      return response.writeHead(422).end('{"kind":"refused","text":"Unknown shop item."}');
+    }
     if (action.kind === "quote" || action.kind === "confirm") {
       trades.push(action);
       return response.end(JSON.stringify({ kind: "quoted", revision, quote: { id: "quote-1", actorId: action.actorId,
@@ -1324,6 +1329,16 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   const actionPort = (bot.address() as typeof address).port;
   const actionEnv = { ACTION_PORT: String(actionPort), ACTION_HOST: host, ACTION_SECRET: actionSecret };
   const enabled = await startServer(actionEnv);
+  await context.test("empty shop stays off Me and its signed route requires a session", async () => {
+    assert.doesNotMatch(await (await requestRaw("/me", { cookie: memberCookie })).text(), /<button[^>]*>Shop<\/button>/);
+    const fields = new URLSearchParams({ csrf: actionCsrf(authSecret).token(memberCookie.slice(SESSION_COOKIE.length + 1)),
+      requestId: "6e258f57-8cb0-46ef-a16d-fdd45a55ed2e", kind: "shopBuy", itemId: "retired-title", expectedPrice: "75" });
+    const headers = { origin: authOrigin, "content-type": "application/x-www-form-urlencoded" };
+    assert.equal((await requestRaw("/me/shop", headers, "POST", fields.toString())).status, 401);
+    const result = await requestRaw("/me/shop", { ...headers, cookie: memberCookie }, "POST", fields.toString());
+    assert.equal(result.status, 422);
+    assert.equal((await result.json()).text, "Unknown shop item.");
+  });
   await context.test("new patch notes render for players who dismissed the previous entry", async notesCase => {
     notesCase.after(() => writeFileSync(statePath, JSON.stringify(emptyState())));
     const snapshot = emptyState();

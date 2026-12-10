@@ -1,8 +1,9 @@
 import type { State } from "./state.ts";
+import { shopSpendWindowMs } from "./shop.ts";
 
-export const economyKinds = ["signup", "allowance", "bankruptcy", "admin", "buy", "sell", "payout", "refund"] as const;
+export const economyKinds = ["signup", "allowance", "bankruptcy", "admin", "buy", "sell", "payout", "refund", "shop"] as const;
 export type EconomyKind = typeof economyKinds[number];
-export type EconomyRecord = { at: string; kind: EconomyKind; amount: number; userId: string; marketId?: string };
+export type EconomyRecord = { at: string; kind: EconomyKind; amount: number; userId: string; marketId?: string; itemId?: string };
 
 export const economyLimit = 20_000;
 export const economyWeekMs = 7 * 86_400_000;
@@ -11,8 +12,15 @@ export function appendEconomy(state: State, record: EconomyRecord): void {
   if (record.amount === 0) return;
   const records = state.economy ??= [];
   records.push(record);
-  // Keep the newest 20,000 changes to bound snapshot size.
-  if (records.length > economyLimit) records.splice(0, records.length - economyLimit);
+  if (records.length <= economyLimit) return;
+  const cutoff = Date.parse(record.at) - shopSpendWindowMs;
+  // Trading volume must not shorten the bankruptcy lookback for shop spending.
+  let overflow = records.length - economyLimit;
+  state.economy = records.filter(entry => {
+    if (overflow === 0 || (entry.kind === "shop" && Date.parse(entry.at) > cutoff)) return true;
+    overflow--;
+    return false;
+  });
 }
 
 export function economyWeekStart(now: number): number {

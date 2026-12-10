@@ -45,6 +45,8 @@ export { isResolvedSettlement } from "./state.ts";
 export { replyObject } from "./model-reply.ts";
 export { appendEconomy, creditSupply, economyKinds, economyWeekMs, economyWeekStart, economyWeeks } from "./economy.ts";
 export type { EconomyKind, EconomyRecord } from "./economy.ts";
+export { isShopItemId, isShopPrice, isShopSlot, ownedItemLimit, resolveFlair, shopCatalog } from "./shop.ts";
+export type { ShopAction, ShopBuy, ShopEquip, ShopItem, ShopPurchase } from "./shop.ts";
 
 export { flaggedTradeWindow, isTradeWindow, planTradeUndo, tradeUndoTime } from "./trade-undo.ts";
 export type { TradeWindow, UndoTrades } from "./trade-undo.ts";
