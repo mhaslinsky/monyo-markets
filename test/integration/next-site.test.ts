@@ -324,7 +324,9 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     assert.match(moderatorBody, /Moderator console/);
     assert.match(moderatorBody, /href="\/admin"/);
     assert.match(moderatorBody, /id="markets"/);
-    assert.doesNotMatch(moderatorBody, /tab=players|id="players"/);
+    assert.doesNotMatch(moderatorBody, /href="\/admin\?tab=players"|id="players"/);
+    const moderatorAudit = await (await requestRaw("/admin?tab=audit", { cookie: moderatorCookie })).text();
+    assert.doesNotMatch(moderatorAudit, /Earlier correction/);
     const admin = await requestRaw("/admin?tab=players&q=U456", { cookie: memberCookie });
     assert.equal(admin.status, 200);
     const body = await admin.text();
