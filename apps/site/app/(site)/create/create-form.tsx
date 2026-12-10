@@ -22,9 +22,15 @@ function previewTime(value: string) {
   return Number.isFinite(instant) ? `${date.format(instant)} ET` : "Choose a time";
 }
 
+type ConditionOption = {
+  value: string;
+  label: string;
+  excludedPlayers: PlayerDisplay[];
+};
+
 export function CreateForm({ action, csrf, request, creator, players, draft, conditionOptions, initialCondition, unavailable }: {
   action: string; csrf: string; request: string; creator: PlayerDisplay; players: PlayerDisplay[];
-  draft?: CreateDraft; conditionOptions: { value: string; label: string }[]; initialCondition: string; unavailable?: string;
+  draft?: CreateDraft; conditionOptions: ConditionOption[]; initialCondition: string; unavailable?: string;
 }) {
   const initial = draft?.values ?? blank;
   const [values, setValues] = useState(initial);
@@ -39,8 +45,11 @@ export function CreateForm({ action, csrf, request, creator, players, draft, con
   const multiple = values.marketKind === "choice";
   const labels = multiple ? values.choices.split(/\r?\n/).map(label => label.trim()).filter(Boolean).slice(0, 10) : ["YES", "NO"];
   const excluded = players.filter(player => values.excludedIds.includes(player.id));
-  const previewExcluded = values.creatorWontBet ? [creator, ...excluded] : excluded;
   const selectedCondition = conditionOptions.find(option => option.value === conditionPair);
+  const pickedExclusions = values.creatorWontBet ? [creator, ...excluded] : excluded;
+  const previewExcluded = Array.from(new Map(
+    [...pickedExclusions, ...(selectedCondition?.excludedPlayers ?? [])].map(player => [player.id, player]),
+  ).values());
 
   return <div className="grid items-start gap-4 wide:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] wide:gap-5">
     <form className={`${card} group`} method="post" action={action}
