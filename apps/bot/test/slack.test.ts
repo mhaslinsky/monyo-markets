@@ -18,7 +18,7 @@ import { marketHandlers } from "../src/slack/index.ts";
 import { marketList, marketPost } from "../src/slack/index.ts";
 import { openSlackMarket, slackConfig, startSlack } from "../src/slack/index.ts";
 import { emptyState, isKnownAuditEntry, parseState } from "@monyo-markets/contract";
-import type { ShopItem } from "@monyo-markets/contract";
+import type { ModelRequest, ModelResult, ShopItem } from "@monyo-markets/contract";
 import { marketOddsCheck } from "../src/slack/market-odds.ts";
 import { tasteJudge } from "../src/slack/taste-judge.ts";
 import { appendAudit } from "../src/admin/index.ts";
@@ -169,6 +169,8 @@ for (const delayed of [false, true]) test(`a sell-back alerts reviewers and iden
 for (const scenario of [
   { name: "YES/NO", fields: {}, status: 200 },
   { name: "market odds", fields: { question: oddsQuestion }, status: 422, text: oddsRefusal, odds: { kind: "ok", text: "yes" } as const },
+  { name: "market odds in choices", status: 422, text: oddsRefusal,
+    fields: { question: "Which range will it end in?", marketKind: "choice", choices: ["Budget market YES above 60%", "Budget market YES at or below 60%"] } },
   { name: "inflation", fields: { question: "Will inflation pass 3%?" }, status: 200, odds: { kind: "ok", text: "no" } as const },
   { name: "odds helper down", fields: {}, status: 200, odds: { kind: "error", reason: "HTTP 503" } as const, skipped: "helper error" },
   { name: "unclear odds reply", fields: {}, status: 200, odds: { kind: "ok", text: "I can't tell." } as const, skipped: "expected yes or no" },
@@ -187,11 +189,11 @@ for (const scenario of [
   { name: "unsigned", fields: {}, status: 401, text: "Invalid signature." },
 ]) test(`site create: ${scenario.name}`, async context => {
   let judgeDown = scenario.name === "judge recovery";
-  const odds = scenario.odds;
-  const completeOdds = odds && context.mock.fn(async () => odds);
+  const completeOdds = async ({ prompt }: ModelRequest): Promise<ModelResult> => scenario.odds ??
+    { kind: "ok", text: JSON.parse(prompt).choices?.[0] === "Budget market YES above 60%" ? "yes" : "no" };
   const { handlers, engine, posts, reminders, failures, logs } = fixture(context, undefined, undefined, {
     apiKey: tasteKey, fetch: async () => judgeDown ? new Response(null, { status: 503 }) : decision(scenario.name === "judge refusal" ? "harassment" : "ok"),
-    askOdds: completeOdds && { complete: completeOdds },
+    askOdds: { complete: completeOdds },
   });
   failures.post = scenario.name === "announcement failure";
   await handlers.verifyMembership();
@@ -226,9 +228,6 @@ for (const scenario of [
   assert.equal(response.status, scenario.name === "unsigned" ? 200 : scenario.status);
   const result = await response.json();
   if (scenario.name === "unsigned") return;
-  if (completeOdds) assert.equal(completeOdds.mock.callCount(), 1);
-  if (scenario.odds) assert.equal(engine.act("UCREATOR", { kind: "markets" }).filter(market => market.question === payload.question).length,
-    scenario.status === 200 ? 1 : 0);
   if (scenario.skipped) assert.deepEqual(logs, [`market-on-market check skipped: ${scenario.skipped}`]);
   if (scenario.status === 200) {
     const market = engine.readMarket(result.marketId);
@@ -243,6 +242,7 @@ for (const scenario of [
     if (scenario.text instanceof RegExp) assert.match(result.text, scenario.text);
     else assert.equal(result.text, scenario.text);
     assert.equal(posts.length, 0);
+    assert.ok(!engine.act("UCREATOR", { kind: "markets" }).some(market => market.question === payload.question));
   }
   if (scenario.name === "judge recovery") {
     judgeDown = false;
@@ -263,18 +263,26 @@ for (const scenario of [
   }
 });
 
-test("Slack acknowledges before checking odds and tells the creator when refused", async context => {
-  const criteria = "Use the YES odds shown on the original market.";
-  const game = fixture(context, undefined, undefined, { apiKey: tasteKey, fetch: async () => decision(), askOdds: {
-    complete: async ({ prompt }) => {
-      assert.equal(viewText(game.errors[0] && "view" in game.errors[0] ? game.errors[0].view : undefined), "Checking...");
-      assert.deepEqual(JSON.parse(prompt), { question: oddsQuestion, criteria });
-      return { kind: "ok", text: "yes" };
-    },
+test("Slack acknowledges, runs both checks concurrently, and tells the creator when refused", async context => {
+  const taste = Promise.withResolvers<Response>();
+  const odds = Promise.withResolvers<ModelResult>();
+  const fetchTaste = context.mock.fn(() => taste.promise);
+  const complete = context.mock.fn(() => odds.promise);
+  const game = fixture(context, undefined, undefined, { apiKey: tasteKey, fetch: fetchTaste, askOdds: { complete } });
+  const submission = game.submission("UCREATOR", location.channel, creationFields(oddsQuestion));
+  const pending = game.handlers.submitCreate({ ...submission, ack: (response) => {
+    assert.deepEqual([fetchTaste.mock.callCount(), complete.mock.callCount()], [0, 0]);
+    return submission.ack(response);
   } });
-  await game.handlers.submitCreate(game.submission("UCREATOR", location.channel, { ...creationFields(oddsQuestion), criteria: field({ value: criteria }) }));
-  assert.deepEqual(game.engine.act("UCREATOR", { kind: "markets" }), []);
-  assert.deepEqual(game.posts, []);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  const starts = [fetchTaste.mock.callCount(), complete.mock.callCount()];
+  odds.resolve({ kind: "ok", text: "yes" });
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  const earlyReply = game.replies.length;
+  taste.resolve(decision());
+  await pending;
+  assert.deepEqual([starts, earlyReply], [[1, 1], 0]);
+  assert.deepEqual([game.engine.act("UCREATOR", { kind: "markets" }), game.posts], [[], []]);
   assert.deepEqual(game.replies, [{ text: oddsRefusal, blocks: undefined }]);
 });
 

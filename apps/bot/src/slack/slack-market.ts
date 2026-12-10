@@ -439,23 +439,25 @@ export function marketHandlers({
     action: Extract<Action, { kind: "create" }>,
     digest?: string,
   ): Promise<MarketView | string> {
-    const oddsRefusal = await checkMarketOdds(action);
-    if (oddsRefusal) return oddsRefusal;
-    let moderation: Awaited<ReturnType<typeof moderateCreate>>;
-    try {
-      const { question, criteria, marketKind, choices } = action;
-      moderation = await moderateCreate(actorId, question, criteria, marketKind === "choice" ? choices : undefined);
-    } catch (error) {
-      log("Market moderation failed", error);
-      return creationPaused;
+    const { question, criteria, marketKind, choices } = action;
+    const answerChoices = marketKind === "choice" ? choices : undefined;
+    const [moderation, odds] = await Promise.allSettled([
+      moderateCreate(actorId, question, criteria, answerChoices),
+      checkMarketOdds({ question, criteria, choices: answerChoices }),
+    ]);
+    if (odds.status === "rejected") log("market-on-market check skipped: helper failed", undefined);
+    const oddsRefusal = odds.status === "fulfilled" ? odds.value : undefined;
+    if (moderation.status === "rejected") {
+      log("Market moderation failed", moderation.reason);
+      return oddsRefusal ?? creationPaused;
     }
     try {
-      return moderation.refusal ?? engine.act(actorId, action, interactionId, digest);
+      return oddsRefusal ?? moderation.value.refusal ?? engine.act(actorId, action, interactionId, digest);
     } catch (error) {
       if (digest !== undefined && error instanceof UnconfirmedSaveError) throw error;
       return message(error);
     } finally {
-      try { moderation.record?.(); } catch (error) { log("Market taste audit failed", error); }
+      try { moderation.value.record?.(); } catch (error) { log("Market taste audit failed", error); }
     }
   }
 
