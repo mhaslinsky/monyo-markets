@@ -9,6 +9,8 @@ import { themeOptions } from "@monyo-markets/contract";
 import { createModal, createStatusModal, creditsLine, escapeSlack, excludeModal, marketList, marketPost, quoteMessage, resolveModal, tradeModal } from "./slack-views.ts";
 import type { BalanceView, Player, ShopAction, TasteAuditAction, TradeWindow } from "@monyo-markets/contract";
 import { createModeration, creationPaused } from "./create-moderation.ts";
+import { marketOddsRefusal } from "./market-odds.ts";
+import type { marketOddsCheck } from "./market-odds.ts";
 import type { tasteJudge } from "./taste-judge.ts";
 import type { tasteVerdictLog } from "./taste-verdict-log.ts";
 
@@ -27,6 +29,7 @@ type Options = {
     | "hasBankruptcyReplay" | "bankruptcyPartners" | "readMarketQuestion" | "hasMarketDependents" | "checkResolve"
   >;
   judge: ReturnType<typeof tasteJudge>;
+  checkMarketOdds: ReturnType<typeof marketOddsCheck>;
   recordVerdict: ReturnType<typeof tasteVerdictLog>;
   client: Client;
   dailyChat?: Pick<Client["chat"], "postMessage">;
@@ -122,7 +125,7 @@ function createField(error: string): string {
 
 export function marketHandlers({
   engine, judge, recordVerdict, client, dailyChat = client.chat, createViews, marketChannel, membershipClient,
-  siteOrigin, websiteMembershipClient, listUsers, monotonicNow, schedule = setTimeout, log,
+  siteOrigin, websiteMembershipClient, listUsers, monotonicNow, schedule = setTimeout, log, checkMarketOdds,
 }: Options) {
   const isAdmin = (actorId: string) => engine.adminIds().includes(actorId);
   const isModerator = (actorId: string) => engine.moderatorIds().includes(actorId);
@@ -436,6 +439,8 @@ export function marketHandlers({
     action: Extract<Action, { kind: "create" }>,
     digest?: string,
   ): Promise<MarketView | string> {
+    const oddsRefusal = await checkMarketOdds(action);
+    if (oddsRefusal) return oddsRefusal;
     let moderation: Awaited<ReturnType<typeof moderateCreate>>;
     try {
       const { question, criteria, marketKind, choices } = action;
@@ -515,6 +520,7 @@ export function marketHandlers({
     const announcement = typeof result === "string" ? undefined : announce(result.id);
     try {
       await createViews.update({ view_id: view.id, view: outcomeView(result) });
+      if (result === marketOddsRefusal) await ephemeral(actorId, channel, { text: result });
     } catch (error) {
       log("Market create view update failed", error);
       await ephemeral(actorId, channel, { text: escapeSlack(typeof result === "string" ? result : marketPosted) });

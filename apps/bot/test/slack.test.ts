@@ -19,6 +19,7 @@ import { marketList, marketPost } from "../src/slack/index.ts";
 import { openSlackMarket, slackConfig, startSlack } from "../src/slack/index.ts";
 import { emptyState, isKnownAuditEntry, parseState } from "@monyo-markets/contract";
 import type { ShopItem } from "@monyo-markets/contract";
+import { marketOddsCheck } from "../src/slack/market-odds.ts";
 import { tasteJudge } from "../src/slack/taste-judge.ts";
 import { appendAudit } from "../src/admin/index.ts";
 
@@ -28,13 +29,16 @@ const noop = async () => {};
 const viewText = (view?: types.View) => (view?.blocks[0] as types.SectionBlock | undefined)?.text?.text;
 const channelMembers = ["UCREATOR", "UPLAYER", "UOTHER"];
 const tasteKey = "test-liquid-key";
+const oddsQuestion = "Will the throw up question reach 45% yes before Dec 11th 11:59pm";
+const oddsRefusal = "Markets can't bet on other markets' odds.";
 const decision = (choice = "ok") => Response.json({ model: "d1.3-ultra", answers: { verdict: {
   type: "choice", choice, confidence: 0.9822,
   probabilities: { ok: 0.9866, harassment: 0.0049, offensive: 0.0024, confidential: 0.0059 },
 } }, usage: { input_tokens: 132, output_tokens: 0, cost: 0.000005544 } });
 
 function fixture(context: TestContext, members: webApi.WebClient["conversations"]["members"] = async () => ({ ok: true, members: channelMembers }), schedule?: Parameters<typeof marketHandlers>[0]["schedule"],
-  judgeOptions: Pick<Parameters<typeof tasteJudge>[0], "apiKey" | "fetch"> = { apiKey: tasteKey, fetch: async () => decision() },
+  { askOdds, ...judgeOptions }: Pick<Parameters<typeof tasteJudge>[0], "apiKey" | "fetch">
+    & { askOdds?: Parameters<typeof marketOddsCheck>[0]["model"] } = { apiKey: tasteKey, fetch: async () => decision() },
   listUsers: webApi.WebClient["users"]["list"] = async () => ({ ok: true, members: [] }), moderators: string[] = [],
   onPost?: (post: { channel: string; text?: string }) => void, shopCatalog?: readonly ShopItem[], siteOrigin?: string) {
   const dataDir = mkdtempSync(join(tmpdir(), "monyo-slack-"));
@@ -55,6 +59,7 @@ function fixture(context: TestContext, members: webApi.WebClient["conversations"
     listUsers, siteOrigin,
     schedule, membershipClient: { members }, monotonicNow: () => clock, marketChannel: location.channel,
     log: (message, error) => { logs.push(message); loggedErrors.push(error); },
+    checkMarketOdds: marketOddsCheck({ model: askOdds ?? { complete: async () => ({ kind: "ok", text: "no" }) } }, (line) => logs.push(line)),
     judge: tasteJudge({ ...judgeOptions, monotonicNow: () => clock, log: (message) => logs.push(message) }),
     client: {
       chat: {
@@ -163,7 +168,13 @@ for (const delayed of [false, true]) test(`a sell-back alerts reviewers and iden
 
 for (const scenario of [
   { name: "YES/NO", fields: {}, status: 200 },
-  { name: "condition", fields: {}, status: 200 },
+  { name: "market odds", fields: { question: oddsQuestion }, status: 422, text: oddsRefusal, odds: { kind: "ok", text: "yes" } as const },
+  { name: "inflation", fields: { question: "Will inflation pass 3%?" }, status: 200, odds: { kind: "ok", text: "no" } as const },
+  { name: "odds helper down", fields: {}, status: 200, odds: { kind: "error", reason: "HTTP 503" } as const, skipped: "helper error" },
+  { name: "unclear odds reply", fields: {}, status: 200, odds: { kind: "ok", text: "I can't tell." } as const, skipped: "expected yes or no" },
+  { name: "condition", fields: { question: "Will the new office open by June?",
+    criteria: "Use the facilities announcement. Counts only if the budget market resolves YES." },
+    status: 200, odds: { kind: "ok", text: "no" } as const },
   { name: "announcement failure", fields: {}, status: 200 },
   { name: "multiple choice with pledge", fields: { marketKind: "choice", choices: ["Red", "Blue"], creatorWontBet: true }, status: 200 },
   { name: "past close", fields: { closeAt: now - 1 }, status: 422, text: "Betting must close in the future." },
@@ -176,8 +187,11 @@ for (const scenario of [
   { name: "unsigned", fields: {}, status: 401, text: "Invalid signature." },
 ]) test(`site create: ${scenario.name}`, async context => {
   let judgeDown = scenario.name === "judge recovery";
+  const odds = scenario.odds;
+  const completeOdds = odds && context.mock.fn(async () => odds);
   const { handlers, engine, posts, reminders, failures, logs } = fixture(context, undefined, undefined, {
     apiKey: tasteKey, fetch: async () => judgeDown ? new Response(null, { status: 503 }) : decision(scenario.name === "judge refusal" ? "harassment" : "ok"),
+    askOdds: completeOdds && { complete: completeOdds },
   });
   failures.post = scenario.name === "announcement failure";
   await handlers.verifyMembership();
@@ -189,7 +203,7 @@ for (const scenario of [
   context.after(() => listener[Symbol.asyncDispose]());
   const address = listener.address();
   assert.ok(address && typeof address !== "string");
-  const condition = scenario.name === "condition" ? { marketId: engine.act("UADMIN", { kind: "create", question: "Will it rain?",
+  const condition = scenario.name === "condition" ? { marketId: engine.act("UADMIN", { kind: "create", question: "Will the office budget pass?",
     criteria: "Official record", closeAt: now + 60_000, decideAt: now + 120_000 }).id, outcome: "YES" } : undefined;
   const payload = {
     kind: "create", actorId: "UCREATOR", requestId: randomUUID(), at: now,
@@ -212,6 +226,10 @@ for (const scenario of [
   assert.equal(response.status, scenario.name === "unsigned" ? 200 : scenario.status);
   const result = await response.json();
   if (scenario.name === "unsigned") return;
+  if (completeOdds) assert.equal(completeOdds.mock.callCount(), 1);
+  if (scenario.odds) assert.equal(engine.act("UCREATOR", { kind: "markets" }).filter(market => market.question === payload.question).length,
+    scenario.status === 200 ? 1 : 0);
+  if (scenario.skipped) assert.deepEqual(logs, [`market-on-market check skipped: ${scenario.skipped}`]);
   if (scenario.status === 200) {
     const market = engine.readMarket(result.marketId);
     if (condition) assert.deepEqual(market.condition, condition);
@@ -234,7 +252,7 @@ for (const scenario of [
     assert.equal(replay.status, scenario.status);
     assert.deepEqual(await replay.json(), result);
     assert.deepEqual(reminders.map(({ channel, text }) => [channel, text]), failures.post ? [] : [
-      ["DCREATOR", "Block anyone who can change the result of Will it snow?. You can edit Who can't bet on the market page."],
+      ["DCREATOR", `Block anyone who can change the result of ${payload.question}. You can edit Who can't bet on the market page.`],
     ]);
     assert.equal(logs.includes("Creator reminder DM failed"), failures.post);
     const changed = JSON.stringify(condition ? { ...payload, condition: { ...condition, outcome: "NO" } }
@@ -243,6 +261,21 @@ for (const scenario of [
     assert.equal((await fetch(`http://127.0.0.1:${address.port}/action`, { method: "POST", body: changed, headers })).status, 409);
     assert.equal(posts.length, scenario.status === 200 && !failures.post ? 1 : 0);
   }
+});
+
+test("Slack acknowledges before checking odds and tells the creator when refused", async context => {
+  const criteria = "Use the YES odds shown on the original market.";
+  const game = fixture(context, undefined, undefined, { apiKey: tasteKey, fetch: async () => decision(), askOdds: {
+    complete: async ({ prompt }) => {
+      assert.equal(viewText(game.errors[0] && "view" in game.errors[0] ? game.errors[0].view : undefined), "Checking...");
+      assert.deepEqual(JSON.parse(prompt), { question: oddsQuestion, criteria });
+      return { kind: "ok", text: "yes" };
+    },
+  } });
+  await game.handlers.submitCreate(game.submission("UCREATOR", location.channel, { ...creationFields(oddsQuestion), criteria: field({ value: criteria }) }));
+  assert.deepEqual(game.engine.act("UCREATOR", { kind: "markets" }), []);
+  assert.deepEqual(game.posts, []);
+  assert.deepEqual(game.replies, [{ text: oddsRefusal, blocks: undefined }]);
 });
 
 for (const origin of ["https://markets.example.com", undefined]) test(`Slack voids dependents ${origin ? "after site settlement, even when a post update fails" : "after Slack settlement when the site origin is unset"}`, { timeout: 20_000 }, async context => {

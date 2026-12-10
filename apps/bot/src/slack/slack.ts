@@ -7,7 +7,9 @@ import { dailyMarketConfig, dailyMarketJob } from "../daily-market/index.ts";
 import { publishDirectory } from "../directory/index.ts";
 import { openEngine } from "../engine/index.ts";
 import type { EngineOptions } from "../engine/index.ts";
+import { modelHelperConfig } from "../model-helper.ts";
 import { startDailyJob } from "./daily-job-startup.ts";
+import { marketOddsCheck } from "./market-odds.ts";
 import { marketHandlers } from "./slack-market.ts";
 import { tasteJudge } from "./taste-judge.ts";
 import { tasteVerdictLog } from "./taste-verdict-log.ts";
@@ -43,7 +45,8 @@ export function slackConfig(env: NodeJS.ProcessEnv) {
   } catch (cause) {
     throw new Error(`DATA_DIR is not writable: ${dataDir}`, { cause });
   }
-  return { token, userToken, appToken, marketChannel, adminIds, dataDir, siteOrigin, liquidApiKey: env.LIQUID_API_KEY?.trim() };
+  return { token, userToken, appToken, marketChannel, adminIds, dataDir, siteOrigin,
+    liquidApiKey: env.LIQUID_API_KEY?.trim(), modelHelper: modelHelperConfig(env) };
 }
 
 export function openSlackMarket(options: EngineOptions, slack: Omit<Parameters<typeof marketHandlers>[0], "engine" | "recordVerdict">) {
@@ -77,6 +80,7 @@ export function openConfiguredSlackMarket(
     marketChannel: config.marketChannel, siteOrigin: config.siteOrigin, monotonicNow, client, dailyChat: dailyClient?.chat,
     listUsers: interactionClient.users.list,
     createViews: interactionClient.views,
+    checkMarketOdds: marketOddsCheck(config.modelHelper, console.info),
     judge: tasteJudge({ apiKey: config.liquidApiKey, monotonicNow }),
     membershipClient: membershipClient.conversations,
     websiteMembershipClient: (signal) => new webApi.WebClient(config.token, {
@@ -102,8 +106,8 @@ export function openConfiguredSlackMarket(
 
 export async function startSlack(env = process.env, now = Date.now, monotonicNow = () => performance.now()) {
   const actions = actionConfig(env);
-  const daily = dailyMarketConfig(env);
   const config = slackConfig(env);
+  const daily = dailyMarketConfig(env, config.modelHelper);
   const app = new App({ token: config.token, appToken: config.appToken, socketMode: true, deferInitialization: true });
   const { engine, handlers, resolveDailyJob } = openConfiguredSlackMarket(config, daily, app.client, now, monotonicNow);
   app.command("/market", ({ command, ack, respond }) => handlers.command({
