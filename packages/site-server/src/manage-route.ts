@@ -159,12 +159,14 @@ export function createManageRoute(config: Config, read: (force?: boolean) => { v
     if (!requestId || !isMarketId(requestId)) return reply(400);
     const { marketId, userId, session } = viewer;
     const market = marketPath(marketId);
-    const flag = kind === "undoTrades" && fields.has("flag");
+    const flag = kind === "undoTrades" && fields.has("flag") && !fields.has("confirmation");
     let location = admin ? "/admin?tab=markets" : flag ? "/admin?tab=economy#economy" : market;
     let cookiePath = admin || flag ? "/admin" : market;
     const sign = (data: object) => receipts.sign(MANAGE_COOKIE,
       { ...data, owner: form.token(session), userId, marketId }, receiptSeconds, cookiePath);
-    const redirect = (data: object) => reply(303, { Location: location, "Set-Cookie": sign(data) });
+    let clearPreview = false;
+    const cookies = (value: string) => clearPreview ? [value, receipts.clear(MANAGE_COOKIE, market)] : value;
+    const redirect = (data: object) => reply(303, { Location: location, "Set-Cookie": cookies(sign(data)) });
     let undo;
     if (kind === "undoTrades") {
       const snapshot = read(true);
@@ -186,6 +188,7 @@ export function createManageRoute(config: Config, read: (force?: boolean) => { v
       const pending = panel(viewer, proof);
       if (!pending?.undo || pending.requestId !== requestId || !isTradeWindow(pending.undo.startAt, pending.undo.endAt)) return reply(403);
       if (pending.fromFlag) {
+        clearPreview = true;
         location = "/admin?tab=economy#economy";
         cookiePath = "/admin";
       }
@@ -213,9 +216,11 @@ export function createManageRoute(config: Config, read: (force?: boolean) => { v
         Number.isSafeInteger(result.revision) && result.revision >= 0) {
         if (result.announcementFailed) return redirect({ notice: "Market updated. Slack update failed." });
         const redirected = await redirectAfterActionWrite(result.revision, read, notice => sign({ notice }), { location });
-        redirected.headers["Set-Cookie"] ??= undo ? sign({ notice: "Trades undone." }) : admin
+        const header = redirected.headers["Set-Cookie"];
+        const value = typeof header === "string" ? header : undo ? sign({ notice: "Trades undone." }) : admin
           ? sign({ notice: kind === "reopenMarket" ? "Market reopened." : "Market updated." })
           : receipts.clear(MANAGE_COOKIE, cookiePath);
+        redirected.headers["Set-Cookie"] = cookies(value);
         return redirected;
       }
     } catch {
