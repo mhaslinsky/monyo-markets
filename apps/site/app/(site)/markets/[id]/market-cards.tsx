@@ -1,7 +1,10 @@
 import { eastern, number, outcomes } from "@monyo-markets/contract";
 import type { MarketView, Position, SiteProfile } from "@monyo-markets/contract";
 import type { ReactNode } from "react";
-import { avatar, Coin, Icon } from "../../lobby-cards.tsx";
+import { resolvePlayer } from "@monyo-markets/contract";
+import type { PlayerDisplay } from "@monyo-markets/contract";
+import { Player } from "../../player.tsx";
+import { Coin, Icon } from "../../lobby-cards.tsx";
 
 import { TermInfo } from "../../term-info.tsx";
 
@@ -21,22 +24,22 @@ function outcomeColor(color: string) {
   return `${color} [color:var(--c,var(--text))]`;
 }
 
-export function MarketRules({ market, name, profiles }: {
-  market: MarketView; name: string; profiles: ReadonlyMap<string, SiteProfile>;
+export function MarketRules({ market, creator, profiles }: {
+  market: MarketView; creator: PlayerDisplay; profiles: ReadonlyMap<string, SiteProfile>;
 }) {
   return <section className={card}>
     <h2 className={`${cardTitle} mb-3`}>How it's decided</h2>
     <blockquote className="m-0 rounded-r-[10px] border-l-[3px] border-hype bg-surface-2 px-3.5 py-3 text-[15px]/[1.5] font-semibold whitespace-pre-wrap">
       {market.criteria}</blockquote>
     <ul className={`${list} mt-3.5 grid gap-2.5`}>
-      <li className={rule}><Icon name="results" /><span>{name}, an admin, or a moderator {market.choices ? "chooses the winner." : "calls it YES or NO."} Admins and moderators can void.<TermInfo term="settled" /></span></li>
+      <li className={rule}><Icon name="results" /><span><Player player={creator} nameOnly />, an admin, or a moderator {market.choices ? "chooses the winner." : "calls it YES or NO."} Admins and moderators can void.<TermInfo term="settled" /></span></li>
       <li className={rule}><Coin /><span>Each winning share pays 1 credit.</span></li>
     </ul>
     <div className="mt-4 border-t border-line pt-3.5">
       <h3 className="flex items-center gap-[7px] text-[12px] font-black tracking-[.12em] text-no uppercase"><Icon name="excluded" />Can't bet</h3>
       {market.excludedIds.length ? <ul className={`${list} mt-2.5 flex flex-wrap gap-2`}>{market.excludedIds.map(id =>
         <li key={id} className="flex items-center gap-2.5 rounded-[99px] bg-no-tint py-1.5 pr-3.5 pl-1.5 text-[14px] [box-shadow:inset_0_0_0_1px_var(--no-line)]">
-          {avatar(id, profiles)}<b>{profiles.get(id)?.name ?? id}</b></li>)}</ul>
+          <Player player={resolvePlayer(id, profiles)} className="font-bold" /></li>)}</ul>
         : <p className="mt-1.5 text-text-2">No exclusions</p>}
     </div>
   </section>;

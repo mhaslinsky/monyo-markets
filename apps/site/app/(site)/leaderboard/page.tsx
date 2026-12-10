@@ -14,7 +14,7 @@ async function LeaderboardContent() {
   if (!access) return <ShellData display={display} />;
   const { userId: viewer, directory: { profiles } } = access;
   const logError = (id: string, error: unknown) => console.error("Leaderboard render failed", id, error);
-  const { players, rows, unranked } = leaderboardStandings(state, profiles, logError);
+  const { players, rows, unranked } = leaderboardStandings(state, logError);
   return <><ShellData display={display} />
     <LeaderboardHeading count={players.size} unranked={unranked} />
     <div className="grid gap-[18px] wide:grid-cols-[minmax(0,1fr)_372px] wide:items-start wide:gap-6">

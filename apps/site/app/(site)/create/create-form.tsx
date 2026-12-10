@@ -1,13 +1,14 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import type { PlayerDisplay } from "@monyo-markets/contract";
+import { Player } from "../player.tsx";
+import { Fragment, useEffect, useState } from "react";
 import { flushSync } from "react-dom";
 
 type Values = {
   question: string; criteria: string; marketKind: string; choices: string;
   close: string; decide: string; excludedIds: string[]; creatorWontBet?: boolean;
 };
-type Player = { id: string; name: string };
 const blank: Values = { question: "", criteria: "", marketKind: "binary", choices: "", close: "", decide: "", excludedIds: [] };
 const card = "min-w-0 overflow-hidden rounded-[17px] border border-line bg-surface shadow-card";
 const section = "grid gap-3 px-4 py-4 wide:px-5";
@@ -25,7 +26,7 @@ function previewTime(value: string) {
 }
 
 export function CreateForm({ action, csrf, request, creator, players, draft }: {
-  action: string; csrf: string; request: string; creator: string; players: Player[];
+  action: string; csrf: string; request: string; creator: PlayerDisplay; players: PlayerDisplay[];
   draft?: { values: Values; notice: string };
 }) {
   const initial = draft?.values ?? blank;
@@ -39,7 +40,10 @@ export function CreateForm({ action, csrf, request, creator, players, draft }: {
 
   const multiple = values.marketKind === "choice";
   const labels = multiple ? values.choices.split(/\r?\n/).map(label => label.trim()).filter(Boolean).slice(0, 10) : ["YES", "NO"];
-  const excluded = players.filter(player => values.excludedIds.includes(player.id)).map(player => player.name);
+  const excluded = [
+    ...(values.creatorWontBet ? [creator] : []),
+    ...players.filter(player => values.excludedIds.includes(player.id)),
+  ];
 
   return <div className="grid items-start gap-4 wide:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] wide:gap-5">
     <form className={`${card} group`} method="post" action={action}
@@ -110,7 +114,7 @@ export function CreateForm({ action, csrf, request, creator, players, draft }: {
             <div className="grid max-h-44 overflow-auto border-t border-line px-3 py-1">
               {players.length === 0 && <p className="py-2">No other players</p>}
               {players.map(player => <label key={player.id} className="flex min-h-9 cursor-pointer items-center gap-2">
-                <input type="checkbox" name={`exclude-${player.id}`} defaultChecked={initial.excludedIds.includes(player.id)} />{player.name}
+                <input type="checkbox" name={`exclude-${player.id}`} defaultChecked={initial.excludedIds.includes(player.id)} /><Player player={player} nameOnly noLink />
               </label>)}
             </div>
           </details>
@@ -133,7 +137,7 @@ export function CreateForm({ action, csrf, request, creator, players, draft }: {
           <p className="text-[22px]/tight font-black wrap-anywhere">{values.question.trim() || "Your question"}</p>
         </div>
         <div className="grid gap-3 p-4">
-          <p className="text-sm text-text-2">Created by <b>{creator}</b></p>
+          <p className="text-sm text-text-2">Created by <b><Player player={creator} nameOnly /></b></p>
           <div className="flex flex-wrap gap-2">
             {labels.map((label, index) => <span key={index} className={`rounded-[8px] px-3 py-1.5 font-bold wrap-anywhere ${multiple ? "bg-hype/10 text-hype" :
               index === 0 ? "bg-yes-tint text-yes" : "bg-no-tint text-no"}`}>{label}</span>)}
@@ -142,7 +146,8 @@ export function CreateForm({ action, csrf, request, creator, players, draft }: {
           <dl className="grid gap-2 border-t border-line pt-3 text-sm">
             <div><dt className="font-bold">Betting closes</dt><dd className="m-0 text-text-2">{previewTime(values.close)}</dd></div>
             <div><dt className="font-bold">Decided by</dt><dd className="m-0 text-text-2">{previewTime(values.decide)}</dd></div>
-            <div><dt className="font-bold">Can’t bet</dt><dd className="m-0 text-text-2">{[...(values.creatorWontBet ? [creator] : []), ...excluded].join(", ") || "No one"}</dd></div>
+            <div><dt className="font-bold">Can’t bet</dt><dd className="m-0 text-text-2">{excluded.length ? excluded.map((player, index) =>
+              <Fragment key={player.id}>{index > 0 && ", "}<Player player={player} nameOnly /></Fragment>) : "No one"}</dd></div>
           </dl>
         </div>
       </div>

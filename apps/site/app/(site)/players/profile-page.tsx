@@ -1,3 +1,4 @@
+import { resolvePlayer } from "@monyo-markets/contract";
 import { htmlString, renderProfileContent } from "@monyo-markets/site-server/profile-content";
 import { BANKRUPTCY_COOKIE } from "@monyo-markets/site-server";
 import { bankruptcyRoute } from "../../../bankruptcy.ts";
@@ -20,7 +21,7 @@ export async function profileMetadata() {
   const { profile } = await readProfile();
   if (!profile) return {};
   const { subject, viewer, profiles } = profile;
-  return { title: `${subject === viewer ? "Me" : profiles.get(subject)?.name ?? subject} · Monyo Markets` };
+  return { title: `${subject === viewer ? "Me" : resolvePlayer(subject, profiles).name} · Monyo Markets` };
 }
 
 const layout = "grid gap-[18px] min-[1000px]:grid-cols-[384px_minmax(0,1fr)] min-[1000px]:items-start min-[1000px]:gap-6";

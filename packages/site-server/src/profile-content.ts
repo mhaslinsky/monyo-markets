@@ -1,8 +1,9 @@
 import {
-  allowanceGrant, allowancePeriodStart, avatarDetails, bankruptcyEligibility, DEFAULT_ALLOWANCE_AMOUNT, DEFAULT_ALLOWANCE_CEILING, DEFAULT_ALLOWANCE_PERIOD,
+  allowanceGrant, allowancePeriodStart, bankruptcyEligibility, resolvePlayer, DEFAULT_ALLOWANCE_AMOUNT, DEFAULT_ALLOWANCE_CEILING, DEFAULT_ALLOWANCE_PERIOD,
   DEFAULT_BANKRUPTCY_RESET, DEFAULT_BANKRUPTCY_THRESHOLD, getEntry, isMarketId, leaderboard, lobbyMarkets, relativeTime, view,
 } from "@monyo-markets/contract";
-import type { LeaderboardRow, LobbyMarket, MarketView, State } from "@monyo-markets/contract";
+import type { LeaderboardRow, LobbyMarket, MarketView, PlayerDisplay, State } from "@monyo-markets/contract";
+import { playerLinkClass, playerWithAvatarClass } from "@monyo-markets/contract/player-display";
 import { credits, equityGap, holdings, results, settledPositions } from "@monyo-markets/contract/profile-view";
 import type { Holding, Profiles, Settled } from "@monyo-markets/contract/profile-view";
 import { BANKRUPTCY_PATH } from "./bankruptcy-route.ts";
@@ -62,11 +63,20 @@ function statusPill(status: LobbyMarket["status"]) {
   return html`<span class="pill pill-live"><span class="dot"></span>Live</span>`;
 }
 
-function avatar(id: string, profiles: Profiles, ring = false) {
-  const { image, initials, classes, alt } = avatarDetails(id, profiles, ring);
-  return image
-    ? html`<img class="${classes}" src="${image}" alt="${alt}" referrerpolicy="no-referrer">`
-    : html`<span class="${classes}" aria-hidden="true">${initials}</span>`;
+function playerDisplay(player: PlayerDisplay, { avatarOnly, nameOnly, noLink, ring }: {
+  avatarOnly?: boolean; nameOnly?: boolean; noLink?: boolean; ring?: boolean;
+} = {}) {
+  const { image, initials, classes, alt } = player.avatar;
+  const avatarClass = ring ? `${classes} av-ring` : classes;
+  const avatar = image
+    ? html`<img class="${avatarClass}" src="${image}" alt="${avatarOnly ? alt : ""}" referrerpolicy="no-referrer">`
+    : html`<span class="${avatarClass}" aria-hidden="true">${initials}</span>`;
+  if (avatarOnly) return avatar;
+  const content = nameOnly ? html`${player.name}` : html`${avatar}<span>${player.name}</span>`;
+  const layout = nameOnly ? "" : ` ${playerWithAvatarClass}`;
+  return !noLink && player.profilePath
+    ? html`<a class="${playerLinkClass}${layout}" href="${player.profilePath}">${content}</a>`
+    : nameOnly ? html`<span>${content}</span>` : html`<span class="${playerWithAvatarClass}">${content}</span>`;
 }
 
 const signedCredits = new Intl.NumberFormat("en-US", { signDisplay: "exceptZero" });
@@ -193,22 +203,22 @@ function playerCard(state: State, viewer: string, subject: string, profiles: Pro
   const own = viewer === subject;
   const player = getEntry(state.players, subject);
   const balance = player?.balance ?? startingBalance;
-  const name = profiles.get(subject)?.name ?? subject;
+  const display = resolvePlayer(subject, profiles);
   const rankIndex = board?.findIndex((entry) => entry.userId === subject) ?? -1;
   const row = board?.[rankIndex];
   const ahead = board?.[rankIndex - 1];
   const viewerRow = board?.find((entry) => entry.userId === viewer);
   const comparison = own ? ahead : viewerRow ?? (board && { userId: viewer, equity: startingBalance, bankruptcyCount: 0 });
-  const gap = row && comparison ? equityGap(row, comparison,
-    own ? profiles.get(comparison.userId)?.name ?? comparison.userId : null) : "";
+  const gap = row && comparison ? html` · ${equityGap(row, comparison, own)}${own
+    ? playerDisplay(resolvePlayer(comparison.userId, profiles), { nameOnly: true }) : empty}` : empty;
   const rank = row ? `Rank ${rankIndex + 1} of ${board?.length}` : board ? "Unranked" : "Rank unavailable";
   const bankruptcies = player?.bankruptcyCount ?? 0;
   return html`<section class="${playerCardClass}">
-    <div class="relative flex items-center gap-4"><span class="pcard-av relative flex-none">${avatar(subject, profiles, own)}
+    <div class="relative flex items-center gap-4"><span class="pcard-av relative flex-none">${playerDisplay(display, { avatarOnly: true, ring: own })}
       ${row ? html`<b class="${rankBadge}">#${rankIndex + 1}</b>` : empty}</span>
       <div>${own ? html`<span class="pill bg-gold-fill text-[#231700]">You</span>` : empty}
-        <h1 class="pcard-name mt-1.5 text-[24px]/[1.05] font-black tracking-[-.02em] italic wrap-anywhere">${name}</h1>
-        <p class="mt-1 text-[13px] text-text-2">${rank}${gap ? ` · ${gap}` : ""}</p></div>
+        <h1 class="pcard-name mt-1.5 text-[24px]/[1.05] font-black tracking-[-.02em] italic wrap-anywhere">${playerDisplay(display, { nameOnly: true, noLink: true })}</h1>
+        <p class="mt-1 text-[13px] text-text-2">${rank}${gap}</p></div>
     </div>
     <dl class="${stats} ${own ? "" : "[&>:first-child]:col-span-full"}">
       ${own ? html`

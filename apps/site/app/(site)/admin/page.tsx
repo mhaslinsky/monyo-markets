@@ -1,11 +1,12 @@
-import { AUDIT_REASON_LIMIT, creatorFallbackReason, creditSupply, economyKinds, economyWeeks, economyWeekStart, getEntry, isAdminId, isKnownAuditEntry, isUnsettled, number, openPositionCostMicros, roundCostCredits, status } from "@monyo-markets/contract";
-import type { AuditChange, Market, State } from "@monyo-markets/contract";
-import { adminPlayerPath, hasAdminAccess, hasStaffAccess, MANAGE_COOKIE, marketControls, marketPath, recentAdminAudit } from "@monyo-markets/site-server";
+import { AUDIT_REASON_LIMIT, creatorFallbackReason, creditSupply, economyKinds, economyWeeks, economyWeekStart, getEntry, isAdminId, isKnownAuditEntry, isUnsettled, number, openPositionCostMicros, resolvePlayer, roundCostCredits, status } from "@monyo-markets/contract";
+import type { AuditChange, Market, PlayerDisplay, State } from "@monyo-markets/contract";
+import { hasAdminAccess, hasStaffAccess, MANAGE_COOKIE, marketControls, marketPath, recentAdminAudit } from "@monyo-markets/site-server";
 import { notFound } from "next/navigation";
 import { Fragment, Suspense } from "react";
 import { marketManagement } from "../../../manage.ts";
 import { readSitePage } from "../../../site-page-request.ts";
 import { ShellData } from "../../site-frame.tsx";
+import { Player } from "../player.tsx";
 import { PageMain } from "../page-main.tsx";
 
 export async function generateMetadata() {
@@ -28,7 +29,7 @@ function time(value: string) {
 }
 
 type Controls = { csrf: string; userId: string; state: State; now: number; isAdmin: boolean };
-type Name = (id: string) => string;
+type DisplayPlayer = (id: string) => PlayerDisplay;
 
 function ManageFields({ csrf, kind }: { csrf: string; kind: string }) {
   return <>
@@ -66,8 +67,8 @@ function MarketActions({ market, controls, queue }: { market: Market; controls: 
   </div>;
 }
 
-function MarketEditor({ market, csrf, players, name, editCloseTime }: { market: Market; csrf: string; players: string[]; name: Name; editCloseTime: boolean }) {
-  const people = [...new Set([...players, ...market.excludedIds])].sort((left, right) => name(left).localeCompare(name(right)));
+function MarketEditor({ market, csrf, players, displayPlayer, editCloseTime }: { market: Market; csrf: string; players: string[]; displayPlayer: DisplayPlayer; editCloseTime: boolean }) {
+  const people = [...new Set([...players, ...market.excludedIds])].sort((left, right) => displayPlayer(left).name.localeCompare(displayPlayer(right).name));
   return <section id="market-editor" className={`${card} grid scroll-mt-28 gap-3`}>
     <h2 className={heading}>Edit market</h2>
     <form method="post" action={`${marketPath(market.id)}/manage`} className="grid gap-3">
@@ -93,7 +94,7 @@ function MarketEditor({ market, csrf, players, name, editCloseTime }: { market: 
         <legend className="font-bold">Who can’t bet</legend>
         <div className="grid max-h-44 gap-1 overflow-y-auto sm:grid-cols-2">
           {people.map(id => <label key={id} className="flex items-center gap-2">
-            <input type="checkbox" name={`exclude-${id}`} defaultChecked={market.excludedIds.includes(id)} />{name(id)}
+            <input type="checkbox" name={`exclude-${id}`} defaultChecked={market.excludedIds.includes(id)} /><Player player={displayPlayer(id)} nameOnly noLink />
           </label>)}
         </div>
       </fieldset>
@@ -103,9 +104,11 @@ function MarketEditor({ market, csrf, players, name, editCloseTime }: { market: 
   </section>;
 }
 
-function auditValue(fieldName: string, value: AuditChange["before"], name: Name) {
+function auditValue(fieldName: string, value: AuditChange["before"], displayPlayer: DisplayPlayer) {
   if (value === null) return "None";
-  if (fieldName === "excludedIds" && Array.isArray(value)) return value.map(name).join(", ") || "None";
+  if (fieldName === "excludedIds" && Array.isArray(value)) return value.length
+    ? value.map((id, index) => <Fragment key={id}>{index > 0 && ", "}<Player player={displayPlayer(String(id))} nameOnly /></Fragment>)
+    : "None";
   if (["closeAt", "decideAt", "settledAt", "startAt", "endAt"].includes(fieldName) && typeof value === "string" && Number.isFinite(Date.parse(value))) return time(value);
   if (typeof value === "boolean") return value ? "Yes" : "No";
   return Array.isArray(value) ? value.join(", ") : String(value);
@@ -119,7 +122,7 @@ const labels: Record<string, string> = {
   undoTrades: "Undid trades", exclude: "Changed exclusions", closeAt: "Close time", decideAt: "Decision time", excludedIds: "Who can’t bet",
 };
 
-function Economy({ state, now, name, csrf }: { state: State; now: number; name: Name; csrf?: string }) {
+function Economy({ state, now, displayPlayer, csrf }: { state: State; now: number; displayPlayer: DisplayPlayer; csrf?: string }) {
   const weeks = economyWeeks(state, economyWeekStart(now), 8);
   const flags = state.flags?.slice(-10).reverse() ?? [];
   let positionValue = 0n;
@@ -149,8 +152,9 @@ function Economy({ state, now, name, csrf }: { state: State; now: number; name: 
           return <tr key={flag.id} className="border-t border-line">
             <td className="whitespace-nowrap px-2 py-1"><time dateTime={flag.at}>{time(flag.at)}</time></td>
             <td className="px-2">{market ? <a href={marketPath(flag.marketId)}>{market.question}</a> : flag.marketId}</td>
-            <td className="px-2">{name(flag.sellerId)}</td>
-            <td className="px-2">{flag.counterparties.map(player => name(player.userId)).join(", ") || "None identified"}</td>
+            <td className="px-2"><Player player={displayPlayer(flag.sellerId)} nameOnly /></td>
+            <td className="px-2">{flag.counterparties.length ? flag.counterparties.map(({ userId }, index) =>
+              <Fragment key={userId}>{index > 0 && ", "}<Player player={displayPlayer(userId)} nameOnly /></Fragment>) : "None identified"}</td>
             <td className="px-2">{number.format(flag.loss)}</td>
             <td className="px-2">{flag.undoId ? "Trades undone" : csrf && market && isUnsettled(market) && <form method="post" action={`${marketPath(market.id)}/manage`}>
               <input type="hidden" name="csrf" value={csrf} />
@@ -206,13 +210,13 @@ async function Console({ searchParams }: { searchParams: ConsoleParams }) {
   const requested = tab ?? (isAdmin && playerSearch !== undefined ? "players" : "markets");
   const selected = tabs.find(([id]) => id === requested)?.[0] ?? "markets";
   const query = typeof playerSearch === "string" ? playerSearch.trim().slice(0, 120) : "";
-  const name = (id: string) => access.directory.profiles.get(id)?.name ?? id;
+  const displayPlayer = (id: string) => resolvePlayer(id, access.directory.profiles);
   const editing = selected === "markets" && isAdmin && typeof edit === "string" ? getEntry(state.markets, edit) : undefined;
   const players = selected === "players" || editing
     ? [...new Set([...access.directory.members, ...Object.keys(state.players)])].filter(isAdminId)
-      .sort((left, right) => name(left).localeCompare(name(right)))
+      .sort((left, right) => displayPlayer(left).name.localeCompare(displayPlayer(right).name))
     : [];
-  const matches = players.filter(id => `${name(id)} ${id}`.toLowerCase().includes(query.toLowerCase()));
+  const matches = players.filter(id => `${displayPlayer(id).name} ${id}`.toLowerCase().includes(query.toLowerCase()));
   const markets = Object.values(state.markets).sort((left, right) => right.createdAt.localeCompare(left.createdAt));
   const closed = markets.filter(market => status(market, now) === "closed");
   const management = config.action && marketManagement();
@@ -229,7 +233,7 @@ async function Console({ searchParams }: { searchParams: ConsoleParams }) {
       {!closed.length && <p className="m-0 mt-2 text-text-2">No markets awaiting a result.</p>}
       {closed.map(market => <article key={market.id} className="mt-3 border-t border-line pt-3">
         <a className="font-bold text-text" href={marketPath(market.id)}>{market.question}</a>
-        <p className="m-0 text-sm text-text-2">{name(market.creatorId)} · Close time {time(market.closeAt)}</p>
+        <p className="m-0 text-sm text-text-2"><Player player={displayPlayer(market.creatorId)} nameOnly /> · Close time {time(market.closeAt)}</p>
         {controls && <MarketActions market={market} controls={controls} queue />}
       </article>)}
     </section>
@@ -238,7 +242,7 @@ async function Console({ searchParams }: { searchParams: ConsoleParams }) {
         className="chip no-underline aria-[current=page]:border-text! aria-[current=page]:bg-text! aria-[current=page]:text-bg!"
         aria-current={selected === id ? "page" : undefined}>{label}</a>)}
     </nav>
-    {selected === "economy" && <Economy state={state} now={now} name={name} csrf={controls ? controls.csrf : undefined} />}
+    {selected === "economy" && <Economy state={state} now={now} displayPlayer={displayPlayer} csrf={controls ? controls.csrf : undefined} />}
     {selected === "audit" && <section id="audit" className={`${card} scroll-mt-28`}>
         <h2 className={heading}>Latest changes</h2>
         {!audit.length && <p className="m-0 mt-2 text-text-2">No audit entries yet.</p>}
@@ -247,18 +251,18 @@ async function Console({ searchParams }: { searchParams: ConsoleParams }) {
             <strong>{getEntry(labels, entry.action) ?? entry.action}</strong>
             <time className="text-sm text-text-2" dateTime={entry.at}>{time(entry.at)}</time>
           </div>
-          <p className="m-0 text-text-2">{getEntry(state.markets, entry.subject)?.question ?? name(entry.subject)}</p>
+          <p className="m-0 text-text-2">{getEntry(state.markets, entry.subject)?.question ?? (isAdminId(entry.subject) ? <Player player={displayPlayer(entry.subject)} nameOnly /> : entry.subject)}</p>
           {isKnownAuditEntry(entry) && entry.changes.map((change, changeIndex) => <p key={changeIndex} className="m-0 text-sm">
             {change.field.map(part => getEntry(labels, part) ?? part).join(" / ")}:{" "}
-            {auditValue(change.field.at(-1) ?? "", change.before, name)} → {auditValue(change.field.at(-1) ?? "", change.after, name)}
+            {auditValue(change.field.at(-1) ?? "", change.before, displayPlayer)} → {auditValue(change.field.at(-1) ?? "", change.after, displayPlayer)}
           </p>)}
           {isKnownAuditEntry(entry) && entry.creatorConflictFallback && <p className="m-0">{creatorFallbackReason}</p>}
           {entry.reason && (!isKnownAuditEntry(entry) || !entry.creatorConflictFallback || entry.reason !== creatorFallbackReason) && <p className="m-0">{entry.reason}</p>}
-          <p className="m-0 text-sm text-text-2">{name(entry.adminId)}</p>
+          <p className="m-0 text-sm text-text-2"><Player player={displayPlayer(entry.adminId)} nameOnly /></p>
         </article>)}
       </section>}
     {selected === "markets" && <div className="grid min-w-0 gap-4">
-        {editing && controls && isUnsettled(editing) && <MarketEditor market={editing} csrf={controls.csrf} players={players} name={name}
+        {editing && controls && isUnsettled(editing) && <MarketEditor market={editing} csrf={controls.csrf} players={players} displayPlayer={displayPlayer}
           editCloseTime={marketControls(state, editing, controls.userId, now).editCloseTime} />}
         <section id="markets" className={`${card} scroll-mt-28`}>
           <h2 className={heading}>All markets</h2>
@@ -266,7 +270,7 @@ async function Console({ searchParams }: { searchParams: ConsoleParams }) {
           {markets.map(market => <article key={market.id} className="mt-3 grid gap-x-3 border-t border-line pt-3 sm:grid-cols-[minmax(0,1fr)_auto]">
             <div className="min-w-0 break-words">
               <a className="font-bold text-text" href={marketPath(market.id)}>{market.question}</a>
-              <p className="m-0 text-sm text-text-2">{name(market.creatorId)} · <span className="capitalize">{status(market, now)}</span></p>
+              <p className="m-0 text-sm text-text-2"><Player player={displayPlayer(market.creatorId)} nameOnly /> · <span className="capitalize">{status(market, now)}</span></p>
             </div>
             {controls && <MarketActions market={market} controls={controls} />}
           </article>)}
@@ -283,10 +287,11 @@ async function Console({ searchParams }: { searchParams: ConsoleParams }) {
       {!matches.length && <p className="m-0 text-text-2">No matching players.</p>}
       <ul className="m-0 list-none p-0">
         {matches.map(id => <li key={id} className="border-t border-line">
-          <a href={adminPlayerPath(id)} className="flex justify-between gap-2 py-2 text-text">
-            <strong className="break-words">{name(id)}</strong>
+          <div className="relative flex justify-between gap-2 py-2 text-text">
+            <strong className="break-words"><Player player={displayPlayer(id)} nameOnly admin
+              className="after:absolute after:inset-0" /></strong>
             <span className="shrink-0 text-sm text-text-2">{number.format(getEntry(state.players, id)?.balance ?? 1000)} credits</span>
-          </a>
+          </div>
         </li>)}
       </ul>
     </section>}

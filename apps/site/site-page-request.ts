@@ -1,4 +1,4 @@
-import { activeTheme, avatarDetails, getEntry, lobbyMarkets, MARKET_BOT_PROFILE, number, view } from "@monyo-markets/contract";
+import { activeTheme, resolvePlayer, getEntry, lobbyMarkets, MARKET_BOT_PROFILE, number, view } from "@monyo-markets/contract";
 import { tickerContents } from "@monyo-markets/contract/lobby-display";
 import { CREATE_PATH, hasAdminAccess, hasStaffAccess, renderMarket, TRADE_COOKIE, tradeForms } from "@monyo-markets/site-server";
 import { headers } from "next/headers";
@@ -60,7 +60,7 @@ export const readSitePage = cache(async () => {
     consoleLabel: hasAdminAccess(state, access.userId) ? "Admin" : hasStaffAccess(state, access.userId) ? "Moderator" : undefined,
     filledBuyPath: panel?.kind === "filled" && panel.quote.trade === "buy" ? pathname ?? undefined : undefined,
     openCount: candidates.filter(({ status }) => status !== "locked").length,
-    wallet: { balance: number.format(getEntry(state.players, access.userId)?.balance ?? 1000), avatar: avatarDetails(access.userId, directory.profiles, true) },
+    wallet: { balance: number.format(getEntry(state.players, access.userId)?.balance ?? 1000), player: resolvePlayer(access.userId, directory.profiles) },
     ticker: { items: items.map(({ id, question, status, prices }) => ({ id, question, status, prices })), repeatCount },
   };
   return { pathname, display, access: { ...access, directory }, config, state, market, profile, now, candidates, panel, trade, missing: false };

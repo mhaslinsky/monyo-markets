@@ -1,13 +1,12 @@
-import type { LobbyMarket, SiteTheme } from "@monyo-markets/contract";
+import type { LobbyMarket, PlayerDisplay, SiteTheme } from "@monyo-markets/contract";
 
-export type AvatarDisplay = { image?: string | null; initials: string; classes: string; alt?: string };
 export type TickerDisplay = {
   items: { id: string; question: string; status: LobbyMarket["status"]; prices: { color: string; text: string }[] }[];
   repeatCount: number;
 };
 export type ShellDisplay = {
   stamp: { epoch: number; sequence: number };
-  wallet?: { balance: string; avatar: AvatarDisplay };
+  wallet?: { balance: string; player: PlayerDisplay };
   ticker?: TickerDisplay;
   openCount?: number;
   theme?: Pick<SiteTheme, "name" | "decoration">;

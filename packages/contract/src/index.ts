@@ -27,10 +27,12 @@ export {
   canUseCreatorFallback, choiceHoldings, hasTraded, isUnsettled, leaderboard, markets, moderatorDecisionNotice, playerEquity, positions, status, view,
 } from "./views.ts";
 export {
-  avatarDetails, eastern, holdingLabel, HOUR, isMarketId, leadingOutcomes, lobbyMarkets, marketSlackLink, marketVolume, viewerCanBet,
+  eastern, holdingLabel, HOUR, isMarketId, leadingOutcomes, lobbyMarkets, marketSlackLink, marketVolume, viewerCanBet,
   mostActiveMarket, number, oddsPercent, outcomes, payout, ranked, relativeTime, remainingParts,
 } from "./lobby.ts";
 export type { LobbyMarket, Outcome } from "./lobby.ts";
+export { resolvePlayer } from "./player-display.ts";
+export type { PlayerDisplay } from "./player-display.ts";
 export { redemptionLines } from "./trade-receipt.ts";
 export { findMarket, marketHistory, marketPageEntry, plotWidth, plotY } from "./market-page.ts";
 export { createModelClient } from "./model-client.ts";
