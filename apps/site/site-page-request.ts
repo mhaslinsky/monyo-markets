@@ -9,6 +9,7 @@ import { readSiteConfig } from "./config.ts";
 import { currentSiteRequest } from "./instrumentation-node.ts";
 import { readState, readStateRevision } from "./snapshots.ts";
 import type { ShellDisplay } from "./app/site-display.ts";
+import { faqPath, whatsNewPath } from "./app/site-route.ts";
 
 const globalState = globalThis as typeof globalThis & {
   monyoShellStamp?: ShellDisplay["stamp"];
@@ -39,7 +40,8 @@ export const readSitePage = cache(async () => {
   try {
     const adminPlayer = /^\/admin\/players\/[^/]+$/.test(pathname ?? "") ? readStateRevision() : undefined;
     if (adminPlayer?.fallback || (adminPlayer && !adminPlayer.value.admins?.includes(access.userId))) return empty;
-    state = adminPlayer?.value ?? market?.state ?? profile?.state ?? leaderboard ?? results ?? (pathname === "/" || pathname === "/faq" || pathname === CREATE_PATH || pathname === "/admin" ? await readState() : undefined);
+    state = adminPlayer?.value ?? market?.state ?? profile?.state ?? leaderboard ?? results
+      ?? (pathname === "/" || pathname === faqPath || pathname === whatsNewPath || pathname === CREATE_PATH || pathname === "/admin" ? await readState() : undefined);
   } catch (error) {
     return { ...empty, error };
   }

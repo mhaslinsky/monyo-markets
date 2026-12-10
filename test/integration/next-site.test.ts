@@ -271,10 +271,12 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       assert.doesNotMatch(shell, new RegExp(`Loading ${loading}`), route);
       const pageKey = route === "index" ? "" : "/" + route.replace("[id]", "$d$id");
       const segment = (key: string) => readFileSync(`${artifact}.segments${key}.segment.rsc`, "utf8");
-      const privateFields = /data-theme|viewerId|wallet-n|aria-current|repeatCount|avatar|153,579|246,802/i;
+      const privateFields = /data-theme|viewerId|wallet-n|repeatCount|avatar|153,579|246,802/i;
       for (const payload of [shell, segment("/_tree"), segment("/_full"), segment(layoutSegment)]) {
         assert.doesNotMatch(payload, privateFields, route);
+        if (route !== "faq") assert.doesNotMatch(payload, /aria-current/, route);
       }
+      assert.doesNotMatch(segment(layoutSegment), /aria-current/, route);
       const page = segment(layoutSegment + pageKey + "/__PAGE__");
       if (loading) assert.match(page, new RegExp(`Loading ${loading}`), route);
       else assert.match(page, /One trade, start to finish/, route);
@@ -524,6 +526,18 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     assert.match(signIn, /Sign in with Slack/);
     assert.doesNotMatch(signIn, /One trade, start to finish/);
     assert.equal((await requestRaw("/faq")).status, 401);
+  });
+  await context.test("FAQ and What's New have separate views", async () => {
+    const faqMarkup = await (await requestRaw("/faq", { cookie: memberCookie })).text();
+    assert.match(faqMarkup, /One trade, start to finish/);
+    assert.doesNotMatch(faqMarkup, /aria-labelledby="whats-new"/);
+    const path = "/faq/whats-new";
+    const response = await requestRaw(path, { cookie: memberCookie });
+    assert.equal(response.status, 200);
+    const notesMarkup = await response.text();
+    assert.match(notesMarkup, /href="\/faq\/whats-new"[^>]*aria-current="page"/);
+    assert.match(notesMarkup, /The FAQ page has a What&#x27;s New tab[\s\S]*On desktop, lobby promos fill their space/);
+    assert.doesNotMatch(notesMarkup, /One trade, start to finish/);
   });
   await context.test("FAQ worked trade shows the engine fill and payout", async () => {
     const { shares } = buyFill({ YES: 0, NO: 0 }, "YES", 10, DEFAULT_MARKET_LIQUIDITY);
