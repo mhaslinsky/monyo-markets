@@ -1348,7 +1348,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     assert.match(await (await requestRaw("/", { cookie: memberCookie })).text(), /<dialog[^>]*>/);
     snapshot.players.U123.notesSeen = patchNotes[1]!.id;
     writeFileSync(statePath, JSON.stringify(snapshot));
-    assert.match(await (await requestRaw("/", { cookie: memberCookie })).text(), new RegExp(`<dialog[^>]*>[\\s\\S]*?<time datetime="${patchNotes[0].date}"`));
+    assert.match(await (await requestRaw("/", { cookie: memberCookie })).text(), new RegExp(`<dialog[^>]*>[\\s\\S]*?<time datetime="${patchNotes[0].date}"`, "i"));
   });
   await context.test("patch notes enforce authentication and the original method", async () => {
     const path = "/me/patch-notes";
