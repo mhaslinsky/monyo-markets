@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { AUDIT_REASON_LIMIT, canUseCreatorFallback, hasTraded, flaggedTradeWindow, isResolvedSettlement, isExcludedIds, isMarketId, isTradeWindow, isUnsettled, planTradeUndo, status } from "@monyo-markets/contract";
+import { AUDIT_REASON_LIMIT, canUseCreatorFallback, creatorHasSettlementConflict, flaggedTradeWindow, isResolvedSettlement, isExcludedIds, isMarketId, isTradeWindow, isUnsettled, marketResolutionRefusal, planTradeUndo, status } from "@monyo-markets/contract";
 import type { Market, State, TradeWindow } from "@monyo-markets/contract";
 import { actionThrottle, redirectAfterActionWrite, signedAction } from "./actions.ts";
 import { hasAdminAccess, hasStaffAccess } from "./admin-console.ts";
@@ -45,10 +45,10 @@ export function marketControls(state: State, market: Market, userId: string, now
   const moderator = state.moderators?.includes(userId) === true;
   const creator = market.creatorId === userId;
   const phase = status(market, now);
-  const conflicted = creator && hasTraded(market, userId, state.trades);
+  const conflicted = creator && creatorHasSettlementConflict(market, state.trades, Object.values(state.markets));
   const mustHandOff = conflicted && !canUseCreatorFallback(state, userId);
   return {
-    resolve: phase === "closed" && !mustHandOff && (creator || admin || moderator),
+    resolve: !mustHandOff && (creator || admin || moderator) && !marketResolutionRefusal(market, phase, state.markets),
     void: phase !== "voided" && !mustHandOff && (admin || moderator),
     close: phase === "open" && !mustHandOff && (creator || admin || moderator),
     exclude: isUnsettled(market) && (creator || admin || moderator),

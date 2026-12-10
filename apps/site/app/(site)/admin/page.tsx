@@ -1,4 +1,4 @@
-import { AUDIT_REASON_LIMIT, creatorFallbackReason, creditSupply, economyKinds, economyWeeks, economyWeekStart, getEntry, isAdminId, isKnownAuditEntry, isUnsettled, number, openPositionCostMicros, roundCostCredits, status } from "@monyo-markets/contract";
+import { AUDIT_REASON_LIMIT, creatorFallbackReason, creditSupply, economyKinds, economyWeeks, economyWeekStart, getEntry, isAdminId, isKnownAuditEntry, isUnsettled, marketResolutionRefusal, number, openPositionCostMicros, roundCostCredits, status } from "@monyo-markets/contract";
 import type { AuditChange, Market, ResolvePlayer, State } from "@monyo-markets/contract";
 import { hasAdminAccess, hasStaffAccess, MANAGE_COOKIE, marketControls, marketPath, recentAdminAudit } from "@monyo-markets/site-server";
 import { notFound } from "next/navigation";
@@ -216,7 +216,7 @@ async function Console({ searchParams }: { searchParams: ConsoleParams }) {
     : [];
   const matches = players.filter(id => `${displayPlayer(id).name} ${id}`.toLowerCase().includes(query.toLowerCase()));
   const markets = Object.values(state.markets).sort((left, right) => right.createdAt.localeCompare(left.createdAt));
-  const closed = markets.filter(market => status(market, now) === "closed");
+  const closed = markets.filter(market => !marketResolutionRefusal(market, status(market, now), state.markets));
   const management = config.action && marketManagement();
   const controls = management && { csrf: management.csrf(access.session), userId: access.userId, state, now, isAdmin };
   const notice = management && management.adminNotice(access.session, access.cookies.get(MANAGE_COOKIE));

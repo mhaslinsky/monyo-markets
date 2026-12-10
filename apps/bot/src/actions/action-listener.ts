@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isResolvedSettlement } from "@monyo-markets/contract";
-import { isExcludedIds } from "@monyo-markets/contract";
+import { isExcludedIds, isMarketLink } from "@monyo-markets/contract";
 import { AUDIT_REASON_LIMIT, isAdminId, isShopItemId, isShopPrice, isShopSlot, isTradeWindow } from "@monyo-markets/contract";
 import type { Player, ShopAction, ShopPurchase } from "@monyo-markets/contract";
 import type { Action as EngineAction, SiteManage, SiteReply, SiteTrade } from "../engine/index.ts";
@@ -130,12 +130,13 @@ function validPayload(value: Record<string, unknown>) {
       (!Object.hasOwn(value, "excludedIds") || isExcludedIds(excludedIds));
   }
   if (value.kind === "create") {
-    const { question, criteria, closeAt, decideAt, marketKind, choices, excludedIds } = value;
+    const { question, criteria, closeAt, decideAt, marketKind, choices, excludedIds, condition } = value;
     const strings = (list: unknown): list is string[] =>
       Array.isArray(list) && list.every(entry => typeof entry === "string");
     return typeof question === "string" && typeof criteria === "string" &&
       Number.isSafeInteger(closeAt) && Number.isSafeInteger(decideAt) &&
       (value.creatorWontBet === undefined || typeof value.creatorWontBet === "boolean") &&
+      (!Object.hasOwn(value, "condition") || isMarketLink(condition)) &&
       (marketKind === "binary" || marketKind === "choice") && strings(choices) && strings(excludedIds);
   }
   if (value.kind === "clearCreatorBetLock" || value.kind === "close" || value.kind === "resolve" || value.kind === "void" || value.kind === "exclude") {
@@ -170,7 +171,11 @@ function parseAction(body: Buffer): Action | undefined {
     const record = value as Record<string, unknown>;
     if (typeof record.kind !== "string" || !Object.hasOwn(payloadFields, record.kind)) return;
     const fields = ["kind", "actorId", "requestId", "at", ...payloadFields[record.kind as Action["kind"]]];
-    if (record.kind === "create" && Object.hasOwn(record, "creatorWontBet")) fields.push("creatorWontBet");
+    if (record.kind === "create") {
+      for (const optional of ["creatorWontBet", "condition"]) {
+        if (Object.hasOwn(record, optional)) fields.push(optional);
+      }
+    }
     if (record.kind === "editMarket" && Object.hasOwn(record, "excludedIds")) fields.push("excludedIds");
     if (Object.keys(record).length !== fields.length || !fields.every((field) => Object.hasOwn(record, field))) return;
     if (typeof record.actorId === "string" && /^[UW][A-Z0-9]{1,31}$/.test(record.actorId)
@@ -287,8 +292,11 @@ export async function startActionListener(config: Config, services: Services) {
       }
       if (action.kind === "create") {
         if (!services.create) return refuse(404, "Action not found.");
-        const { question, criteria, closeAt, decideAt, marketKind, choices, excludedIds, creatorWontBet } = action;
-        const creation = { kind: "create", question, criteria, closeAt, decideAt, marketKind, choices, excludedIds, ...(creatorWontBet && { creatorWontBet }) } as const;
+        const { question, criteria, closeAt, decideAt, marketKind, choices, excludedIds, creatorWontBet, condition } = action;
+        const creation = { kind: "create", question, criteria, closeAt, decideAt, marketKind, choices, excludedIds,
+          ...(creatorWontBet && { creatorWontBet }),
+          ...(condition && { condition: { marketId: condition.marketId, outcome: condition.outcome } }),
+        } as const;
         const outcome = await services.create(actorId, requestId, requestDigest(actorId, creation), creation);
         if (typeof outcome === "string") return refuse(422, outcome);
         return "conflict" in outcome ? refuse(409, "Request already used.") : send(200, outcome);
