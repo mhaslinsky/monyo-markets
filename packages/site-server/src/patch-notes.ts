@@ -2,6 +2,11 @@ export type PatchNote = { id: number; date: string; lines: string[] };
 
 export const patchNotes: readonly [PatchNote, ...PatchNote[]] = [
   {
+    id: 2026121001,
+    date: "2026-12-10",
+    lines: ["Teaming up to hand another player credits isn't allowed. Moderators reverse it."],
+  },
+  {
     id: 2026120903,
     date: "2026-12-09",
     lines: ["Creators get a reminder to block anyone who can change the result."],

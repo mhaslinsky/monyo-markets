@@ -62,16 +62,36 @@ function setup(context: TestContext, config: Partial<EngineOptions> = {}, initia
 for (const scenario of [
   { reason: "the loss is small", budgets: [10], counterparty: true, minutes: 15 },
   { reason: "no one else traded", budgets: Array<number>(8).fill(100), counterparty: false, minutes: 15 },
-  { reason: "the other trader is outside the hour", budgets: Array<number>(8).fill(100), counterparty: true, minutes: 75 },
+  { reason: "the buys are outside the day", budgets: Array<number>(8).fill(100), counterparty: true, minutes: 1441 },
 ]) test(`a sell-back raises no flag when ${scenario.reason}`, context => {
   const game = setup(context, { liquidity: 100 });
-  const { id } = game.create();
+  const { id } = game.create("OWNER", start + 2 * day);
   const shares = scenario.budgets.reduce((total, budget) => total + game.trade("UPLAYER", id, budget, "NO").shares, 0);
   if (scenario.counterparty) game.trade("UOTHER", id, 50, "YES");
   game.setTime(start + scenario.minutes * 60_000);
   game.trade("UPLAYER", id, shares, "NO", "sell");
   assert.equal(parseState(readFileSync(game.path)).flags, undefined);
 });
+
+for (const { minutes, pieces } of [{ minutes: 15, pieces: 8 }, { minutes: 75, pieces: 1 }]) {
+  test(`sell-back losses flag once after ${minutes} minutes in ${pieces} sale(s)`, context => {
+    const notify = context.mock.fn();
+    const game = setup(context, { liquidity: 100, onTeamingFlag: notify });
+    const { id } = game.create();
+    const shares = Array.from({ length: 8 }, () => game.trade("UPLAYER", id, 100, "NO").shares)
+      .reduce((total, bought) => total + bought, 0);
+    for (const buyer of ["UOTHER", "UTHIRD"]) game.trade(buyer, id, 50, "YES");
+    game.setTime(start + minutes * 60_000);
+    const chunk = Math.floor(shares / pieces);
+    for (let piece = 1; piece <= pieces; piece++) {
+      game.trade("UPLAYER", id, piece === pieces ? shares - chunk * (pieces - 1) : chunk, "NO", "sell");
+      if (piece === 1 && pieces > 1) assert.equal(notify.mock.callCount(), 0);
+      if (piece === pieces - 1) assert.equal(notify.mock.callCount(), 1);
+    }
+    assert.equal(parseState(readFileSync(game.path)).flags?.length, 1);
+    assert.equal(notify.mock.callCount(), 1);
+  });
+}
 
 test("a sell-back returns its receipt despite a failed alert and only counts its shares once", context => {
   const notify = context.mock.fn(() => { throw new Error("Delivery unavailable"); });

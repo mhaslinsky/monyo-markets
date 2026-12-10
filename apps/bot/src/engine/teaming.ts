@@ -1,23 +1,22 @@
 import { flaggedTradeWindow, TEAMING_FLAG_LIMIT } from "@monyo-markets/contract";
-import type { State, TeamingFlag, TradeRecord } from "@monyo-markets/contract";
+import type { Position, State, TeamingFlag, TradeRecord } from "@monyo-markets/contract";
 
 const windowMs = 60 * 60_000;
+const lossWindowMs = 24 * windowMs;
 type Counterparty = TeamingFlag["counterparties"][number];
 export type TeamingNotice =
   | { kind: "flag"; flag: TeamingFlag; activity: TradeRecord[] }
   | { kind: "update"; flag: TeamingFlag };
 
-function saleCost(trades: TradeRecord[], sale: TradeRecord, sharesHeld: number) {
-  const cutoff = Date.parse(sale.at) - windowMs;
+function saleCost(trades: TradeRecord[], saleIndex: number, sharesHeld: number) {
+  const sale = trades[saleIndex];
   let retained = sharesHeld - sale.shares;
   let sharesToMatch = sale.shares;
   let paid = 0;
   let firstBuyIndex = -1;
-  // With oldest shares sold first, the newest buys account for the shares still held.
-  for (let index = trades.length - 1; index >= 0 && sharesToMatch > 0; index--) {
+  for (let index = saleIndex - 1; index >= 0 && sharesToMatch > 0; index--) {
     const buy = trades[index];
-    if (buy.userId !== sale.userId || buy.side !== sale.side || buy.trade !== "buy"
-      || buy.at > sale.at || Date.parse(buy.at) < cutoff) continue;
+    if (buy.userId !== sale.userId || buy.side !== sale.side || buy.trade !== "buy") continue;
     const retainedFromBuy = Math.min(retained, buy.shares);
     retained -= retainedFromBuy;
     const matched = Math.min(sharesToMatch, buy.shares - retainedFromBuy);
@@ -37,17 +36,52 @@ function addTrade(player: Counterparty, trade: TradeRecord): Counterparty {
   };
 }
 
-function flagSale(state: State, sale: TradeRecord, id: string, sharesHeld: number): TeamingNotice | undefined {
-  const marketTrades = state.trades.slice(0, -1).filter(trade => !trade.undoId && trade.marketId === sale.marketId);
-  const { firstBuyIndex, loss } = saleCost(marketTrades, sale, sharesHeld);
-  if (firstBuyIndex === -1 || loss < 200) return;
-  const boughtAt = marketTrades[firstBuyIndex].at;
-  const activity = marketTrades.slice(firstBuyIndex + 1).filter(trade =>
-    trade.userId !== sale.userId && trade.at >= boughtAt && trade.at <= sale.at);
-  if (!activity.length) return;
+function sellBackLosses(trades: TradeRecord[], sellerId: string, afterSale: Position["shares"]) {
+  const holdings = { ...afterSale };
+  const oppositeBuyers = new Set<string>();
+  let loss = 0;
+  let earliestBuy = trades.length;
+  // Recover holdings at each sale so a later purchase cannot supply its cost.
+  for (let index = trades.length - 1; index >= 0; index--) {
+    const trade = trades[index];
+    if (trade.userId !== sellerId) continue;
+    if (trade.redeemed) {
+      holdings.YES += trade.redeemed;
+      holdings.NO += trade.redeemed;
+    }
+    if (trade.trade === "buy") {
+      holdings[trade.side] -= trade.shares;
+      continue;
+    }
+    holdings[trade.side] += trade.shares;
+    const cost = saleCost(trades, index, holdings[trade.side]);
+    const between = cost.loss > 0
+      ? trades.slice(cost.firstBuyIndex + 1, index).filter(fill => fill.userId !== sellerId) : [];
+    if (!between.length) {
+      if (index === trades.length - 1) break;
+      continue;
+    }
+    loss += cost.loss;
+    earliestBuy = Math.min(earliestBuy, cost.firstBuyIndex);
+    for (const fill of between) {
+      if (fill.trade === "buy" && fill.side !== trade.side) oppositeBuyers.add(fill.userId);
+    }
+  }
+  return { loss, earliestBuy, oppositeBuyers };
+}
 
-  const oppositeBuyers = new Set(activity.filter(trade => trade.trade === "buy" && trade.side !== sale.side)
-    .map(trade => trade.userId));
+function flagSale(state: State, sale: TradeRecord, id: string, shares: Position["shares"]): TeamingNotice | undefined {
+  const cutoff = Date.parse(sale.at) - lossWindowMs;
+  if (state.flags?.some(flag => flag.sellerId === sale.userId && flag.marketId === sale.marketId
+    && Date.parse(flag.at) > cutoff)) return;
+
+  const marketTrades = state.trades.filter(trade => !trade.undoId && trade.marketId === sale.marketId
+    && Date.parse(trade.at) >= cutoff && trade.at <= sale.at);
+  const { loss, earliestBuy, oppositeBuyers } = sellBackLosses(marketTrades, sale.userId, shares);
+  if (loss < 200) return;
+  const boughtAt = marketTrades[earliestBuy].at;
+  const activity = marketTrades.slice(earliestBuy + 1, -1).filter(trade => trade.userId !== sale.userId);
+
   const totals = new Map<string, Counterparty>();
   for (const trade of activity) {
     if (!oppositeBuyers.has(trade.userId)) continue;
@@ -81,14 +115,14 @@ function updateCounterparty(flag: TeamingFlag, trade: TradeRecord): TeamingFlag 
   return { ...flag, relatedAt, counterparties };
 }
 
-export function checkTeaming(state: State, trade: TradeRecord, id: string, sharesHeld: number): TeamingNotice[] {
+export function checkTeaming(state: State, trade: TradeRecord, id: string, shares: Position["shares"]): TeamingNotice[] {
   const notices: TeamingNotice[] = [];
   const flags = (state.flags ?? []).map(flag => {
     const updated = updateCounterparty(flag, trade);
     if (flag.followRedemptions && !updated.followRedemptions) notices.push({ kind: "update", flag: updated });
     return updated;
   });
-  const opened = trade.trade === "sell" ? flagSale(state, trade, id, sharesHeld) : undefined;
+  const opened = trade.trade === "sell" ? flagSale(state, trade, id, shares) : undefined;
   if (opened) {
     flags.push(opened.flag);
     notices.push(opened);

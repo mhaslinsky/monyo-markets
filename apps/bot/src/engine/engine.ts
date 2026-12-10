@@ -424,7 +424,6 @@ function confirmTrade(context: ActionContext, quoteId: string): Results["confirm
   }
 
   const position = getEntry(market.positions, actorId) ?? { shares: emptyShares(market.choices), netCredits: 0 };
-  const sharesHeld = position.shares[original.side];
   applyFillCost(position, updated.quote);
   const direction = original.trade === "buy" ? 1 : -1;
   position.shares[original.side] += direction * original.shares;
@@ -450,7 +449,7 @@ function confirmTrade(context: ActionContext, quoteId: string): Results["confirm
   };
   appendTrade(state, record);
   try {
-    context.teamingNotices.push(...checkTeaming(state, record, original.id, sharesHeld));
+    context.teamingNotices.push(...checkTeaming(state, record, original.id, position.shares));
   } catch (error) {
     console.error("Teaming detection failed", error);
   }
