@@ -24,7 +24,8 @@ type AdminChange =
   | { kind: "editMarket"; reason: string; question: string; criteria: string; excludedIds?: string[];
       closeAt: number | null; decideAt: number | null }
   | { kind: "reopenMarket"; reason: string; expectedSettlement: Extract<Market["settlement"], { status: "resolved" }> };
-type Change = Decision | { kind: "exclude"; excludedIds: string[] } | { kind: "close" | "clearCreatorBetLock"; reason: string };
+type Change = Decision | { kind: "exclude"; excludedIds: string[] } | { kind: "close" | "clearCreatorBetLock"; reason: string }
+  | { kind: "setMarketNote"; text: string };
 
 function undoWindow(fields: Map<string, string>, state: State, marketId: string): TradeWindow | undefined {
   const flagId = fields.get("flag");
@@ -52,6 +53,7 @@ export function marketControls(state: State, market: Market, userId: string, now
     void: phase !== "voided" && !mustHandOff && (admin || moderator),
     close: phase === "open" && !mustHandOff && (creator || admin || moderator),
     exclude: isUnsettled(market) && (creator || admin || moderator),
+    setMarketNote: isUnsettled(market) && (creator || admin || moderator),
     editCloseTime: admin && !conflicted,
     reopen: admin && !market.legs && !conflicted && market.settlement?.status === "resolved",
     closeReason: (admin || moderator) && !creator,
@@ -65,6 +67,10 @@ function parseChange(fields: Map<string, string>): Change | undefined {
   const common = ["csrf", "kind", "request"];
   const keys = [...fields.keys()].filter(key => !common.includes(key));
   const winner = fields.get("winner");
+  const note = fields.get("text");
+  if (kind === "setMarketNote" && note !== undefined && keys.length === 1) {
+    return { kind, text: note.trim() };
+  }
   if (kind === "resolve" && winner && winner.length <= 40 && keys.every(key => key === "winner" || key === "confirmation")) {
     return { kind, winner };
   }

@@ -109,6 +109,7 @@ test("HTTP authenticates before decoding and claims each id once", async (contex
   let membership: "member" | "absent" | "unavailable" = "member";
   let holdMembership: (() => Promise<void>) | undefined;
   let error: Error | undefined;
+  const notes: object[] = [];
   const listener = await startActionListener({ secret, port: 0 }, {
     now: () => now, startedAt: now - 1,
     checkMember: async () => { await holdMembership?.(); return membership; },
@@ -117,6 +118,10 @@ test("HTTP authenticates before decoding and claims each id once", async (contex
       return { player: null, revision: 3 };
     },
     trade: (...args) => args[3].kind === "confirm" ? { status: 409 } : { status: 422, body: { kind: "refused", text: "Market not found" } },
+    manage: async (_actorId, _requestId, _digest, change) => {
+      notes.push(change);
+      return { kind: "updated", revision: 4, announcementFailed: false };
+    },
   });
   context.after(() => listener[Symbol.asyncDispose]());
   const address = listener.address();
@@ -196,6 +201,14 @@ test("HTTP authenticates before decoding and claims each id once", async (contex
   }
   assert.equal((await send(action(now, "UCACHE"))).status, 429);
   assert.equal((await send(oldest)).status, 409);
+  now += 1000;
+  const note = { kind: "setMarketNote", marketId: randomUUID(), text: "Rain confirmed" };
+  const submit = (change: object) => send(JSON.stringify({ ...change, actorId: "UALICE", at: now, requestId: randomUUID() }));
+  assert.equal((await submit({ ...note, notify: true })).status, 400);
+  const saved = await submit(note);
+  assert.equal(saved.status, 200);
+  assert.deepEqual(await saved.json(), { kind: "updated", revision: 4, announcementFailed: false });
+  assert.deepEqual(notes, [note]);
   const log = context.mock.method(console, "error", () => {});
   listener.emit("error", new Error("fixture listener error"));
   assert.equal(log.mock.callCount(), 1);

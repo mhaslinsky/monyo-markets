@@ -35,6 +35,7 @@ export type Position = {
   shares: OutcomeCounts; netCredits: number; costMicros?: Record<string, string>; costShares?: OutcomeCounts;
 };
 export type MarketLink = { readonly marketId: string; readonly outcome: string };
+export type MarketNote = { text: string; at: string };
 export type Market = {
   kind?: "binary" | "choice";
   choices?: string[];
@@ -45,6 +46,7 @@ export type Market = {
   creatorWontBet?: true;
   question: string;
   criteria: string;
+  note?: MarketNote;
   jobDeclaration: JobDeclaration;
   createdAt: string;
   closeAt: string;
@@ -118,6 +120,7 @@ export type Results = {
   clearCreatorBetLock: MarketView;
   resolve: MarketView;
   exclude: MarketView;
+  setMarketNote: MarketView;
   setArt: MarketView;
   adjustBalance: Player;
   editMarket: MarketView;
@@ -250,7 +253,7 @@ function isAuditValue(value: unknown): boolean {
 }
 
 const adminAuditKinds = new Set<string>(ADMIN_ACTIONS);
-const moderationAuditKinds = new Set(["resolve", "void", "exclude"]);
+const moderationAuditKinds = new Set(["resolve", "void", "exclude", "setMarketNote"]);
 const slackAuditKinds = new Set(["setAnnouncement", "setPromos", ...TASTE_AUDIT_ACTIONS]);
 const reservedAuditKinds = new Set([...adminAuditKinds, ...moderationAuditKinds, ...slackAuditKinds].map((kind) => kind.toLowerCase()));
 
@@ -367,6 +370,18 @@ function isSettlement(value: unknown, labels: string[] | undefined, hasCondition
     && (labels ? typeof value.winner === "string" && labels.includes(value.winner) : isSide(value.winner));
 }
 
+export const MARKET_NOTE_LIMIT = 140;
+
+export function isMarketNoteText(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0 && value.length <= MARKET_NOTE_LIMIT
+    && value === value.trim() && !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(value);
+}
+
+function isMarketNote(value: unknown): value is MarketNote {
+  return isRecord(value) && Object.keys(value).length === 2 && Object.hasOwn(value, "text")
+    && Object.hasOwn(value, "at") && isMarketNoteText(value.text) && isUtcDate(value.at);
+}
+
 function isMarketFields(value: unknown): value is Record<string, unknown> & { choices?: string[] } {
   if (!isRecord(value)) return false;
   const { kind, choices } = value;
@@ -378,6 +393,7 @@ function isMarketFields(value: unknown): value is Record<string, unknown> & { ch
   if (!Object.hasOwn(value, "excludedIds")) value.excludedIds = [];
   return isText(value.id) && isText(value.creatorId) && isText(value.question) && isText(value.criteria)
     && isExcludedIds(value.excludedIds)
+    && (!Object.hasOwn(value, "note") || isMarketNote(value.note))
     && (!Object.hasOwn(value, "condition") || isMarketLink(value.condition))
     && (!Object.hasOwn(value, "legs") || (isParlayLegs(value.legs) && !Object.hasOwn(value, "condition") && choices === undefined))
     && (value.creatorWontBet === undefined || value.creatorWontBet === true)
@@ -456,6 +472,7 @@ const resultValidators = {
   close: isMarketView,
   resolve: isMarketView,
   exclude: isMarketView,
+  setMarketNote: isMarketView,
   void: isMarketView,
   quote: isQuote,
   confirm: isConfirmation,

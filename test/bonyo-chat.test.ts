@@ -95,6 +95,8 @@ test("Bonyo grounds Haiku in public market fields and shared FAQ and glossary te
   state.markets.parlay = { ...market, id: "parlay", question: "Will both picks hit?",
     legs: [{ marketId: market.id, outcome: "YES" }, { marketId: "shipment", outcome: "Train" }] };
   state.markets.closed = { ...market, id: "closed", question: "Closed market", earlyClosed: true };
+  state.markets.awaiting = { ...state.markets.closed, id: "awaiting", question: "Will GitHub have an outage?",
+    note: { text: "One outage so far", at: market.createdAt } };
   for (let count = 0; count < 20; count++) {
     state.markets[`market-${count}`] = { ...market, id: `market-${count}`, createdAt: new Date(midnight - 200_000).toISOString() };
   }
@@ -113,6 +115,8 @@ test("Bonyo grounds Haiku in public market fields and shared FAQ and glossary te
   assert.match(call.system, /Will the leaves fall.*"label":"YES","percent":"50".*Dec 8, 12:00 AM ET/);
   const marketData = call.system.split("\nOpen markets: ")[1];
   const markets = JSON.parse(marketData);
+  assert.match(call.system, /Status notes for markets awaiting results: .*"One outage so far","updated":"[^"]+ ET"/);
+  assert.doesNotMatch(marketData, /One outage so far/);
   assert.equal(markets.length, 20);
   assert.deepEqual(markets.find((entry: { question: string }) => entry.question === "Will the trail get covered?")?.condition,
     { question: market.question, outcome: "YES", status: "pending" });

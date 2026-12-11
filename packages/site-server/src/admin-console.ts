@@ -8,7 +8,7 @@ export function hasStaffAccess(state: State, userId?: string) {
   return hasAdminAccess(state, userId) || (userId !== undefined && state.moderators?.includes(userId) === true);
 }
 
-const moderatorAuditActions = new Set(["close", "resolve", "void", "exclude", "clearCreatorBetLock", "undoTrades"]);
+const moderatorAuditActions = new Set(["close", "resolve", "void", "exclude", "clearCreatorBetLock", "undoTrades", "setMarketNote"]);
 
 export function recentAdminAudit(state: State, isAdmin = true) {
   const entries = state.auditLog ?? [];

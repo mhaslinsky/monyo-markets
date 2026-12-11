@@ -5,12 +5,12 @@ import {
   AUDIT_REASON_LIMIT, bankruptcyEligibility, creatorFallbackReason, creditSupply, DEFAULT_ALLOWANCE_AMOUNT, DEFAULT_ALLOWANCE_CEILING,
   DEFAULT_ALLOWANCE_PERIOD, DEFAULT_BANKRUPTCY_RESET, DEFAULT_BANKRUPTCY_THRESHOLD, economyKinds, economyWeekMs,
   economyWeekStart, economyWeeks, getEntry, isAdminId, isAdminIds, isAnnouncementText, isChoiceList, isExcludedIds,
-  isKnownInteractionAction, isMarketArt, isMarketLink, isParlayLegs, isPromoList, isThemeOverride, linkState, marketLinks,
+  isKnownInteractionAction, isMarketArt, isMarketLink, isMarketNoteText, isParlayLegs, isPromoList, isThemeOverride, linkState, MARKET_NOTE_LIMIT, marketLinks,
   marketResolutionRefusal, parlayCriteria, parlayState, planTradeUndo, putEntry, themeOptions,
   isShopItemId, isShopPrice, isShopSlot, ownedItemLimit, shopCatalog,
 } from "@monyo-markets/contract";
 import type {
-  AuditEntry, AuditSource, EconomyRecord, Market, MarketArt, MarketLink, MarketView, Player, Position, PromoSlide, Quote, Results, SitePlayerAction, State, TasteAuditAction, TradeRecord, TradeWindow, UndoTrades,
+  AuditEntry, AuditSource, EconomyRecord, Market, MarketArt, MarketLink, MarketNote, MarketView, Player, Position, PromoSlide, Quote, Results, SitePlayerAction, State, TasteAuditAction, TradeRecord, TradeWindow, UndoTrades,
 } from "@monyo-markets/contract";
 import { appendAudit, auditMarketFields, summarizePayout } from "../admin/index.ts";
 import { applyFillCost, seedPositionCosts } from "@monyo-markets/contract";
@@ -107,6 +107,7 @@ export type Action =
   | { kind: "resolve"; marketId: string; winner: string }
   | { kind: "setArt"; marketId: string; art: MarketArt | null }
   | { kind: "exclude"; marketId: string; excludedIds: string[] }
+  | { kind: "setMarketNote"; marketId: string; text: string }
   | ({ kind: "quote" } & Trade)
   | { kind: "confirm"; quoteId: string }
   | { kind: "setTheme"; selection: string }
@@ -117,7 +118,7 @@ export type Action =
   | UndoTrades
   | AdminAction;
 
-export type SiteManage = SitePlayerAction | (UndoTrades & { preview: string }) | ({ marketId: string } & (
+export type SiteManage = SitePlayerAction | Extract<Action, { kind: "setMarketNote" }> | (UndoTrades & { preview: string }) | ({ marketId: string } & (
   { kind: "close"; reason: string } | { kind: "resolve"; winner: string } |
   { kind: "void" } | { kind: "exclude"; excludedIds: string[] } | { kind: "clearCreatorBetLock"; reason: string } |
   { kind: "editMarket"; reason: string; question: string; criteria: string;
@@ -650,6 +651,30 @@ function applyMarketModeration(
 
 type AuditDetails = Omit<AuditEntry, "changes" | "subject">;
 
+function setMarketNote(state: State, action: Extract<Action, { kind: "setMarketNote" }>, editor: {
+  actorId: string; staff: boolean; now: number; source: AuditSource; requestId?: string;
+}): MarketView {
+  const market = findMarket(state, action.marketId);
+  const { actorId, staff, now, source, requestId } = editor;
+  const ownMarket = actorId === market.creatorId;
+  if (!ownMarket && !staff) throw new Error("Only the creator or staff can edit this note.");
+  if (!isUnsettled(market)) throw new Error("This market is settled.");
+  const noteText = action.text.trim();
+  if (noteText && !isMarketNoteText(noteText)) {
+    throw new Error(`Use one line of up to ${MARKET_NOTE_LIMIT} characters.`);
+  }
+  const before = market.note;
+  const at = instant(now);
+  if (noteText) market.note = { text: noteText, at };
+  else delete market.note;
+  if (!ownMarket) {
+    const auditNote = (note?: MarketNote) => ({ note: note?.text ?? null, noteAt: note?.at ?? null });
+    appendAudit(state, { action: action.kind, adminId: actorId, subject: market.id, at, source, requestId },
+      auditNote(before), auditNote(market.note));
+  }
+  return view(market, now, state.trades, Object.values(state.markets));
+}
+
 function reversePayout(state: State, market: Market, settlement: Extract<Market["settlement"], { status: "resolved" }>, at: string) {
   const bankruptPlayers: string[] = [];
   const { settledAt, winner } = settlement;
@@ -927,7 +952,7 @@ function recordPost(state: State, action: Extract<Action, { kind: "post" }>, now
   return view(market, now);
 }
 
-function applyAction(context: ActionContext, action: Exclude<Action, AdminAction | UndoTrades | { kind: "setTheme" | "setAnnouncement" | "setPromos" }>): Results[keyof Results] {
+function applyAction(context: ActionContext, action: Exclude<Action, AdminAction | UndoTrades | { kind: "setTheme" | "setAnnouncement" | "setPromos" | "setMarketNote" }>): Results[keyof Results] {
   const { state, player, actorId, now } = context;
   switch (action.kind) {
     case "create": return createMarket(context, action);
@@ -1381,6 +1406,9 @@ export function openEngine(options: EngineOptions) {
       } else if (action.kind === "setPromos") {
         changePromos(state, actorId, action.promos, at, interactionId);
         result = null;
+      } else if (action.kind === "setMarketNote") {
+        result = setMarketNote(state, action, { actorId, now, requestId: interactionId,
+          staff: adminIds().includes(actorId) || moderatorIds().includes(actorId), source: digest === undefined ? "slack" : "site" });
       } else if (adminAction) {
         const auditRequestId = interactionId && digest && (actionKind === "editMarket" || actionKind === "reopenMarket" || actionKind === "clearCreatorBetLock")
           ? `${interactionId}:${digest}` : interactionId;

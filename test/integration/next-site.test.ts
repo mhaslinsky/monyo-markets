@@ -738,7 +738,8 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       market("zero", { liquidity: 1, outstanding: { YES: 20, NO: 0 } }),
       market("ten", { liquidity: 1000, outstanding: { YES: 2197, NO: 0 } }),
       market("over ten", { liquidity: 1000, outstanding: { YES: 2150, NO: 0 } }),
-      market("early", { earlyClosed: true, liquidity: 1000, outstanding: { YES: 2197, NO: 0 } }),
+      market("early", { earlyClosed: true, liquidity: 1000, outstanding: { YES: 2197, NO: 0 },
+        note: { text: "One outage so far", at: at(-1) } }),
       market("settled", { settlement: { status: "resolved", winner: "YES" } }),
       market("void", { settlement: { status: "voided" } }),
     ];
@@ -811,6 +812,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
             [5, /<span class="inline-flex min-w-0 items-center gap-2 wrap-anywhere"><span class="av [^"]*" aria-hidden="true">UP<\/span><span>by Unknown player<\/span><\/span>[\s\S]*<b class="[^"]*">10<\/b> shares in play[\s\S]*70% on YES/],
             [7, /is-locked[\s\S]*Awaiting result[\s\S]*>Zulu<\/span>[\s\S]*>Alpha<\/span>/], [8, /is-locked[\s\S]*Closed early/],
           ] as const) assert.match(cards[index], pattern);
+          assert.match(cards[8], /early<\/h3>[\s\S]*One outage so far[\s\S]*Updated <time dateTime="[^"]+">[^<]+ ET<\/time>/);
           assert.doesNotMatch(cards[1] + cards[2], /Infinity|Bet in Slack|example\.com\/photo|<Sam|<script>/);
           assert.doesNotMatch(cards[4] + cards[6] + cards[8], /ch-fav|Longshot/);
           assert.deepEqual([...new Set(cards.join("").match(/href="[^"]+"/g))],
@@ -1480,7 +1482,8 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     const flaggedAt = new Date(authTime - 60_000).toISOString();
     const boughtAt = new Date(authTime - 120_000).toISOString();
     const writeMarket = (creatorId: string) => writeFileSync(statePath, JSON.stringify({ ...marketSnapshot, admins: ["U123"], moderators: ["U789"],
-      markets: { [marketId]: { ...market, creatorId, earlyClosed: true, createdAt: boughtAt }, [alternateId]: { ...market, id: alternateId } },
+      markets: { [marketId]: { ...market, creatorId, earlyClosed: true, createdAt: boughtAt,
+        note: { text: "One outage so far", at: boughtAt } }, [alternateId]: { ...market, id: alternateId } },
       flags: [{ id: "flag-1", marketId, sellerId: "U789", side: "YES", loss: 275, at: flaggedAt, boughtAt, counterparties: [] }] }));
     writeMarket("U456");
     const admin = await requestRaw("/admin", { cookie: memberCookie });
@@ -1492,6 +1495,8 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     const detail = await requestRaw(`${marketPath}?manage=1`, { cookie: memberCookie });
     const detailHtml = await detail.text();
     assert.match(detailHtml, /<details[^>]*id="manage-market"[^>]*open/);
+    assert.match(detailHtml, /One outage so far[\s\S]*Updated <time dateTime="[^"]+">[^<]+ ET<\/time>/);
+    assert.match(detailHtml, /name="kind" value="setMarketNote"[\s\S]*name="text"[^>]*value="One outage so far"/);
     assert.match(detailHtml, /<input[^>]*name="end"[^>]*value="2026-12-01T06:59"/);
     const moderator = await requestRaw(`/admin?edit=${marketId}`, { cookie: moderatorCookie });
     assert.equal(moderator.status, 200);

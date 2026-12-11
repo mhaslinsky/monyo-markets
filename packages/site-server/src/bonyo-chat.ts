@@ -44,10 +44,16 @@ const reference = JSON.stringify({
 });
 
 function modelRequest(input: ChatInput, state: State, now: number, canTrade: boolean) {
-  const markets = lobbyMarkets(state, now).filter(({ status }) => status !== "locked").slice(0, 20).map(({ market }) => {
+  const entries = lobbyMarkets(state, now);
+  const noteFor = (note: { text: string; at: string }) => ({ text: note.text, updated: easternTime.format(Date.parse(note.at)) + " ET" });
+  const awaitingNotes = entries.flatMap(({ status, market }) => status === "locked" && market.note
+    ? [{ question: market.question, note: noteFor(market.note) }] : []).slice(0, 20);
+  const notes = awaitingNotes.length ? `\nStatus notes for markets awaiting results: ${JSON.stringify(awaitingNotes)}` : "";
+  const markets = entries.filter(({ status }) => status !== "locked").slice(0, 20).map(({ market }) => {
     const { question, condition, legs } = bonyoMarketDetails(market, state.markets);
     return {
       ...(canTrade ? { id: market.id } : {}), question,
+      ...(market.note && { note: noteFor(market.note) }),
       ...(condition && { condition: { question: condition.question, outcome: condition.outcome, status: linkState(condition, state.markets) } }),
       ...(legs && { legs: legs.map(({ question, outcome, status }) => ({ question, outcome, status })) }),
       odds: outcomes(market).map(({ label, price }) => ({ label, percent: oddsPercent(price) })),
@@ -56,7 +62,7 @@ function modelRequest(input: ChatInput, state: State, now: number, canTrade: boo
   });
   const request: ModelRequest = {
     model: "haiku", maxTokens: 300,
-    system: `${(canTrade ? [...rules, ...betRules] : rules).join("\n")}\nFAQ and glossary: ${reference}\nOpen markets: ${JSON.stringify(markets)}`,
+    system: `${(canTrade ? [...rules, ...betRules] : rules).join("\n")}\nFAQ and glossary: ${reference}${notes}\nOpen markets: ${JSON.stringify(markets)}`,
     prompt: JSON.stringify(input),
   };
   return { request, marketIds: new Set(markets.flatMap(({ id }) => id === undefined ? [] : [id])) };

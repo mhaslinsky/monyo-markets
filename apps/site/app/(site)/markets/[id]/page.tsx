@@ -12,6 +12,7 @@ import { Icon, livePill, oddsShine } from "../../lobby-cards.tsx";
 import { LobbyCountdown } from "../../lobby-countdown.tsx";
 import { MarketRules, MarketStats, PositionCard } from "./market-cards.tsx";
 import { ManageMarket } from "./market-manage.tsx";
+import { MarketNoteLine } from "../../market-note.tsx";
 import { Flame } from "./market-flame.tsx";
 import { TradePanel, TradeReceipt } from "./market-trade.tsx";
 import { OddsChart } from "./odds-chart.tsx";
@@ -190,6 +191,7 @@ async function MarketContent({ params, searchParams }: RouteProps) {
         <svg className="market-art" data-market-art={art} viewBox="0 0 100 100" aria-hidden="true" focusable="false"
           dangerouslySetInnerHTML={{ __html: drawing }} />
       </div>
+      {market.note && <MarketNoteLine note={market.note} />}
       <div className="mt-3.5 flex flex-wrap items-center gap-x-4 gap-y-3 wide:justify-between">
         <div className="mk-creator inline-flex min-h-12 items-center gap-2.5 rounded-[14px] border border-line bg-surface py-1.5 pr-2.5 pl-1.5">
           <Player player={creator} avatarOnly />

@@ -118,7 +118,7 @@ function auditValue(fieldName: string, value: AuditChange["before"], displayPlay
   if (fieldName === "excludedIds" && Array.isArray(value)) return value.length
     ? value.map((id, index) => <Fragment key={id}>{index > 0 && ", "}<Player player={displayPlayer(String(id))} nameOnly /></Fragment>)
     : "None";
-  if (["closeAt", "decideAt", "settledAt", "startAt", "endAt"].includes(fieldName) && typeof value === "string" && Number.isFinite(Date.parse(value))) return time(value);
+  if (["closeAt", "decideAt", "settledAt", "startAt", "endAt", "noteAt"].includes(fieldName) && typeof value === "string" && Number.isFinite(Date.parse(value))) return time(value);
   if (typeof value === "boolean") return value ? "Yes" : "No";
   return Array.isArray(value) ? value.join(", ") : String(value);
 }
@@ -126,6 +126,7 @@ function auditValue(fieldName: string, value: AuditChange["before"], displayPlay
 const labels: Record<string, string> = {
   clearCreatorBetLock: "Cleared creator pledge", creatorWontBet: "Creator pledge",
   editMarket: "Edited market", reopenMarket: "Reopened market", adjustBalance: "Adjusted balance",
+  setMarketNote: "Updated status note", note: "Status note", noteAt: "Note time",
   setAdmin: "Changed admin role", setModerator: "Changed moderator role", close: "Closed market",
   undoBankruptcy: "Undid bankruptcy", resetPlayer: "Reset player", resolve: "Resolved market", void: "Voided market",
   undoTrades: "Undid trades", exclude: "Changed exclusions", closeAt: "Close time", decideAt: "Decision time", excludedIds: "Who can’t bet",
