@@ -19,6 +19,7 @@ import type { EventRecord, Market, TradeRecord } from "@monyo-markets/contract";
 import { pickMarketArt } from "@monyo-markets/contract/card-art";
 import { SITE_SCRIPT } from "@monyo-markets/contract/site-countdown";
 import { actionCsrf, faq, legacySiteHeaders, parseCookies, patchNotes, PROBE_COOKIE, SESSION_COOKIE, siteConfig, signedCookies, STATE_COOKIE, tradeForms } from "@monyo-markets/site-server";
+import { openEngine } from "../../apps/bot/src/engine/index.ts";
 import { bonyoBuyQuips, pickBonyoBuyQuip } from "../../apps/site/app/(site)/markets/[id]/bonyo-buy-quips.ts";
 import { checkLeaderboard } from "../fixtures/next-leaderboard.ts";
 import { authNonce, authOrigin, authSecret, authTime, slack } from "../fixtures/slack-auth.ts";
@@ -949,6 +950,43 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       assert.ok(sleeve);
       assert.equal(sleeve.includes(`href="${eventPath(current)}"`), expected);
     }
+  });
+  await context.test("league standings ignore a fully undone position and count a break-even bet", async leagueCase => {
+    const dataDir = mkdtempSync(join(home, "engine-"));
+    let now = authTime - 10;
+    const engine = openEngine({ dataDir, now: () => now, adminIds: ["UOWNER"], buyFeeBasisPoints: 0 });
+    leagueCase.after(() => { engine[Symbol.dispose](); writeFileSync(statePath, JSON.stringify(emptyState())); });
+    const league = engine.act("UOWNER", { kind: "createEvent", eventKind: "league", name: "Test league",
+      description: "", startsAt: now, endsAt: now + 86_400_000 });
+    const settle = (userId: string, undo: boolean) => {
+      const { id: marketId, createdAt } = engine.act("UOWNER", { kind: "create", eventId: league.id,
+        question: "Will the team win?", criteria: "Official result", closeAt: now + 60_000, decideAt: now + 120_000 });
+      const quote = engine.act(userId, { kind: "quote", marketId, trade: "buy", side: "YES", amount: 1 });
+      assert.equal(engine.act(userId, { kind: "confirm", quoteId: quote.id }).kind, "filled");
+      now++;
+      if (undo) engine.act("UOWNER", { kind: "undoTrades", marketId, startAt: createdAt, endAt: createdAt });
+      engine.act("UOWNER", { kind: "close", marketId });
+      engine.act("UOWNER", { kind: "resolve", marketId, winner: "YES" });
+      writeFileSync(statePath, readFileSync(join(dataDir, "state.json")));
+    };
+    const standingsPage = async () => {
+      const response = await requestRaw(`/events/${league.id}`, { cookie: memberCookie });
+      assert.equal(response.status, 200);
+      const html = await response.text();
+      const standings = html.match(/<section id="standings"[^>]*>[\s\S]*?<\/section>/)?.[0];
+      assert.ok(standings);
+      return { html, standings: standings.replaceAll("<!-- -->", "") };
+    };
+    settle("U123", true);
+    const empty = await standingsPage();
+    assert.match(empty.standings, /No settled bets yet\./);
+    assert.doesNotMatch(empty.standings, /<li\b/);
+    assert.doesNotMatch(empty.html, /href="#standings"/);
+    settle("U123", false);
+    assert.equal(engine.act("U123", { kind: "balance" }).balance, 1000);
+    const { standings } = await standingsPage();
+    assert.match(standings, /1 settled bet[\s\S]*?>0<\/strong>/);
+    assert.equal(standings.match(/<li\b/g)?.length, 1);
   });
   await context.test("lobby identifies parlay and conditional cards", async tagsCase => {
     tagsCase.after(() => writeFileSync(statePath, JSON.stringify(emptyState())));

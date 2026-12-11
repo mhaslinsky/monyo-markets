@@ -78,8 +78,10 @@ export function leagueStandings(markets: Market[], playerName: (id: string) => s
   for (const market of markets) {
     if (market.settlement?.status !== "resolved") continue;
     for (const [userId, position] of Object.entries(market.positions)) {
+      const net = settledNetCredits(position);
+      if (net === 0 && Object.values(position.shares).every(shares => shares === 0)) continue;
       const row = players.get(userId) ?? { userId, name: playerName(userId), net: 0n, settledBets: 0 };
-      row.net += BigInt(settledNetCredits(position));
+      row.net += BigInt(net);
       row.settledBets++;
       players.set(userId, row);
     }
