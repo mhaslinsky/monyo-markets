@@ -9,6 +9,19 @@ import ts from "typescript";
 const root = join(import.meta.dirname, "..");
 const sourceRoots = ["apps", "packages"];
 
+test("the create form leaves select input events to the individual controls", () => {
+  const file = join(root, "apps/site/app/(site)/create/create-form.tsx");
+  const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
+  function findForm(node: ts.Node): ts.JsxOpeningElement | undefined {
+    if (ts.isJsxOpeningElement(node) && node.tagName.getText(source) === "form") return node;
+    return ts.forEachChild(node, findForm);
+  }
+  const form = findForm(source);
+  assert.ok(form);
+  assert.ok(!form.attributes.properties.some(attribute =>
+    ts.isJsxAttribute(attribute) && attribute.name.getText(source) === "onInput"), "Form input updates can reset a select before change");
+});
+
 test("source imports respect repository boundaries", () => {
   const result = spawnSync(process.execPath, [
     "node_modules/dependency-cruiser/bin/dependency-cruise.mjs",
