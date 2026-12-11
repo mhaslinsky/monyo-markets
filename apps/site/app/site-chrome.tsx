@@ -9,9 +9,9 @@ import type { ShellDisplay, TickerDisplay } from "./site-display.ts";
 
 const tabs = [
   ["markets", "Markets", "/"], ["results", "Results", "/results"],
-  ["leaderboard", "Leaderboard", "/leaderboard"], ["me", "Me", "/me"],
+  ["leaderboard", "Leaderboard", "/leaderboard"],
 ] as const;
-export type SiteTab = (typeof tabs)[number][0] | "faq" | "admin";
+export type SiteTab = (typeof tabs)[number][0] | "me" | "faq" | "admin";
 const desktopTabs = [...tabs, ["faq", "FAQ", "/faq"]] as const;
 
 function Navigation({ mobile = false, current, openCount, consoleLabel }: {
@@ -20,7 +20,7 @@ function Navigation({ mobile = false, current, openCount, consoleLabel }: {
   const baseTabs = mobile ? tabs : desktopTabs;
   const visibleTabs = consoleLabel ? [...baseTabs, ["admin", consoleLabel, "/admin"] as const] : baseTabs;
   return <nav className={mobile
-    ? `fixed inset-x-0 bottom-0 z-30 grid ${consoleLabel ? "grid-cols-5" : "grid-cols-4"} border-t border-line bg-tab-bg pb-[env(safe-area-inset-bottom)] backdrop-blur-[14px] wide:hidden`
+    ? `fixed inset-x-0 bottom-0 z-30 grid ${consoleLabel ? "grid-cols-4" : "grid-cols-3"} border-t border-line bg-tab-bg pb-[env(safe-area-inset-bottom)] backdrop-blur-[14px] wide:hidden`
     : "hidden wide:ml-[30px] wide:flex wide:gap-[2px] wide:self-stretch"} aria-label="Main">
     {visibleTabs.map(([name, label, path]) => {
       const on = name === current;
