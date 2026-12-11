@@ -79,7 +79,7 @@ test("resuming a pushed tag creates only the release, with notes since the earli
 });
 
 test("an existing release or a release lookup error prevents writes", async () => {
-  for (const [viewError, reason] of [["", /already released as v2026\.12\.11\.2/], ["HTTP 401", /HTTP 401/]]) {
+  for (const [viewError, reason] of [["", /already released as v2026\.12\.11\.2/], ["HTTP 401", /HTTP 401/]] as const) {
     const { run, writes } = fake({ tags: resumeTags, viewError });
     await assert.rejects(runRelease([target], run, now), reason);
     assert.deepEqual(writes, []);
