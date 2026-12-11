@@ -35,3 +35,4 @@ export { adminPlayerPath, createPlayerAdminRoute, playerAdminRefusal } from "./p
 export { PLAYER_ADMIN_COOKIE } from "./site-auth.ts";
 export { hasAdminAccess, hasStaffAccess, recentAdminAudit } from "./admin-console.ts";
 export { adminRefusal } from "./site-auth-routes.ts";
+export { EVENT_ADMIN_SUBMIT_PATH, createEventAdminRoute } from "./event-admin-route.ts";

@@ -1345,11 +1345,33 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     { status: 503, reply: { kind: "outcome-unknown" }, message: /Balance unavailable\./ },
     { status: 200, reply: { kind: "ok", revision, player: null }, message: /No player yet/ },
   ];
+  const eventActions: Record<string, unknown>[] = [];
+  const throttledMoves = new Map<string, { requestIds: string[]; remaining: number }>();
+  const eventId = "6e258f57-8cb0-46ef-a16d-fdd45a55ed2e";
   let resultDms = false;
   const bot = httpServer(async (request, response) => {
     const body = await text(request);
     const signature = createHmac("sha256", Buffer.from(key)).update("v1\nPOST\n/action\n").update(body).digest("hex");
     const action = JSON.parse(body);
+    if (["createEvent", "updateEvent", "setMarketEvent"].includes(action.kind)) {
+      assert.equal(request.headers["x-action-signature"], signature);
+      assert.equal(request.method, "POST");
+      assert.match(action.requestId, /^[0-9a-f-]{36}$/);
+      const { at, requestId, ...payload } = action;
+      assert.ok(Number.isSafeInteger(at));
+      const throttle = throttledMoves.get(action.marketId);
+      if (throttle) {
+        throttle.requestIds.push(requestId);
+        if (throttle.remaining-- > 0) {
+          return response.writeHead(429, { "Retry-After": "0" }).end('{"kind":"refused","text":"Try again shortly."}');
+        }
+      }
+      eventActions.push(payload);
+      if (action.name === "Refuse") return response.writeHead(422).end('{"kind":"refused","text":"Invalid event fields."}');
+      return response.end(JSON.stringify(action.kind === "createEvent"
+        ? { kind: "eventCreated", eventId, revision: 0 }
+        : { kind: "updated", announcementFailed: false, revision: 0 }));
+    }
     if (action.kind === "setResultDms") {
       assert.equal(request.headers["x-action-signature"], signature);
       assert.deepEqual([action.actorId, action.enabled], ["U123", !resultDms]);
@@ -1394,6 +1416,98 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   const actionPort = (bot.address() as typeof address).port;
   const actionEnv = { ACTION_PORT: String(actionPort), ACTION_HOST: host, ACTION_SECRET: actionSecret };
   const enabled = await startServer(actionEnv);
+  await context.test("Events is staff-only and signs Eastern event details and market changes", async eventsCase => {
+    eventsCase.after(() => { writeDirectory(); writeFileSync(statePath, JSON.stringify(emptyState())); });
+    writeDirectory("C123", authTime, ["U123", "U456", "UMOD"]);
+    const tab = "/admin?tab=events";
+    const route = "/admin/events/submit";
+    const moderatorCookie = signer.sign(SESSION_COOKIE, { userId: "UMOD" }, 43_200).split(";")[0];
+    const description = "🏆".repeat(140) + "é".repeat(140);
+    const details = { kind: "league", name: "Spring league", description, startsAt: "2027-03-14T01:30", endsAt: "2027-03-14T03:30" };
+    const payload = { eventKind: "league", name: details.name, description,
+      startsAt: Date.parse("2027-03-14T06:30:00Z"), endsAt: Date.parse("2027-03-14T07:30:00Z") };
+    const updatedAt = new Date(authTime).toISOString();
+    const event = { id: eventId, kind: "league", name: details.name, description, updatedAt, createdAt: updatedAt,
+      createdBy: "UMOD", startsAt: new Date(payload.startsAt).toISOString(), endsAt: new Date(payload.endsAt).toISOString() };
+    const auditLog = (["createEvent", "updateEvent", "setMarketEvent"] as const).map(action => ({
+      at: updatedAt, adminId: "UMOD", action, source: "site", subject: action === "setMarketEvent" ? marketId : eventId,
+      changes: action === "setMarketEvent" ? [{ field: ["eventId"], before: null, after: eventId }]
+        : [{ field: ["startsAt"], before: null, after: event.startsAt }, { field: ["endsAt"], before: null, after: event.endsAt }],
+    }));
+    const saveState = (attached: boolean) => writeFileSync(statePath, JSON.stringify({ ...marketSnapshot,
+      admins: ["U123"], moderators: ["UMOD"], events: { [eventId]: event },
+      markets: { [marketId]: { ...market, ...(attached && { eventId }) } }, auditLog }));
+    saveState(false);
+    const submit = (values: Record<string, string> = {}, cookie = moderatorCookie, extra: Record<string, string> = {}) => {
+      const csrf = actionCsrf(authSecret).token(cookie.slice(SESSION_COOKIE.length + 1));
+      return requestRaw(route, { cookie, origin: authOrigin, "content-type": "application/x-www-form-urlencoded", ...extra },
+        "POST", new URLSearchParams({ csrf, request: randomUUID(), ...details, ...values }).toString());
+    };
+    const nonStaff = await requestRaw(tab, { cookie: nonmemberCookie });
+    assert.equal(nonStaff.status, 404);
+    assert.doesNotMatch(await nonStaff.text(), /tab=events/);
+    assert.equal((await submit({}, nonmemberCookie)).status, 403);
+    assert.equal((await submit({}, "")).status, 401);
+    assert.equal((await submit({ csrf: "wrong" })).status, 403);
+    assert.equal((await submit({}, moderatorCookie, { host: "wrong.example" })).status, 400);
+    assert.equal((await submit({}, moderatorCookie, { origin: "https://wrong.example" })).status, 403);
+    const get = await requestRaw(route, { cookie: moderatorCookie });
+    assert.deepEqual([get.status, get.headers.get("allow")], [405, "POST"]);
+    const model = await (await requestRaw(tab + "&new=league", { cookie: moderatorCookie })).text();
+    checkHtml(tab, parse(model));
+    assert.ok(/<input(?=[^>]*id="event-kind-league")(?=[^>]*checked="")[^>]*>/.test(model),
+      "The server checks the League radio");
+    assert.match(await (await requestRaw(tab, { cookie: memberCookie })).text(), /aria-current="page">Events/);
+    assert.equal((await submit({ startsAt: "2027-03-14T02:30" })).status, 303);
+    assert.equal(eventActions.length, 0);
+    const created = await submit();
+    assert.deepEqual([created.status, created.headers.get("location")], [303, tab + "&edit=" + eventId + "#event-editor"]);
+    await submit({ eventId, updatedAt, name: "Renamed", [`market-${marketId}`]: "none" });
+    saveState(true);
+    await submit({ eventId, updatedAt, [`member-${marketId}`]: "on" });
+    assert.deepEqual(eventActions, [
+      { kind: "createEvent", actorId: "UMOD", ...payload },
+      { kind: "updateEvent", actorId: "UMOD", ...payload, eventId, name: "Renamed" },
+      { kind: "setMarketEvent", actorId: "UMOD", eventId, marketId },
+      { kind: "setMarketEvent", actorId: "UMOD", eventId: null, marketId },
+    ]);
+    const refused = await submit({ name: "Refuse" });
+    const cookie = moderatorCookie + "; " + refused.headers.getSetCookie()[0].split(";")[0];
+    assert.match(await (await requestRaw(tab, { cookie })).text(), /role="status"[^>]*>Invalid event fields\./);
+    const audit = await (await requestRaw("/admin?tab=audit", { cookie: moderatorCookie })).text();
+    assert.match(audit, /Created event or league[\s\S]*Spring league/);
+    assert.match(audit, /Edited event or league[\s\S]*Spring league/);
+    assert.match(audit, /Moved market[\s\S]*Event or league[^<]*Spring league/);
+    assert.match(audit, /1:30 AM ET[\s\S]*3:30 AM ET/);
+
+    await eventsCase.test("event descriptions fold line breaks before signing", async () => {
+      await submit({ description: " First line  \r\n  Second line " });
+      assert.deepEqual(eventActions.at(-1), { kind: "createEvent", actorId: "UMOD", ...payload, description: "First line Second line" });
+    });
+
+    await eventsCase.test("market batches retry a 429 and report progress when retries run out", async () => {
+      const marketIds = [marketId, randomUUID(), randomUUID()];
+      const markets = Object.fromEntries(marketIds.map(id => [id, { ...market, id }]));
+      const reset = () => writeFileSync(statePath, JSON.stringify({ ...marketSnapshot,
+        admins: ["U123"], moderators: ["UMOD"], events: { [eventId]: event }, markets }));
+      const move = () => submit({ eventId, updatedAt, ...Object.fromEntries(marketIds.map(id => [`market-${id}`, "none"])) });
+      reset();
+      const throttled = { requestIds: [], remaining: 1 };
+      throttledMoves.set(marketIds[1], throttled);
+      await move();
+      assert.equal(throttled.requestIds.length, 2);
+      assert.equal(new Set(throttled.requestIds).size, 1);
+      assert.deepEqual(eventActions.slice(-3).map(action => action.marketId), marketIds);
+      reset();
+      const stopped = { requestIds: [], remaining: Infinity };
+      throttledMoves.set(marketIds[1], stopped);
+      const partial = await move();
+      assert.equal(stopped.requestIds.length, 4);
+      assert.equal(new Set(stopped.requestIds).size, 1);
+      const noticeCookie = moderatorCookie + "; " + partial.headers.getSetCookie()[0].split(";")[0];
+      assert.match(await (await requestRaw(tab, { cookie: noticeCookie })).text(), /1 market move saved\. Try again shortly\./);
+    });
+  });
   await context.test("Me hides Phone notifications without a VAPID public key", async () => {
     const page = await (await requestRaw("/me", { cookie: memberCookie })).text();
     assert.match(page, /Result DMs/);
