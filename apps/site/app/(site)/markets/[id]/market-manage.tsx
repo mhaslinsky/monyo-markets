@@ -20,7 +20,7 @@ function DependentVoids({ markets, marketId, decision }: {
     ? { status: "resolved", winner: decision.winner } : { status: "voided" };
   const projected = { [marketId]: { settlement } };
   const dependents = activeMarketDependents(Object.values(markets), marketId)
-    .filter(({ condition }) => linkState(condition, projected) !== "met");
+    .filter(({ condition }) => condition && linkState(condition, projected) !== "met");
   if (dependents.length === 0) return null;
   return <div className="rounded-[10px] bg-no-tint p-2.5 text-sm wrap-anywhere">
     <p className="m-0 font-bold text-no">These markets will be voided</p>

@@ -50,6 +50,7 @@ export type Market = {
   closeAt: string;
   decideAt?: string;
   readonly condition?: MarketLink;
+  readonly legs?: readonly MarketLink[];
   earlyClosed: boolean;
   settlement: ({ status: "resolved"; winner: string } | { status: "voided"; voidCause?: "condition" }) & { settledAt?: string } | null;
   lastReopenedSettlementAt?: string;
@@ -310,6 +311,12 @@ export function isMarketLink(value: unknown): value is MarketLink {
     && Object.hasOwn(value, "outcome") && isChoiceLabel(value.outcome);
 }
 
+export function isParlayLegs(value: unknown): value is readonly MarketLink[] {
+  return Array.isArray(value) && value.length >= 2 && value.length <= 4
+    && Array.from(value).every(isMarketLink)
+    && new Set(value.map(leg => leg.marketId)).size === value.length;
+}
+
 function isShares(value: unknown, choices: string[] | undefined): boolean {
   if (!isRecord(value)) return false;
   if (!choices) return isInteger(value.YES, 0) && isInteger(value.NO, 0);
@@ -372,6 +379,7 @@ function isMarketFields(value: unknown): value is Record<string, unknown> & { ch
   return isText(value.id) && isText(value.creatorId) && isText(value.question) && isText(value.criteria)
     && isExcludedIds(value.excludedIds)
     && (!Object.hasOwn(value, "condition") || isMarketLink(value.condition))
+    && (!Object.hasOwn(value, "legs") || (isParlayLegs(value.legs) && !Object.hasOwn(value, "condition") && choices === undefined))
     && (value.creatorWontBet === undefined || value.creatorWontBet === true)
     && (value.jobDeclaration === "not-about-a-job" || value.jobDeclaration === "about-my-own-job")
     && isUtcDate(value.createdAt) && isUtcDate(value.closeAt) && isInteger(value.liquidity, 1) && isShares(value.outstanding, labels)

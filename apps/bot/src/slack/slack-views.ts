@@ -1,4 +1,4 @@
-import { activeMarketDependents, canUseCreatorFallback, getEntry, marketResolutionRefusal, moderatorDecisionNotice, redemptionLines } from "@monyo-markets/contract";
+import { activeMarketDependents, canUseCreatorFallback, getEntry, linkState, marketResolutionRefusal, moderatorDecisionNotice, redemptionLines } from "@monyo-markets/contract";
 import type { State } from "@monyo-markets/contract";
 import type { types, ViewOutput } from "@slack/bolt";
 import type { MarketView, Quote } from "../engine/index.ts";
@@ -115,8 +115,10 @@ export function resolveModal(marketId: string, choices: string[]): types.ModalVi
   ]), private_metadata: marketId };
 }
 
+type LinkedMarkets = Readonly<Record<string, Pick<MarketView, "question" | "settlement">>>;
+
 export function marketPost(market: MarketView, siteOrigin?: string, creatorFallback = false,
-  { conditionQuestion, settleOnSite = false }: { conditionQuestion?: string; settleOnSite?: boolean } = {}) {
+  { linkedMarkets = {}, settleOnSite = false }: { linkedMarkets?: LinkedMarkets; settleOnSite?: boolean } = {}) {
   const sectionLimit = 3000;
   const boundedText = (text: string, limit: number) =>
     escapeSlack(text).slice(0, limit).replace(/&[^;]*$|[\uD800-\uDBFF]$/g, "");
@@ -134,12 +136,19 @@ export function marketPost(market: MarketView, siteOrigin?: string, creatorFallb
     ? (market.settlement?.status === "voided" && market.settlement.voidCause === "condition" ? "\nVoided · Condition not met" : "\nVoided")
     : `\nCreated by <@${market.creatorId}> · ${status}\n`
       + `${prices} · Betting closes ${eastern.format(Date.parse(market.closeAt))} ET${decidedBy}`;
-  if (!market.settlement && market.creatorHasBet && !creatorFallback) details += `\n${moderatorDecisionNotice}`;
+  if (market.legs) details += "\nSettles from its legs";
+  else if (!market.settlement && market.creatorHasBet && !creatorFallback) details += `\n${moderatorDecisionNotice}`;
+  const linkedQuestion = (marketId: string) => {
+    const question = getEntry(linkedMarkets, marketId)?.question ?? marketId;
+    const title = boundedText(question.replace(/[|\r\n]/g, " "), 160);
+    return siteOrigin ? `<${siteOrigin}/markets/${encodeURIComponent(marketId)}|${title}>` : title;
+  };
   if (market.condition) {
     const { marketId, outcome } = market.condition;
-    const title = boundedText((conditionQuestion ?? marketId).replace(/[|\r\n]/g, " "), 160);
-    const question = siteOrigin ? `<${siteOrigin}/markets/${encodeURIComponent(marketId)}|${title}>` : title;
-    details += `\nOnly if: ${question} resolves ${escapeSlack(outcome)}`;
+    details += `\nOnly if: ${linkedQuestion(marketId)} resolves ${escapeSlack(outcome)}`;
+  }
+  for (const leg of market.legs ?? []) {
+    details += `\n${linkedQuestion(leg.marketId)} · Needs ${escapeSlack(leg.outcome)} · ${linkState(leg, linkedMarkets)}`;
   }
   if (!voided && siteOrigin) {
     const label = settleOnSite ? "Settle on the site" : "Open on the site";
@@ -199,8 +208,7 @@ export function marketList(
     const canVoid = (admin || moderator) && !conflictedCreator && market.status !== "voided";
     const settleOnSite = Boolean(siteOrigin) && (canResolve || canVoid)
       && activeMarketDependents(markets, market.id).length > 0;
-    const conditionQuestion = market.condition && getEntry(marketsById, market.condition.marketId)?.question;
-    blocks.push(...marketPost(market, siteOrigin, fallback, { conditionQuestion, settleOnSite }).blocks
+    blocks.push(...marketPost(market, siteOrigin, fallback, { linkedMarkets: marketsById, settleOnSite }).blocks
       .filter(block => block.type === "section"));
     if (market.status === "open" && market.creatorId === actorId && !conflictedCreator) {
       controls.push(button("Close", "market_close", market.id));

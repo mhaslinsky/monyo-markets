@@ -5,7 +5,8 @@ import {
   AUDIT_REASON_LIMIT, bankruptcyEligibility, creatorFallbackReason, creditSupply, DEFAULT_ALLOWANCE_AMOUNT, DEFAULT_ALLOWANCE_CEILING,
   DEFAULT_ALLOWANCE_PERIOD, DEFAULT_BANKRUPTCY_RESET, DEFAULT_BANKRUPTCY_THRESHOLD, economyKinds, economyWeekMs,
   economyWeekStart, economyWeeks, getEntry, isAdminId, isAdminIds, isAnnouncementText, isChoiceList, isExcludedIds,
-  isKnownInteractionAction, isMarketArt, isMarketLink, isPromoList, isThemeOverride, linkState, marketResolutionRefusal, planTradeUndo, putEntry, themeOptions,
+  isKnownInteractionAction, isMarketArt, isMarketLink, isParlayLegs, isPromoList, isThemeOverride, linkState, marketLinks,
+  marketResolutionRefusal, parlayCriteria, parlayState, planTradeUndo, putEntry, themeOptions,
   isShopItemId, isShopPrice, isShopSlot, ownedItemLimit, shopCatalog,
 } from "@monyo-markets/contract";
 import type {
@@ -29,10 +30,15 @@ import type { TeamingNotice } from "./teaming.ts";
 export type { Side } from "@monyo-markets/contract";
 export type { JobDeclaration, LeaderboardRow, MarketView, Player, PositionView, Quote, Results } from "@monyo-markets/contract";
 
-export type ConditionVoidNotice = {
+type DependentChange = {
+  marketId: string;
+  kind: "conditionVoided" | "voided" | "yes" | "no" | "reversed" | "refresh";
+};
+
+export type MarketDependentsNotice = {
   actorId: string;
   parentId: string;
-  marketIds: readonly string[];
+  changes: readonly DependentChange[];
 };
 
 export type EngineOptions = {
@@ -55,7 +61,7 @@ export type EngineOptions = {
   writeState?: StateWriter;
   onTradeUndo?: (window: TradeWindow, question: string, changes: ReadonlyMap<string, number>) => void | Promise<void>;
   onTeamingFlag?: (notice: TeamingNotice, question: string) => void | Promise<void>;
-  onConditionVoid?: (notice: ConditionVoidNotice) => void | Promise<void>;
+  onMarketDependents?: (notice: MarketDependentsNotice) => void | Promise<void>;
 };
 
 type Trade = Pick<Quote, "marketId" | "trade" | "side" | "amount">;
@@ -90,6 +96,7 @@ type Creation = {
   marketKind?: Market["kind"];
   choices?: string[];
   condition?: MarketLink;
+  legs?: readonly MarketLink[];
 };
 
 export type Action =
@@ -221,7 +228,7 @@ type ActionContext = {
   player: Player;
   now: number;
   teamingNotices: TeamingNotice[];
-  conditionVoids: string[];
+  dependentChanges: DependentChange[];
   requestId?: string;
   source?: "site";
 };
@@ -255,13 +262,20 @@ function findMarket(state: State, marketId: string): Market {
   return market;
 }
 
-function marketExclusions(state: State, ids: string[], condition?: MarketLink): string[] {
+function marketExclusions(state: State, ids: string[], market: Pick<Market, "condition" | "legs">): string[] {
   if (!isExcludedIds(ids)) throw new Error("Invalid excluded player IDs.");
-  if (!condition) return [...ids];
-  // Players barred from the condition market could otherwise bet here and force a refund.
-  const parent = getEntry(state.markets, condition.marketId);
-  if (!parent) return [...ids];
-  return Array.from(new Set([...ids, ...parent.excludedIds]));
+  const links = marketLinks(market);
+  if (!links.length) return [...ids];
+  return [...new Set([...ids, ...links.flatMap(link => getEntry(state.markets, link.marketId)?.excludedIds ?? [])])];
+}
+
+function assertParlayDates(legs: readonly Market[], closeAt: string, decideAt: string | undefined): void {
+  if (legs.some(leg => Date.parse(closeAt) > Date.parse(leg.closeAt))) {
+    throw new Error("Betting must close by the earliest leg close.");
+  }
+  if (!decideAt || legs.some(leg => Date.parse(decideAt) < Date.parse(leg.decideAt ?? leg.closeAt))) {
+    throw new Error("Decided by must be at or after the latest leg decision.");
+  }
 }
 
 export function assertCanEditExclusions(actorId: string, staff: boolean, market: Pick<Market, "creatorId" | "settlement">): void {
@@ -273,7 +287,7 @@ export function assertCanEditExclusions(actorId: string, staff: boolean, market:
 
 function validateCreation({ state, actorId, config, now }: Pick<ActionContext, "state" | "actorId" | "config" | "now">, input: Creation) {
   text(input.question, "Question");
-  text(input.criteria, "Resolution criteria");
+  if (!input.legs) text(input.criteria, "Resolution criteria");
   const closeAt = instant(input.closeAt);
   if (input.closeAt <= now) throw new Error("Betting must close in the future.");
   const decideAt = decisionInstant(input.decideAt);
@@ -299,15 +313,29 @@ function validateCreation({ state, actorId, config, now }: Pick<ActionContext, "
   }
 
   const requestedExclusions = input.excludedIds === undefined ? [] : input.excludedIds;
-  const condition = input.condition;
+  const { condition, legs } = input;
+  if (legs !== undefined) {
+    if (condition || choices) throw new Error("Parlays must be binary and can't have a condition.");
+    if (!isParlayLegs(legs)) throw new Error("Choose 2 to 4 different markets and their outcomes.");
+    const legMarkets = legs.map(link => {
+      const leg = findMarket(state, link.marketId);
+      if (status(leg, now) !== "open") throw new Error("Every parlay leg must be open.");
+      if (marketLinks(leg).length) throw new Error("Parlay legs can't be conditional markets or parlays.");
+      outcome(leg, link.outcome);
+      return leg;
+    });
+    assertParlayDates(legMarkets, closeAt, decideAt);
+    return { closeAt, decideAt, legs: legs.map(leg => ({ ...leg })), excludedIds: marketExclusions(state, requestedExclusions, { legs }) };
+  }
   if (condition === undefined) {
-    return { closeAt, decideAt, choices, excludedIds: marketExclusions(state, requestedExclusions) };
+    return { closeAt, decideAt, choices, excludedIds: marketExclusions(state, requestedExclusions, {}) };
   }
   if (!isMarketLink(condition)) throw new Error("Choose a condition market and outcome.");
   const parent = getEntry(state.markets, condition.marketId);
   if (!parent) throw new Error("Condition market not found.");
   if (status(parent, now) !== "open") throw new Error("The condition market must be open.");
   if (parent.condition) throw new Error("That market already has a condition.");
+  if (parent.legs) throw new Error("A parlay can't be a condition market.");
   try {
     outcome(parent, condition.outcome);
   } catch {
@@ -321,29 +349,35 @@ function validateCreation({ state, actorId, config, now }: Pick<ActionContext, "
     decideAt,
     choices,
     condition: { ...condition },
-    excludedIds: marketExclusions(state, requestedExclusions, condition),
+    excludedIds: marketExclusions(state, requestedExclusions, { condition }),
   };
 }
 
 function createMarket(context: Pick<ActionContext, "state" | "actorId" | "config" | "now">, input: Creation): MarketView {
   const { state, actorId, config, now } = context;
-  const { closeAt, decideAt, choices, excludedIds, condition } = validateCreation(context, input);
+  const { closeAt, decideAt, choices, excludedIds, condition, legs } = validateCreation(context, input);
   const market: Market = {
-    id: randomUUID(), creatorId: actorId, question: input.question, criteria: input.criteria, excludedIds,
+    id: randomUUID(), creatorId: actorId, question: input.question, criteria: legs ? parlayCriteria() : input.criteria, excludedIds,
     // Older builds need this field to load state after a rollback.
     jobDeclaration: "not-about-a-job", createdAt: instant(now), closeAt, decideAt, earlyClosed: false,
     settlement: null, liquidity: config.liquidity, outstanding: emptyShares(choices), positions: {},
     ...(choices ? { kind: "choice", choices } : {}),
     ...(input.creatorWontBet && { creatorWontBet: true }),
     ...(condition && { condition }),
+    ...(legs && { legs }),
   };
   putEntry(state.markets, market.id, market);
   return view(market, now);
 }
 
-function closeMarket(market: Market, now: number): MarketView {
+function closeMarket({ state, now, dependentChanges }: Pick<ActionContext, "state" | "now" | "dependentChanges">, market: Market): MarketView {
   if (status(market, now) !== "open") throw new Error("Market is not open");
   market.earlyClosed = true;
+  for (const parlay of activeMarketDependents(Object.values(state.markets), market.id)) {
+    if (!parlay.legs || status(parlay, now) !== "open") continue;
+    parlay.earlyClosed = true;
+    dependentChanges.push({ marketId: parlay.id, kind: "refresh" });
+  }
   return view(market, now);
 }
 
@@ -404,9 +438,12 @@ function assertMarketReadyToResolve(state: State, market: Market, now: number): 
 }
 
 function resolveMarket(context: ActionContext, market: Market, winner: string): MarketView {
-  const { now, state } = context;
   outcome(market, winner);
-  assertMarketReadyToResolve(state, market, now);
+  assertMarketReadyToResolve(context.state, market, context.now);
+  return payMarket(context, market, winner);
+}
+
+function payMarket({ now, state }: Pick<ActionContext, "now" | "state">, market: Market, winner: string): MarketView {
   for (const [userId, position] of Object.entries(market.positions)) {
     recordCredits(state, position, { at: instant(now), kind: "payout", amount: position.shares[winner], userId, marketId: market.id });
   }
@@ -416,7 +453,7 @@ function resolveMarket(context: ActionContext, market: Market, winner: string): 
   return view(market, now);
 }
 
-function voidMarket(context: ActionContext, market: Market, voidCause?: "condition"): MarketView {
+function voidMarket(context: Pick<ActionContext, "now" | "state">, market: Market, voidCause?: "condition"): MarketView {
   const { now, state } = context;
   if (market.settlement?.status === "voided") throw new Error("Market is already voided");
 
@@ -431,24 +468,6 @@ function voidMarket(context: ActionContext, market: Market, voidCause?: "conditi
   return view(market, now);
 }
 
-function voidFailedDependents(context: ActionContext, parentId: string): void {
-  const { state, actorId, now, requestId, source, conditionVoids } = context;
-  for (const dependent of activeMarketDependents(Object.values(state.markets), parentId)) {
-    const result = linkState(dependent.condition, state.markets);
-    if (result !== "missed" && result !== "voided") continue;
-
-    const before = auditMarketFields(dependent, true);
-    const payout = summarizePayout(dependent);
-    // A dependent may have paid out before its condition market was reopened.
-    voidMarket(context, dependent, "condition");
-    appendAudit(state, {
-      action: "void", subject: dependent.id, adminId: actorId, source: source ?? "slack", requestId,
-      at: instant(now), reason: `Condition not met (${parentId})`, payout,
-    }, before, auditMarketFields(dependent, true));
-    conditionVoids.push(dependent.id);
-  }
-}
-
 function redeemablePairs(market: Market, actorId: string, side: Side, fillShares: number): number {
   const held = getEntry(market.positions, actorId)?.shares;
   return held ? Math.min(held[side] + fillShares, held[opposite(side)]) : 0;
@@ -461,11 +480,10 @@ function tradeTerms(context: ActionContext, market: Market, input: Trade) {
   const { outstanding, liquidity } = market;
   if (input.trade === "buy") {
     if (market.creatorWontBet && context.actorId === market.creatorId) throw new Error("You said you won't bet on this market.");
-    const condition = market.condition;
-    const parent = condition ? getEntry(context.state.markets, condition.marketId) : undefined;
     const excludedFromMarket = market.excludedIds.includes(context.actorId);
-    const excludedFromParent = parent?.excludedIds.includes(context.actorId);
-    if (excludedFromMarket || excludedFromParent) {
+    const excludedFromLink = marketLinks(market).some(link =>
+      getEntry(context.state.markets, link.marketId)?.excludedIds.includes(context.actorId));
+    if (excludedFromMarket || excludedFromLink) {
       throw new Error("You can't bet on this market.");
     }
     if (context.player.balance < input.amount) throw new Error("Insufficient credits");
@@ -597,6 +615,7 @@ function applyMarketModeration(
   const staff = context.isAdmin || moderator;
   if (action.kind === "resolve") {
     assertCanResolveMarket(actorId, staff, market);
+    if (market.legs) assertMarketReadyToResolve(state, market, now);
   }
   if (action.kind === "void" && !staff) {
     throw new Error("Only an admin or moderator can void a market");
@@ -615,7 +634,7 @@ function applyMarketModeration(
     case "void": result = voidMarket(context, market); break;
     case "exclude":
       assertCanEditExclusions(actorId, staff, market);
-      market.excludedIds = marketExclusions(state, action.excludedIds, market.condition);
+      market.excludedIds = marketExclusions(state, action.excludedIds, market);
       result = view(market, now);
       break;
   }
@@ -623,13 +642,81 @@ function applyMarketModeration(
     appendAudit(state, { adminId: actorId, action: action.kind, subject: market.id, source: context.source ?? "slack", requestId,
       at: instant(now), payout, creatorConflictFallback }, before, auditMarketFields(market, settlementAction));
   }
-  if (settlementAction) voidFailedDependents(context, market.id);
+  if (settlementAction) reconcileDependents(state, market, context.dependentChanges, {
+    adminId: actorId, source: context.source ?? "slack", requestId, at: instant(now),
+  }, now);
   return result;
 }
 
 type AuditDetails = Omit<AuditEntry, "changes" | "subject">;
 
-function applyAdminMarket(state: State, action: AdminMarketAction, entry: AuditDetails, now: number): MarketView {
+function reversePayout(state: State, market: Market, settlement: Extract<Market["settlement"], { status: "resolved" }>, at: string) {
+  const bankruptPlayers: string[] = [];
+  const { settledAt, winner } = settlement;
+  for (const [userId, position] of Object.entries(market.positions)) {
+    const player = state.players[userId];
+    recordCredits(state, position, { at, kind: "payout", amount: -position.shares[winner], userId, marketId: market.id });
+    const bankruptcyAt = effectiveBankruptcyAt(player);
+    if (settledAt === undefined ? player.bankruptcyCount > 0
+      : bankruptcyAt !== undefined && Date.parse(bankruptcyAt) >= Date.parse(settledAt)) {
+      bankruptPlayers.push(userId);
+    }
+  }
+  if (settledAt !== undefined) market.lastReopenedSettlementAt = settledAt;
+  market.settlement = null;
+  market.earlyClosed = true;
+  return { bankruptPlayers, ...(settledAt === undefined ? { settlementTimeNotRecorded: true as const } : {}) };
+}
+
+function reconcileDependents(state: State, parent: Market, changes: DependentChange[],
+  entry: Pick<AuditDetails, "adminId" | "source" | "requestId" | "at">, now: number): void {
+  for (const market of Object.values(state.markets)) {
+    if (!marketLinks(market).some(link => link.marketId === parent.id)) continue;
+    const { settlement, condition, legs } = market;
+    const details = { ...entry, subject: market.id };
+    if (condition) {
+      if (!parent.settlement || settlement?.status === "voided" || linkState(condition, state.markets) === "met") continue;
+      const before = auditMarketFields(market, true);
+      const payout = summarizePayout(market);
+      voidMarket({ state, now }, market, "condition");
+      appendAudit(state, { ...details, action: "void", reason: `Condition not met (${parent.id})`, payout },
+        before, auditMarketFields(market, true));
+      changes.push({ marketId: market.id, kind: "conditionVoided" });
+      continue;
+    }
+    if (!legs) continue;
+    const result = parlayState(legs, state.markets);
+    const winner = result === "yes" ? "YES" : result === "no" ? "NO" : undefined;
+    const reason = `Parlay leg updated (${parent.id})`;
+    let kind: DependentChange["kind"] = "refresh";
+    if (settlement?.status !== "voided") {
+      if (result === "voided" || (winner && !settlement)) {
+        const before = auditMarketFields(market, true);
+        const payout = summarizePayout(market, winner);
+        if (winner) {
+          market.earlyClosed = true;
+          payMarket({ state, now }, market, winner);
+        } else {
+          voidMarket({ state, now }, market);
+        }
+        appendAudit(state, { ...details, action: winner ? "resolve" : "void", reason, payout },
+          before, auditMarketFields(market, true));
+        kind = winner === "YES" ? "yes" : winner === "NO" ? "no" : "voided";
+      } else if (result === "pending" && settlement?.status === "resolved") {
+        const before = { ...auditMarketFields(market, true), earlyClosed: market.earlyClosed };
+        const reversal = reversePayout(state, market, settlement, entry.at);
+        // Use an independent request ID so the site's leg replay finds the leg audit.
+        appendAudit(state, { ...details, ...reversal, action: "reopenMarket", reason, requestId: randomUUID() },
+          before, { ...auditMarketFields(market, true), earlyClosed: true });
+        kind = "reversed";
+      }
+    }
+    changes.push({ marketId: market.id, kind });
+  }
+}
+
+function applyAdminMarket(state: State, action: AdminMarketAction, entry: AuditDetails, now: number,
+  dependentChanges: DependentChange[]): MarketView {
   const market = findMarket(state, action.marketId);
   const details = { ...entry, subject: market.id };
   if (action.kind === "clearCreatorBetLock") {
@@ -639,27 +726,16 @@ function applyAdminMarket(state: State, action: AdminMarketAction, entry: AuditD
     return view(market, now, state.trades);
   }
   if (action.kind === "reopenMarket") {
+    if (market.legs) throw new Error("Reopen a parlay through its legs.");
     checkCreatorConflict(state, market, entry.adminId);
     const settlement = market.settlement;
     if (settlement?.status !== "resolved") throw new Error("Only a resolved market can be reopened");
     if (!isDeepStrictEqual(settlement, action.expectedSettlement)) throw new Error("Settlement changed");
     const before = { ...auditMarketFields(market, true), earlyClosed: market.earlyClosed };
-    const bankruptPlayers: string[] = [];
-    const settledAt = settlement.settledAt;
-    for (const [userId, position] of Object.entries(market.positions)) {
-      const player = state.players[userId];
-      recordCredits(state, position, { at: entry.at, kind: "payout", amount: -position.shares[settlement.winner], userId, marketId: market.id });
-      const bankruptcyAt = effectiveBankruptcyAt(player);
-      if (settledAt === undefined ? player.bankruptcyCount > 0
-        : bankruptcyAt !== undefined && Date.parse(bankruptcyAt) >= Date.parse(settledAt)) {
-        bankruptPlayers.push(userId);
-      }
-    }
-    if (settlement.settledAt !== undefined) market.lastReopenedSettlementAt = settlement.settledAt;
-    market.settlement = null;
-    market.earlyClosed = true;
-    appendAudit(state, { ...details, bankruptPlayers, ...(settledAt === undefined ? { settlementTimeNotRecorded: true } : {}) },
+    const reversal = reversePayout(state, market, settlement, entry.at);
+    appendAudit(state, { ...details, ...reversal },
       before, { ...auditMarketFields(market, true), earlyClosed: true });
+    reconcileDependents(state, market, dependentChanges, entry, now);
   } else {
     const fields = () => ({
       question: market.question,
@@ -672,13 +748,19 @@ function applyAdminMarket(state: State, action: AdminMarketAction, entry: AuditD
     const before = fields();
     const creatorConflictFallback = action.kind === "close" ? checkCreatorConflict(state, market, entry.adminId, true) : undefined;
     if (action.kind === "close") {
-      closeMarket(market, now);
+      closeMarket({ state, now, dependentChanges }, market);
     } else {
       if (!isUnsettled(market)) throw new Error("Market is already settled");
       if (action.question !== undefined) market.question = text(action.question, "Question");
-      if (action.criteria !== undefined) market.criteria = text(action.criteria, "Resolution criteria");
+      if (action.criteria !== undefined) {
+        if (market.legs && action.criteria !== market.criteria) throw new Error("Parlay criteria are fixed.");
+        market.criteria = text(action.criteria, "Resolution criteria");
+      }
       if (action.closeAt !== undefined) {
         const closeAt = instant(action.closeAt);
+        if (market.legs?.some(leg => status(findMarket(state, leg.marketId), now) !== "open")) {
+          throw new Error("Betting can't change after a leg closes.");
+        }
         if (closeAt !== market.closeAt || market.earlyClosed) checkCreatorConflict(state, market, entry.adminId);
         market.closeAt = closeAt;
         if (action.closeAt <= now) throw new Error("Betting must close in the future.");
@@ -686,8 +768,11 @@ function applyAdminMarket(state: State, action: AdminMarketAction, entry: AuditD
       }
       if (action.decideAt !== undefined) market.decideAt = decisionInstant(action.decideAt);
       assertDecisionOrder(market.closeAt, market.decideAt);
+      if (market.legs && (before.closeAt !== market.closeAt || before.decideAt !== (market.decideAt ?? null))) {
+        assertParlayDates(market.legs.map(leg => findMarket(state, leg.marketId)), market.closeAt, market.decideAt);
+      }
       if (action.excludedIds !== undefined) {
-        market.excludedIds = marketExclusions(state, action.excludedIds, market.condition);
+        market.excludedIds = marketExclusions(state, action.excludedIds, market);
       }
     }
     const after = fields();
@@ -698,9 +783,22 @@ function applyAdminMarket(state: State, action: AdminMarketAction, entry: AuditD
       || before.earlyClosed !== after.earlyClosed
       || !isDeepStrictEqual(before.excludedIds, after.excludedIds);
     if (action.kind === "editMarket" && invalidatesQuotes) {
+      const clamped = new Set<string>();
+      for (const parlay of Object.values(state.markets)) {
+        if (!parlay.legs?.some(leg => leg.marketId === market.id)) continue;
+        if (isUnsettled(parlay) && Date.parse(after.closeAt) < Math.min(Date.parse(before.closeAt), Date.parse(parlay.closeAt))) {
+          parlay.closeAt = after.closeAt;
+          clamped.add(parlay.id);
+        }
+        if (clamped.has(parlay.id) || before.question !== after.question) {
+          dependentChanges.push({ marketId: parlay.id, kind: "refresh" });
+        }
+      }
       for (const [quoteId, pending] of Object.entries(state.quotes)) {
         const quotedMarketId = pending.quote.marketId;
-        if (quotedMarketId === market.id || (changedTerms && getEntry(state.markets, quotedMarketId)?.condition?.marketId === market.id)) {
+        const quotedMarket = getEntry(state.markets, quotedMarketId);
+        if (quotedMarketId === market.id || clamped.has(quotedMarketId)
+          || (changedTerms && quotedMarket && marketLinks(quotedMarket).some(link => link.marketId === market.id))) {
           delete state.quotes[quoteId];
         }
       }
@@ -721,7 +819,7 @@ function auditPlayerFields(player: Player) {
 
 function applyAdminAction(
   state: State, action: AdminAction, adminId: string, now: number, requestId: string | undefined,
-  isActiveMember: EngineOptions["isActiveMember"], config: Settings,
+  isActiveMember: EngineOptions["isActiveMember"], config: Settings, dependentChanges: DependentChange[],
 ): Results[AdminAction["kind"]] {
   const admins = state.admins ?? [];
   if (!admins.includes(adminId)) {
@@ -733,7 +831,7 @@ function applyAdminAction(
   const { source, kind } = action;
   if (source !== "site" && source !== "slack") throw new Error("Invalid audit source");
   const entry = { adminId, action: kind, reason, source, requestId: text(requestId, "Request ID"), at: instant(now) };
-  if ("marketId" in action) return applyAdminMarket(state, action, entry, now);
+  if ("marketId" in action) return applyAdminMarket(state, action, entry, now, dependentChanges);
   if (kind === "resetPlayer" || kind === "undoBankruptcy") {
     const player = getEntry(state.players, text(action.playerId, "Player ID"));
     if (!player) throw new Error("Player not found");
@@ -843,9 +941,9 @@ function applyAction(context: ActionContext, action: Exclude<Action, AdminAction
       if (checkCreatorConflict(state, market, actorId, true)) {
         return applyAdminMarket(state, { kind: "close", marketId: market.id }, { action: "close", adminId: actorId, at: instant(now),
           reason: creatorFallbackReason, source: context.source ?? "slack",
-          requestId: context.requestId ?? randomUUID() }, now);
+          requestId: context.requestId ?? randomUUID() }, now, context.dependentChanges);
       }
-      return closeMarket(market, now);
+      return closeMarket(context, market);
     }
     case "resolve":
     case "exclude":
@@ -901,17 +999,17 @@ export function openEngine(options: EngineOptions) {
   let botUserId = options.botUserId;
   const store = openStateStore(options.dataDir, options.writeState);
   let current: SiteState = store.state;
-  function save(next: State, notices: TeamingNotice[] = [], conditionVoid?: ConditionVoidNotice) {
+  function save(next: State, notices: TeamingNotice[] = [], dependents?: MarketDependentsNotice) {
     next.revision = integer((current.revision ?? 0) + 1, "State revision", 1);
     store.save(next);
     current = next;
     // Slack refreshes these posts by reading the installed state.
-    if (conditionVoid) {
+    if (dependents) {
       try {
-        const delivery = options.onConditionVoid?.(conditionVoid);
-        delivery?.catch(error => console.error("Condition void notification failed", error));
+        const delivery = options.onMarketDependents?.(dependents);
+        delivery?.catch(error => console.error("Linked market notification failed", error));
       } catch (error) {
-        console.error("Condition void notification failed", error);
+        console.error("Linked market notification failed", error);
       }
     }
     for (const notice of notices) {
@@ -1060,7 +1158,7 @@ export function openEngine(options: EngineOptions) {
         throw new Error("Balance changed. Review again.");
       }
       const state = structuredClone(current);
-      applyAdminAction(state, { ...action, source: "site" }, actorId, options.now(), interactionId, () => targetIsMember, config);
+      applyAdminAction(state, { ...action, source: "site" }, actorId, options.now(), interactionId, () => targetIsMember, config, []);
       putEntry(state.interactions, interactionId, { actorId, action: "sitePlayerAdmin", result: null, digest });
       save(state);
     },
@@ -1131,6 +1229,13 @@ export function openEngine(options: EngineOptions) {
       store.assertAvailable();
       return getEntry(current.markets, marketId)?.question;
     },
+    readLinkedMarkets(links: readonly MarketLink[]): Record<string, Pick<Market, "question" | "settlement">> {
+      store.assertAvailable();
+      return Object.fromEntries(links.flatMap(({ marketId }) => {
+        const market = getEntry(current.markets, marketId);
+        return market ? [[marketId, { question: market.question, settlement: structuredClone(market.settlement) }]] : [];
+      }));
+    },
     hasMarketDependents(marketId: string): boolean {
       store.assertAvailable();
       return activeMarketDependents(Object.values(current.markets), marketId).length > 0;
@@ -1140,6 +1245,7 @@ export function openEngine(options: EngineOptions) {
       const market = findMarket(current, marketId);
       const now = options.now();
       assertCanResolveMarket(actorId, adminIds().includes(actorId) || moderatorIds().includes(actorId), market);
+      if (market.legs) assertMarketReadyToResolve(current, market, now);
       checkCreatorConflict(current, market, actorId, true);
       assertMarketReadyToResolve(current, market, now);
       return structuredClone(view(market, now, current.trades));
@@ -1168,7 +1274,7 @@ export function openEngine(options: EngineOptions) {
       const teamingNotices: TeamingNotice[] = [];
       try {
         const { player } = preparePlayer(state, actorId, now, config);
-        const result = applyAction({ state, config, actorId, isAdmin: adminIds().includes(actorId), player, now, teamingNotices, conditionVoids: [] }, action);
+        const result = applyAction({ state, config, actorId, isAdmin: adminIds().includes(actorId), player, now, teamingNotices, dependentChanges: [] }, action);
         reply = { status: 200, body: action.kind === "quote"
           ? { kind: "quoted", quote: result as Quote, revision } : { ...result as Results["confirm"], revision } };
       } catch (error) {
@@ -1262,7 +1368,7 @@ export function openEngine(options: EngineOptions) {
       let changed = false;
       let result: Results[keyof Results];
       const teamingNotices: TeamingNotice[] = [];
-      const conditionVoids: string[] = [];
+      const dependentChanges: DependentChange[] = [];
       if (action.kind === "setTheme") {
         if (action.selection === "auto") delete state.themeOverride;
         else if (isThemeOverride(action.selection)) state.themeOverride = action.selection;
@@ -1278,7 +1384,7 @@ export function openEngine(options: EngineOptions) {
       } else if (adminAction) {
         const auditRequestId = interactionId && digest && (actionKind === "editMarket" || actionKind === "reopenMarket" || actionKind === "clearCreatorBetLock")
           ? `${interactionId}:${digest}` : interactionId;
-        result = applyAdminAction(state, action, actorId, now, auditRequestId, options.isActiveMember, config);
+        result = applyAdminAction(state, action, actorId, now, auditRequestId, options.isActiveMember, config, dependentChanges);
       } else if (actorId === botUserId) {
         if (action.kind === "create") result = createMarket({ state, actorId, config, now }, action);
         else if (action.kind === "post") result = recordPost(state, action, now);
@@ -1290,17 +1396,17 @@ export function openEngine(options: EngineOptions) {
         const prepared = preparePlayer(state, actorId, now, config);
         changed = prepared.changed;
         result = applyAction({ state, config, actorId, isAdmin: adminIds().includes(actorId), player: prepared.player,
-          now, teamingNotices, conditionVoids, requestId: interactionId, source: digest === undefined ? undefined : "site" }, action);
+          now, teamingNotices, dependentChanges, requestId: interactionId, source: digest === undefined ? undefined : "site" }, action);
       }
       if (recordInteraction) {
         putEntry(state.interactions, interactionId, { actorId, action: actionKind, result: structuredClone(result), ...(digest === undefined ? {} : { digest }) });
         if (actionKind === "create") pruneCreateRefusals(state.interactions, interactionId);
       }
       if (changed || recordInteraction || (actionKind !== "equip" && !reads.has(actionKind))) {
-        const conditionVoid = (action.kind === "resolve" || action.kind === "void") && conditionVoids.length > 0
-          ? { actorId, parentId: action.marketId, marketIds: conditionVoids }
+        const dependents = "marketId" in action && dependentChanges.length > 0
+          ? { actorId, parentId: action.marketId, changes: dependentChanges }
           : undefined;
-        save(state, teamingNotices, conditionVoid);
+        save(state, teamingNotices, dependents);
       }
       return structuredClone(result) as Results[TAction["kind"]];
     },

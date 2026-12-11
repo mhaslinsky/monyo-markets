@@ -13,7 +13,7 @@ export { MARKET_BOT_PROFILE, parseProfiles } from "./profiles.ts";
 export type { SiteProfile } from "./profiles.ts";
 export {
   ANNOUNCEMENT_TEXT_LIMIT, appendTrade, canViewPlayerProfile, DEFAULT_BANKRUPTCY_THRESHOLD, emptyState, getEntry,
-  isAdminId, isAdminIds, isAnnouncementId, isAnnouncementText, isChoiceList, isExcludedIds, isMarketLink,
+  isAdminId, isAdminIds, isAnnouncementId, isAnnouncementText, isChoiceList, isExcludedIds, isMarketLink, isParlayLegs,
   isKnownAuditEntry, isKnownInteractionAction, isPromoList, isPromoSlide, PROMO_LIMIT, PROMO_TEXT_LIMITS, isValidRedemption, parseState, putEntry, schemaVersion,
   TEAMING_FLAG_LIMIT,
 } from "./state.ts";
@@ -25,7 +25,8 @@ export { activeTheme, allowedThemeTokens, defineThemes, isThemeOverride, pickThe
 export type { SiteTheme } from "./themes.ts";
 export {
   activeMarketDependents, canUseCreatorFallback, choiceHoldings, creatorHasSettlementConflict, hasTraded, isUnsettled,
-  leaderboard, linkState, marketResolutionRefusal, markets, moderatorDecisionNotice, playerEquity, positions, status, view,
+  leaderboard, linkState, marketLinks, marketResolutionRefusal, markets, moderatorDecisionNotice, parlayCriteria, parlayState,
+  playerEquity, positions, status, view,
 } from "./views.ts";
 export {
   eastern, holdingLabel, HOUR, isMarketId, leadingOutcomes, lobbyMarkets, marketSlackLink, marketVolume, viewerCanBet,

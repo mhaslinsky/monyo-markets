@@ -1,7 +1,7 @@
-import { canUseCreatorFallback, isAdminId, isPromoSlide, number, PROMO_LIMIT, PROMO_TEXT_LIMITS, redemptionLines, tradeUndoTime } from "@monyo-markets/contract";
+import { canUseCreatorFallback, getEntry, isAdminId, isPromoSlide, marketLinks, number, parlayCriteria, PROMO_LIMIT, PROMO_TEXT_LIMITS, redemptionLines, tradeUndoTime } from "@monyo-markets/contract";
 import { signed } from "@monyo-markets/contract/results";
 import type { AckFn, types, ViewErrorsResponseAction, ViewOutput, ViewUpdateResponseAction, webApi } from "@slack/bolt";
-import type { Action, ConditionVoidNotice, MarketView, openEngine, SiteManage, SiteTrade, TeamingNotice } from "../engine/index.ts";
+import type { Action, MarketDependentsNotice, MarketView, openEngine, SiteManage, SiteTrade, TeamingNotice } from "../engine/index.ts";
 import { assertCanEditExclusions, ShopPriceChanged, ShopRequestConflict } from "../engine/index.ts";
 import { channelMembership } from "../membership/index.ts";
 import { UnconfirmedSaveError } from "../storage/index.ts";
@@ -26,7 +26,7 @@ type Options = {
   engine: Pick<ReturnType<typeof openEngine>,
     "act" | "siteTrade" | "auditTaste" | "checkCreate" | "readCreateOutcome" | "recordCreateRefusal" | "readMarket"
     | "sitePlayerAdmin" | "adminIds" | "readPromos" | "moderatorIds" | "themeStatus" | "readBalance" | "readSiteCreate" | "readSiteManage" | "recordSiteAnnouncementFailure"
-    | "hasBankruptcyReplay" | "bankruptcyPartners" | "readMarketQuestion" | "hasMarketDependents" | "checkResolve"
+    | "hasBankruptcyReplay" | "bankruptcyPartners" | "readMarketQuestion" | "readLinkedMarkets" | "hasMarketDependents" | "checkResolve"
   >;
   judge: ReturnType<typeof tasteJudge>;
   checkMarketOdds: ReturnType<typeof marketOddsCheck>;
@@ -186,8 +186,8 @@ export function marketHandlers({
       if (previous) await previous;
       const market = engine.readMarket(marketId);
       if (existingOnly && !market.post) return true;
-      const conditionQuestion = market.condition && engine.readMarketQuestion(market.condition.marketId);
-      const content = marketPost(market, siteOrigin, canUseCreatorFallback(roles(), market.creatorId), { conditionQuestion });
+      const linkedMarkets = engine.readLinkedMarkets(marketLinks(market));
+      const content = marketPost(market, siteOrigin, canUseCreatorFallback(roles(), market.creatorId), { linkedMarkets });
       if (market.post) {
         try {
           const update = await client.chat.update({ ...market.post, ...content });
@@ -439,19 +439,22 @@ export function marketHandlers({
     action: Extract<Action, { kind: "create" }>,
     digest?: string,
   ): Promise<MarketView | string> {
-    const { question, criteria, marketKind, choices, condition } = action;
+    const { question, marketKind, choices, legs } = action;
+    const criteria = legs ? parlayCriteria() : action.criteria;
     const answerChoices = marketKind === "choice" ? choices : undefined;
     async function judgeCreate() {
-      const parentQuestion = condition && engine.readMarketQuestion(condition.marketId);
-      if (condition && parentQuestion === undefined) return { refusal: "Condition market not found." };
-      const parent = condition && parentQuestion !== undefined
-        ? { question: parentQuestion, outcome: condition.outcome }
-        : undefined;
-      return moderateCreate(actorId, question, criteria, answerChoices, parent);
+      const links = marketLinks(action);
+      const linked = engine.readLinkedMarkets(links);
+      const conditions = links.flatMap(({ marketId, outcome }) => {
+        const market = getEntry(linked, marketId);
+        return market ? [{ question: market.question, outcome }] : [];
+      });
+      if (conditions.length !== links.length) return { refusal: "Linked market not found." };
+      return moderateCreate(actorId, question, criteria, answerChoices, conditions);
     }
     const [moderation, odds] = await Promise.allSettled([
       judgeCreate(),
-      checkMarketOdds({ question, criteria, choices: answerChoices }),
+      legs ? undefined : checkMarketOdds({ question, criteria, choices: answerChoices }),
     ]);
     if (odds.status === "rejected") log("market-on-market check skipped: helper failed", undefined);
     const oddsRefusal = odds.status === "fulfilled" ? odds.value : undefined;
@@ -600,25 +603,35 @@ export function marketHandlers({
     }
   }
 
-  async function notifyConditionVoid({ actorId, parentId, marketIds }: ConditionVoidNotice) {
-    await Promise.all(marketIds.map(async marketId => {
+  async function notifyMarketDependents({ actorId, parentId, changes }: MarketDependentsNotice) {
+    async function announce(text: string) {
+      try {
+        const post = await client.chat.postMessage({
+          channel: marketChannel, text, unfurl_links: false, unfurl_media: false,
+        });
+        if (!post.ok) throw new Error("Slack refused the linked market announcement");
+      } catch (error) {
+        log("Linked market announcement failed", error);
+      }
+    }
+    await Promise.all(changes.map(async ({ marketId, kind }) => {
       try {
         await writeMarketPost(actorId, marketId, { existingOnly: true });
       } catch (error) {
-        log("Condition void post update failed", error);
+        log("Linked market post update failed", error);
       }
+      if (kind === "refresh" || kind === "conditionVoided") return;
+      const label = siteOrigin
+        ? `<${siteOrigin}/markets/${encodeURIComponent(marketId)}|Parlay>`
+        : `Parlay ${escapeSlack(engine.readMarketQuestion(marketId) ?? marketId).replace(/[\r\n]/g, " ")}`;
+      const transition = { yes: "resolved YES", no: "resolved NO", voided: "voided and refunded", reversed: "payouts reversed" };
+      await announce(`${label} · ${transition[kind]}`);
     }));
-    const count = marketIds.length;
+    const count = changes.filter(change => change.kind === "conditionVoided").length;
+    if (!count) return;
     const summary = count === 1 ? "1 market voided" : `${count} markets voided`;
     const link = siteOrigin ? ` · <${siteOrigin}/markets/${encodeURIComponent(parentId)}|View condition market>` : "";
-    try {
-      const post = await client.chat.postMessage({
-        channel: marketChannel, text: `Condition not met · ${summary}${link}`, unfurl_links: false, unfurl_media: false,
-      });
-      if (!post.ok) throw new Error("Slack refused the condition void announcement");
-    } catch (error) {
-      log("Condition void announcement failed", error);
-    }
+    await announce(`Condition not met · ${summary}${link}`);
   }
 
   async function notifyPlayers(messages: ReadonlyMap<string, string>, failure: string) {
@@ -863,6 +876,6 @@ export function marketHandlers({
     await syncPost(actorId, result.id, undefined, true);
   }
 
-  return { createDailyMarket, command, notifyTradeUndo, notifyTeamingFlag, notifyConditionVoid, siteCreate, siteBankrupt, siteShop, siteManage, siteTrade, submitCreate, submitExclude, submitTrade, submitResolve, press, syncPost,
+  return { createDailyMarket, command, notifyTradeUndo, notifyTeamingFlag, notifyMarketDependents, siteCreate, siteBankrupt, siteShop, siteManage, siteTrade, submitCreate, submitExclude, submitTrade, submitResolve, press, syncPost,
     checkMember: membership.checkMember, verifyMembership: membership.verify, isActiveMember: membership.isActiveMember };
 }

@@ -53,7 +53,7 @@ export function marketControls(state: State, market: Market, userId: string, now
     close: phase === "open" && !mustHandOff && (creator || admin || moderator),
     exclude: isUnsettled(market) && (creator || admin || moderator),
     editCloseTime: admin && !conflicted,
-    reopen: admin && !conflicted && market.settlement?.status === "resolved",
+    reopen: admin && !market.legs && !conflicted && market.settlement?.status === "resolved",
     closeReason: (admin || moderator) && !creator,
     clearCreatorBetLock: market.creatorWontBet === true && (admin || moderator),
     undoTrades: isUnsettled(market) && (admin || moderator),

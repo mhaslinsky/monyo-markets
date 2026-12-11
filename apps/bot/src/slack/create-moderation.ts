@@ -32,15 +32,15 @@ export function createModeration(
   let outage: string | undefined;
 
   return async (
-    actorId: string, question: string, criteria: string, choices?: string[], condition?: JudgeCondition,
+    actorId: string, question: string, criteria: string, choices?: string[], conditions?: readonly JudgeCondition[],
   ): Promise<Moderation> => {
     const prior = attempts.get(actorId);
     const startedAt = now();
     if (prior?.blocked && prior.expiresAt > startedAt) return { refusal: retryIn(prior.expiresAt - startedAt) };
 
-    const verdict = await judge(question, criteria, choices, condition);
+    const verdict = await judge(question, criteria, choices, conditions);
     const finishedAt = now();
-    recordVerdict(actorId, question, criteria, choices ?? [], verdict, finishedAt - startedAt, condition);
+    recordVerdict(actorId, question, criteria, choices ?? [], verdict, finishedAt - startedAt, conditions);
     if (verdict.kind === "unreachable") {
       if (!outage) {
         outage = verdict.error;
