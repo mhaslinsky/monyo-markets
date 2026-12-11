@@ -8,7 +8,7 @@ export function tasteVerdictLog(dataDir: string, now: () => number, log: (messag
   const path = join(dataDir, "taste-verdicts.jsonl");
   return (
     creatorId: string, question: string, resolution: string, choices: string[],
-    result: Verdict, latencyMs: number, condition?: JudgeCondition,
+    result: Verdict, latencyMs: number, conditions?: readonly JudgeCondition[],
   ) => {
     try {
       const [verdict, probabilities, confidence] = result.kind === "unreachable"
@@ -16,7 +16,8 @@ export function tasteVerdictLog(dataDir: string, now: () => number, log: (messag
         : [result.kind === "ok" ? "ok" : result.category, result.probabilities, result.confidence];
       const line = JSON.stringify({
         at: new Date(now()).toISOString(), creatorId, question, resolution, choices,
-        verdict, probabilities, confidence, latencyMs, condition,
+        verdict, probabilities, confidence, latencyMs,
+        ...(conditions?.length === 1 ? { condition: conditions[0] } : conditions?.length ? { conditions } : {}),
       }) + "\n";
       const bytes = Buffer.byteLength(line);
       if (bytes > maxBytes) throw new Error("Market taste verdict exceeds log file limit");

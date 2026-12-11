@@ -49,11 +49,11 @@ export function tasteJudge({ apiKey, fetch: request = fetch, monotonicNow, log =
   if (!apiKey) log("LIQUID_API_KEY is missing. Market creation is paused.");
 
   async function decide(
-    question: string, resolution: string, signal: AbortSignal, choices?: string[], condition?: JudgeCondition,
+    question: string, resolution: string, signal: AbortSignal, choices?: string[], conditions?: readonly JudgeCondition[],
   ): Promise<Verdict> {
-    const conditionLine = condition
+    const conditionLines = (conditions ?? []).map(condition => conditions?.length === 1
       ? `\nOnly counts if this market resolves ${JSON.stringify(condition.outcome)}: ${JSON.stringify(condition.question)}`
-      : "";
+      : `\nParlay leg needs ${JSON.stringify(condition.outcome)}: ${JSON.stringify(condition.question)}`).join("");
     let response: Response;
     try {
       response = await request(endpoint, {
@@ -61,7 +61,7 @@ export function tasteJudge({ apiKey, fetch: request = fetch, monotonicNow, log =
         redirect: "error", signal,
         body: JSON.stringify({
           model,
-          state: `Market question: ${question}${choices?.length ? ` Choices: ${JSON.stringify(choices)}.` : ""} Resolution: ${resolution}${conditionLine}`,
+          state: `Market question: ${question}${choices?.length ? ` Choices: ${JSON.stringify(choices)}.` : ""} Resolution: ${resolution}${conditionLines}`,
           questions: { verdict: {
             type: "choice", instructions: "Is this prediction market appropriate for a workplace Slack channel?", criteria,
           } },
@@ -83,7 +83,7 @@ export function tasteJudge({ apiKey, fetch: request = fetch, monotonicNow, log =
     return { kind: "unreachable", error: "malformed" };
   }
 
-  return async (question: string, resolution: string, choices?: string[], condition?: JudgeCondition): Promise<Verdict> => {
+  return async (question: string, resolution: string, choices?: string[], conditions?: readonly JudgeCondition[]): Promise<Verdict> => {
     if (!apiKey) return { kind: "unreachable", error: "missingKey" };
     const timeout = { kind: "unreachable", error: "timeout" } as const;
     const expiresAt = monotonicNow() + deadlineMs;
@@ -94,7 +94,7 @@ export function tasteJudge({ apiKey, fetch: request = fetch, monotonicNow, log =
       controller.abort();
     }, deadlineMs);
     try {
-      const verdict = await Promise.race([decide(question, resolution, controller.signal, choices, condition), promise]);
+      const verdict = await Promise.race([decide(question, resolution, controller.signal, choices, conditions), promise]);
       return monotonicNow() >= expiresAt ? timeout : verdict;
     } finally {
       clearTimeout(timer);

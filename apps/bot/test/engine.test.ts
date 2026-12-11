@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import type { TestContext } from "node:test";
 import { openEngine } from "../src/engine/index.ts";
-import { buyFill, choiceBuyFill, choicePriceBasisPoints, choiceSellProceeds, priceBasisPoints } from "@monyo-markets/contract";
+import { buyFill, choiceBuyFill, choicePriceBasisPoints, choiceSellProceeds, parlayCriteria, parlayState, priceBasisPoints } from "@monyo-markets/contract";
 import type { EngineOptions } from "../src/engine/index.ts";
 import { appendEconomy, bankruptcyEligibility, emptyState, flaggedTradeWindow, isKnownAuditEntry, linkState, marketHistory, parseState, planTradeUndo, resolveFlair } from "@monyo-markets/contract";
 import { requestDigest } from "../src/actions/index.ts";
@@ -47,6 +47,7 @@ function setup(context: TestContext, config: Partial<EngineOptions> = {}, initia
   });
   return {
     act, create, createChoice, siteTrade: ((...args) => engine.siteTrade(...args)) as typeof engine.siteTrade, quote, confirm, trade, dataDir, options,
+    readSiteManage: (...args: Parameters<typeof engine.readSiteManage>) => engine.readSiteManage(...args),
     path: join(dataDir, "state.json"),
     balance: (actor: string) => act(actor, { kind: "balance" }).balance,
     market: (marketId: string) => act("OWNER", { kind: "market", marketId }),
@@ -132,6 +133,111 @@ test("a corrected parent result claws back a resolved dependent's payout", conte
   resolve(parent.id, "NO");
   assert.equal(game.balance("UALICE"), 1000);
   assert.equal(game.market(child.id).settlement?.status, "voided");
+});
+
+const parlayTerms = { kind: "create", question: "Rain and a delayed train?", criteria: "Official reports",
+  closeAt: start + day, decideAt: start + 2 * day } as const;
+
+for (const { outcomes, derived, winner } of [
+  { outcomes: ["NO", "YES"], derived: ["no", "no"], winner: "NO" },
+  { outcomes: ["NO", "void"], derived: ["no", "no"], winner: "NO" },
+  { outcomes: ["YES", "NO"], derived: ["pending", "yes"], winner: "YES" },
+  { outcomes: ["void", "NO"], derived: ["voided", "voided"], winner: null },
+  { outcomes: ["void", "YES"], derived: ["voided", "no"], winner: null },
+]) test(`parlay legs ${outcomes.join(", ")} settle and reload`, context => {
+  const game = setup(context);
+  const first = game.create("UOWNER");
+  const second = game.create("UOWNER");
+  const resolve = (marketId: string, winner: string) => game.act("UOWNER", { kind: "resolve", marketId, winner });
+  const legs = [{ marketId: first.id, outcome: "YES" }, { marketId: second.id, outcome: "NO" }];
+  const parlay = game.act("UPARLAY", { ...parlayTerms, legs });
+  const shares = game.trade("UALICE", parlay.id, 100, winner ?? "YES").shares;
+  const state = () => parseState(readFileSync(game.path));
+  assert.equal(parlayState(legs, state().markets), "pending");
+  for (const [index, leg] of legs.entries()) {
+    const outcome = outcomes[index];
+    const before = state().revision!;
+    if (outcome === "void") game.voidMarket(leg.marketId);
+    else { game.act("UOWNER", { kind: "close", marketId: leg.marketId }); resolve(leg.marketId, outcome); }
+    assert.equal(state().revision, before + (outcome === "void" ? 1 : 2));
+    assert.equal(parlayState(legs, state().markets), derived[index]);
+    assert.equal(game.balance("UALICE"), derived[index] === "pending" ? 900 : winner ? 900 + shares : 1000);
+  }
+  game.restart();
+  assert.deepEqual(game.market(parlay.id).settlement, winner
+    ? { status: "resolved", winner, settledAt: parlay.createdAt }
+    : { status: "voided", settledAt: parlay.createdAt });
+  assert.equal(state().auditLog?.filter(entry => entry.subject === parlay.id).length, 1);
+  if (derived[0] !== "pending" || !winner) return;
+  assert.throws(() => game.act("UADMIN", { ...adminDetails, kind: "reopenMarket", marketId: parlay.id,
+    expectedSettlement: game.market(parlay.id).settlement }, "reopen-parlay"), /through its legs/);
+  const reopen = { ...adminDetails, kind: "reopenMarket", marketId: second.id, expectedSettlement: game.market(second.id).settlement } as const;
+  game.act("UADMIN", reopen, "site:reopenMarket:leg", "digest");
+  assert.deepEqual(game.readSiteManage("UADMIN", "site:reopenMarket:leg", "digest"), { announcementFailed: false });
+  const reversal = state().auditLog?.filter(isKnownAuditEntry).find(entry => entry.subject === parlay.id && entry.action === "reopenMarket");
+  assert(reversal && reversal.reason?.includes(second.id));
+  assert.deepEqual(reversal.bankruptPlayers, []);
+  assert.equal(reversal.payout, undefined);
+  const reopenedAt = state().markets[parlay.id].lastReopenedSettlementAt;
+  assert.equal(game.market(parlay.id).status, "closed");
+  assert.equal(game.balance("UALICE"), 900);
+  resolve(second.id, "NO");
+  assert.equal(game.balance("UALICE"), 900 + shares);
+  assert.notEqual(game.market(parlay.id).settlement?.settledAt, reopenedAt);
+});
+
+test("parlay creation validates legs and dates, including choice outcomes, and keeps inherited exclusions", context => {
+  const game = setup(context);
+  const parent = game.act("OWNER", { ...parlayTerms, excludedIds: ["UALICE"] });
+  const choice = game.act("UOTHER", { ...parlayTerms, marketKind: "choice", choices: ["East", "West"], excludedIds: ["UBOB"] });
+  const legs = [{ marketId: parent.id, outcome: "YES" }, { marketId: choice.id, outcome: "West" }];
+  const input = { ...parlayTerms, legs };
+  const parlay = game.act("UPARLAY", input);
+  const conditional = game.create("UCOND", undefined, legs[0]);
+  assert.equal(parlay.criteria, parlayCriteria());
+  assert.deepEqual(parlay.excludedIds, ["UALICE", "UBOB"]);
+  assert.throws(() => game.create("UCOND", undefined, { marketId: parlay.id, outcome: "YES" }), /condition market/);
+  for (const [changes, refusal] of [
+    [{ legs: [legs[0], legs[0]] }, /different markets/],
+    [{ legs: [legs[0], { ...legs[1], outcome: "YES" }] }, /Select a choice/],
+    [{ legs: [legs[0], { marketId: conditional.id, outcome: "YES" }] }, /can't be conditional/],
+    [{ legs: [legs[0], { marketId: parlay.id, outcome: "YES" }] }, /or parlays/],
+    [{ condition: legs[0] }, /can't have a condition/],
+    [{ marketKind: "choice", choices: ["East", "West"] }, /must be binary/],
+    [{ closeAt: parlayTerms.closeAt + 1 }, /earliest leg/],
+    [{ decideAt: parlayTerms.decideAt - 1 }, /latest leg/],
+  ] as const) assert.throws(() => game.act("UCREATOR", { ...input, ...changes, choices: "choices" in changes ? [...changes.choices] : undefined }), refusal);
+  const saved = parseState(readFileSync(game.path));
+  for (const malformed of [[legs[0]], [legs[0], legs[0]], [legs[0], { ...legs[1], winner: "West" }], "Rain and West"]) {
+    assert.throws(() => parseState(Buffer.from(JSON.stringify({ ...saved, markets: { ...saved.markets,
+      [parlay.id]: { ...saved.markets[parlay.id], legs: malformed } } }))), /Invalid state field: markets/);
+  }
+  const edit = (marketId: string, changes: { closeAt?: number; decideAt?: number; criteria?: string; excludedIds?: string[] }) =>
+    game.act("UADMIN", { ...adminDetails, kind: "editMarket", marketId, ...changes }, `edit-${marketId}-${JSON.stringify(changes)}`);
+  const quote = game.quote("UDAN", parlay.id, 100);
+  edit(choice.id, { criteria: "Official route map", excludedIds: ["UBOB", "UDAN"] });
+  assert.throws(() => game.confirm("UDAN", quote.id), /expired/);
+  assert.throws(() => game.quote("UDAN", parlay.id, 100), /can't bet/);
+  assert.deepEqual(edit(parlay.id, { excludedIds: [] }).excludedIds, ["UALICE", "UBOB", "UDAN"]);
+  assert.throws(() => edit(parlay.id, { closeAt: parlayTerms.closeAt + 1 }), /earliest leg/);
+  assert.throws(() => edit(parlay.id, { decideAt: parlayTerms.decideAt - 1 }), /latest leg/);
+  assert.throws(() => edit(parlay.id, { criteria: "Different terms" }), /criteria are fixed/);
+  const clampQuote = game.quote("UEVE", parlay.id, 100);
+  edit(parent.id, { closeAt: parlayTerms.closeAt - 1000 });
+  edit(parent.id, { closeAt: parlayTerms.closeAt });
+  assert.equal(Date.parse(game.market(parlay.id).closeAt), parlayTerms.closeAt - 1000);
+  assert.throws(() => game.confirm("UEVE", clampQuote.id), /expired/);
+  game.trade("OWNER", parlay.id, 100);
+  game.trade("UPARLAY", parlay.id, 100);
+  game.act("UADMIN", { ...adminDetails, kind: "close", marketId: parent.id }, "staff-close-leg");
+  assert.equal(game.market(parlay.id).status, "closed");
+  assert.equal(game.market(conditional.id).status, "open");
+  assert.throws(() => edit(parlay.id, { closeAt: parlayTerms.closeAt }), /after a leg closes/);
+  assert.throws(() => game.act("UCREATOR", input), /must be open/);
+  assert.throws(() => game.resolve(parent.id), /bet on a linked market/);
+  assert.throws(() => game.act("UPARLAY", { kind: "resolve", marketId: parlay.id, winner: "YES" }), /settle from their legs/);
+  game.voidMarket(parlay.id);
+  assert.equal(game.market(parlay.id).status, "voided");
 });
 
 test("shop spend counts across month end and purchased cosmetics survive both resets", context => {

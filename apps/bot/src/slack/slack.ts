@@ -54,7 +54,7 @@ export function openSlackMarket(options: EngineOptions, slack: Omit<Parameters<t
     ...options, isActiveMember: (id) => handlers.isActiveMember(id),
     onTradeUndo: (window, question, changes) => handlers.notifyTradeUndo(window, question, changes),
     onTeamingFlag: (notice, question) => handlers.notifyTeamingFlag(notice, question),
-    onConditionVoid: (notice) => handlers.notifyConditionVoid(notice),
+    onMarketDependents: (notice) => handlers.notifyMarketDependents(notice),
   });
   const handlers = marketHandlers({ ...slack, engine, recordVerdict: tasteVerdictLog(options.dataDir, options.now, slack.log) });
   return { engine, handlers };

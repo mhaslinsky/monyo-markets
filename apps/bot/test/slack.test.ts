@@ -17,7 +17,7 @@ import { requestDigest, startActionListener } from "../src/actions/index.ts";
 import { marketHandlers } from "../src/slack/index.ts";
 import { marketList, marketPost } from "../src/slack/index.ts";
 import { openSlackMarket, slackConfig, startSlack } from "../src/slack/index.ts";
-import { emptyState, isKnownAuditEntry, parseState } from "@monyo-markets/contract";
+import { emptyState, isKnownAuditEntry, parlayCriteria, parseState } from "@monyo-markets/contract";
 import type { ModelRequest, ModelResult, ShopItem } from "@monyo-markets/contract";
 import { marketOddsCheck } from "../src/slack/market-odds.ts";
 import { tasteJudge } from "../src/slack/taste-judge.ts";
@@ -177,6 +177,8 @@ for (const scenario of [
   { name: "condition", fields: { question: "Will the new office open by June?",
     criteria: "Use the facilities announcement. Counts only if the budget market resolves YES." },
     status: 200, odds: { kind: "ok", text: "no" } as const },
+  { name: "parlay", fields: { question: "Will the office budget pass and the train run late?" },
+    status: 200, odds: { kind: "ok", text: "yes" } as const },
   { name: "announcement failure", fields: {}, status: 200 },
   { name: "multiple choice with pledge", fields: { marketKind: "choice", choices: ["Red", "Blue"], creatorWontBet: true }, status: 200 },
   { name: "past close", fields: { closeAt: now - 1 }, status: 422, text: "Betting must close in the future." },
@@ -187,18 +189,20 @@ for (const scenario of [
   { name: "judge refusal", fields: {}, status: 422, text: /coworker/ },
   { name: "non-member", fields: { actorId: "UOUTSIDE" }, status: 403, text: "Join #monyo-markets to play." },
   { name: "unsigned", fields: {}, status: 401, text: "Invalid signature." },
-]) test(`site create: ${scenario.name}`, async context => {
+]) test(`site create: ${scenario.name}`, { timeout: 20_000 }, async context => {
   let judgeDown = scenario.name === "judge recovery";
   let judgeState: string | undefined;
+  const transition = Promise.withResolvers<void>();
   const completeOdds = async ({ prompt }: ModelRequest): Promise<ModelResult> => scenario.odds ??
     { kind: "ok", text: JSON.parse(prompt).choices?.[0] === "Budget market YES above 60%" ? "yes" : "no" };
-  const { handlers, engine, posts, reminders, failures, logs } = fixture(context, undefined, undefined, {
+  const { handlers, engine, posts, reminders, failures, logs, options, command, replies } = fixture(context, undefined, undefined, {
     askOdds: { complete: completeOdds },
     apiKey: tasteKey, fetch: async (_url, request) => {
       judgeState = JSON.parse(String(request?.body)).state;
       return judgeDown ? new Response(null, { status: 503 }) : decision(scenario.name === "judge refusal" ? "harassment" : "ok");
     },
-  });
+  }, undefined, [], post => { if (post.text?.endsWith("Parlay> · resolved NO")) transition.resolve(); }, undefined,
+  scenario.name === "parlay" ? "https://markets.example.com" : undefined);
   failures.post = scenario.name === "announcement failure";
   await handlers.verifyMembership();
   const secret = "test".repeat(8);
@@ -209,13 +213,16 @@ for (const scenario of [
   context.after(() => listener[Symbol.asyncDispose]());
   const address = listener.address();
   assert.ok(address && typeof address !== "string");
-  const condition = scenario.name === "condition" ? { marketId: engine.act("UADMIN", { kind: "create", question: "Will the office budget pass?",
-    criteria: "Official record", closeAt: now + 60_000, decideAt: now + 120_000 }).id, outcome: "YES" } : undefined;
+  const link = (question: string, outcome: string) => ({ marketId: engine.act("UADMIN", { kind: "create", question,
+    criteria: "Official record", closeAt: now + 60_000, decideAt: now + 120_000 }).id, outcome });
+  const condition = scenario.name === "condition" ? link("Will the office budget pass?", "YES") : undefined;
+  const legs = scenario.name === "parlay" ? [link("Will the office budget pass?", "YES"), link("Will the train run on time?", "NO")] : undefined;
   const payload = {
     kind: "create", actorId: "UCREATOR", requestId: randomUUID(), at: now,
     question: "Will it snow?", criteria: "Official record", closeAt: now + 60_000, decideAt: now + 120_000,
     marketKind: "binary", choices: [], excludedIds: ["UOTHER"], ...scenario.fields,
     ...(condition && { condition }),
+    ...(legs && { legs }),
   };
   const body = JSON.stringify(payload);
   const key = Buffer.from(hkdfSync("sha256", secret, "", "monyo action channel v1", 32));
@@ -255,9 +262,19 @@ for (const scenario of [
     judgeDown = false;
     assert.equal((await send()).status, 200);
   } else if (scenario.status === 200) {
+    if (legs) {
+      assert.deepEqual(engine.readMarket(result.marketId).legs, legs);
+      assert.match(judgeState ?? "", /Parlay leg needs "YES": "Will the office budget pass\?"\nParlay leg needs "NO": "Will the train run on time\?"/);
+      assert(judgeState?.includes(parlayCriteria()));
+      const verdict = JSON.parse(readFileSync(join(options.dataDir, "taste-verdicts.jsonl"), "utf8"));
+      assert.equal(verdict.conditions.length, 2);
+      assert.equal(verdict.resolution, parlayCriteria());
+      engine.act("UADMIN", { kind: "close", marketId: legs[0].marketId });
+      assert.equal(engine.readMarket(result.marketId).status, "closed");
+    }
     const replay = await send();
     assert.equal(replay.status, scenario.status);
-    assert.deepEqual(await replay.json(), result);
+    assert.deepEqual(await replay.json(), legs ? { ...result, revision: engine.readBalance("UCREATOR").revision } : result);
     assert.deepEqual(reminders.map(({ channel, text }) => [channel, text]), failures.post ? [] : [
       ["DCREATOR", `Block anyone who can change the result of ${payload.question}. You can edit Who can't bet on the market page.`],
     ]);
@@ -266,7 +283,16 @@ for (const scenario of [
       : { ...payload, criteria: "Different criteria" });
     headers.set("X-Action-Signature", createHmac("sha256", key).update("v1\nPOST\n/action\n").update(changed).digest("hex"));
     assert.equal((await fetch(`http://127.0.0.1:${address.port}/action`, { method: "POST", body: changed, headers })).status, 409);
-    assert.equal(posts.length, scenario.status === 200 && !failures.post ? 1 : 0);
+    assert.equal(posts.filter(post => !Object.hasOwn(post, "ts")).length, failures.post ? 0 : 1);
+    if (legs) {
+      await command("list", "UADMIN");
+      assert.match(JSON.stringify(replies.at(-1)?.blocks), /Needs YES · pending/);
+      assert.match(JSON.stringify(replies.at(-1)?.blocks), /Settle on the site/);
+      await handlers.siteManage("UADMIN", randomUUID(), "digest", { kind: "resolve", marketId: legs[0].marketId, winner: "NO" });
+      await transition.promise;
+      assert(posts.some(post => post.text?.includes(`/markets/${legs[0].marketId}|Will the office budget pass?> · Needs YES · missed`)
+        && post.text.includes("Needs NO · pending") && post.text.includes("Settles from its legs")));
+    }
   }
 });
 

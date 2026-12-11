@@ -12,8 +12,24 @@ export function linkState(link: MarketLink, markets: LinkedMarkets): "pending" |
   return settlement.winner === link.outcome ? "met" : "missed";
 }
 
-export function marketResolutionRefusal(market: Pick<Market, "condition" | "settlement">, phase: MarketStatus,
+export function parlayState(legs: readonly MarketLink[], markets: LinkedMarkets): "pending" | "yes" | "no" | "voided" {
+  const results = legs.map(leg => linkState(leg, markets));
+  if (results.includes("missed")) return "no";
+  if (results.includes("voided")) return "voided";
+  return results.every(result => result === "met") ? "yes" : "pending";
+}
+
+export function parlayCriteria(): string {
+  return "Resolves NO when any leg misses and stays NO if another leg is later voided. If no leg has missed, any voided leg voids and refunds the parlay. Resolves YES when every leg hits. A voided parlay stays voided.";
+}
+
+export function marketLinks(market: Pick<Market, "condition" | "legs">): readonly MarketLink[] {
+  return market.legs ?? (market.condition ? [market.condition] : []);
+}
+
+export function marketResolutionRefusal(market: Pick<Market, "condition" | "legs" | "settlement">, phase: MarketStatus,
   markets: LinkedMarkets): string | undefined {
+  if (market.legs) return "Parlays settle from their legs.";
   if (market.settlement?.status === "voided" && market.settlement.voidCause === "condition") return "Condition failed.";
   if (market.condition) {
     const condition = linkState(market.condition, markets);
@@ -23,11 +39,11 @@ export function marketResolutionRefusal(market: Pick<Market, "condition" | "sett
   if (phase !== "closed") return "Only a closed market can be resolved";
 }
 
-export function activeMarketDependents<TMarket extends Pick<Market, "condition" | "settlement">>(
+export function activeMarketDependents<TMarket extends Pick<Market, "condition" | "legs" | "settlement">>(
   markets: readonly TMarket[], marketId: string,
-): (TMarket & { condition: MarketLink })[] {
-  return markets.filter((market): market is TMarket & { condition: MarketLink } =>
-    market.condition?.marketId === marketId && market.settlement?.status !== "voided");
+): TMarket[] {
+  return markets.filter(market => market.settlement?.status !== "voided"
+    && marketLinks(market).some(link => link.marketId === marketId));
 }
 
 function integer(value: number, name: string, minimum = Number.MIN_SAFE_INTEGER): number {
