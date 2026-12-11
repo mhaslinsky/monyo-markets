@@ -1540,14 +1540,20 @@ export function openEngine(options: EngineOptions) {
         result = null;
       } else if (action.kind === "setResultPush") {
         const { endpoint, keys } = action;
-        if (!isResultPushEndpoint(endpoint) || (keys !== null && !isResultPushKeys(keys))) throw new Error("Invalid phone subscription.");
+        if (keys ? !isResultPushEndpoint(endpoint) || !isResultPushKeys(keys)
+          : endpoint !== null && !isResultPushEndpoint(endpoint)) {
+          throw new Error("Invalid phone subscription.");
+        }
         const existing = getEntry(state.players, actorId);
-        const subscriptions = (existing?.notifications?.resultPush ?? []).filter(subscription => subscription.endpoint !== endpoint);
+        const subscriptions = endpoint === null ? []
+          : (existing?.notifications?.resultPush ?? []).filter(subscription => subscription.endpoint !== endpoint);
         if (keys) {
           if (subscriptions.length >= resultPushDeviceLimit) throw new Error("Too many devices.");
-          if (Object.entries(state.players).some(([userId, player]) =>
-            userId !== actorId && player.notifications?.resultPush?.some(subscription => subscription.endpoint === endpoint))) {
-            throw new Error("This device is already linked.");
+          for (const [userId, player] of Object.entries(state.players)) {
+            const previous = player.notifications?.resultPush;
+            if (userId !== actorId && previous?.some(subscription => subscription.endpoint === endpoint)) {
+              player.notifications = { ...player.notifications, resultPush: previous.filter(subscription => subscription.endpoint !== endpoint) };
+            }
           }
           subscriptions.push({ endpoint, keys });
         }

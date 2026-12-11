@@ -88,8 +88,9 @@ const payloadFields = {
 function management(action: Action): SiteManage | undefined {
   switch (action.kind) {
     case "setResultDms": return { kind: action.kind, enabled: action.enabled };
-    case "setResultPush": return { kind: action.kind, endpoint: action.endpoint, keys: action.keys
-      && { p256dh: action.keys.p256dh, auth: action.keys.auth } };
+    case "setResultPush": return action.keys
+      ? { kind: action.kind, endpoint: action.endpoint, keys: { p256dh: action.keys.p256dh, auth: action.keys.auth } }
+      : { kind: action.kind, endpoint: action.endpoint, keys: null };
     case "undoTrades": {
       const { kind, marketId, startAt, endAt, preview } = action;
       return { kind, marketId, startAt, endAt, preview };
@@ -119,7 +120,10 @@ function management(action: Action): SiteManage | undefined {
 
 function validPayload(value: Record<string, unknown>) {
   if (value.kind === "setResultDms") return typeof value.enabled === "boolean";
-  if (value.kind === "setResultPush") return isResultPushEndpoint(value.endpoint) && (value.keys === null || isResultPushKeys(value.keys));
+  if (value.kind === "setResultPush") {
+    if (value.endpoint === null) return value.keys === null;
+    return isResultPushEndpoint(value.endpoint) && (value.keys === null || isResultPushKeys(value.keys));
+  }
   if (value.kind === "shopBuy") return isShopItemId(value.itemId) && isShopPrice(value.expectedPrice);
   if (value.kind === "equip") return isShopSlot(value.slot) && (value.itemId === null || isShopItemId(value.itemId));
   if (value.kind === "acknowledgeNotes") {

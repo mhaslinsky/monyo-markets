@@ -13,7 +13,7 @@ import { currentSiteRequest, leaderboardPath, marketPathPrefix, resultsPath, mar
 import { callbackSecurityHeaders, privateCacheHeaders, securityHeaders } from "./response-headers.ts";
 import { readStateRevision } from "./snapshots.ts";
 import { readStateSnapshot } from "./snapshots.ts";
-import { resultDmsOptOutPage } from "./result-dms.ts";
+import { notificationsOptOutPage } from "./result-dms.ts";
 import { decodeLocalPath, trailingSlashLocationHeader, trailingSlashRoute } from "./trailing-slash.ts";
 
 import { appIcons, manifestPath, offlinePath, registrationPath, touchIconPath, workerPath } from "./pwa.ts";
@@ -99,7 +99,7 @@ export function proxy(request: NextRequest) {
     if (access.refusal) {
       if (config.action && legacyPath === "/me" && siteRequest.method === "GET" && !isBackgroundRequest(incoming)) {
         const session = signedInSession(incoming, config.secret);
-        if (session) return authResponse(resultDmsOptOutPage(access.refusal.status, session.userId, session.session, config.secret));
+        if (session) return authResponse(notificationsOptOutPage(access.refusal.status, session.userId, session.session, config.secret));
       }
       return authResponse(navigationRefusal(request, access.refusal, target));
     }

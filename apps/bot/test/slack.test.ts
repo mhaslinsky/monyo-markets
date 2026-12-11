@@ -604,7 +604,7 @@ test("signed settlement pushes to opted-in devices, prunes a 410 and delivers th
   { timeout: 20_000 }, async context => {
     const origin = "https://markets.example";
     const subscriptions = ["expired", "working", "removed", "non-bettor", "push-only"].map(device => ({
-      endpoint: `https://fcm.googleapis.com/fcm/send/${device}`,
+      endpoint: `https://fcm.googleapis.com/wp/${device}`,
       keys: { p256dh: generateVAPIDKeys().publicKey, auth: Buffer.alloc(16, 1).toString("base64url") },
     }));
     const [expired, working, removed, nonBettor, pushOnly] = subscriptions;
@@ -639,7 +639,9 @@ test("signed settlement pushes to opted-in devices, prunes a 410 and delivers th
     }
     assert.equal((await send("UPLAYER", { kind: "setResultPush", endpoint: removed.endpoint, keys: null })).status, 200);
     assert.equal((await send("UCREATOR", { kind: "setResultPush", ...nonBettor })).status, 200);
+    assert.equal((await send("UCREATOR", { kind: "setResultPush", ...pushOnly })).status, 200);
     assert.equal((await send("UOTHER", { kind: "setResultPush", ...pushOnly })).status, 200);
+    assert.deepEqual(engine.readBalance("UCREATOR").player?.notifications?.resultPush, [nonBettor]);
     assert.equal((await send("UPLAYER", { kind: "setResultDms", enabled: true })).status, 200);
     engine.act("UCREATOR", { kind: "close", marketId });
     const resolve = { kind: "resolve", marketId, winner: "YES", actorId: "UCREATOR", requestId: randomUUID() };

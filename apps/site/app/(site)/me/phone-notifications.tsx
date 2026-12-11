@@ -7,6 +7,13 @@ async function endpointHash(endpoint: string) {
   return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
+function subscriptionKey(subscription: PushSubscription, name: PushEncryptionKeyName) {
+  const key = subscription.getKey(name);
+  if (!key) throw new Error("Missing subscription key");
+  return btoa(String.fromCharCode(...new Uint8Array(key)))
+    .replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+}
+
 type Device = {
   registration: ServiceWorkerRegistration;
   subscription: PushSubscription | null;
@@ -54,15 +61,15 @@ export function PhoneNotifications({ csrf, publicKey, savedDevices }: {
           setMessage("Allow notifications in your device settings.");
           return;
         }
-        subscription ??= await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: publicKey });
+        const existing = await registration.pushManager.getSubscription();
+        if (existing) await existing.unsubscribe();
+        subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: publicKey });
       }
       if (!subscription) throw new Error("Missing subscription");
       const body = new URLSearchParams({ csrf, requestId: crypto.randomUUID(), endpoint: subscription.endpoint });
       if (!enabled) {
-        const { keys } = subscription.toJSON();
-        if (!keys?.p256dh || !keys.auth) throw new Error("Missing subscription keys");
-        body.set("p256dh", keys.p256dh);
-        body.set("auth", keys.auth);
+        body.set("p256dh", subscriptionKey(subscription, "p256dh"));
+        body.set("auth", subscriptionKey(subscription, "auth"));
       }
       const response = await fetch("/me/push", { method: "POST", body, redirect: "error" });
       if (response.status !== 204) throw new Error("Subscription update unconfirmed");
