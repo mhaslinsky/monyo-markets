@@ -1452,6 +1452,12 @@ export function openEngine(options: EngineOptions) {
       store.assertAvailable();
       return getEntry(current.markets, marketId)?.question;
     },
+    readLiveEvents(): Pick<EventRecord, "id" | "name" | "kind">[] {
+      store.assertAvailable();
+      const now = options.now();
+      return Object.values(current.events ?? {}).filter(event => !isEventEnded(event, now))
+        .map(({ id, name, kind }) => ({ id, name, kind }));
+    },
     readLinkedMarkets(links: readonly MarketLink[]): Record<string, Pick<Market, "question" | "settlement">> {
       store.assertAvailable();
       return Object.fromEntries(links.flatMap(({ marketId }) => {

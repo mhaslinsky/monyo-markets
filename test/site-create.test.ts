@@ -73,7 +73,7 @@ test("site create forwards a complete condition, omits an empty one, and rejects
   assert.equal(calls.length, 3);
 });
 
-test("site create signs and restores parlay legs, separates edits from replays, and rejects mixed links", async () => {
+test("site create signs and restores the parlay event and legs, separates edits from replays, and rejects mixed links", async () => {
   const origin = "https://monyo.example";
   const secret = "fixture secret".repeat(4);
   const session = "fixture-session";
@@ -85,7 +85,7 @@ test("site create signs and restores parlay legs, separates edits from replays, 
   const route = createMarketRoute({ origin, secret, action: { secret, url: new URL("http://127.0.0.1/action") } },
     () => ({ value: emptyState(), fallback: false }), () => 1_765_000_000_000, async (_url, options) => {
       calls.push(JSON.parse(String(options?.body)));
-      return Response.json({ kind: "refused", text: "Try again." }, { status: 422 });
+      return Response.json({ kind: "refused", text: "Event not found." }, { status: 422 });
     });
   const send = (request: string, fields: Record<string, string>) => route.submit({ method: "POST", origin, fetchSite: "same-origin",
     body: new Request(origin + "/create/submit", { method: "POST", body: new URLSearchParams({
@@ -93,21 +93,27 @@ test("site create signs and restores parlay legs, separates edits from replays, 
       criteria: "Check the record.", close: "2026-12-19T17:00", decide: "2026-12-20T17:00", marketKind: "binary", choices: "", ...fields,
     }) }),
   }, session, "U123");
-  const fields = { legs: JSON.stringify(legs) };
+  const eventId = "725a8f94-c0e7-4882-bd51-a7284eb8ddcd";
+  const fields = { eventId, legs: JSON.stringify(legs) };
   const refused = await send(route.requestToken(session), { ...fields, generatedQuestion: "on" });
   assert.equal(refused.status, 303);
   const draft = route.readDraft(session, parseCookies(String(refused.headers["Set-Cookie"]).split(";")[0]).get(CREATE_COOKIE));
   assert.deepEqual(draft?.values.legs, legs);
+  assert.equal(draft?.values.eventId, eventId);
+  assert.equal(draft?.notice, "Event not found.");
   assert.equal(draft?.generatedQuestion, true);
   assert.deepEqual(calls[0]?.legs, legs);
+  assert.equal(calls[0]?.eventId, eventId);
   assert.equal(calls[0]?.criteria, parlayCriteria());
   assert.ok(draft?.request);
   await send(draft.request, fields);
-  await send(draft.request, { legs: JSON.stringify([{ ...legs[0], outcome: "NO" }, legs[1]]) });
-  await send(draft.request, {});
+  await send(draft.request, { ...fields, eventId: "725a8f94-c0e7-4882-bd51-a7284eb8ddce" });
+  await send(draft.request, { eventId: "" });
   assert.equal(calls[1]?.requestId, calls[0]?.requestId);
   assert.notEqual(calls[2]?.requestId, calls[0]?.requestId);
   assert.equal(Object.hasOwn(calls[3], "legs"), false);
+  assert.equal(Object.hasOwn(calls[3], "eventId"), false);
+  assert.equal((await send(draft.request, { eventId: "invalid" })).status, 400);
   assert.equal((await send(draft.request, { ...fields, conditionPair: `${legs[0].marketId}:YES` })).status, 400);
   assert.equal(calls.length, 4);
 });

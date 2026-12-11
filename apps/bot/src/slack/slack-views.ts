@@ -1,11 +1,12 @@
 import { activeMarketDependents, canUseCreatorFallback, getEntry, linkState, marketResolutionRefusal, moderatorDecisionNotice, tradeReceiptLines, tradeTotal } from "@monyo-markets/contract";
-import type { State } from "@monyo-markets/contract";
+import type { EventRecord, State } from "@monyo-markets/contract";
 import type { types, ViewOutput } from "@slack/bolt";
 import type { MarketView, Quote } from "../engine/index.ts";
 import { choicePriceBasisPoints, priceBasisPoints } from "@monyo-markets/contract";
 import { pricingShares } from "@monyo-markets/contract/pricing";
 
 export const creditsLine = "Play credits. Can never be redeemed (maybe).";
+export const noEventOption = "none";
 const eastern = new Intl.DateTimeFormat("en-US", {
   timeZone: "America/New_York", dateStyle: "medium", timeStyle: "short",
 });
@@ -55,7 +56,24 @@ export function createStatusModal(text: string): types.ModalView {
   return { type: "modal", title: plain("Create market"), close: plain("Close"), blocks: [{ type: "section", text: plain(text) }] };
 }
 
-export function createModal(channel: string, values: ViewOutput["state"]["values"] = {}, refusal?: string): types.ModalView {
+function createEventSelect(events: readonly Pick<EventRecord, "id" | "name" | "kind">[], selected?: string): types.StaticSelect {
+  const none = { text: plain("No event"), value: noEventOption };
+  const groups = ([["league", "Leagues"], ["event", "Events"]] as const).flatMap(([kind, label]) => {
+    const options = events.filter(event => event.kind === kind).sort((left, right) => left.name.localeCompare(right.name))
+      .map(({ id, name }) => ({ text: plain(name), value: id }));
+    return Array.from({ length: Math.ceil(options.length / 100) }, (_, index) => ({
+      label: plain(label), options: options.slice(index * 100, (index + 1) * 100),
+    }));
+  });
+  return {
+    type: "static_select", action_id: "value",
+    ...(groups.length ? { option_groups: [{ label: plain("General"), options: [none] }, ...groups] } : { options: [none] }),
+    initial_option: groups.flatMap(group => group.options).find(option => option.value === selected) ?? none,
+  };
+}
+
+export function createModal(channel: string, events: readonly Pick<EventRecord, "id" | "name" | "kind">[],
+  values: ViewOutput["state"]["values"] = {}, refusal?: string): types.ModalView {
   const marketTypes = select({ binary: "YES/NO", choice: "Multiple choice" });
   const selectedType = values.marketKind?.value?.selected_option?.value;
   const initialType = marketTypes.options?.find(({ value }) => value === selectedType) ?? marketTypes.options?.[0];
@@ -68,6 +86,7 @@ export function createModal(channel: string, values: ViewOutput["state"]["values
   return {
     ...modal("market_create", "Create market", "Create", [
       ...(refusal ? [{ type: "section" as const, text: plain(refusal) }] : []),
+      { ...input("eventId", "Event or league", createEventSelect(events, values.eventId?.value?.selected_option?.value)), optional: true },
       input("question", "Question", { ...textInput(250), initial_value: question }),
       input("criteria", "Resolution criteria", { ...textInput(500, true), initial_value: criteria }),
       {
