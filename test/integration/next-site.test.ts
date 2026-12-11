@@ -353,7 +353,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     const economySection = economyBody.match(/<section id="economy"[\s\S]*?<\/section>/)?.[0] ?? "";
     assert.match(economySection, /Economy[\s\S]*Credits in balances[\s\S]*880[\s\S]*<table/);
     assert.match(economySection, /2026-11-30[\s\S]*Total[\s\S]*880[\s\S]*signup[\s\S]*1,000[\s\S]*admin[\s\S]*-120/);
-    assert.equal(economySection.match(/<time /g)?.length, 8);
+    assert.equal(economySection.match(/<time /g)?.length, 1, "weeks before the first recorded change are hidden");
     for (const kind of ["editMarket", "reopenMarket"]) {
       const payload = new URLSearchParams({ kind, reason: "Correction" }).toString();
       const response = await requestRaw("/markets/00000000-0000-4000-8000-000000000001/manage",
@@ -823,7 +823,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
           assert.match(live, /tabindex="0"><div class="ticker-scroll /);
           assert.match(live, /<b class="font-mono font-extrabold no [^"]*">NO 50%<\/b>/);
           assert.equal(live.match(/<span aria-hidden="true" class="[^"]*motion-reduce:hidden">/g)?.length, 3, "a repeat in each half and the duplicate half");
-          assert.equal((live.match(/<a class="(?!wallet )[^"]*" href="\/me">/g) ?? []).length, 2);
+          assert.equal((live.match(/<a class="(?!wallet )[^"]*" href="\/me">/g) ?? []).length, 0, "the wallet is the only link to Me");
           assert.equal((live.match(/<a class="[^"]*" href="\/results">/g) ?? []).length, 2);
           assert.equal((live.match(/<a class="[^"]*" href="\/leaderboard">/g) ?? []).length, 2);
           assert.equal((live.match(/<a class="[^"]*" aria-current="page" href="\/">/g) ?? []).length, 2);
