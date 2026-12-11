@@ -274,9 +274,11 @@ export async function startActionListener(config: Config, services: Services) {
 
     if (action.kind === "create" || action.kind === "bankrupt" || change) request.socket.setTimeout(19_000);
     try {
-      const member = await services.checkMember(actorId).catch(() => "unavailable");
-      if (member === "unavailable") return refuse(503, "Membership unavailable.");
-      if (member === "absent") return refuse(403, "Join #monyo-markets to play.");
+      if (action.kind !== "setResultDms" || action.enabled) {
+        const member = await services.checkMember(actorId).catch(() => "unavailable");
+        if (member === "unavailable") return refuse(503, "Membership unavailable.");
+        if (member === "absent") return refuse(403, "Join #monyo-markets to play.");
+      }
       if (action.kind === "balance") return send(200, { kind: "ok", ...services.readBalance(actorId) });
       if (action.kind === "acknowledgeNotes") {
         if (!services.acknowledgeNotes) return refuse(404, "Action not found.");

@@ -7,12 +7,13 @@ import type { AuthResponse } from "@monyo-markets/site-server";
 import { canViewPlayerProfile, findMarket } from "@monyo-markets/contract";
 import { NextResponse } from "next/server.js";
 import type { NextRequest } from "next/server.js";
-import { authResponse, isBackgroundRequest, navigationRefusal, protectedRefusal, protectedSession } from "./auth.ts";
+import { authResponse, isBackgroundRequest, navigationRefusal, protectedRefusal, protectedSession, signedInSession } from "./auth.ts";
 import { readSiteConfig } from "./config.ts";
 import { currentSiteRequest, leaderboardPath, marketPathPrefix, resultsPath, marketActionRoute } from "./instrumentation-node.ts";
 import { callbackSecurityHeaders, privateCacheHeaders, securityHeaders } from "./response-headers.ts";
 import { readStateRevision } from "./snapshots.ts";
 import { readStateSnapshot } from "./snapshots.ts";
+import { resultDmsOptOutPage } from "./result-dms.ts";
 import { decodeLocalPath, trailingSlashLocationHeader, trailingSlashRoute } from "./trailing-slash.ts";
 
 import { appIcons, manifestPath, offlinePath, registrationPath, touchIconPath, workerPath } from "./pwa.ts";
@@ -95,7 +96,13 @@ export function proxy(request: NextRequest) {
 
   if (profilePath && siteRequest && legacyPath !== undefined) {
     const access = protectedSession(incoming, config);
-    if (access.refusal) return authResponse(navigationRefusal(request, access.refusal, target));
+    if (access.refusal) {
+      if (config.action && legacyPath === "/me" && siteRequest.method === "GET" && !isBackgroundRequest(incoming)) {
+        const session = signedInSession(incoming, config.secret);
+        if (session) return authResponse(resultDmsOptOutPage(access.refusal.status, session.userId, session.session, config.secret));
+      }
+      return authResponse(navigationRefusal(request, access.refusal, target));
+    }
     const player = /^\/players\/([^/]+)$/.exec(legacyPath);
     if (legacyPath !== "/me" && !player) return reject(404);
     if (siteRequest.method !== "GET") return reject(405, { Allow: "GET" });
@@ -121,7 +128,7 @@ export function proxy(request: NextRequest) {
   if (routePath === "/admin") {
     const snapshot = readStateRevision(true);
     if (snapshot.fallback) return reject(503);
-    if (!hasStaffAccess(snapshot.value, protectedSession(incoming, config).userId)) return reject(404);
+    if (!hasStaffAccess(snapshot.value, signedInSession(incoming, config.secret)?.userId)) return reject(404);
   }
   if (marketRequest && legacyPath !== undefined) {
     if (!isMarketPath(legacyPath)) return reject(404);

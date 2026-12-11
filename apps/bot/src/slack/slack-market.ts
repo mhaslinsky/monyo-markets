@@ -399,10 +399,6 @@ export function marketHandlers({
         await reply({ text: `Theme: ${name ?? "off"} (${source})\n${themeOptions}` });
         return;
       }
-      const moderatorListing = subcommand === "list" && isModerator(actorId);
-      if (!moderatorListing && !await admitted(actorId, reply, subcommand === "create")) {
-        return;
-      }
       const notifyCommand = /^notify(?:\s+([\s\S]+))?$/.exec(subcommand);
       if (notifyCommand) {
         const setting = notifyCommand[1];
@@ -410,8 +406,13 @@ export function marketHandlers({
           await reply({ text: "Usage: /market notify on or off." });
           return;
         }
+        if (setting === "on" && !await admitted(actorId, reply)) return;
         engine.act(actorId, { kind: "setResultDms", enabled: setting === "on" }, interactionId);
         await reply({ text: `Result DMs ${setting}.` });
+        return;
+      }
+      const moderatorListing = subcommand === "list" && isModerator(actorId);
+      if (!moderatorListing && !await admitted(actorId, reply, subcommand === "create")) {
         return;
       }
       if (subcommand === "create") {

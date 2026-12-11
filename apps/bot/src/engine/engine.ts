@@ -1513,8 +1513,9 @@ export function openEngine(options: EngineOptions) {
         result = null;
       } else if (action.kind === "setResultDms") {
         if (typeof action.enabled !== "boolean") throw new Error("Select on or off.");
-        const player = getEntry(state.players, actorId) ?? preparePlayer(state, actorId, now, config).player;
-        player.notifications = { ...player.notifications, resultDms: action.enabled };
+        const existing = getEntry(state.players, actorId);
+        const player = existing ?? (action.enabled ? preparePlayer(state, actorId, now, config).player : undefined);
+        if (player) player.notifications = { ...player.notifications, resultDms: action.enabled };
         result = null;
       } else if (action.kind === "setMarketNote") {
         result = setMarketNote(state, action, { actorId, now, requestId: interactionId,

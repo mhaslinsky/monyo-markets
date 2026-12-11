@@ -1174,7 +1174,7 @@ for (const [actorId, allowed] of [
   ["UADMIN", ["close", "exclude", "resolve", "void", "editMarket", "reopenMarket"]],
   ["UPLAYER", []],
 ] as const) test(`signed site management respects the permissions of ${actorId}`, async context => {
-  const { engine, handlers, posts } = fixture(context,
+  const { engine, handlers, posts, command, replies } = fixture(context,
     async () => ({ ok: true, members: [...channelMembers, "UADMIN"] }), undefined, { apiKey: undefined, buyFeeBasisPoints: 200 });
   await handlers.verifyMembership();
   engine.act("UADMIN", { kind: "setModerator", userId: "UOTHER", enabled: true, reason: "On call", source: "site" }, "grant");
@@ -1188,9 +1188,19 @@ for (const [actorId, allowed] of [
   const address = listener.address();
   assert.ok(address && typeof address !== "string");
   const send = signedAction({ secret, url: new URL(`http://127.0.0.1:${address.port}/action`) }, () => actionTime);
-  for (const enabled of actorId === "UADMIN" ? [true, false, true] : [true]) {
-    assert.equal((await send({ kind: "setResultDms", enabled, actorId: "UPLAYER", requestId: randomUUID() }, context.signal)).status, 200);
-    assert.equal(engine.readBalance("UPLAYER").player?.notifications?.resultDms, enabled);
+  const preference = (enabled: boolean, userId = "UPLAYER") => send({ kind: "setResultDms", enabled, actorId: userId, requestId: randomUUID() }, context.signal);
+  assert.equal((await preference(true)).status, 200);
+  if (actorId === "UADMIN") {
+    engine.act("UOUTSIDE", { kind: "setResultDms", enabled: true });
+    await command("notify off", "UOUTSIDE");
+    const slackOff = engine.readBalance("UOUTSIDE").player?.notifications?.resultDms;
+    engine.act("UOUTSIDE", { kind: "setResultDms", enabled: true });
+    const siteOff = await preference(false, "UOUTSIDE");
+    assert.deepEqual([replies.at(-1)?.text, slackOff, siteOff.status, engine.readBalance("UOUTSIDE").player?.notifications?.resultDms],
+      ["Result DMs off.", false, 200, false]);
+    assert.equal((await preference(true, "UOUTSIDE")).status, 403);
+    await command("notify on", "UOUTSIDE");
+    assert.match(replies.at(-1)?.text ?? "", /Join/);
   }
   for (const scenario of [
     { kind: "close", payload: { reason: "Closing early" }, refusal: "Only the creator, an admin, or a moderator can close this market." },
