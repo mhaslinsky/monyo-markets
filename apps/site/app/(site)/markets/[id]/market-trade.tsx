@@ -4,6 +4,7 @@ import { tradePath } from "@monyo-markets/site-server";
 import type { TradePanelState } from "@monyo-markets/site-server";
 import { Bonyo } from "../../../bonyo.tsx";
 import { TermInfo } from "../../term-info.tsx";
+import { pickBonyoBuyQuip } from "./bonyo-buy-quips.ts";
 import { cardTitle } from "./market-cards.tsx";
 import { QuoteTimer } from "./quote-timer.tsx";
 import { TradeScroll } from "./trade-scroll.tsx";
@@ -51,7 +52,7 @@ export function TradeReceipt({ state, className = "mx-4 mt-3" }: { state?: Trade
       <Bonyo shades face />
       <span>
         <span className="block text-[10px] font-black tracking-[.16em] text-hype uppercase">Bonyo</span>
-        <span className="font-extrabold italic">{`${number.format(state.quote.shares)} ${state.quote.side}. I taught you that.`}</span>
+        <span className="font-extrabold italic">{`${number.format(state.quote.shares)} ${state.quote.side}. ${pickBonyoBuyQuip(state.quote.id)}`}</span>
       </span>
     </span>}
   </div>;
