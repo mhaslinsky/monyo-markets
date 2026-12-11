@@ -8,6 +8,13 @@ import test from "node:test";
 import { buyFee, emptyState } from "@monyo-markets/contract";
 import type { Quote } from "@monyo-markets/contract";
 import { actionCsrf, createBonyoChat, createTradeActions, createTradeRoute, isQuoteFor, signedCookies, TRADE_COOKIE, tradeForms } from "@monyo-markets/site-server";
+import { pickBonyoBuyQuip } from "../apps/site/app/(site)/markets/[id]/bonyo-buy-quips.ts";
+
+test("Bonyo's buy quip varies by quote id and repeats for the same id", () => {
+  const first = pickBonyoBuyQuip("quote-1");
+  assert.notEqual(pickBonyoBuyQuip("quote-2"), first);
+  assert.equal(pickBonyoBuyQuip("quote-1"), first);
+});
 
 const origin = "https://monyo.example";
 const secret = "fixture session secret".repeat(2);

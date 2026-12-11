@@ -19,6 +19,7 @@ import type { Market, TradeRecord } from "@monyo-markets/contract";
 import { pickMarketArt } from "@monyo-markets/contract/card-art";
 import { SITE_SCRIPT } from "@monyo-markets/contract/site-countdown";
 import { actionCsrf, faq, legacySiteHeaders, parseCookies, patchNotes, PROBE_COOKIE, SESSION_COOKIE, siteConfig, signedCookies, STATE_COOKIE, tradeForms } from "@monyo-markets/site-server";
+import { bonyoBuyQuips, pickBonyoBuyQuip } from "../../apps/site/app/(site)/markets/[id]/bonyo-buy-quips.ts";
 import { checkLeaderboard } from "../fixtures/next-leaderboard.ts";
 import { authNonce, authOrigin, authSecret, authTime, slack } from "../fixtures/slack-auth.ts";
 
@@ -1706,8 +1707,8 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     const paid = (await marketPage(marketPath, `${memberCookie}; ${paidQuote}`)).replaceAll("<!-- -->", "");
     assert.match(paid, />50<[^]*Share cost[^]*Fee: 1 credit[^]*Total: 51 credits[^]*Credits for shares/);
     const shades = (html: string) => countImages(parse(html), "/bonyo-shades.webp");
-    const quip = /I taught you that\./;
-    assert.doesNotMatch(review, quip);
+    const escapedQuips = bonyoBuyQuips.map(line => line.replaceAll("'", "&#x27;"));
+    assert.equal(escapedQuips.find(line => review.includes(line)), undefined);
     assert.equal(shades(review), 0);
     const filledPage = (trade: "buy" | "sell", fee?: number) => {
       const cookie = tradeForms(authSecret, () => authTime).save("U123", marketId, {
@@ -1718,13 +1719,13 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     };
     const filled = await filledPage("buy");
     assert.match(filled, /70 YES \+ 70 NO cancel for 70 credits back[\s\S]*Net: \+20 credits/);
-    assert.match(filled, /66 NO\. I taught you that\./);
+    assert.ok(filled.includes(`66 NO. ${pickBonyoBuyQuip("quote-1").replaceAll("'", "&#x27;")}`));
     assert.equal(shades(filled), 2, "the header and filled buy receipt wear shades");
     assert.match((await filledPage("buy", fee)).replaceAll("<!-- -->", ""),
       /for 51 credits\. Balance: 1,020\.[^]*Share cost: 50 credits[^]*Fee: 1 credit[^]*Total: 51 credits[^]*Net: \+19 credits/);
     const sold = await filledPage("sell");
     assert.match(sold, /Sold/);
-    assert.doesNotMatch(sold, quip);
+    assert.equal(escapedQuips.find(line => sold.includes(line)), undefined);
     assert.equal(shades(sold), 0);
     const refusal = tradeForms(authSecret, () => authTime).save("U123", closedId, { kind: "notice", text: "Market is not open" });
     const closed = await marketPage(`/markets/${closedId}`, `${memberCookie}; ${refusal.split(";")[0]}`);
