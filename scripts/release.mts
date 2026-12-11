@@ -12,6 +12,17 @@ const tagPrefix = "refs/tags/";
 const mainRef = "refs/heads/main";
 const peeledSuffix = "^{}";
 
+export class CommandError extends Error {
+  readonly status: number | null;
+  readonly stderr: string;
+
+  constructor(command: string, operation: string, status: number | null, stderr: string, signal?: string | null) {
+    super(`${command} ${operation} failed: ${stderr || signal || status}`);
+    this.status = status;
+    this.stderr = stderr;
+  }
+}
+
 const runCommand: Run = (command, args, input) => {
   const result = spawnSync(command, args, {
     cwd: resolve(import.meta.dirname, ".."),
@@ -21,7 +32,7 @@ const runCommand: Run = (command, args, input) => {
   });
   if (result.error) throw result.error;
   if (result.status !== 0) {
-    throw new Error(`${command} ${args[0]} failed: ${result.stderr.trim() || result.signal || result.status}`);
+    throw new CommandError(command, args[0], result.status, result.stderr.trim(), result.signal);
   }
   return result.stdout.trimEnd();
 };
@@ -73,6 +84,56 @@ function assertClean(git: (args: string[]) => string): void {
   }
 }
 
+function releaseExists(run: Run, tag: string): boolean {
+  try {
+    run("gh", ["release", "view", tag, "--repo", repo, "--json", "tagName"]);
+    return true;
+  } catch (error) {
+    if (!(error instanceof CommandError) || error.status !== 1 || error.stderr !== "release not found") throw error;
+    // GitHub can also return 404 when the caller cannot read a private repository.
+    run("gh", ["release", "list", "--repo", repo, "--limit", "1", "--json", "tagName"]);
+    return false;
+  }
+}
+
+function newPatchLines(current: PatchNote[], previous?: PatchNote[]): string[] {
+  if (!previous) return current.slice(0, 10).flatMap(note => note.lines);
+  const previousById = new Map(previous.map(note => [note.id, note.lines]));
+  return current.flatMap(note => {
+    const oldLines = previousById.get(note.id) ?? [];
+    const counts = new Map<string, number>();
+    for (const line of oldLines) counts.set(line, (counts.get(line) ?? 0) + 1);
+    return note.lines.filter(line => {
+      const count = counts.get(line) ?? 0;
+      if (count === 0) return true;
+      counts.set(line, count - 1);
+      return false;
+    });
+  });
+}
+
+function localTagExists(git: (args: string[]) => string, tag: string, commit: string): boolean {
+  const ref = `${tagPrefix}${tag}`;
+  const row = git(["for-each-ref", "--format=%(refname) %(objecttype) %(*objectname)", ref])
+    .split("\n").find(line => line.startsWith(`${ref} `));
+  if (!row) return false;
+  const [, type, target] = row.split(" ");
+  if (type !== "tag" || target !== commit) {
+    throw new Error(`Local tag ${tag} conflicts with ${commit}. Inspect it before retrying.`);
+  }
+  return true;
+}
+
+function pushTag(git: (args: string[]) => string, tag: string, commit: string, existsLocally: boolean): void {
+  if (!existsLocally) git(["tag", "-a", "--no-sign", "-m", `Release ${tag}`, tag, commit]);
+  const tagRef = `${tagPrefix}${tag}`;
+  try {
+    git(["push", "--no-follow-tags", "origin", `${tagRef}:${tagRef}`]);
+  } catch (error) {
+    throw new Error(`Git push failed. Local tag ${tag} remains. If the tag did not reach origin, delete it with git tag -d ${tag} to retry. ${String(error)}`);
+  }
+}
+
 export async function runRelease(args: string[], run: Run, now: Date): Promise<string> {
   const [revision, flag] = args;
   if (!revision || revision.startsWith("-") || args.length > 2 || (flag !== undefined && flag !== "--dry-run")) {
@@ -93,24 +154,29 @@ export async function runRelease(args: string[], run: Run, now: Date): Promise<s
     throw new Error(`${revision} is not on origin/main.`);
   }
 
-  const remoteTags = [...remoteRefs.keys()]
-    .filter(ref => ref.startsWith(tagPrefix) && !ref.endsWith(peeledSuffix));
-  const localTags = git(["tag", "--list", "v*"]).split("\n");
-  const tag = releaseTag([...localTags, ...remoteTags.map(ref => ref.slice(tagPrefix.length))], now);
-  const taggedCommits = new Set(remoteTags.map(ref => remoteRefs.get(`${ref}${peeledSuffix}`) ?? remoteRefs.get(ref)));
+  const remoteTags = new Map([...remoteRefs]
+    .filter(([ref]) => ref.startsWith(tagPrefix) && !ref.endsWith(peeledSuffix))
+    .map(([ref, object]) => [ref.slice(tagPrefix.length), remoteRefs.get(`${ref}${peeledSuffix}`) ?? object]));
+  const targetTags = [...remoteTags].filter(([, object]) => object === commit).map(([tag]) => tag);
+  for (const targetTag of targetTags) {
+    if (releaseExists(run, targetTag)) throw new Error(`${revision} is already released as ${targetTag}`);
+  }
+  const resumeTag = targetTags[0];
+  const tag = resumeTag ?? releaseTag(remoteTags.keys(), now);
+  const existsLocally = resumeTag === undefined && localTagExists(git, tag, commit);
+  const taggedCommits = new Set(remoteTags.values());
   const history = git(["log", "--first-parent", "--format=%H%x09%s", commit]).split("\n");
-  const previousIndex = history.findIndex(row => taggedCommits.has(row.split("\t", 1)[0]));
+  const previousIndex = history.findIndex((row, index) => index > 0 && taggedCommits.has(row.split("\t", 1)[0]));
   const previous = previousIndex < 0 ? undefined : history[previousIndex].split("\t", 1)[0];
   const currentNotes = await readPatchNotes(git, commit);
-  const previousIds = new Set(previous ? (await readPatchNotes(git, previous)).map(note => note.id) : []);
-  const added = previous ? currentNotes.filter(note => !previousIds.has(note.id)) : currentNotes.slice(0, 10);
+  const added = newPatchLines(currentNotes, previous ? await readPatchNotes(git, previous) : undefined);
   const titles = history.slice(0, previousIndex < 0 ? history.length : previousIndex)
     .map(row => row.slice(row.indexOf("\t") + 1))
     .filter(subject => / \(#\d+\)$/.test(subject));
   const notes = [
     "## Patch notes",
     "",
-    ...(added.length ? added.flatMap(note => note.lines.map(line => `- ${line}`)) : ["No new patch notes."]),
+    ...(added.length ? added.map(line => `- ${line}`) : ["No new patch notes."]),
     "",
     "## Changes",
     "",
@@ -121,17 +187,11 @@ export async function runRelease(args: string[], run: Run, now: Date): Promise<s
   if (flag === "--dry-run") return `Tag: ${tag}\n\n${notes}\nNext: ${nextStep}`;
 
   assertClean(git);
-  git(["tag", "-a", "--no-sign", "-m", `Release ${tag}`, tag, commit]);
-  const tagRef = `${tagPrefix}${tag}`;
-  try {
-    git(["push", "--no-follow-tags", "origin", `${tagRef}:${tagRef}`]);
-  } catch (error) {
-    throw new Error(`Local tag ${tag} was created. Git push failed: ${String(error)}`);
-  }
+  if (!resumeTag) pushTag(git, tag, commit, existsLocally);
   try {
     run("gh", ["release", "create", tag, "--repo", repo, "--notes-file", "-", "--verify-tag"], notes);
   } catch (error) {
-    throw new Error(`Tag ${tag} was pushed. GitHub Release creation failed: ${String(error)}`);
+    throw new Error(`Tag ${tag} exists on origin. GitHub Release creation failed: ${String(error)}`);
   }
   return `Tag: ${tag}\nNext: ${nextStep}`;
 }
