@@ -1,4 +1,4 @@
-import { AUDIT_REASON_LIMIT, creatorFallbackReason, creditSupply, economyKinds, economyWeekMs, economyWeeks, economyWeekStart, getEntry, isAdminId, isKnownAuditEntry, isUnsettled, marketLinks, marketResolutionRefusal, number, openPositionCostMicros, parlayState, roundCostCredits, status } from "@monyo-markets/contract";
+import { AUDIT_REASON_LIMIT, creatorFallbackReason, creditSupply, economyReportKinds, economyWeekMs, economyWeeks, economyWeekStart, getEntry, isAdminId, isKnownAuditEntry, isUnsettled, marketLinks, marketResolutionRefusal, number, openPositionCostMicros, parlayState, roundCostCredits, status } from "@monyo-markets/contract";
 import type { AuditChange, Market, ResolvePlayer, State } from "@monyo-markets/contract";
 import { hasAdminAccess, hasStaffAccess, MANAGE_COOKIE, marketControls, marketPath, recentAdminAudit } from "@monyo-markets/site-server";
 import { notFound } from "next/navigation";
@@ -193,7 +193,7 @@ function Economy({ state, now, displayPlayer, csrf }: { state: State; now: numbe
               <th scope="row" className="whitespace-nowrap px-2 py-1 text-left"><time dateTime={date}>{date}</time></th>
               <td className="px-2">Total</td>{cells(created, destroyed)}
             </tr>
-            {economyKinds.map(kind => {
+            {economyReportKinds.map(kind => {
               const totals = byKind.get(kind);
               return totals && <tr key={kind}><td /><th scope="row" className="px-2 text-left font-normal">{kind}</th>
                 {cells(totals.created, totals.destroyed)}</tr>;

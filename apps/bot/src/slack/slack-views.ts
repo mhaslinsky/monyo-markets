@@ -1,4 +1,4 @@
-import { activeMarketDependents, canUseCreatorFallback, getEntry, linkState, marketResolutionRefusal, moderatorDecisionNotice, redemptionLines } from "@monyo-markets/contract";
+import { activeMarketDependents, canUseCreatorFallback, getEntry, linkState, marketResolutionRefusal, moderatorDecisionNotice, tradeReceiptLines, tradeTotal } from "@monyo-markets/contract";
 import type { State } from "@monyo-markets/contract";
 import type { types, ViewOutput } from "@slack/bolt";
 import type { MarketView, Quote } from "../engine/index.ts";
@@ -104,7 +104,7 @@ export function tradeModal(trade: "buy" | "sell", market: MarketView, channel: s
     ...modal("market_trade", trade === "buy" ? "Buy shares" : "Sell shares", "Get quote", [
       input("side", market.choices ? "Choice" : "Side",
         market.choices ? choiceSelect(market.choices) : select({ YES: "YES", NO: "NO" })),
-      input("amount", trade === "buy" ? "Credits to spend" : "Shares to sell", textInput(16)),
+      input("amount", trade === "buy" ? "Credits for shares" : "Shares to sell", textInput(16)),
     ]),
     private_metadata: JSON.stringify({ trade, marketId: market.id, channel }),
   };
@@ -183,8 +183,8 @@ export function quoteMessage(market: MarketView, quote: Quote, moved = false) {
     ? choicePriceBasisPoints({ ...market.outstanding, [quote.side]: market.outstanding[quote.side] + change },
       market.choices, market.liquidity)[quote.side]
     : priceBasisPoints(shares[quote.side] - shares[other] + change, market.liquidity);
-  const gross = `${moved ? "Quote refreshed. " : ""}${quote.shares} ${quote.side} shares · ${quote.credits} credits · ${percent(market.priceBasisPoints[quote.side])} → ${percent(after)}`;
-  const text = [gross, ...redemptionLines(quote)].join("\n");
+  const gross = `${moved ? "Quote refreshed. " : ""}${quote.shares} ${quote.side} shares · ${tradeTotal(quote)} credits · ${percent(market.priceBasisPoints[quote.side])} → ${percent(after)}`;
+  const text = [gross, ...tradeReceiptLines(quote)].join("\n");
   const blocks: types.KnownBlock[] = [
     { type: "section", text: plain(text) },
     { type: "actions", elements: [button("Confirm", "market_confirm", quote.id)] },

@@ -5,8 +5,8 @@ export function bankruptcyPartners(state: Pick<State, "economy" | "markets">, ac
   const end = Date.parse(resetAt);
   const start = end - economyWeekMs;
   const byMarket = new Map<string, Map<string, bigint>>();
-  for (const { at, marketId, userId, amount } of state.economy ?? []) {
-    if (!marketId) continue;
+  for (const { at, marketId, userId, amount, fee } of state.economy ?? []) {
+    if (!marketId || fee) continue;
     const time = Date.parse(at);
     if (time < start || time > end) continue;
     if (getEntry(state.markets, marketId)?.settlement?.status === "voided") continue;
