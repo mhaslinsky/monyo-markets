@@ -480,10 +480,20 @@ test("theme status is ephemeral and only admins can change it", async (context) 
 });
 
 test("create opens a modal with the market fields", async (context) => {
-  const { command, views } = fixture(context);
+  const { command, engine, handlers, views, submission } = fixture(context);
+  const createEvent = (name: string, eventKind: "event" | "league", endsAt: number) =>
+    engine.act("UADMIN", { kind: "createEvent", eventKind, name, description: "", startsAt: now - 60_000, endsAt }, name);
+  const league = createEvent("Season", "league", now + 60_000);
+  const event = createEvent("Party", "event", now + 60_000);
+  createEvent("Ended", "event", now);
   await command("create");
-  assert.deepEqual(views[0].blocks.map((block) => block.block_id), ["question", "criteria", "close", "decide", "marketKind", "choices", "creatorWontBet", "excluded"]);
+  assert.deepEqual(views[0].blocks.map((block) => block.block_id), ["eventId", "question", "criteria", "close", "decide", "marketKind", "choices", "creatorWontBet", "excluded"]);
+  const select = (views[0].blocks[0] as types.InputBlock).element as types.StaticSelect;
+  assert.deepEqual(select.option_groups?.flatMap(group => group.options.map(option => option.value)), ["none", league.id, event.id]);
+  assert.equal(select.initial_option?.value, "none");
   assert.equal((views[0].blocks.find((block) => block.block_id === "close") as types.InputBlock).label.text, "Betting closes");
+  await handlers.submitCreate(submission("UCREATOR", location.channel, { ...creationFields("Will it ship?"), eventId: selection(league.id) }));
+  assert.equal(engine.act("UCREATOR", { kind: "markets" })[0]?.eventId, league.id);
 });
 
 test("Slack admins can add, list and remove moderators from legacy state", async (context) => {

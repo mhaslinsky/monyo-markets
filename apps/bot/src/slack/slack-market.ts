@@ -6,7 +6,7 @@ import { assertCanEditExclusions, ShopPriceChanged, ShopRequestConflict } from "
 import { channelMembership } from "../membership/index.ts";
 import { UnconfirmedSaveError } from "../storage/index.ts";
 import { themeOptions } from "@monyo-markets/contract";
-import { createModal, createStatusModal, creditsLine, escapeSlack, excludeModal, marketList, marketPost, quoteMessage, resolveModal, tradeModal } from "./slack-views.ts";
+import { createModal, createStatusModal, creditsLine, escapeSlack, excludeModal, marketList, marketPost, noEventOption, quoteMessage, resolveModal, tradeModal } from "./slack-views.ts";
 import type { BalanceView, Player, ResultPushSubscription, ShopAction, TasteAuditAction, TradeWindow } from "@monyo-markets/contract";
 import type { SendResultPush } from "./result-push.ts";
 import { createModeration, creationPaused } from "./create-moderation.ts";
@@ -28,7 +28,7 @@ type HandlerOptions = {
     "act" | "siteTrade" | "auditTaste" | "checkCreate" | "readCreateOutcome" | "recordCreateRefusal" | "readMarket"
     | "sitePlayerAdmin" | "adminIds" | "readPromos" | "moderatorIds" | "themeStatus" | "readBalance" | "readSiteCreate" | "readSiteManage" | "recordSiteAnnouncementFailure"
     | "hasBankruptcyReplay" | "bankruptcyPartners" | "readMarketQuestion" | "readLinkedMarkets" | "hasMarketDependents" | "checkResolve"
-    | "removeExpiredResultPush"
+    | "removeExpiredResultPush" | "readLiveEvents"
   >;
   judge: ReturnType<typeof tasteJudge>;
   checkMarketOdds: ReturnType<typeof marketOddsCheck>;
@@ -127,6 +127,7 @@ function createField(error: string): string {
   if (error === "Invalid excluded player IDs.") return "excluded";
   if (error.startsWith("Enter 2 to 10")) return "choices";
   if (error === "Select a market type") return "marketKind";
+  if (error === "Event not found." || error === "Event has ended.") return "eventId";
   return "question";
 }
 
@@ -424,7 +425,7 @@ export function marketHandlers(options: HandlerOptions & MembershipSource) {
         return;
       }
       if (subcommand === "create") {
-        await client.views.open({ trigger_id: interactionId, view: createModal(channel) });
+        await client.views.open({ trigger_id: interactionId, view: createModal(channel, engine.readLiveEvents()) });
         return;
       }
       if (subcommand === "list") {
@@ -500,18 +501,20 @@ export function marketHandlers(options: HandlerOptions & MembershipSource) {
     const refusalId = `${interactionId}:${view.hash}`;
     const values = view.state.values;
     const outcomeView = (result: MarketView | string) => typeof result === "string"
-      ? createModal(channel, values, result) : createStatusModal(marketPosted);
+      ? createModal(channel, engine.readLiveEvents(), values, result) : createStatusModal(marketPosted);
     const checking: ViewUpdateResponseAction = { response_action: "update", view: createStatusModal("Checking...") };
     const question = values.question?.value?.value ?? "";
     const criteria = values.criteria?.value?.value ?? "";
     const marketKind = values.marketKind?.value?.selected_option?.value as MarketView["kind"];
     const choices = values.choices?.value?.value?.trim().split(/\r?\n/).map((choice) => choice.trim());
+    const eventId = values.eventId?.value?.selected_option?.value;
     const action = {
       kind: "create", marketKind, choices, question, criteria,
       closeAt: (values.close?.value?.selected_date_time ?? NaN) * 1000,
       decideAt: (values.decide?.value?.selected_date_time ?? NaN) * 1000,
       excludedIds: values.excluded?.value?.selected_users ?? [],
       creatorWontBet: values.creatorWontBet?.value?.selected_options?.some(({ value }) => value === "yes"),
+      ...(eventId && eventId !== noEventOption && { eventId }),
     } as const;
     try {
       const readOutcome = () => engine.readCreateOutcome(actorId, interactionId, refusalId);

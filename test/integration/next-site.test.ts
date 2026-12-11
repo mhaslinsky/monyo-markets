@@ -1655,6 +1655,35 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   assert.match(createHtml, /Close betting when the event happens, not after\./);
   checkHtml("/create", parse(createHtml));
 
+  await context.test("Create preselects a live event and Parlay from the URL, ignoring unavailable events", async pickerCase => {
+    pickerCase.after(() => writeFileSync(statePath, JSON.stringify(emptyState())));
+    const leagueId = randomUUID();
+    const endedId = randomUUID();
+    const leagueMarketId = randomUUID();
+    const startsAt = new Date(authTime - 60_000).toISOString();
+    const event = { id: eventId, kind: "event", name: "Holiday party", description: "Everything about the holiday party.",
+      createdAt: startsAt, updatedAt: startsAt, startsAt, endsAt: closeAt, createdBy: "U123" };
+    writeFileSync(statePath, JSON.stringify({ ...marketSnapshot, events: { [eventId]: event,
+      [leagueId]: { ...event, id: leagueId, kind: "league", name: "Season" },
+      [endedId]: { ...event, id: endedId, name: "Ended", endsAt: new Date(authTime).toISOString() },
+    }, markets: {
+      [leagueMarketId]: { ...market, id: leagueMarketId, eventId: leagueId, question: "Will planning finish early?" },
+      [marketId]: { ...market, eventId, question: "Will the DJ play this song?" },
+    } }));
+    const form = async (query: string) => (await requestRaw(`/create?${query}`, { cookie: memberCookie })).text();
+    const live = await form(`event=${eventId}&parlay=1`);
+    assert.match(live, new RegExp(`<option value="${eventId}" selected="">Holiday party`));
+    assert.match(live, /<optgroup label="Leagues">.*<optgroup label="Events">/);
+    assert.match(live, /Everything about the holiday party\.<\/p><label[^>]*>Question/);
+    assert.match(live, /<input[^>]*type="checkbox"[^>]*checked=""/);
+    assert.match(live, /Holiday party markets.*aria-label="YES for Will the DJ play this song\?, \d+%".*<details[^>]*><summary[^>]*>Other open markets.*Will planning finish early\?.*Season<\/span>/);
+    for (const id of [randomUUID(), endedId]) {
+      const ignored = await form(`event=${id}`);
+      assert.match(ignored, /<option value="" selected="">No event/);
+      assert.doesNotMatch(ignored, new RegExp(`<option value="${id}"`));
+    }
+  });
+
   await context.test("a closed condition in a restored draft must be replaced or cleared", async draftCase => {
     draftCase.after(() => writeFileSync(statePath, JSON.stringify(emptyState())));
     const create = "/create";
@@ -1708,12 +1737,14 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       marketKind: "binary", choices: "", close: "2026-12-19T17:00", decide: "2026-12-20T17:00", legs: JSON.stringify(legs) });
     assert.equal(refused.status, 303);
     const draftCookie = `${memberCookie}; ${refused.headers.getSetCookie()[0].split(";")[0]}`;
-    assert.equal((await page("/create", draftCookie)).match(/Opens at about[^<]*/)?.[0], "Opens at about 19% YES · pays up to 5.34x");
+    const priced = await page("/create", draftCookie);
+    assert.match(priced, /≈ .*19.*% YES/);
+    assert.match(priced, /Pays up to .*5\.34.*x/);
     save({ ...first, earlyClosed: true }, second);
     const draft = await page("/create", draftCookie);
-    assert.doesNotMatch(draft, /Opens at about/);
-    assert.match(draft, /Leg (?:<!-- -->)?1<select[^>]*><option[^>]*selected[^>]*>Unavailable · [^<]* · NO/);
-    assert.match(draft, new RegExp(`value="${secondId}:Train" selected`));
+    assert.doesNotMatch(draft, />Opening odds</);
+    assert.match(draft, /Unavailable · .* · NO/);
+    assert.match(draft, /aria-pressed="true" aria-label="Train for How will the shipment arrive\?/);
     assert.equal((draft.match(/>Unavailable · /g) ?? []).length, 1);
 
     const closed = { ...first, earlyClosed: true };

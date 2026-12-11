@@ -1,5 +1,6 @@
-import { getEntry, parlayCriteria, status, view } from "@monyo-markets/contract";
+import { findEvent, getEntry, isEventEnded, parlayCriteria, status, view } from "@monyo-markets/contract";
 import { CREATE_COOKIE, CREATE_SUBMIT_PATH, createActionForm, easternDateTime } from "@monyo-markets/site-server";
+import { cardArtDrawing } from "@monyo-markets/site-server/lobby-card-art";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { marketCreation } from "../../../create.ts";
@@ -9,36 +10,47 @@ import { CreateForm } from "./create-form.tsx";
 
 export const metadata = { title: "Create a market · Monyo Markets" };
 
-async function MarketForm() {
-  const request = await readSitePage();
+type CreateQuery = Promise<{ event?: string | string[]; parlay?: string | string[] }>;
+
+async function MarketForm({ searchParams }: { searchParams: CreateQuery }) {
+  const [request, query] = await Promise.all([readSitePage(), searchParams]);
   if ("error" in request) throw request.error;
   const { config, access, displayPlayer, state, now } = request;
   if (!config.action || !access || !state) notFound();
   const creation = marketCreation();
   const draft = creation.readDraft(access.session, access.cookies.get(CREATE_COOKIE));
-  const conditionOptions = Object.values(state.markets)
+  const events = Object.values(state.events ?? {}).filter(event => !isEventEnded(event, now))
+    .sort((left, right) => left.name.localeCompare(right.name))
+    .map(({ id, kind, name, description }) => ({ id, kind, name, description }));
+  const requestedEvent = draft ? draft.values.eventId : query.event;
+  const eventId = events.find(event => event.id === requestedEvent)?.id ?? "";
+  const marketOptions = Object.values(state.markets)
     .filter(market => !market.condition && !market.legs && status(market, now) === "open")
-    .flatMap(market => {
+    .map(market => {
       const excludedPlayers = market.excludedIds.map(displayPlayer);
       const close = easternDateTime(Date.parse(market.closeAt));
       const decide = easternDateTime(Math.ceil(Date.parse(market.decideAt ?? market.closeAt) / 60_000) * 60_000);
       const { priceBasisPoints } = view(market, now);
-      return (market.choices ?? ["YES", "NO"]).map(outcome => ({
-        value: `${market.id}:${outcome}`, label: `${outcome} · ${market.question}`, excludedPlayers, close, decide,
-        price: priceBasisPoints[outcome],
-        link: { marketId: market.id, outcome },
-      }));
+      const event = findEvent(state, market.eventId);
+      return {
+        id: market.id, question: market.question, excludedPlayers, close, decide,
+        event: event ? { id: event.id, kind: event.kind, name: event.name } : undefined,
+        choices: (market.choices ?? ["YES", "NO"]).map(outcome => ({
+          value: `${market.id}:${outcome}`, outcome, price: priceBasisPoints[outcome],
+        })),
+      };
     });
+  const optionValues = new Set(marketOptions.flatMap(market => market.choices.map(choice => choice.value)));
   const draftMarketId = draft?.values.conditionMarketId;
   const draftOutcome = draft?.values.conditionOutcome;
   const draftCondition = draftMarketId || draftOutcome ? `${draftMarketId ?? ""}:${draftOutcome ?? ""}` : undefined;
-  const unavailable = draftCondition && !conditionOptions.some(option => option.value === draftCondition)
+  const unavailable = draftCondition && !optionValues.has(draftCondition)
     ? [draftMarketId && getEntry(state.markets, draftMarketId)?.question, draftOutcome].filter(Boolean).join(" · ")
     : undefined;
   const draftLegs = draft?.values.legs?.map(({ marketId, outcome }) => {
     const value = `${marketId}:${outcome}`;
-    return conditionOptions.some(option => option.value === value) ? { value }
-      : { value: "", unavailable: [getEntry(state.markets, marketId)?.question, outcome].filter(Boolean).join(" · ") };
+    return optionValues.has(value) ? { value }
+      : { value, unavailable: [getEntry(state.markets, marketId)?.question, outcome].filter(Boolean).join(" · ") };
   });
   const { members } = access.directory;
   const players = [...new Set([...members, ...(draft?.values.excludedIds ?? [])])]
@@ -48,14 +60,14 @@ async function MarketForm() {
 
   return <CreateForm action={CREATE_SUBMIT_PATH} csrf={createActionForm(config).token(access.session)}
     request={draft?.request ?? creation.requestToken(access.session)} creator={displayPlayer(access.userId)} players={players} draft={draft}
-    conditionOptions={conditionOptions} initialCondition={unavailable !== undefined ? "" : draftCondition ?? "none"}
-    unavailable={unavailable} draftLegs={draftLegs} parlayRules={parlayCriteria()} />;
+    marketOptions={marketOptions} initialCondition={unavailable !== undefined ? "" : draftCondition ?? "none"}
+    unavailable={unavailable} draftLegs={draftLegs} initialParlay={draft ? Boolean(draftLegs) : query.parlay === "1"}
+    events={events} initialEventId={eventId} parlayRules={parlayCriteria()}
+    previewArt={cardArtDrawing({ art: "neutral", question: "" }).drawing} />;
 }
 
-export default function CreatePage() {
-  return <PageMain>
-    <a href="/" className="text-sm font-bold text-text-2">‹ Markets</a>
-    <h1 className="h1 mt-3 mb-4">Create a market</h1>
-    <Suspense fallback={<p>Loading…</p>}><MarketForm /></Suspense>
+export default function CreatePage({ searchParams }: { searchParams: CreateQuery }) {
+  return <PageMain className="pt-0! wide:pt-3!">
+    <Suspense fallback={<h1 className="h1">Create a market</h1>}><MarketForm searchParams={searchParams} /></Suspense>
   </PageMain>;
 }
