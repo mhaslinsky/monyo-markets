@@ -2,7 +2,7 @@ import {
   eastern, holdingLabel, HOUR, isMarketId, leadingOutcomes, marketSlackLink, marketVolume,
   number, oddsPercent, outcomes, payout, positions, ranked, relativeTime, viewerCanBet,
 } from "@monyo-markets/contract";
-import type { LobbyMarket, MarketView, ResolvePlayer } from "@monyo-markets/contract";
+import type { linkState, LobbyMarket, MarketLink, MarketView, ResolvePlayer } from "@monyo-markets/contract";
 import { Fragment } from "react";
 import { Player } from "./player.tsx";
 import { cardArtDrawing } from "@monyo-markets/site-server/lobby-card-art";
@@ -133,7 +133,11 @@ const compactOdds = [
   "[&_.tile-px]:text-xl! [&_.tile-mult]:text-[9px]! [&_.bar]:h-1!",
 ].join(" ");
 
-type EventCardLayout = { legQuestion: (id: string) => string | undefined };
+type EventCardLayout = { legQuestion: (id: string) => string | undefined; legStatus?: (leg: MarketLink) => ReturnType<typeof linkState> };
+
+const legLabels = {
+  pending: ["Open", "text-text-3"], met: ["Won", "text-yes"], missed: ["Lost", "text-no"], voided: ["Voided", "text-text-3"],
+} as const;
 
 function eventMarketCard(entry: LobbyMarket, viewer: Viewer, layout: EventCardLayout) {
   const { market, status } = entry;
@@ -151,11 +155,16 @@ function eventMarketCard(entry: LobbyMarket, viewer: Viewer, layout: EventCardLa
       </header>
       <div className="px-3 pt-2 pb-3">
         <ul className="mb-2 grid gap-1.5">
-          {market.legs.map(leg => <li key={leg.marketId} className="flex items-baseline gap-2 text-xs font-bold wrap-anywhere">
-            <strong className={`min-w-8 shrink-0 rounded border px-1 text-center font-mono text-[9px] ${leg.outcome === "NO"
-              ? "border-no-line bg-no-tint text-no" : leg.outcome === "YES" ? "border-yes-line bg-yes-tint text-yes" : "border-line bg-surface-2 text-text-2"}`}>{leg.outcome}</strong>
-            {layout.legQuestion(leg.marketId) ?? "Linked market"}
-          </li>)}
+          {market.legs.map(leg => {
+            const legStatus = layout.legStatus?.(leg);
+            return <li key={leg.marketId} className="flex items-baseline gap-2 text-xs font-bold wrap-anywhere">
+              <strong className={`min-w-8 shrink-0 rounded border px-1 text-center font-mono text-[9px] ${leg.outcome === "NO"
+                ? "border-no-line bg-no-tint text-no" : leg.outcome === "YES" ? "border-yes-line bg-yes-tint text-yes" : "border-line bg-surface-2 text-text-2"}`}>{leg.outcome}</strong>
+              {legStatus ? <span>{layout.legQuestion(leg.marketId) ?? "Linked market"}
+                <small className={`ml-2 font-mono text-[9px] tracking-wider uppercase ${legLabels[legStatus][1]}`}>{legLabels[legStatus][0]}</small>
+              </span> : layout.legQuestion(leg.marketId) ?? "Linked market"}
+            </li>;
+          })}
         </ul>
         <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
           {odds}<Link className="btn btn-ghost px-2.5! text-xs!" href={`/markets/${market.id}`}>View parlay</Link>

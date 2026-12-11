@@ -19,6 +19,7 @@ import type { EventRecord, Market, TradeRecord } from "@monyo-markets/contract";
 import { pickMarketArt } from "@monyo-markets/contract/card-art";
 import { SITE_SCRIPT } from "@monyo-markets/contract/site-countdown";
 import { actionCsrf, faq, legacySiteHeaders, parseCookies, patchNotes, PROBE_COOKIE, SESSION_COOKIE, siteConfig, signedCookies, STATE_COOKIE, tradeForms } from "@monyo-markets/site-server";
+import { openEngine } from "../../apps/bot/src/engine/index.ts";
 import { bonyoBuyQuips, pickBonyoBuyQuip } from "../../apps/site/app/(site)/markets/[id]/bonyo-buy-quips.ts";
 import { checkLeaderboard } from "../fixtures/next-leaderboard.ts";
 import { authNonce, authOrigin, authSecret, authTime, slack } from "../fixtures/slack-auth.ts";
@@ -955,6 +956,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     const page = body.match(/<main[^>]*event-page[\s\S]*?<\/main>/)?.[0];
     assert.ok(page);
     assert.match(page, /Ends in 2d 0h[\s\S]*Only bets about the party\./);
+    assert.doesNotMatch(page, /Standings|league-season/);
     assert.doesNotMatch(page, /href="\/create\?event=/);
     for (const [label, question] of [["Open markets", "Mr. Brightside"], ["Open parlays", "Mixed event parlay"],
       ["Awaiting result", "Awaiting party result"], ["Settled markets", "Settled party market"]]) {
@@ -967,7 +969,13 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     const ended = await (await navigate(eventPath(past))).text();
     assert.match(ended, /Ended Dec 1, 2026[\s\S]*Settled potluck market/);
     assert.doesNotMatch(ended, /href="\/create\?event=/);
-    assert.match(await (await navigate(eventPath(league))).text(), /league<\/span>[\s\S]*Starts in [\s\S]*Winter league<\/h1>/);
+    const leaguePage = await (await navigate(eventPath(league))).text();
+    checkHtml(eventPath(league), parse(leaguePage));
+    assert.match(leaguePage, /league<\/span>[\s\S]*Preseason[\s\S]*Winter league<\/h1>/);
+    const standings = leaguePage.match(/<section id="standings"[\s\S]*?<\/section>/)?.[0];
+    assert.ok(standings?.includes("No settled bets yet."));
+    assert.doesNotMatch(standings!, /<li\b/);
+    assert.doesNotMatch(leaguePage, /href="#standings"/);
     const missing = await navigate(`/events/${randomUUID()}`);
     assert.equal(missing.status, 404);
     assert.match(await missing.text(), /<h1>Page not found<\/h1>/);
@@ -977,6 +985,43 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       assert.ok(sleeve);
       assert.equal(sleeve.includes(`href="${eventPath(current)}"`), expected);
     }
+  });
+  await context.test("league standings ignore a fully undone position and count a break-even bet", async leagueCase => {
+    const dataDir = mkdtempSync(join(home, "engine-"));
+    let now = authTime - 10;
+    const engine = openEngine({ dataDir, now: () => now, adminIds: ["UOWNER"], buyFeeBasisPoints: 0 });
+    leagueCase.after(() => { engine[Symbol.dispose](); writeFileSync(statePath, JSON.stringify(emptyState())); });
+    const league = engine.act("UOWNER", { kind: "createEvent", eventKind: "league", name: "Test league",
+      description: "", startsAt: now, endsAt: now + 86_400_000 });
+    const settle = (userId: string, undo: boolean) => {
+      const { id: marketId, createdAt } = engine.act("UOWNER", { kind: "create", eventId: league.id,
+        question: "Will the team win?", criteria: "Official result", closeAt: now + 60_000, decideAt: now + 120_000 });
+      const quote = engine.act(userId, { kind: "quote", marketId, trade: "buy", side: "YES", amount: 1 });
+      assert.equal(engine.act(userId, { kind: "confirm", quoteId: quote.id }).kind, "filled");
+      now++;
+      if (undo) engine.act("UOWNER", { kind: "undoTrades", marketId, startAt: createdAt, endAt: createdAt });
+      engine.act("UOWNER", { kind: "close", marketId });
+      engine.act("UOWNER", { kind: "resolve", marketId, winner: "YES" });
+      writeFileSync(statePath, readFileSync(join(dataDir, "state.json")));
+    };
+    const standingsPage = async () => {
+      const response = await requestRaw(`/events/${league.id}`, { cookie: memberCookie });
+      assert.equal(response.status, 200);
+      const html = await response.text();
+      const standings = html.match(/<section id="standings"[^>]*>[\s\S]*?<\/section>/)?.[0];
+      assert.ok(standings);
+      return { html, standings: standings.replaceAll("<!-- -->", "") };
+    };
+    settle("U123", true);
+    const empty = await standingsPage();
+    assert.match(empty.standings, /No settled bets yet\./);
+    assert.doesNotMatch(empty.standings, /<li\b/);
+    assert.doesNotMatch(empty.html, /href="#standings"/);
+    settle("U123", false);
+    assert.equal(engine.act("U123", { kind: "balance" }).balance, 1000);
+    const { standings } = await standingsPage();
+    assert.match(standings, /1 settled bet[\s\S]*?>0<\/strong>/);
+    assert.equal(standings.match(/<li\b/g)?.length, 1);
   });
   await context.test("lobby identifies parlay and conditional cards", async tagsCase => {
     tagsCase.after(() => writeFileSync(statePath, JSON.stringify(emptyState())));
@@ -1690,6 +1735,54 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   assert.match(createHtml, /Close betting when the event happens, not after\./);
   checkHtml("/create", parse(createHtml));
 
+  await context.test("Create preselects a live event and Parlay from the URL, ignoring unavailable events", async pickerCase => {
+    pickerCase.after(() => writeFileSync(statePath, JSON.stringify(emptyState())));
+    const leagueId = randomUUID();
+    const endedId = randomUUID();
+    const leagueMarketId = randomUUID();
+    const startsAt = new Date(authTime - 60_000).toISOString();
+    const event = { id: eventId, kind: "event", name: "Holiday party", description: "Everything about the holiday party.",
+      createdAt: startsAt, updatedAt: startsAt, startsAt, endsAt: closeAt, createdBy: "U123" };
+    writeFileSync(statePath, JSON.stringify({ ...marketSnapshot, events: { [eventId]: event,
+      [leagueId]: { ...event, id: leagueId, kind: "league", name: "Season" },
+      [endedId]: { ...event, id: endedId, name: "Ended", endsAt: new Date(authTime).toISOString() },
+    }, markets: {
+      [leagueMarketId]: { ...market, id: leagueMarketId, eventId: leagueId, question: "Will planning finish early?" },
+      [marketId]: { ...market, eventId, question: "Will the DJ play this song?" },
+    } }));
+    const form = async (query: string) => (await requestRaw(`/create?${query}`, { cookie: memberCookie })).text();
+    const live = await form(`event=${eventId}&parlay=1`);
+    assert.match(live, new RegExp(`<option value="${eventId}" selected="">Holiday party`));
+    assert.match(live, /<optgroup label="Leagues">.*<optgroup label="Events">/);
+    assert.match(live, /Everything about the holiday party\.<\/p><label[^>]*>Question/);
+    assert.match(live, /<input[^>]*type="checkbox"[^>]*checked=""/);
+    assert.match(live, /Holiday party markets.*aria-label="YES for Will the DJ play this song\?, \d+%".*<details[^>]*><summary[^>]*>Other open markets.*Will planning finish early\?.*Season<\/span>/);
+    for (const id of [randomUUID(), endedId]) {
+      const ignored = await form(`event=${id}`);
+      assert.match(ignored, /<option value="" selected="">No event/);
+      assert.doesNotMatch(ignored, new RegExp(`<option value="${id}"`));
+    }
+    await pickerCase.test("fresh event and parlay links ignore the refusal draft", async () => {
+      const request = /name="request" value="([^"]+)"/.exec(await form(`event=${eventId}`))![1];
+      const fields = new URLSearchParams({ csrf: actionCsrf(authSecret).token(memberCookie.slice(SESSION_COOKIE.length + 1)),
+        request, eventId, question: "Original draft question?", criteria: "Check the recording.", marketKind: "binary",
+        choices: "", close: "2026-12-19T17:00", decide: "2026-12-20T17:00", conditionPair: `${marketId}:YES` });
+      const refused = await requestRaw("/create/submit", { cookie: memberCookie, origin: authOrigin,
+        "content-type": "application/x-www-form-urlencoded" }, "POST", fields.toString());
+      assert.deepEqual([refused.status, refused.headers.get("location")], [303, "/create"]);
+      const cookie = `${memberCookie}; ${refused.headers.getSetCookie()[0].split(";")[0]}`;
+      const page = async (query = "") => (await requestRaw(`/create${query}`, { cookie })).text();
+      assert.match(await page(), /value="Original draft question\?"/);
+      for (const [query, selected, parlay] of [[`?event=${leagueId}&parlay=1`, leagueId, true],
+        [`?event=${leagueId}`, leagueId, false], ["?parlay=1", "", true]] as const) {
+        const fresh = await page(query);
+        assert.match(fresh, new RegExp(`<option value="${selected}" selected="">`));
+        assert.equal(fresh.includes('name="legs"'), parlay);
+        assert.doesNotMatch(fresh, /Original draft question\?/);
+      }
+    });
+  });
+
   await context.test("a closed condition in a restored draft must be replaced or cleared", async draftCase => {
     draftCase.after(() => writeFileSync(statePath, JSON.stringify(emptyState())));
     const create = "/create";
@@ -1743,12 +1836,14 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       marketKind: "binary", choices: "", close: "2026-12-19T17:00", decide: "2026-12-20T17:00", legs: JSON.stringify(legs) });
     assert.equal(refused.status, 303);
     const draftCookie = `${memberCookie}; ${refused.headers.getSetCookie()[0].split(";")[0]}`;
-    assert.equal((await page("/create", draftCookie)).match(/Opens at about[^<]*/)?.[0], "Opens at about 19% YES · pays up to 5.34x");
+    const priced = await page("/create", draftCookie);
+    assert.match(priced, /≈ .*19.*% YES/);
+    assert.match(priced, /Pays up to .*5\.34.*x/);
     save({ ...first, earlyClosed: true }, second);
     const draft = await page("/create", draftCookie);
-    assert.doesNotMatch(draft, /Opens at about/);
-    assert.match(draft, /Leg (?:<!-- -->)?1<select[^>]*><option[^>]*selected[^>]*>Unavailable · [^<]* · NO/);
-    assert.match(draft, new RegExp(`value="${secondId}:Train" selected`));
+    assert.doesNotMatch(draft, />Opening odds</);
+    assert.match(draft, /Unavailable · .* · NO/);
+    assert.match(draft, /aria-pressed="true" aria-label="Train for How will the shipment arrive\?/);
     assert.equal((draft.match(/>Unavailable · /g) ?? []).length, 1);
 
     const closed = { ...first, earlyClosed: true };

@@ -15,7 +15,7 @@ const names = ["question", "criteria", "marketKind", "choices", "close", "decide
 const conditionNames = ["conditionMarketId", "conditionOutcome", "conditionPair"] as const;
 type Values = Record<typeof names[number], string> & {
   excludedIds: string[]; creatorWontBet?: boolean; conditionMarketId?: string; conditionOutcome?: string;
-  legs?: readonly MarketLink[];
+  legs?: readonly MarketLink[]; eventId?: string;
 };
 export type CreateDraft = { values: Values; notice: string; request?: string; generatedQuestion?: boolean };
 const draftSeconds = 300;
@@ -84,12 +84,15 @@ export function createMarketRoute(config: Config, readState: Snapshot, now: () =
     if (extra !== undefined || !isMarketId(id) || !csrf.valid(`create:${session}:${id}.${previousDigest}`, signature)) return empty(403);
     const excludedIds: string[] = [];
     for (const [name, value] of fields) {
-      if (name === "csrf" || name === "request" || name === "legs" || names.some(field => field === name) || conditionNames.some(field => field === name)) continue;
+      if (name === "csrf" || name === "request" || name === "legs" || name === "eventId" ||
+          names.some(field => field === name) || conditionNames.some(field => field === name)) continue;
       if ((name === "creatorWontBet" || name === "generatedQuestion") && value === "on") continue;
       if (!/^exclude-[UW][A-Z0-9]{1,31}$/.test(name) || value !== "on") return empty(400);
       excludedIds.push(name.slice("exclude-".length));
     }
     if (!names.every(name => fields.has(name))) return empty(400);
+    const eventId = fields.get("eventId");
+    if (eventId && !isMarketId(eventId)) return empty(400);
     const pair = fields.get("conditionPair");
     if (pair !== undefined && (fields.has("conditionMarketId") || fields.has("conditionOutcome"))) return empty(400);
     const separator = pair?.indexOf(":") ?? -1;
@@ -109,6 +112,7 @@ export function createMarketRoute(config: Config, readState: Snapshot, now: () =
     }
     const values = { ...Object.fromEntries(names.map(name => [name, fields.get(name)])), excludedIds: excludedIds.sort(),
       ...(legs && { legs, criteria: parlayCriteria() }),
+      ...(eventId && { eventId }),
       ...(fields.has("creatorWontBet") && { creatorWontBet: true }),
       ...(conditionMarketId && { conditionMarketId }), ...(conditionOutcome && { conditionOutcome }),
     } as Values;
@@ -140,6 +144,7 @@ export function createMarketRoute(config: Config, readState: Snapshot, now: () =
       const response = await post({
         kind: "create", actorId, requestId, question, criteria, marketKind, choices, closeAt, decideAt, excludedIds,
         ...(values.creatorWontBet && { creatorWontBet: true }), ...(condition && { condition }), ...(legs && { legs }),
+        ...(eventId && { eventId }),
       }, AbortSignal.timeout(20_000));
       const result = await response.json();
       if (response.ok && result?.kind === "created" && typeof result.marketId === "string" && isMarketId(result.marketId) &&

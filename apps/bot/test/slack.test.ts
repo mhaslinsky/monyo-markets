@@ -23,6 +23,7 @@ import type { ModelRequest, ModelResult, ShopItem } from "@monyo-markets/contrac
 import { marketOddsCheck } from "../src/slack/market-odds.ts";
 import { tasteJudge } from "../src/slack/taste-judge.ts";
 import { appendAudit } from "../src/admin/index.ts";
+import { UnconfirmedSaveError } from "../src/storage/index.ts";
 import { generateVAPIDKeys } from "web-push";
 
 const now = Date.parse("2026-12-03T15:00:00Z");
@@ -480,10 +481,20 @@ test("theme status is ephemeral and only admins can change it", async (context) 
 });
 
 test("create opens a modal with the market fields", async (context) => {
-  const { command, views } = fixture(context);
+  const { command, engine, handlers, views, submission } = fixture(context);
+  const createEvent = (name: string, eventKind: "event" | "league", endsAt: number) =>
+    engine.act("UADMIN", { kind: "createEvent", eventKind, name, description: "", startsAt: now - 60_000, endsAt }, name);
+  const league = createEvent("Season", "league", now + 60_000);
+  const event = createEvent("Party", "event", now + 60_000);
+  createEvent("Ended", "event", now);
   await command("create");
-  assert.deepEqual(views[0].blocks.map((block) => block.block_id), ["question", "criteria", "close", "decide", "marketKind", "choices", "creatorWontBet", "excluded"]);
+  assert.deepEqual(views[0].blocks.map((block) => block.block_id), ["eventId", "question", "criteria", "close", "decide", "marketKind", "choices", "creatorWontBet", "excluded"]);
+  const select = (views[0].blocks[0] as types.InputBlock).element as types.StaticSelect;
+  assert.deepEqual(select.option_groups?.flatMap(group => group.options.map(option => option.value)), ["none", league.id, event.id]);
+  assert.equal(select.initial_option?.value, "none");
   assert.equal((views[0].blocks.find((block) => block.block_id === "close") as types.InputBlock).label.text, "Betting closes");
+  await handlers.submitCreate(submission("UCREATOR", location.channel, { ...creationFields("Will it ship?"), eventId: selection(league.id) }));
+  assert.equal(engine.act("UCREATOR", { kind: "markets" })[0]?.eventId, league.id);
 });
 
 test("Slack admins can add, list and remove moderators from legacy state", async (context) => {
@@ -983,6 +994,18 @@ test("a corrected create on the restored view gets a fresh verdict", async (cont
   assert.equal(request.mock.callCount(), 2);
   assert.deepEqual([errors[1], errors[3]], updates.map(({ view }) => ({ response_action: "update", view })));
   assert.deepEqual(updates.map(({ view }) => viewText(view)), ["Markets can't include sexual, hateful, discriminatory or graphic content. Try rewording it.", "Market posted."]);
+});
+
+test("a refused Slack create restores the form when live events cannot be read", async context => {
+  const { engine, handlers, submission, errors, updates } = fixture(context, undefined, undefined,
+    { apiKey: tasteKey, fetch: async () => decision("offensive") });
+  const read = context.mock.method(engine, "readLiveEvents", () => { throw new UnconfirmedSaveError("State save unconfirmed"); });
+  await handlers.submitCreate(submission("UCREATOR", location.channel, creationFields("Original draft question?")));
+  assert.equal(read.mock.callCount(), 1);
+  assert.equal(viewText((errors[0] as ViewUpdateResponseAction).view), "Checking...");
+  assert.match(viewText(updates[0]?.view) ?? "", /graphic content/);
+  const question = updates[0].view.blocks.find(block => block.block_id === "question") as types.InputBlock;
+  assert.equal((question.element as types.PlainTextInput).initial_value, "Original draft question?");
 });
 
 test("create refusals retain the newest 200 and clear when their view commits", (context) => {

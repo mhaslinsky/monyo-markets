@@ -1,4 +1,5 @@
 import type { LobbyMarket } from "./lobby.ts";
+import { leagueSeason, leagueStandings } from "./league-page.ts";
 import { getEntry, isEventEnded, isMarketId } from "./state.ts";
 import type { EventRecord, State } from "./state.ts";
 
@@ -34,7 +35,8 @@ export function eventDirectory(state: State, now: number) {
 
 export type EventDirectory = ReturnType<typeof eventDirectory>;
 
-export function eventPage(state: State, event: EventRecord, candidates: readonly LobbyMarket[], now: number) {
+export function eventPage(state: State, event: EventRecord, candidates: readonly LobbyMarket[], now: number,
+  playerName: (id: string) => string) {
   const open: LobbyMarket[] = [];
   const parlays: LobbyMarket[] = [];
   const awaiting: LobbyMarket[] = [];
@@ -48,5 +50,9 @@ export function eventPage(state: State, event: EventRecord, candidates: readonly
     .filter(market => market.eventId === event.id && market.settlement)
     .sort((left, right) => Date.parse(right.settlement?.settledAt ?? right.closeAt) -
       Date.parse(left.settlement?.settledAt ?? left.closeAt));
-  return { timing: eventTiming(event, now), open, parlays, awaiting, settled };
+  const timing = eventTiming(event, now);
+  const league = event.kind === "league" ? { season: leagueSeason(event, timing, now), standings: leagueStandings(settled, playerName) } : undefined;
+  return { timing, open, parlays, awaiting, settled, league };
 }
+
+export type LeaguePage = NonNullable<ReturnType<typeof eventPage>["league"]>;

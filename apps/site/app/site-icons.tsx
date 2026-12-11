@@ -5,6 +5,8 @@ const outlines = {
   me: <><circle cx="12" cy="8" r="4" /><path d="M4 21c.9-4.3 4.2-6.5 8-6.5s7.1 2.2 8 6.5" /></>,
   admin: <path d="M12 21s7-3 7-10V5l-7-2-7 2v6c0 7 7 10 7 10ZM9 12l2 2 4-4" />,
   calendar: <><rect x="3" y="5" width="18" height="16" rx="3" /><path d="M7 3v4m10-4v4M3 10h18m-13 4h2m4 0h2" /></>,
+  chevronDown: <path d="m6 9 6 6 6-6" />,
+  parlay: <><rect x="7" y="3" width="10" height="7" rx="2" /><rect x="7" y="14" width="10" height="7" rx="2" /><path d="M12 10v4" /></>,
   clock: <><circle cx="12" cy="12" r="9" /><path d="M12 7.5V12l3 2" /></>,
   lock: <><rect x="5" y="11" width="14" height="10" rx="2.5" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></>,
   slack: <path d="M9.5 3.5 7.5 20.5M16.5 3.5l-2 17M4 8.5h16.5M3.5 15.5H20" />,
