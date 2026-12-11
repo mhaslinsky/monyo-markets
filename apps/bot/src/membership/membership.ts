@@ -1,15 +1,15 @@
 import type { webApi } from "@slack/bolt";
 
 type Conversations = Pick<webApi.WebClient["conversations"], "members">;
+type LocalMember = (actorId: string) => "member" | "absent" | "unavailable";
 type MembershipOptions = {
-  conversations: Conversations;
-  websiteConversations?: (signal: AbortSignal) => Conversations;
   marketChannel: string;
   isAdmin: (actorId: string) => boolean;
   monotonicNow: () => number;
   schedule: (expire: () => void, delay: number) => ReturnType<typeof setTimeout> | undefined;
   log: (message: string, error: unknown) => void;
-};
+} & ({ conversations: Conversations; websiteConversations?: (signal: AbortSignal) => Conversations }
+  | { localMember: LocalMember });
 
 const CACHE_MS = 60_000;
 const INTERACTION_DEADLINE_MS = 2_000;
@@ -17,9 +17,24 @@ const STARTUP_DEADLINE_MS = 10_000;
 const WEBSITE_REFRESH_DEADLINE_MS = 10_000;
 const unavailable = "Couldn't check channel membership. Try again.";
 
-export function channelMembership({
-  conversations, websiteConversations = () => conversations, marketChannel, isAdmin, monotonicNow, schedule, log,
-}: MembershipOptions) {
+export function channelMembership(options: MembershipOptions) {
+  const { marketChannel, isAdmin, monotonicNow, schedule, log } = options;
+  const join = `Join <#${marketChannel}> to play.`;
+  if ("localMember" in options) {
+    const { localMember } = options;
+    return {
+      async refusal(actorId: string) {
+        if (isAdmin(actorId)) return;
+        const member = localMember(actorId);
+        if (member === "unavailable") return unavailable;
+        if (member === "absent") return join;
+      },
+      async verify() {},
+      async checkMember(actorId: string) { return localMember(actorId); },
+      isActiveMember: (actorId: string) => localMember(actorId) === "member",
+    };
+  }
+  const { conversations, websiteConversations = () => conversations } = options;
   let cache: { members: Set<string>; expiresAt: number } | undefined;
   let slackCache: typeof cache;
 
@@ -71,7 +86,6 @@ export function channelMembership({
 
   async function refusal(actorId: string, opening = false, deadlineMs = INTERACTION_DEADLINE_MS) {
     if (isAdmin(actorId)) return;
-    const join = `Join <#${marketChannel}> to play.`;
     const cached = freshCache();
     if (cached) return cached.has(actorId) ? undefined : join;
     if (opening) return;
