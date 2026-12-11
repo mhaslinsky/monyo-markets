@@ -52,6 +52,7 @@ function setup(context: TestContext, config: Partial<EngineOptions> = {}, initia
   return {
     act, create, createChoice, siteTrade: ((...args) => engine.siteTrade(...args)) as typeof engine.siteTrade, quote, confirm, trade, dataDir, options,
     readSiteManage: (...args: Parameters<typeof engine.readSiteManage>) => engine.readSiteManage(...args),
+    checkCreate: (...args: Parameters<typeof engine.checkCreate>) => engine.checkCreate(...args),
     path: join(dataDir, "state.json"),
     balance: (actor: string) => act(actor, { kind: "balance" }).balance,
     market: (marketId: string) => act("OWNER", { kind: "market", marketId }),
@@ -85,6 +86,69 @@ test("buy fees round up, fit the balance at quote and confirm, and refresh a cha
     [["buy", -882, undefined], ["buy", -18, true]]);
   game.voidMarket(id);
   assert.equal(game.balance("ALICE"), 900);
+});
+
+const eventFields = { eventKind: "event", name: "Finals", description: "", startsAt: start + day, endsAt: start + 2 * day } as const;
+
+test("state loads optional events and keeps only well-formed market event IDs", context => {
+  const game = setup(context);
+  const { id } = game.create();
+  const saved = parseState(readFileSync(game.path));
+  const load = (value: object) => parseState(Buffer.from(JSON.stringify(value)));
+  const event = { id: "39d7dd56-8701-4b9f-82c9-d4c17aea9276", kind: "league", name: "🎉".repeat(60), description: "",
+    startsAt: "2026-04-07T00:00:00.000Z", endsAt: "2026-04-08T00:00:00.000Z",
+    createdBy: "UADMIN", createdAt: "2026-04-06T00:00:00.000Z", updatedAt: "2026-04-06T00:00:00.000Z", extra: true };
+  assert.equal(load(saved).events, undefined);
+  assert.deepEqual(load({ ...saved, events: { key: event } }).events, { key: event });
+  for (const events of [null, [], { key: { ...event, description: "two\nlines" } }, { key: { ...event, name: "🎉".repeat(61) } }]) {
+    assert.throws(() => load({ ...saved, events }), { message: "Invalid state field: events" });
+  }
+  for (const [eventId, expected] of [[null, undefined], ["bad", undefined], [event.id, event.id]]) {
+    assert.equal(load({ ...saved, markets: { [id]: { ...saved.markets[id], eventId } } }).markets[id].eventId, expected);
+  }
+});
+
+test("staff can manage events and link settled markets, with one audit per change", context => {
+  const game = setup(context);
+  const marketId = game.create().id;
+  game.voidMarket(marketId);
+  const create = { kind: "createEvent", ...eventFields } as const;
+  const update = { ...eventFields, kind: "updateEvent", eventId: marketId } as const;
+  const link = { kind: "setMarketEvent", marketId, eventId: null } as const;
+  for (const action of [create, update, link]) assert.throws(() => game.act("UNEW", action), /Admin or moderator/);
+  assert.equal(parseState(readFileSync(game.path)).players.UNEW, undefined);
+  game.act("UADMIN", { kind: "setModerator", userId: "UMOD", enabled: true, reason: "On call", source: "site" }, "grant");
+  for (const fields of [{ name: " " }, { eventKind: "league", description: "🎉".repeat(281) } as const,
+    { endsAt: 8_640_000_000_000_001 }, { startsAt: eventFields.endsAt }, { startsAt: 1.5 }]) {
+    assert.throws(() => game.act("UMOD", { ...create, ...fields }), /Invalid event fields|valid date|after start/);
+  }
+  const created = game.act("UMOD", { ...create, name: " Finals " });
+  const change = { ...update, eventId: created.id };
+  assert.throws(() => game.act("UMOD", { ...change, description: " " }), /unchanged/);
+  game.setTime(eventFields.endsAt);
+  const ended = game.act("UMOD", { ...change, eventKind: "league", endsAt: eventFields.endsAt - 1 });
+  assert.deepEqual([ended.id, ended.createdBy, ended.createdAt, ended.updatedAt], [created.id, "UMOD", created.createdAt, new Date(eventFields.endsAt).toISOString()]);
+  assert.throws(() => game.act("UMOD", { ...link, eventId: marketId }), /Event not found/);
+  assert.equal(game.act("UMOD", { ...link, eventId: created.id }).eventId, created.id);
+  assert.throws(() => game.act("UMOD", { ...link, eventId: created.id }), /unchanged/);
+  assert.equal(Object.hasOwn(game.act("UMOD", link), "eventId"), false);
+  assert.deepEqual(parseState(readFileSync(game.path)).auditLog?.slice(0, 4).map(entry => [entry.action, entry.subject]),
+    [["setMarketEvent", marketId], ["setMarketEvent", marketId], ["updateEvent", created.id], ["createEvent", created.id]]);
+});
+
+test("creation accepts upcoming events and mixed-event parlay legs, and preflights unavailable events", context => {
+  const game = setup(context);
+  const create = { kind: "create", question: "Will it rain?", criteria: "Official record", closeAt: start + 3 * day, decideAt: start + 4 * day } as const;
+  const addEvent = (name: string) => game.act("UADMIN", { kind: "createEvent", ...eventFields, name }).id;
+  const [eventId, otherEventId] = [addEvent("Finals"), addEvent("Season")];
+  const first = game.act("OWNER", { ...create, eventId });
+  const second = game.act("OWNER", { ...create, eventId: otherEventId });
+  assert.equal(first.eventId, eventId);
+  const parlay = { ...create, legs: [{ marketId: first.id, outcome: "YES" }, { marketId: second.id, outcome: "NO" }] };
+  assert.equal(game.act("OWNER", { ...parlay, eventId: otherEventId }).eventId, otherEventId);
+  assert.throws(() => game.checkCreate("OWNER", { ...parlay, eventId: first.id }, "unknown"), /Event not found/);
+  game.setTime(eventFields.endsAt);
+  assert.throws(() => game.checkCreate("OWNER", { ...create, eventId }, "ended"), /Event has ended/);
 });
 
 test("creator and staff can update a market note until settlement", context => {

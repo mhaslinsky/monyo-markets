@@ -244,6 +244,11 @@ for (const scenario of [
   if (scenario.name === "unsigned") return;
   if (scenario.skipped) assert.deepEqual(logs, [`market-on-market check skipped: ${scenario.skipped}`]);
   if (scenario.status === 200) {
+    if (scenario.name === "YES/NO") {
+      const { question, criteria, closeAt, decideAt, choices, excludedIds } = payload;
+      const digest = requestDigest(payload.actorId, { kind: "create", question, criteria, closeAt, decideAt, marketKind: "binary", choices, excludedIds });
+      assert.equal(parseState(readFileSync(join(options.dataDir, "state.json"))).interactions[`site:create:${payload.requestId}`].digest, digest);
+    }
     if (condition || scenario.name === "YES/NO") {
       assert.equal(judgeState, `Market question: ${payload.question} Resolution: ${payload.criteria}${condition ? '\nOnly counts if this market resolves "YES": "Will the office budget pass?"' : ""}`);
     }
@@ -1330,6 +1335,39 @@ for (const [actorId, allowed] of [
     assert.equal(posts.length, after);
     assert.equal((await send({ ...payload, marketId: randomUUID() }, context.signal)).status, 409);
   }
+});
+
+test("signed event management accepts moderator actions and replays the original event ID", async context => {
+  const { engine, handlers, posts } = fixture(context, undefined, undefined, undefined, undefined, ["UOTHER"]);
+  await handlers.verifyMembership();
+  const secret = "test".repeat(8);
+  const listener = await startActionListener({ secret, port: 0, host: "127.0.0.1" }, {
+    now: () => now, startedAt: now - 5000, checkMember: handlers.checkMember, readBalance: engine.readBalance,
+    trade: handlers.siteTrade, manage: handlers.siteManage, create: handlers.siteCreate,
+  });
+  context.after(() => listener[Symbol.asyncDispose]());
+  const address = listener.address();
+  assert(address && typeof address === "object");
+  const send = signedAction({ secret, url: new URL(`http://127.0.0.1:${address.port}/action`) }, () => now);
+  const post = (payload: object) => send({ actorId: "UOTHER", requestId: randomUUID(), ...payload }, context.signal);
+  const fields = { eventKind: "league", name: "Season", description: "🎉".repeat(280), startsAt: now, endsAt: now + 5000 };
+  const create = { kind: "createEvent", ...fields, requestId: randomUUID() };
+  const first = await post(create);
+  assert.equal(first.status, 200);
+  const created = await first.json();
+  assert.equal(created.kind, "eventCreated");
+  assert.deepEqual(await (await post(create)).json(), created);
+  assert.equal((await post({ ...create, name: "New name" })).status, 409);
+  const market = await post({ kind: "create", actorId: "UCREATOR", eventId: created.eventId, question: "Will it rain?", criteria: "Official record",
+    closeAt: now + 60000, decideAt: now + 120000, marketKind: "binary", choices: [], excludedIds: [] });
+  assert.equal(market.status, 200);
+  const { marketId } = await market.json();
+  assert.equal(engine.readMarket(marketId).eventId, created.eventId);
+  const postCount = posts.length;
+  assert.equal((await post({ ...fields, kind: "updateEvent", eventId: created.eventId, name: "New name" })).status, 200);
+  assert.equal((await post({ kind: "setMarketEvent", marketId, eventId: null })).status, 200);
+  assert.equal(engine.readMarket(marketId).eventId, undefined);
+  assert.equal(posts.length, postCount);
 });
 
 test("site moderation audit entries round-trip through the saved snapshot", async context => {
