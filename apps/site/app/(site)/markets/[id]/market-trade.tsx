@@ -1,4 +1,4 @@
-import { number, oddsPercent, outcomes, redemptionLines } from "@monyo-markets/contract";
+import { DEFAULT_BUY_FEE_BASIS_POINTS, number, oddsPercent, outcomes, redemptionLines, tradeFeeRows, tradeReceiptLines, tradeTotal } from "@monyo-markets/contract";
 import type { MarketView, Quote } from "@monyo-markets/contract";
 import { tradePath } from "@monyo-markets/site-server";
 import type { TradePanelState } from "@monyo-markets/site-server";
@@ -25,11 +25,12 @@ function TicketPair({ quote }: { quote: Quote }) {
   return <>
     <div className="mt-3 grid grid-cols-[1fr_auto_1fr] items-center gap-2">
       <div><b className={`${big} text-gold`}>{number.format(quote.credits)}</b>
-        <span className={small}>{buy ? "Credits to spend" : "Credits you get"}</span></div>
+        <span className={small}>{quote.fee ? "Share cost" : buy ? "Credits to spend" : "Credits you get"}</span></div>
       <span className="text-[20px] text-text-3" aria-hidden="true">{buy ? "→" : "←"}</span>
       <div className="text-right"><b className={big}>{number.format(quote.shares)}</b>
         <span className={small}>{quote.side} shares{buy ? "" : " to sell"}</span></div>
     </div>
+    {tradeFeeRows(quote).slice(1).map(([label, value]) => <span key={label} className={small}>{label}: {value}</span>)}
     {redemptionLines(quote).map((line) => <span key={line} className={small}>{line}</span>)}
     {!buy && <span className={small}>The spread<TermInfo term="spread" /></span>}
   </>;
@@ -43,8 +44,8 @@ export function TradeReceipt({ state, className = "mx-4 mt-3" }: { state?: Trade
   return <div className={`${note} ${className} bg-yes-tint text-yes`} role="status">
     <b className="block text-[16px]">Filled</b>
     {state.quote.trade === "buy" ? "Bought" : "Sold"} {number.format(state.quote.shares)} {state.quote.side} shares
-    for {number.format(state.quote.credits)} credits. Balance: {number.format(state.balance)}.
-    {redemptionLines(state.quote).map((line) => <span key={line} className="block">{line}</span>)}
+    for {number.format(tradeTotal(state.quote))} credits. Balance: {number.format(state.balance)}.
+    {tradeReceiptLines(state.quote).map((line) => <span key={line} className="block">{line}</span>)}
     {state.catchingUp && <span className="block text-text-2">Catching up</span>}
     {state.quote.trade === "buy" && <span className="mt-2.5 flex items-center gap-2.5 border-t border-yes/20 pt-2.5 text-text">
       <Bonyo shades face />
@@ -78,7 +79,9 @@ export function TradePanel({ market, balance, csrf, quoteToken, confirmToken, st
       <div className={field}>
         <div className={labelRow}>
           <label htmlFor="trade-amount">
-            <span className="group-has-[#trade-sell:checked]:hidden">Credits to spend</span>
+            <span className="group-has-[#trade-sell:checked]:hidden">
+              {DEFAULT_BUY_FEE_BASIS_POINTS > 0 || pending?.fee ? "Credits for shares" : "Credits to spend"}
+            </span>
             <span className="hidden group-has-[#trade-sell:checked]:inline">Shares to sell</span>
           </label>
           <TermInfo term="credits" className="group-has-[#trade-sell:checked]:hidden" />

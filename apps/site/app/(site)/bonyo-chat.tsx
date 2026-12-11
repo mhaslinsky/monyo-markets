@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
-import { redemptionLines } from "../../../../packages/contract/src/trade-receipt.ts";
+import { redemptionLines, tradeFeeRows } from "../../../../packages/contract/src/trade-receipt.ts";
 import { bonyoBodyLimit, bonyoFallback, bonyoHistoryLimit, bonyoMessageLimit } from "../../../../packages/site-server/src/bonyo-chat-shared.ts";
 import type { BonyoBetCard, BonyoTurn } from "../../../../packages/site-server/src/bonyo-chat-shared.ts";
 
@@ -19,7 +19,7 @@ function credits(amount: number, formatter = number) {
 function questionBody(message: string, turns: BonyoTurn[]) {
   const history = turns.slice(-bonyoHistoryLimit);
   for (;;) {
-    const body = JSON.stringify({ message, history });
+    const body = JSON.stringify({ message, history, feeAware: true });
     if (new TextEncoder().encode(body).length <= bonyoBodyLimit || history.length === 0) return body;
     history.splice(0, 2);
   }
@@ -57,7 +57,8 @@ function BetCard({ card, disabled, decide, dismiss }: {
       <dt>Side</dt><dd>{card.side}</dd>
       <dt>Amount</dt><dd>{credits(card.amount)}</dd>
       <dt>Price per share</dt><dd>{credits(card.credits / card.shares, price)}</dd>
-      <dt>Cost</dt><dd>{credits(card.credits)}</dd>
+      {card.fee ? tradeFeeRows(card).map(([label, value]) => <Fragment key={label}><dt>{label}</dt><dd>{value}</dd></Fragment>)
+        : <><dt>Cost</dt><dd>{credits(card.credits)}</dd></>}
       <dt>Pays if {card.side} wins</dt><dd>{credits(Math.max(0, card.shares - (card.redeemed ?? 0)))}</dd>
       {card.kind === "filled" && <><dt>Balance</dt><dd>{credits(card.balance)}</dd></>}
     </dl>
@@ -114,7 +115,7 @@ function useConversation() {
   }
 
   function decide(decision: "yes" | "no", token: string) {
-    if (!request.current) void post(JSON.stringify({ decision, token }), "bet");
+    if (!request.current) void post(JSON.stringify({ decision, token, feeAware: true }), "bet");
   }
 
   return { turns, pending, card, ask, decide };

@@ -7,6 +7,7 @@ import type { createTradeActions } from "./trade-route.ts";
 const confirmationLifetime = 300_000;
 const sessionLimit = 4096;
 export const clarifyBet = "Which market, side, and amount did you mean?";
+export const reloadToBet = "Reload to bet.";
 const throttled = "Too many trades. Try again in a minute.";
 const stale = "Ask Bonyo for a new quote.";
 
@@ -41,16 +42,16 @@ export function createBonyoBets({ secret, actions }: BonyoTradeConfig, now: () =
   const active = new Map<string, Pending>();
 
   function saveQuote(session: string, { question, condition, legs }: BonyoMarketDetails, quote: Quote, refreshed = false): BetResponse {
-    const { marketId, id, side, amount, shares, credits, redeemed } = quote;
+    const { marketId, id, side, amount, shares, credits, redeemed, fee } = quote;
     const token = forms.token(session, marketId, id);
     const card = { kind: "quote", marketId, question, side, amount, shares, credits, redeemed, token, refreshed,
-      ...(condition && { condition }), ...(legs && { legs }) } as const;
+      ...(fee && { fee }), ...(condition && { condition }), ...(legs && { legs }) } as const;
     active.set(session, { card, marketId, token, expiresAt: now() + confirmationLifetime });
     return { status: 200, card, reply: refreshed ? "Quote refreshed. Place this bet?" : "Place this bet?" };
   }
 
   return {
-    async propose({ userId, session }: BonyoPlayer, buy: NonNullable<ReturnType<typeof parseBuy>>, state: State): Promise<BetResponse> {
+    async propose({ userId, session }: BonyoPlayer, buy: NonNullable<ReturnType<typeof parseBuy>>, state: State, feeAware: boolean): Promise<BetResponse> {
       const market = getEntry(state.markets, buy.marketId);
       if (!session || !market || status(market, now()) !== "open" ||
           market.excludedIds.includes(userId) || !(market.choices ?? ["YES", "NO"]).includes(buy.side) ||
@@ -72,11 +73,12 @@ export function createBonyoBets({ secret, actions }: BonyoTradeConfig, now: () =
       if (result.kind === "refused") return { status: 200, reply: result.text };
       if (result.kind !== "quoted" || result.quote.trade !== "buy" ||
           result.quote.side !== buy.side || result.quote.amount !== buy.amount) return { status: 200, reply: clarifyBet };
+      if (result.quote.fee && !feeAware) return { status: 200, reply: reloadToBet };
       if (active.get(session) !== previous || previous?.confirmation ||
           (!previous && active.size >= sessionLimit)) return { status: 200, reply: stale };
       return saveQuote(session, bonyoMarketDetails(market, state.markets), result.quote);
     },
-    async decide({ userId, session }: BonyoPlayer, decision: "yes" | "no", token: string): Promise<BetResponse> {
+    async decide({ userId, session }: BonyoPlayer, decision: "yes" | "no", token: string, feeAware: boolean): Promise<BetResponse> {
       const entry = session && active.get(session);
       if (!session || !entry || entry.token !== token || entry.expiresAt <= now()) return { status: 409, reply: stale };
       const request = forms.read(session, entry.marketId, token);
@@ -86,16 +88,17 @@ export function createBonyoBets({ secret, actions }: BonyoTradeConfig, now: () =
         active.delete(session);
         return { status: 200, reply: entry.uncertain ? "Check your position before trading again." : "Bet cancelled." };
       }
+      if (entry.card.fee && !feeAware) return { status: 409, reply: reloadToBet };
       if (entry.card.kind === "filled") return { status: 200, reply: "Bet filled.", card: entry.card };
       if (entry.confirmation) return entry.confirmation;
       const confirmation = actions.confirm(userId, request.requestId, request.quoteId, entry.marketId);
       if (!confirmation) return { status: 429, reply: throttled, card: entry.card };
       entry.confirmation = confirmation.then(async result => {
         if (result.kind === "filled") {
-          const { marketId, side, amount, shares, credits, redeemed } = result.quote;
+          const { marketId, side, amount, shares, credits, redeemed, fee } = result.quote;
           const { question, condition, legs } = entry.card;
           entry.card = { kind: "filled", question, marketId, side, amount, shares, credits, redeemed, balance: result.balance,
-            ...(condition && { condition }), ...(legs && { legs }) };
+            ...(fee && { fee }), ...(condition && { condition }), ...(legs && { legs }) };
           return { status: 200, reply: "Bet filled.", card: entry.card };
         }
         if (result.kind === "requoted") {

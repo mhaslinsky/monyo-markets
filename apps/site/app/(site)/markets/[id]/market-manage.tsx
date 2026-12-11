@@ -195,6 +195,7 @@ function UndoReview({ state, marketId, window, displayPlayer, children }: {
       <ul className="m-0 grid max-h-52 gap-1 overflow-y-auto pl-5">
         {trades.map((trade, index) => <li key={index}>
           <Player player={displayPlayer(trade.userId)} nameOnly /> · {trade.trade} {trade.shares} {trade.side} · {trade.credits} credits
+          {trade.fee ? ` · Fee: ${trade.fee} ${trade.fee === 1 ? "credit" : "credits"}` : ""}
           {trade.redeemed ? ` · ${trade.redeemed} pairs cashed out` : ""} · {tradeUndoTime(trade.at)} ET
         </li>)}
       </ul>

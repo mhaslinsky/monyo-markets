@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { text } from "node:stream/consumers";
 import test from "node:test";
-import { emptyState } from "@monyo-markets/contract";
+import { buyFee, emptyState } from "@monyo-markets/contract";
 import type { Quote } from "@monyo-markets/contract";
 import { actionCsrf, createBonyoChat, createTradeActions, createTradeRoute, isQuoteFor, signedCookies, TRADE_COOKIE, tradeForms } from "@monyo-markets/site-server";
 
@@ -92,9 +92,9 @@ async function chatFixture(context: test.TestContext, replies: Reply[] = []) {
   }));
   return {
     post, seen, state, advance: (ms: number) => { now += ms; },
-    ask(bet?: object, message = "Put 50 on YES") {
+    ask(bet?: object, message = "Put 50 on YES", feeAware?: true) {
       modelText = JSON.stringify({ reply: "I placed it on a made-up market.", bet });
-      return post({ message, history: [{ role: "player", text: "I have 100 credits." }] });
+      return post({ message, history: [{ role: "player", text: "I have 100 credits." }], feeAware });
     },
   };
 }
@@ -170,6 +170,27 @@ test("Bonyo requires a fresh Yes when the engine refreshes the quote", async con
   assert.equal((await post(yes)).status, 409);
   assert.equal((await post({ ...yes, token: refreshed.token })).card?.kind, "filled");
   assert.deepEqual(seen.map(action => action.quoteId), [undefined, "quote-1", "quote-2"]);
+});
+
+test("Bonyo requires a fee-aware client for fee-bearing quotes, requotes and confirmation", async context => {
+  const feeQuote = quote({ id: "quote-2", fee: buyFee(50, 200) });
+  const priced: Reply = [200, { kind: "quoted", quote: feeQuote, revision: 4 }];
+  const { ask, post, seen } = await chatFixture(context, [priced, quoted,
+    [200, { kind: "requoted", quote: feeQuote, revision: 4 }], priced,
+    [200, { kind: "filled", quote: feeQuote, balance: 49, revision: 9 }]]);
+  const refused = (result: Awaited<ReturnType<typeof post>>) =>
+    assert.deepEqual([result.reply, result.card], ["Reload to bet.", undefined]);
+  refused(await ask(proposal));
+  const free = (await ask(proposal)).card;
+  assert.equal(free?.kind, "quote");
+  refused(await post({ decision: "yes", token: free.token }));
+  const pending = (await ask(proposal, "Put 50 on YES", true)).card;
+  assert.ok(pending?.kind === "quote" && pending.fee === 1);
+  const yes = { decision: "yes", token: pending.token };
+  refused(await post(yes));
+  assert.equal(seen.length, 4);
+  const filled = (await post({ ...yes, feeAware: true })).card;
+  assert.deepEqual([filled?.kind, filled?.fee, filled?.kind === "filled" && filled.balance], ["filled", 1, 49]);
 });
 
 test("a quote then confirm fills, and a moved price shows the refreshed quote with a fresh confirm", async context => {

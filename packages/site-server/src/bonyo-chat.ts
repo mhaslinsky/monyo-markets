@@ -1,7 +1,7 @@
 import { linkState, lobbyMarkets, oddsPercent, outcomes, replyObject } from "@monyo-markets/contract";
 import type { ModelRequest, ModelResult, State } from "@monyo-markets/contract";
 import { namesBetAmount } from "./bonyo-amount.ts";
-import { bonyoMarketDetails, clarifyBet, createBonyoBets, parseBuy } from "./bonyo-bets.ts";
+import { bonyoMarketDetails, clarifyBet, createBonyoBets, parseBuy, reloadToBet } from "./bonyo-bets.ts";
 import type { BonyoPlayer, BonyoTradeConfig } from "./bonyo-bets.ts";
 import { bonyoBodyLimit, bonyoFallback, bonyoHistoryLimit, bonyoMessageLimit } from "./bonyo-chat-shared.ts";
 import type { BonyoBetCard, BonyoTurn } from "./bonyo-chat-shared.ts";
@@ -17,6 +17,7 @@ const fillClaim = /\b(?:I(?:['’]ve| have)?(?: (?:now|just|already))?\s+(?:plac
 const modelMarkup = /```|\{[^}]*"(?:reply|bet|marketId)"\s*:|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/i;
 
 type ChatInput = { message: string; history: BonyoTurn[] };
+type BetDecision = { decision: "yes" | "no"; token: string };
 type ChatResponse = { status: number; outcome: string; reply?: string; nap?: true; card?: BonyoBetCard; headers?: Record<string, string> };
 
 const rules = [
@@ -87,14 +88,15 @@ function isMessage(value: unknown): value is string {
   return typeof value === "string" && value.length <= bonyoMessageLimit && value.trim().length > 0;
 }
 
-function parseInput(bytes: Uint8Array): ChatInput | { decision: "yes" | "no"; token: string } | undefined {
+function parseInput(bytes: Uint8Array): ((ChatInput | BetDecision) & { feeAware: boolean }) | undefined {
   try {
     const input: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
     if (!input || typeof input !== "object") return;
+    const feeAware = "feeAware" in input && input.feeAware === true;
     if ("decision" in input) {
-      if (Object.keys(input).length !== 2 || (input.decision !== "yes" && input.decision !== "no") ||
+      if (Object.keys(input).length !== (feeAware ? 3 : 2) || (input.decision !== "yes" && input.decision !== "no") ||
           !("token" in input) || typeof input.token !== "string" || input.token.length > 170) return;
-      return { decision: input.decision, token: input.token };
+      return { decision: input.decision, token: input.token, feeAware };
     }
     if (!("message" in input) || !isMessage(input.message)) return;
     if (!("history" in input) || !Array.isArray(input.history) || input.history.length > bonyoHistoryLimit) return;
@@ -103,7 +105,7 @@ function parseInput(bytes: Uint8Array): ChatInput | { decision: "yes" | "no"; to
       if ((turn?.role !== "player" && turn?.role !== "bonyo") || !isMessage(turn.text)) return;
       history.push({ role: turn.role, text: turn.text });
     }
-    return { message: input.message.trim(), history };
+    return { message: input.message.trim(), history, feeAware };
   } catch {
     return;
   }
@@ -159,11 +161,13 @@ export function createBonyoChat({
     if (Number(request.headers.get("content-length")) > bonyoBodyLimit) return { status: 413, outcome: "body" };
     const body = await readRequestBody(request.body, bonyoBodyLimit, 2000);
     if (typeof body === "number") return { status: body, outcome: "body" };
-    const input = parseInput(body);
-    if (!input) return { status: 400, outcome: "input" };
+    const parsed = parseInput(body);
+    if (!parsed) return { status: 400, outcome: "input" };
+    const { feeAware, ...input } = parsed;
     if ("decision" in input) {
       if (!bets) return { status: 404, outcome: "disabled" };
-      return { ...await bets.decide(player, input.decision, input.token), outcome: "bet-decision" };
+      const result = await bets.decide(player, input.decision, input.token, feeAware);
+      return { ...(result.card?.fee && !feeAware ? { status: 409, reply: reloadToBet } : result), outcome: "bet-decision" };
     }
 
     const time = now();
@@ -178,7 +182,7 @@ export function createBonyoChat({
         if (!namesBetAmount(input.message, buy.amount)) {
           return { status: 200, outcome: "ok", reply: "How many credits?" };
         }
-        return { ...await bets.propose(player, buy, await readState()), outcome: "bet-proposal" };
+        return { ...await bets.propose(player, buy, await readState(), feeAware), outcome: "bet-proposal" };
       }
       return { status: 200, outcome: "ok", reply };
     }

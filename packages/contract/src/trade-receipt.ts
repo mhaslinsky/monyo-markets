@@ -23,11 +23,14 @@ export function redemptionLines(receipt: Receipt): string[] {
   ];
 }
 
+export function tradeFeeRows(receipt: Receipt) {
+  return receipt.fee ? [
+    ["Share cost", creditCount(receipt.credits)],
+    ["Fee", creditCount(receipt.fee)],
+    ["Total", creditCount(tradeTotal(receipt))],
+  ] as const : [];
+}
+
 export function tradeReceiptLines(receipt: Receipt): string[] {
-  const feeLines = receipt.fee ? [
-    `Share cost: ${creditCount(receipt.credits)}`,
-    `Fee: ${creditCount(receipt.fee)}`,
-    `Total: ${creditCount(tradeTotal(receipt))}`,
-  ] : [];
-  return [...feeLines, ...redemptionLines(receipt)];
+  return [...tradeFeeRows(receipt).map(([label, value]) => `${label}: ${value}`), ...redemptionLines(receipt)];
 }

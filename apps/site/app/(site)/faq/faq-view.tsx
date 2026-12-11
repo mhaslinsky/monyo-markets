@@ -1,4 +1,4 @@
-import { buyFill, DEFAULT_MARKET_LIQUIDITY, oddsPercent, priceBasisPoints } from "@monyo-markets/contract";
+import { buyFee, buyFill, DEFAULT_BUY_FEE_BASIS_POINTS, DEFAULT_MARKET_LIQUIDITY, oddsPercent, priceBasisPoints, tradeFeeRows } from "@monyo-markets/contract";
 import { Fragment, Suspense } from "react";
 import { readSitePage } from "../../../site-page-request.ts";
 import { Bonyo } from "../../bonyo.tsx";
@@ -27,12 +27,17 @@ const example = buyFill(startingShares, "YES", 10, DEFAULT_MARKET_LIQUIDITY);
 const largerBuy = buyFill(startingShares, "YES", 250, DEFAULT_MARKET_LIQUIDITY);
 const oddsAfterLargerBuy = oddsPercent(priceBasisPoints(largerBuy.shares, DEFAULT_MARKET_LIQUIDITY));
 
+function ExampleFee({ credits }: { credits: number }) {
+  return tradeFeeRows({ credits, fee: buyFee(credits, DEFAULT_BUY_FEE_BASIS_POINTS) }).slice(1)
+    .map(([label, value]) => <p key={label} className="mt-1 text-[13px] font-bold text-text-2">{label}: {value}</p>);
+}
+
 function WorkedTrade() {
   return <section className={`${card} mb-1 rounded-[16px] bg-[radial-gradient(360px_160px_at_100%_0%,color-mix(in_srgb,var(--hype)_16%,transparent),transparent_70%)] p-4 wide:col-span-2 wide:col-start-2 wide:row-start-1 wide:mb-0`} aria-labelledby="worked-trade">
     <h2 id="worked-trade" className={`${kicker} mb-2.5 text-[11.5px] tracking-[.16em] text-hype`}>One trade, start to finish</h2>
     <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
       <div className={cell}>
-        <small className={`${kicker} text-text-3`}>You spend</small>
+        <small className={`${kicker} text-text-3`}>{DEFAULT_BUY_FEE_BASIS_POINTS > 0 ? "Share cost" : "You spend"}</small>
         <b className={amount}>{example.credits}</b>
         <span className="mt-[3px] block text-[12.5px] font-extrabold text-text-2">credits</span>
       </div>
@@ -43,6 +48,7 @@ function WorkedTrade() {
         <span className="mt-[3px] block text-[12.5px] font-extrabold text-text-2">YES shares</span>
       </div>
     </div>
+    <ExampleFee credits={example.credits} />
     <div className="mt-2 grid grid-cols-2 gap-2">
       <div className={`${outcome} bg-yes-tint text-yes`}>
         <small className={`${kicker} opacity-85`}>If YES wins</small>
@@ -57,6 +63,7 @@ function WorkedTrade() {
     <p className="mt-2 text-[13px] text-text-2">
       On a new YES/NO market, a {largerBuy.credits}-credit buy takes YES from 50% to about {oddsAfterLargerBuy}%.
     </p>
+    <ExampleFee credits={largerBuy.credits} />
   </section>;
 }
 

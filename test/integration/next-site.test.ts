@@ -14,7 +14,7 @@ import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import { parse } from "parse5";
 import type { DefaultTreeAdapterTypes } from "parse5";
-import { buyFill, DEFAULT_MARKET_LIQUIDITY, emptyState, MARKET_ART_IDS } from "@monyo-markets/contract";
+import { buyFee, buyFill, DEFAULT_BUY_FEE_BASIS_POINTS, DEFAULT_MARKET_LIQUIDITY, emptyState, MARKET_ART_IDS } from "@monyo-markets/contract";
 import type { Market, TradeRecord } from "@monyo-markets/contract";
 import { pickMarketArt } from "@monyo-markets/contract/card-art";
 import { SITE_SCRIPT } from "@monyo-markets/contract/site-countdown";
@@ -552,6 +552,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     assert.match(markup, new RegExp(`You get</small><b[^>]*>${shares}</b>`));
     assert.match(markup, new RegExp(`If YES wins</small><b[^>]*>${shares} credits</b>`));
     assert.match(markup, /If NO wins<\/small><b[^>]*>0 credits<\/b>/);
+    if (!DEFAULT_BUY_FEE_BASIS_POINTS) assert.doesNotMatch(markup, /Fee: \d|Total: \d|Results are after fees\./);
   });
   await context.test("term buttons target unique native popovers", async () => {
     for (const [path, terms] of [["/", ["Price / odds"]], ["/me", ["Bankruptcy"]]] as const) {
@@ -1696,14 +1697,22 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     assert.deepEqual(trades.map(({ kind, marketId: id, side, amount }) => [kind, id, side, amount]), [["quote", marketId, "NO", 50]]);
     const review = await marketPage(marketPath, `${memberCookie}; ${tradeCookie.split(";")[0]}`);
     assert.match(review, /Your quote[\s\S]*>50<[\s\S]*>66<[\s\S]*Confirm (?:<!-- -->)?buy/);
+    assert.doesNotMatch(review, /Fee: 1 credit|Total: 51 credits/);
+    const fee = buyFee(50, 200);
+    const paidQuote = tradeForms(authSecret, () => authTime).save("U123", marketId, {
+      kind: "quote", quote: { id: "paid-quote", actorId: "U123", marketId, trade: "buy", side: "NO",
+        amount: 50, shares: 66, credits: 50, fee, expiresAt: authTime + 60_000 },
+    }).split(";")[0];
+    const paid = (await marketPage(marketPath, `${memberCookie}; ${paidQuote}`)).replaceAll("<!-- -->", "");
+    assert.match(paid, />50<[^]*Share cost[^]*Fee: 1 credit[^]*Total: 51 credits[^]*Credits for shares/);
     const shades = (html: string) => countImages(parse(html), "/bonyo-shades.webp");
     const quip = /I taught you that\./;
     assert.doesNotMatch(review, quip);
     assert.equal(shades(review), 0);
-    const filledPage = (trade: "buy" | "sell") => {
+    const filledPage = (trade: "buy" | "sell", fee?: number) => {
       const cookie = tradeForms(authSecret, () => authTime).save("U123", marketId, {
         kind: "filled", balance: 1020, quote: { id: "quote-1", actorId: "U123", marketId, trade, side: "NO",
-          amount: 50, shares: 66, credits: 50, redeemed: trade === "buy" ? 70 : undefined, expiresAt: authTime + 60_000 },
+          amount: 50, shares: 66, credits: 50, fee, redeemed: trade === "buy" ? 70 : undefined, expiresAt: authTime + 60_000 },
       }).split(";")[0];
       return marketPage(marketPath, `${memberCookie}; ${cookie}`);
     };
@@ -1711,6 +1720,8 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     assert.match(filled, /70 YES \+ 70 NO cancel for 70 credits back[\s\S]*Net: \+20 credits/);
     assert.match(filled, /66 NO\. I taught you that\./);
     assert.equal(shades(filled), 2, "the header and filled buy receipt wear shades");
+    assert.match((await filledPage("buy", fee)).replaceAll("<!-- -->", ""),
+      /for 51 credits\. Balance: 1,020\.[^]*Share cost: 50 credits[^]*Fee: 1 credit[^]*Total: 51 credits[^]*Net: \+19 credits/);
     const sold = await filledPage("sell");
     assert.match(sold, /Sold/);
     assert.doesNotMatch(sold, quip);
