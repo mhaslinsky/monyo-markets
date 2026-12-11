@@ -60,7 +60,7 @@ function EventEditor({ event, kind, csrf, requestId, markets, events }: {
           maxLength={EVENT_DESCRIPTION_LIMIT * 2} placeholder="What bets are fair game?" aria-describedby="event-description-limit" />
         <small id="event-description-limit" className="font-normal">Up to {EVENT_DESCRIPTION_LIMIT} characters</small>
       </label>
-      <div className="grid min-w-0 gap-2 min-[390px]:grid-cols-2">
+      <div className="grid min-w-0 gap-2 sm:grid-cols-2">
         <label className={label}>Starts (ET)
           <input type="datetime-local" name="startsAt" className={`${field} text-sm max-wide:px-2`}
             defaultValue={event && easternDateTime(Date.parse(event.startsAt))} required />
