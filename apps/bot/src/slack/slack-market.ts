@@ -652,7 +652,7 @@ export function marketHandlers({
   }
 
   function remindCreator(actorId: string, question: string) {
-    const text = `Block anyone who can change the result of ${escapeSlack(question)}. You can edit Who can't bet on the market page.`;
+    const text = `Remember to block anyone from betting who can change the result of ${escapeSlack(question)}. You can edit Who can't bet on the market page.`;
     void notifyPlayers(new Map([[actorId, text]]), "Creator reminder DM failed");
   }
 
