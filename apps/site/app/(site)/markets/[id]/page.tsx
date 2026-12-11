@@ -8,7 +8,7 @@ import { cardArtDrawing } from "@monyo-markets/site-server/lobby-card-art";
 import Link from "next/link";
 import { cache, Suspense } from "react";
 import { Player } from "../../player.tsx";
-import { Icon, livePill, oddsShine } from "../../lobby-cards.tsx";
+import { Icon, livePill, MarketKindTag, oddsShine } from "../../lobby-cards.tsx";
 import { LobbyCountdown } from "../../lobby-countdown.tsx";
 import { MarketRules, MarketStats, PositionCard } from "./market-cards.tsx";
 import { ManageMarket } from "./market-manage.tsx";
@@ -179,7 +179,10 @@ async function MarketContent({ params, searchParams }: RouteProps) {
   const creator = displayPlayer(market.creatorId);
   const { art, drawing } = cardArtDrawing(market);
   return <><ShellData display={display} />
-    <div className={`${crumbs} gap-2`}>{back}<MarketStatus {...entry} />
+    <div className={`${crumbs} gap-2`}>{back}
+      <div className="flex flex-wrap items-center justify-end gap-1.5">
+        <MarketStatus {...entry} /><MarketKindTag market={market} />
+      </div>
       {snapshot.manage && <ManageMarket access={access} displayPlayer={displayPlayer} market={snapshot.stored} state={snapshot.state} now={snapshot.now}
         initiallyOpen={(await searchParams).manage === "1"} />}
     </div>

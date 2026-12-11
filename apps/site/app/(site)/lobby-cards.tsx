@@ -28,6 +28,7 @@ function creator(market: MarketView, viewer: Viewer) {
   const shares = holdingLabel(viewer.holdings.get(market.id));
   return <><Player player={viewer.displayPlayer(market.creatorId)} prefix="by " linkClassName="relative z-2" />
     {market.choices && <span className="chip-kind">Multiple choice</span>}
+    {market.legs && <span className="text-[12px] font-bold text-text-2">{`${market.legs.length} legs`}</span>}
     {market.creatorId === viewer.id && <span className={`${chip} px-[9px] text-hype [box-shadow:inset_0_0_0_1px_color-mix(in_srgb,var(--hype)_55%,transparent)]`}>Your market</span>}
     {shares && <span className={`${chip} pr-[9px] pl-1 [&_.i-coin]:shrink-0 bg-gold-tint text-gold [box-shadow:inset_0_0_0_1px_var(--gold-line)]`}><Coin /><span className="truncate" title={`You hold ${shares}`}>{`You hold ${shares}`}</span></span>}
   </>;
@@ -95,6 +96,21 @@ const tag = ["pill relative nth-1:[--lobby-tag-delay:0s] nth-2:[--lobby-tag-dela
   "after:pointer-events-none after:absolute after:inset-[-2px] after:rounded-[inherit] after:border after:border-current after:opacity-0 after:animate-tag-wiggle"].join(" ");
 const throb = "after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:animate-closing-throb";
 
+export function MarketKindTag({ market }: { market: Pick<MarketView, "legs" | "condition"> }) {
+  if (market.legs) return <span className={[
+    "pill bg-[color-mix(in_srgb,var(--c1)_10%,var(--surface))]",
+    "text-[color:color-mix(in_srgb,var(--c1)_65%,var(--text))] [box-shadow:inset_0_0_0_1.5px_var(--c1)]",
+  ].join(" ")}>Parlay</span>;
+  if (market.condition) return <span className="pill h-5! bg-surface-3 px-2! text-[10px]! text-text-2">Only if</span>;
+  return null;
+}
+
+const cardEdge = "before:pointer-events-none before:absolute before:inset-y-0 before:left-0";
+const parlayCardStyle = [cardEdge, "isolate before:-z-1 before:w-full before:bg-no-repeat",
+  "before:bg-[linear-gradient(var(--c1),var(--hype)),radial-gradient(ellipse_at_top_left,color-mix(in_srgb,var(--hype)_16%,transparent),transparent_72%)]",
+  "before:bg-size-[4px_100%,100%_100%]",
+].join(" ");
+
 // Each card hides itself under the filters its status does not match.
 const cardStatus = {
   live: ["border-line bg-surface [box-shadow:var(--shadow)] hover:border-line-2 wide:[box-shadow:none]",
@@ -108,7 +124,6 @@ const cardStatus = {
 const card = [
   "relative grid grid-cols-[minmax(0,1fr)] overflow-hidden rounded-[16px] border pt-3.5 pr-3.5 pb-3 pl-[18px]",
   "[grid-template-areas:'status'_'q'_'by'_'x'_'odds'_'foot']",
-  "before:absolute before:inset-y-0 before:left-0 before:w-1 before:bg-(--edge)",
   "nth-[3n]:[--lobby-tag-offset:.8s] nth-[3n+1]:[--lobby-tag-offset:1.6s] nth-[3n+2]:[--lobby-tag-offset:0s]",
   "wide:grid-cols-(--board-cols) wide:grid-rows-[auto_auto_auto_1fr] wide:gap-x-[18px] wide:rounded-none wide:border-x-0 wide:border-t-0",
   "wide:pt-4 wide:pr-5 wide:pb-4 wide:pl-6 wide:last:border-b-0",
@@ -121,14 +136,16 @@ export function marketCard(entry: LobbyMarket, viewer: Viewer, mostActive: boole
   const longshot = status !== "locked" && outcomes(market).some(({ price }) => price <= 1_000);
   const { shares, split } = marketVolume(market);
   const excluded = market.excludedIds;
-  return <article className={`mkt is-${status} ${card} ${cardStatus[status]}`} key={market.id}>
+  const style = market.legs ? parlayCardStyle : `${cardEdge} before:w-1 before:bg-(--edge)`;
+  return <article className={`mkt is-${status} ${card} ${cardStatus[status]} ${style}`} key={market.id}>
     <div className="flex flex-wrap items-center gap-1.5 [grid-area:status] wide:flex-col wide:items-start wide:gap-2"><StatusPill status={status} />
-      <span className={`order-2 ml-auto inline-flex items-center gap-[5px] font-mono text-[12.5px] font-bold whitespace-nowrap [&_.i]:size-3.5 wide:order-1 wide:ml-0 ${status === "soon" ? "text-soon" : "text-text-2"}`}>
+      <span className={`order-2 ml-auto inline-flex items-center gap-[5px] font-mono text-[12.5px] font-bold whitespace-nowrap [&_.i]:size-3.5 wide:order-1 wide:ml-0 ${status === "soon" ? market.legs ? "text-[color:color-mix(in_srgb,var(--soon)_75%,var(--text))]" : "text-soon" : "text-text-2"}`}>
         <Icon name={status === "locked" ? "lock" : "clock"} />{relativeTime(entry)}</span>
-      <span className="order-1 flex gap-1.5 empty:hidden wide:order-2 wide:flex-wrap">
+      <span className="order-1 flex flex-wrap items-center gap-1.5 empty:hidden wide:order-2">
         {isNew && <span className={`${tag} text-hype [box-shadow:inset_0_0_0_1.5px_var(--hype)]`}>New</span>}
         {mostActive && <span className={`${tag} text-no [box-shadow:inset_0_0_0_1.5px_var(--live)]`}>Most action</span>}
         {longshot && <span className={`${tag} bg-gold-tint text-gold [box-shadow:inset_0_0_0_1.5px_var(--gold-line)]`}>Longshot</span>}
+        <MarketKindTag market={market} />
       </span>
     </div>
     <div className="min-w-0 [grid-area:q]">
@@ -158,11 +175,13 @@ export function featuredMarket(entry: LobbyMarket, viewer: Viewer) {
   const { market, status, remaining } = entry;
   const { art, drawing } = cardArtDrawing(market);
   const closeAt = new Date(market.closeAt).toISOString();
-  return <article className={`${feature}${status === "soon" ? ` ${throb}` : ""}`} aria-label="Closing soonest">
+  const style = market.legs ? ` ${parlayCardStyle}` : "";
+  return <article className={`${feature}${status === "soon" ? ` ${throb}` : ""}${style}`} aria-label="Closing soonest">
     <div className="grid grid-cols-1 items-center gap-2.5 min-[601px]:grid-cols-[minmax(0,1fr)_auto]">
       <div className="market-sleeve col-span-full">
         <div>
           <div className="flex flex-wrap items-center gap-2"><StatusPill status={status} />
+            <MarketKindTag market={market} />
             <span className="text-[11.5px] font-black tracking-[.2em] text-[#f8d8b6] uppercase">{status === "soon" ? "Last call" : "Closing next"}</span></div>
           <h2 className="mt-2 text-[24px]/[1.08] font-black tracking-[-.02em] text-balance italic wrap-anywhere wide:text-[30px]">
             <MarketTitle id={market.id} question={market.question} className="text-inherit no-underline" />

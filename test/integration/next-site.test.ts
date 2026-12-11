@@ -864,6 +864,21 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     positions: { U123: { shares: { YES: 1234, NO: 0 }, netCredits: -50 }, U789: { shares: { YES: 0, NO: 5678 }, netCredits: -60 } },
     post: { channel: "C123", ts: "10.01" } };
   const marketSnapshot = { ...emptyState(), players: { U123: player, U789: player } };
+  await context.test("lobby identifies parlay and conditional cards", async tagsCase => {
+    tagsCase.after(() => writeFileSync(statePath, JSON.stringify(emptyState())));
+    const legs = [market, ...["Will the band play an encore?", "Will anyone request a holiday song?"].map(question => ({ ...market, id: randomUUID(), question }))];
+    const parlay: Market = { ...market, id: randomUUID(), question: "Will all three picks hit?", decideAt: closeAt,
+      legs: legs.map(({ id }) => ({ marketId: id, outcome: "YES" })) };
+    const conditional: Market = { ...market, id: randomUUID(), question: "Will people dance during the song?", decideAt: closeAt,
+      condition: { marketId, outcome: "YES" } };
+    const markets = Object.fromEntries([...legs, parlay, conditional].map(entry => [entry.id, entry]));
+    writeFileSync(statePath, JSON.stringify({ ...marketSnapshot, markets }));
+    const html = await (await requestRaw("/", { cookie: memberCookie })).text();
+    const cards = html.match(/<article class="mkt [^"]*">[\s\S]*?<\/article>/g) ?? [];
+    const tagsFor = (id: string) => [...(cards.find(card => card.includes(`href="/markets/${id}"`)) ?? "")
+      .matchAll(/>(Parlay|3 legs|Only if)<\/span>/g)].map(([, label]) => label);
+    assert.deepEqual([tagsFor(parlay.id), tagsFor(conditional.id)], [["Parlay", "3 legs"], ["Only if"]]);
+  });
   await context.test("market proxy sets status and Allow before streaming", async () => {
     const missing = "/markets/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
     writeFileSync(statePath, JSON.stringify({ ...marketSnapshot, markets: { [marketId]: market, malformed: { ...market, id: "malformed" } } }));
