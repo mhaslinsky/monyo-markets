@@ -192,7 +192,8 @@ export function CreateForm({ action, csrf, request, creator, players, draft, con
               aria-describedby="create-close-help"
             />
             <span id="create-close-help" className="text-xs font-medium">
-              Close betting when the event happens, not after.
+              {parlay && dates.close ? `No later than your earliest leg's close: ${previewTime(dates.close)}.`
+                : "Close betting when the event happens, not after."}
             </span>
           </div>
           <label className={`${field} self-start`}>Decided by (ET)
