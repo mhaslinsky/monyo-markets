@@ -65,7 +65,7 @@ function fixture(context: TestContext, members: webApi.WebClient["conversations"
       chat: {
         postMessage: async (post) => {
           if (failures.post || (failures.dm && post.channel.startsWith("D"))) throw new Error("Slack unavailable");
-          ("text" in post && post.text?.startsWith("Block anyone who can change the result of ") ? reminders : posts).push(post);
+          ("text" in post && post.text?.startsWith("Remember to block anyone from betting who can change the result of ") ? reminders : posts).push(post);
           onPost?.(post);
           return { ok: true, ...location };
         },
@@ -276,7 +276,7 @@ for (const scenario of [
     assert.equal(replay.status, scenario.status);
     assert.deepEqual(await replay.json(), legs ? { ...result, revision: engine.readBalance("UCREATOR").revision } : result);
     assert.deepEqual(reminders.map(({ channel, text }) => [channel, text]), failures.post ? [] : [
-      ["DCREATOR", `Block anyone who can change the result of ${payload.question}. You can edit Who can't bet on the market page.`],
+      ["DCREATOR", `Remember to block anyone from betting who can change the result of ${payload.question}. You can edit Who can't bet on the market page.`],
     ]);
     assert.equal(logs.includes("Creator reminder DM failed"), failures.post);
     const changed = JSON.stringify(condition ? { ...payload, condition: { ...condition, outcome: "NO" } }
