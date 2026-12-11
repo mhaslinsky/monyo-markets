@@ -1175,7 +1175,7 @@ for (const [actorId, allowed] of [
   ["UPLAYER", []],
 ] as const) test(`signed site management respects the permissions of ${actorId}`, async context => {
   const { engine, handlers, posts } = fixture(context,
-    async () => ({ ok: true, members: [...channelMembers, "UADMIN"] }), undefined, { buyFeeBasisPoints: 200 });
+    async () => ({ ok: true, members: [...channelMembers, "UADMIN"] }), undefined, { apiKey: undefined, buyFeeBasisPoints: 200 });
   await handlers.verifyMembership();
   engine.act("UADMIN", { kind: "setModerator", userId: "UOTHER", enabled: true, reason: "On call", source: "site" }, "grant");
   const secret = "test".repeat(8);
