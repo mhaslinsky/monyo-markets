@@ -1,6 +1,7 @@
 "use client";
 
 import type { MarketLink, PlayerDisplay } from "@monyo-markets/contract";
+import { DEFAULT_MARKET_LIQUIDITY, parlayOpeningGap, priceBasisPoints } from "@monyo-markets/contract/pricing";
 import type { CreateDraft } from "@monyo-markets/site-server";
 import { Player } from "../player.tsx";
 import { Fragment, useEffect, useState } from "react";
@@ -27,6 +28,7 @@ type ConditionOption = {
   label: string;
   excludedPlayers: PlayerDisplay[];
   link: MarketLink;
+  price: number;
   close: string;
   decide: string;
 };
@@ -62,6 +64,9 @@ export function CreateForm({ action, csrf, request, creator, players, draft, con
   const excluded = players.filter(player => values.excludedIds.includes(player.id));
   const selectedCondition = parlay ? undefined : conditionOptions.find(option => option.value === conditionPair);
   const selectedLegs = legs.flatMap(leg => conditionOptions.find(option => option.value === leg.value) ?? []);
+  const openingPrice = parlay && selectedLegs.length === legs.length
+    ? priceBasisPoints(parlayOpeningGap(selectedLegs.map(option => option.price), DEFAULT_MARKET_LIQUIDITY), DEFAULT_MARKET_LIQUIDITY)
+    : undefined;
   const dates = legDates(selectedLegs);
   const criteria = parlay ? parlayRules : values.criteria;
   function changeLegs(next: LegSelection[]) {
@@ -248,6 +253,9 @@ export function CreateForm({ action, csrf, request, creator, players, draft, con
             {labels.map((label, index) => <span key={index} className={`rounded-[8px] px-3 py-1.5 font-bold wrap-anywhere ${multiple ? "bg-hype/10 text-hype" :
               index === 0 ? "bg-yes-tint text-yes" : "bg-no-tint text-no"}`}>{label}</span>)}
           </div>
+          {openingPrice !== undefined && <p className="text-sm font-bold text-text-2" role="status">
+            {`Opens at about ${Math.round(openingPrice / 100)}% YES · pays up to ${(10_000 / openingPrice).toFixed(2)}x`}
+          </p>}
           {criteria && <p className="text-sm whitespace-pre-wrap wrap-anywhere">{criteria}</p>}
           <dl className="grid gap-2 border-t border-line pt-3 text-sm">
             {selectedCondition && <div><dt className="font-bold">Only if</dt><dd className="m-0 text-text-2">{selectedCondition.label}</dd></div>}
