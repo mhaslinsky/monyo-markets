@@ -707,7 +707,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     const document = await (await requestRaw("/", { cookie: memberCookie })).text();
     const stateReads = readFileSync(reads, "utf8");
     rmSync(reads);
-    assert.match(document, /class="wallet-n [^"]*">1,000<\/span><span class="[^"]*\bmax-\[413px\]:sr-only">credits</, "narrow phones still read the unit");
+    assert.match(document, /class="wallet-n [^"]*">1,000<\/span><span class="[^"]*\bmax-\[480px\]:sr-only">credits</, "narrow phones still read the unit");
     assert.match(document, /class="board-empty [^"]*">No markets/);
     assert.equal(document.match(/<span class="[^"]*">No markets<\/span>/g)?.length, 1);
     assert.match(document, /class="ticker-scroll /);
@@ -920,8 +920,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     const page = body.match(/<main[^>]*event-page[\s\S]*?<\/main>/)?.[0];
     assert.ok(page);
     assert.match(page, /Ends in 2d 0h[\s\S]*Only bets about the party\./);
-    assert.ok(page.includes(`href="/create?event=${current.id}"`));
-    assert.ok(page.includes(`href="/create?event=${current.id}&amp;parlay=1"`));
+    assert.doesNotMatch(page, /href="\/create\?event=/);
     for (const [label, question] of [["Open markets", "Mr. Brightside"], ["Open parlays", "Mixed event parlay"],
       ["Awaiting result", "Awaiting party result"], ["Settled markets", "Settled party market"]]) {
       const section = page.match(new RegExp(`<section[^>]*aria-label="${label}"[\\s\\S]*?</section>`))?.[0];

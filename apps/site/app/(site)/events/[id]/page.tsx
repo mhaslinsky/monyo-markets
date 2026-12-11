@@ -5,6 +5,7 @@ import { notFound } from "next/navigation.js";
 import type { ReactNode } from "react";
 import { readSitePage } from "../../../../site-page-request.ts";
 import { eventDate, eventDateParts, EventIcon, eventsPopoverId } from "../../../event-links.tsx";
+import { RefreshOnShow } from "../../../refresh-on-show.tsx";
 import { ShellData } from "../../../site-frame.tsx";
 import { Icon, marketCard } from "../../lobby-cards.tsx";
 import { PageMain } from "../../page-main.tsx";
@@ -27,8 +28,8 @@ function eventTime(event: EventRecord, timing: EventTiming, now: number) {
   return `${current ? "Ends" : "Starts"} in ${duration}`;
 }
 
-function EventHero({ event, now, timing, counts }: {
-  event: EventRecord; now: number; timing: EventTiming; counts: Record<Section, number>;
+function EventHero({ event, now, timing, counts, canCreate }: {
+  event: EventRecord; now: number; timing: EventTiming; counts: Record<Section, number>; canCreate: boolean;
 }) {
   const create = `/create?event=${encodeURIComponent(event.id)}`;
   const league = event.kind === "league";
@@ -67,7 +68,7 @@ function EventHero({ event, now, timing, counts }: {
       {event.description && <p className="order-first w-full border-b border-line py-2.5 text-[13px] text-text-2 wrap-anywhere wide:text-sm">
         {event.description}
       </p>}
-      {timing !== "past" && <div className="grid w-full grid-cols-2 gap-2 min-[691px]:w-auto">
+      {canCreate && timing !== "past" && <div className="grid w-full grid-cols-2 gap-2 min-[691px]:w-auto">
         <Link className="btn btn-slack min-h-11!" href={create}>+ Create a market</Link>
         <Link className="btn btn-ghost min-h-11!" href={`${create}&parlay=1`}>Create a parlay</Link>
       </div>}
@@ -103,10 +104,12 @@ export default async function EventRoute({ params }: Props) {
   const eventLayout = { legQuestion: (id: string) => getEntry(state.markets, id)?.question };
   const rows = "divide-y divide-line overflow-hidden rounded-[14px] border border-line bg-surface";
   return <PageMain className="event-page">
+    <RefreshOnShow />
     <ShellData display={display} />
     <button type="button" popoverTarget={eventsPopoverId}
       className="-mt-2 mb-1 inline-flex min-h-11 cursor-pointer items-center gap-1 border-0 bg-transparent pr-3 text-sm font-extrabold text-text-2 hover:text-text">‹ Events</button>
-    <EventHero event={event} timing={timing} now={now} counts={{ open: openCount, awaiting: awaiting.length, settled: settled.length }} />
+    <EventHero event={event} timing={timing} now={now} canCreate={Boolean(config.action)}
+      counts={{ open: openCount, awaiting: awaiting.length, settled: settled.length }} />
     <div className="mt-5 grid gap-4">
       {(openCount > 0 || (timing !== "past" && !awaiting.length && !settled.length)) &&
         <section id="event-open" aria-label="Open markets">

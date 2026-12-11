@@ -48,9 +48,9 @@ const wallet = "wallet ml-auto inline-flex min-h-11 min-w-11 shrink-0 items-cent
 const walletUnit = "mr-[2px] text-[10.5px] max-[521px]:mr-0 max-[521px]:text-[9px] font-extrabold tracking-[.08em] text-text-2 uppercase";
 
 function Wallet({ balance, player }: NonNullable<ShellDisplay["wallet"]>) {
-  return <Link className={`${wallet} max-[413px]:[&_.av-ring]:ml-[3.5px]`} href="/me"><Coin />
+  return <Link className={wallet} href="/me"><Coin />
     <span className="wallet-n whitespace-nowrap font-mono text-[16.5px] font-extrabold tracking-[-.02em] max-[521px]:text-[14.5px]">{balance}</span>
-    <span className={`${walletUnit} max-[413px]:sr-only`}>credits</span><Player player={player} avatarOnly ring /></Link>;
+    <span className={`${walletUnit} max-[480px]:sr-only`}>credits</span><Player player={player} avatarOnly ring /></Link>;
 }
 
 export function LoadingWallet() {
@@ -105,6 +105,7 @@ function OddsTicker({ ticker, className = "" }: { ticker?: TickerDisplay; classN
 const width = "mx-auto max-w-[1240px] px-4 wide:px-6";
 const mascotSpace = "[--bonyo-height:94px] [--bonyo-right:4px] max-[390px]:[--bonyo-height:80px] wide:[--bonyo-height:100px] wide:[--bonyo-right:24px] [--bonyo-space:calc(var(--bonyo-height)*0.8+var(--bonyo-right)+10px)]";
 const mascotTicker = "mr-[calc(max(0px,(100%_-_1240px)/2)+var(--bonyo-space)-4px)] [clip-path:polygon(0_0,100%_0,calc(100%-12px)_100%,0_100%)]";
+const phoneControl = "grid size-11 shrink-0 place-items-center rounded-full border bg-surface p-0 wide:hidden";
 
 export function SiteChrome({ page, current, display, bonyoShades, children }: {
   page: string; current?: SiteTab; display?: ShellDisplay; bonyoShades?: boolean; children?: ReactNode;
@@ -117,12 +118,12 @@ export function SiteChrome({ page, current, display, bonyoShades, children }: {
       <span className="snow-layer" hidden={!snow} />
     </div>
     <header className={`sticky top-0 z-30 border-b border-line bg-header-bg [backdrop-filter:saturate(1.4)_blur(14px)] ${viewerId ? mascotSpace : ""}`}>
-      <div className={`${width} flex h-[60px] items-center gap-3 max-[413px]:gap-2 max-[390px]:gap-1.5 max-[390px]:pl-3 wide:h-16 ${viewerId ? "pr-[var(--bonyo-space)] wide:pr-[var(--bonyo-space)]" : ""}`}>
+      <div className={`${width} flex h-[60px] items-center gap-3 max-[420px]:gap-1.5 max-[390px]:gap-1 max-[390px]:pl-3 wide:h-16 ${viewerId ? "pr-[var(--bonyo-space)] wide:pr-[var(--bonyo-space)]" : ""}`}>
         <Link className="inline-flex min-h-11 min-w-11 flex-none items-center justify-center gap-2.5 max-[521px]:gap-1.5 text-text no-underline" href="/" aria-label="Monyo Markets home">
           <span className="grid size-9 place-items-center rounded-[10px] bg-[linear-gradient(135deg,var(--hype),var(--hype-2))] [box-shadow:0_0_0_1px_rgba(255,255,255,.2)_inset,0_6px_18px_rgba(138,92,255,.45)] [transform:skewX(-9deg)]" aria-hidden="true">
             <b className="text-[20px] font-black text-white italic [transform:skewX(9deg)]">M</b>
           </span>
-          <span className="flex flex-col leading-[.9] max-[480px]:hidden">
+          <span className="flex flex-col leading-[.9] max-[575px]:hidden">
             <span className="text-[21px] max-[521px]:text-[17px] font-black tracking-[-.03em] italic">MONYO</span>
             <em className="mt-1 bg-[linear-gradient(90deg,var(--hype),var(--hype-2))] bg-clip-text text-[9.5px] max-[521px]:text-[8px] font-black tracking-[.36em] text-transparent not-italic">MARKETS</em>
           </span>
@@ -130,11 +131,11 @@ export function SiteChrome({ page, current, display, bonyoShades, children }: {
         <Navigation current={current} openCount={openCount} consoleLabel={consoleLabel} showEvents={Boolean(events)} />
         {events && <button type="button" aria-label="Events" popoverTarget={eventsPopoverId}
           {...(current === "events" ? { "aria-current": "page" as const } : {})}
-          className={`ml-auto inline-flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center gap-1 border-0 bg-transparent text-xs font-extrabold wide:hidden ${current === "events" ? "text-hype" : "text-text-2"}`}>
-          <EventIcon /><span className="max-[375px]:sr-only">Events</span>
+          className={`${phoneControl} ml-auto cursor-pointer border-solid ${current === "events" ? "border-hype text-hype" : "border-line text-text-2"}`}>
+          <EventIcon />
         </button>}
         <Link href="/faq" aria-label="FAQ" {...(current === "faq" ? { "aria-current": "page" as const } : {})}
-          className={`${events ? "" : "ml-auto"} grid size-11 shrink-0 place-items-center rounded-full border bg-surface no-underline max-wide:[&+.wallet]:ml-0 wide:hidden ${current === "faq" ? "border-hype text-hype" : "border-line text-text-2"}`}>
+          className={`${phoneControl} ${events ? "" : "ml-auto"} no-underline max-wide:[&+.wallet]:ml-0 ${current === "faq" ? "border-hype text-hype" : "border-line text-text-2"}`}>
           <svg className="size-[21px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
             <circle cx="12" cy="12" r="9.5" /><path d="M9.3 9.3a2.8 2.8 0 0 1 5.4 1c0 1.9-2.7 2.3-2.7 4M12 17.6v.1" />
           </svg>
