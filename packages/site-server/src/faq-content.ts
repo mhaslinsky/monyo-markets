@@ -53,7 +53,7 @@ export const faq = {
   parlay: {
     title: "What is a parlay?",
     answer: [`Pick 2 to 4 markets and the outcome each needs. ${parlayCriteria()} Reopening a leg can reverse a payout.`,
-      " A parlay trades like any market: it starts at 50%, buys and sells move the price, and each winning share pays ", { bold: "1 credit" }, "."],
+      " A parlay opens at its legs' combined odds. Buys and sells move the price, and each winning share pays ", { bold: "1 credit" }, "."],
   },
   bankruptcy: {
     title: "What if I go broke?",

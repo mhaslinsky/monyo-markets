@@ -1,4 +1,4 @@
-import { choicePriceBasisPoints, priceBasisPoints } from "./pricing.ts";
+import { choicePriceBasisPoints, priceBasisPoints, pricingShares } from "./pricing.ts";
 import { openPositionCostMicros, roundCostCredits } from "./position-cost.ts";
 import { getEntry } from "./state.ts";
 import type { LeaderboardRow, Market, MarketLink, MarketStatus, MarketView, Results, State, TradeRecord } from "./state.ts";
@@ -88,7 +88,8 @@ export function view(market: Market, now: number, trades: readonly TradeRecord[]
     return { ...summary, status: status(market, now),
       priceBasisPoints: choicePriceBasisPoints(market.outstanding, market.choices, market.liquidity) };
   }
-  const yes = priceBasisPoints(market.outstanding.YES - market.outstanding.NO, market.liquidity);
+  const { YES, NO } = pricingShares(market);
+  const yes = priceBasisPoints(YES - NO, market.liquidity);
   return { ...summary, status: status(market, now), priceBasisPoints: { YES: yes, NO: 10_000 - yes } };
 }
 

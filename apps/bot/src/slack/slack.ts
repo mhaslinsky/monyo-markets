@@ -202,6 +202,12 @@ export async function startSlack(env = process.env, now = Date.now, monotonicNow
     });
     await directory.initial;
     await app.start();
+    if (engine.repricedParlayIds.length) {
+      await handlers.notifyMarketDependents({
+        actorId: config.adminIds[0],
+        changes: engine.repricedParlayIds.map(marketId => ({ marketId, kind: "refresh" })),
+      });
+    }
     const economyTick = () => {
       try {
         engine.logEconomyWeek(console.info);

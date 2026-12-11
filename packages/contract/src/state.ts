@@ -53,6 +53,7 @@ export type Market = {
   decideAt?: string;
   readonly condition?: MarketLink;
   readonly legs?: readonly MarketLink[];
+  readonly openingGap?: number;
   earlyClosed: boolean;
   settlement: ({ status: "resolved"; winner: string } | { status: "voided"; voidCause?: "condition" }) & { settledAt?: string } | null;
   lastReopenedSettlementAt?: string;
@@ -396,6 +397,7 @@ function isMarketFields(value: unknown): value is Record<string, unknown> & { ch
     && (!Object.hasOwn(value, "note") || isMarketNote(value.note))
     && (!Object.hasOwn(value, "condition") || isMarketLink(value.condition))
     && (!Object.hasOwn(value, "legs") || (isParlayLegs(value.legs) && !Object.hasOwn(value, "condition") && choices === undefined))
+    && (!Object.hasOwn(value, "openingGap") || (isParlayLegs(value.legs) && choices === undefined && isInteger(value.openingGap)))
     && (value.creatorWontBet === undefined || value.creatorWontBet === true)
     && (value.jobDeclaration === "not-about-a-job" || value.jobDeclaration === "about-my-own-job")
     && isUtcDate(value.createdAt) && isUtcDate(value.closeAt) && isInteger(value.liquidity, 1) && isShares(value.outstanding, labels)

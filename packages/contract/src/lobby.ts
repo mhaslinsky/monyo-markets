@@ -2,6 +2,7 @@ import { getEntry } from "./state.ts";
 import type { MarketView, State, TradeRecord } from "./state.ts";
 import { HOUR, remainingParts } from "./countdown.ts";
 import { markets, positions } from "./views.ts";
+import { pricingShares } from "./pricing.ts";
 
 export { HOUR, remainingParts } from "./countdown.ts";
 export const number = new Intl.NumberFormat("en-US");
@@ -99,8 +100,10 @@ export function ranked(market: MarketView) {
 
 export function leadingOutcomes(market: MarketView) {
   const labels = market.choices ?? ["YES", "NO"];
-  const highestShares = Math.max(...labels.map((label) => market.outstanding[label]));
-  return labels.filter((label) => market.outstanding[label] === highestShares);
+  const shares: MarketView["outstanding"] = market.choices || (market.outstanding.YES === 0 && market.outstanding.NO === 0)
+    ? market.outstanding : pricingShares(market);
+  const highestShares = Math.max(...labels.map((label) => shares[label]));
+  return labels.filter((label) => shares[label] === highestShares);
 }
 
 export function relativeTime(entry: LobbyMarket) {

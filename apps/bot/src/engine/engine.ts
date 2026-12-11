@@ -18,7 +18,8 @@ import {
   assertChoiceLimit, buyFill, choiceBuyFill, choiceSellProceeds, DEFAULT_MARKET_LIQUIDITY,
   opposite, sellProceeds,
 } from "@monyo-markets/contract";
-import type { Shares, Side } from "@monyo-markets/contract";
+import type { Side } from "@monyo-markets/contract";
+import { parlayOpeningGap, pricingShares } from "@monyo-markets/contract/pricing";
 import type { ShopAction, ShopBuy, ShopEquip, ShopItem, ShopPurchase } from "@monyo-markets/contract";
 import { openStateStore } from "../storage/index.ts";
 import type { StateWriter } from "../storage/index.ts";
@@ -37,9 +38,10 @@ type DependentChange = {
 
 export type MarketDependentsNotice = {
   actorId: string;
-  parentId: string;
-  changes: readonly DependentChange[];
-};
+} & (
+  { parentId: string; changes: readonly DependentChange[] }
+  | { parentId?: never; changes: readonly { marketId: string; kind: "refresh" }[] }
+);
 
 export type EngineOptions = {
   botUserId?: string;
@@ -354,9 +356,21 @@ function validateCreation({ state, actorId, config, now }: Pick<ActionContext, "
   };
 }
 
+function openingGapForLegs(state: State, legs: readonly MarketLink[], liquidity: number, now: number) {
+  const prices: number[] = [];
+  for (const { marketId, outcome } of legs) {
+    const leg = getEntry(state.markets, marketId);
+    if (!leg) return undefined;
+    prices.push(view(leg, now).priceBasisPoints[outcome]);
+  }
+  return parlayOpeningGap(prices, liquidity);
+}
+
 function createMarket(context: Pick<ActionContext, "state" | "actorId" | "config" | "now">, input: Creation): MarketView {
   const { state, actorId, config, now } = context;
   const { closeAt, decideAt, choices, excludedIds, condition, legs } = validateCreation(context, input);
+  const openingGap = legs && openingGapForLegs(state, legs, config.liquidity, now);
+  if (legs && openingGap === undefined) throw new Error("Parlay leg not found.");
   const market: Market = {
     id: randomUUID(), creatorId: actorId, question: input.question, criteria: legs ? parlayCriteria() : input.criteria, excludedIds,
     // Older builds need this field to load state after a rollback.
@@ -365,7 +379,7 @@ function createMarket(context: Pick<ActionContext, "state" | "actorId" | "config
     ...(choices ? { kind: "choice", choices } : {}),
     ...(input.creatorWontBet && { creatorWontBet: true }),
     ...(condition && { condition }),
-    ...(legs && { legs }),
+    ...(legs && { legs, openingGap }),
   };
   putEntry(state.markets, market.id, market);
   return view(market, now);
@@ -490,7 +504,7 @@ function tradeTerms(context: ActionContext, market: Market, input: Trade) {
     if (context.player.balance < input.amount) throw new Error("Insufficient credits");
     const fill = market.choices
       ? choiceBuyFill(outstanding, input.side, input.amount, liquidity)
-      : buyFill(outstanding as Shares, input.side as Side, input.amount, liquidity);
+      : buyFill(pricingShares(market), input.side as Side, input.amount, liquidity);
     if (fill.shares === 0) throw new Error("Budget buys zero shares");
     const redeemed = market.choices ? 0 : redeemablePairs(market, context.actorId, input.side as Side, fill.shares);
     return { ...fill, ...(redeemed > 0 ? { redeemed } : {}) };
@@ -504,21 +518,22 @@ function tradeTerms(context: ActionContext, market: Market, input: Trade) {
   }
   const credits = market.choices
     ? choiceSellProceeds(outstanding, input.side, input.amount, liquidity)
-    : sellProceeds(outstanding as Shares, input.side as Side, input.amount, liquidity);
+    : sellProceeds(pricingShares(market), input.side as Side, input.amount, liquidity);
   return { shares: input.amount, credits };
 }
 
 function currentQuote(context: ActionContext, market: Market, trade: Trade) {
   const terms = tradeTerms(context, market, trade);
   const { marketId, side, amount } = trade;
+  const shares: Market["outstanding"] = market.choices ? market.outstanding : pricingShares(market);
   return {
     quote: {
       id: randomUUID(), actorId: context.actorId, marketId, trade: trade.trade, side, amount,
       ...(market.choices ? { marketKind: "choice" as const } : {}),
       ...terms, expiresAt: integer(context.now + context.config.quoteLifetimeMs, "Quote expiry"),
     },
-    shareGap: market.choices ? market.choices.map((label) => market.outstanding[side] - market.outstanding[label])
-      : market.outstanding[side] - market.outstanding[opposite(side as Side)],
+    shareGap: market.choices ? market.choices.map((label) => shares[side] - shares[label])
+      : shares[side] - shares[opposite(side as Side)],
   };
 }
 
@@ -1019,6 +1034,23 @@ function pruneCreateRefusals(interactions: State["interactions"], committedViewI
   }
 }
 
+function repriceUntradedParlays(state: State, now: number) {
+  const traded = new Set(state.trades.map(trade => trade.marketId));
+  const repriced: string[] = [];
+  for (const market of Object.values(state.markets)) {
+    if (!market.legs || market.openingGap !== undefined || status(market, now) !== "open"
+      || Object.keys(market.positions).length || traded.has(market.id)) continue;
+    const openingGap = openingGapForLegs(state, market.legs, market.liquidity, now);
+    if (openingGap === undefined) {
+      console.warn(`Skipped parlay ${market.id}: missing leg`);
+      continue;
+    }
+    putEntry(state.markets, market.id, { ...market, openingGap });
+    repriced.push(market.id);
+  }
+  return repriced;
+}
+
 export function openEngine(options: EngineOptions) {
   const config = settings(options);
   let botUserId = options.botUserId;
@@ -1046,14 +1078,19 @@ export function openEngine(options: EngineOptions) {
       }
     }
   }
+  let repricedParlayIds: readonly string[];
   try {
+    repricedParlayIds = repriceUntradedParlays(current, options.now());
     const seededCosts = seedPositionCosts(current);
     if (!current.admins?.length && options.adminIds?.length) {
       const admins = [...new Set(options.adminIds)];
       if (!isAdminIds(admins)) throw new Error("Invalid admin IDs");
       save({ ...current, admins });
-    } else if (seededCosts.history + seededCosts.liquidation > 0) {
+    } else if (seededCosts.history + seededCosts.liquidation > 0 || repricedParlayIds.length > 0) {
       save({ ...current });
+    }
+    if (repricedParlayIds.length > 0) {
+      console.log(`Repriced ${repricedParlayIds.length} untraded parlays: ${repricedParlayIds.join(", ")}`);
     }
     if (seededCosts.history + seededCosts.liquidation > 0) {
       console.log(`Seeded position costs: ${seededCosts.history} from trades, ${seededCosts.liquidation} from liquidation value`);
@@ -1095,6 +1132,7 @@ export function openEngine(options: EngineOptions) {
   return {
     adminIds,
     moderatorIds,
+    repricedParlayIds,
     hasBankruptcyReplay(actorId: string, interactionId: string) {
       store.assertAvailable();
       return getReplay(actorId, "bankrupt", interactionId) !== undefined;

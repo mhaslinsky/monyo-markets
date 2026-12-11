@@ -1,5 +1,4 @@
-import { choiceLiquidation, choicePriceBasisPoints, sellProceeds } from "./pricing.ts";
-import type { Shares } from "./pricing.ts";
+import { choiceLiquidation, choicePriceBasisPoints, pricingShares, sellProceeds } from "./pricing.ts";
 import { getEntry } from "./state.ts";
 import type { Market, Position, State, TradeRecord } from "./state.ts";
 
@@ -31,7 +30,7 @@ function remainingCost(cost: bigint, removed: number, held: number): string {
 function binaryLiquidationCost(market: Market, shares: Position["shares"]) {
   const pairsPerSide = BigInt(Math.min(shares.YES, shares.NO)) * microsPerCredit / 2n;
   const side = shares.YES >= shares.NO ? "YES" : "NO";
-  const excess = BigInt(sellProceeds(market.outstanding as Shares, side, Math.abs(shares.YES - shares.NO), market.liquidity))
+  const excess = BigInt(sellProceeds(pricingShares(market), side, Math.abs(shares.YES - shares.NO), market.liquidity))
     * microsPerCredit;
   return { YES: String(pairsPerSide + (side === "YES" ? excess : 0n)),
     NO: String(pairsPerSide + (side === "NO" ? excess : 0n)) };

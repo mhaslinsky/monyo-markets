@@ -9,6 +9,9 @@ import { test } from "node:test";
 import type { TestContext } from "node:test";
 import { openEngine } from "../src/engine/index.ts";
 import { buyFill, choiceBuyFill, choicePriceBasisPoints, choiceSellProceeds, parlayCriteria, parlayState, priceBasisPoints } from "@monyo-markets/contract";
+import { settledResults } from "@monyo-markets/contract/results";
+import { parlayOpeningGap } from "@monyo-markets/contract/pricing";
+import { quoteMessage } from "../src/slack/slack-views.ts";
 import type { EngineOptions } from "../src/engine/index.ts";
 import { appendEconomy, bankruptcyEligibility, emptyState, flaggedTradeWindow, isKnownAuditEntry, linkState, marketHistory, parseState, planTradeUndo, resolveFlair } from "@monyo-markets/contract";
 import { requestDigest } from "../src/actions/index.ts";
@@ -197,6 +200,7 @@ for (const { outcomes, derived, winner } of [
     : { status: "voided", settledAt: parlay.createdAt });
   assert.equal(state().auditLog?.filter(entry => entry.subject === parlay.id).length, 1);
   if (derived[0] !== "pending" || !winner) return;
+  assert.equal(settledResults(state(), "UALICE", start, assert.fail).results.find(result => result.market.id === parlay.id)?.badge, "upset");
   assert.throws(() => game.act("UADMIN", { ...adminDetails, kind: "reopenMarket", marketId: parlay.id,
     expectedSettlement: game.market(parlay.id).settlement }, "reopen-parlay"), /through its legs/);
   const reopen = { ...adminDetails, kind: "reopenMarket", marketId: second.id, expectedSettlement: game.market(second.id).settlement } as const;
@@ -214,13 +218,51 @@ for (const { outcomes, derived, winner } of [
   assert.notEqual(game.market(parlay.id).settlement?.settledAt, reopenedAt);
 });
 
+test("parlay fills, Slack quotes and undo use the opening odds", context => {
+  const game = setup(context);
+  const legs = Array.from({ length: 3 }, () => ({ marketId: game.create("OWNER").id, outcome: "YES" }));
+  const parlay = game.act("UPARLAY", { ...parlayTerms, legs });
+  assert.deepEqual([parlay.openingGap, parlay.priceBasisPoints.YES, parlay.liquidity], [-1946, 1250, 1000]);
+  assert.match(quoteMessage(parlay, game.quote("UBOB", parlay.id, 50, "NO")).text, /87\.5% → 88\.1%/);
+  assert.equal(game.trade("UBOB", parlay.id, 50).shares, 343);
+  game.setTime(start + 1);
+  game.act("UADMIN", { kind: "undoTrades", marketId: parlay.id, startAt: parlay.createdAt, endAt: parlay.createdAt });
+  assert.deepEqual(game.market(parlay.id).priceBasisPoints, parlay.priceBasisPoints);
+});
+
+test("boot only seeds open untraded parlays and preserves a stored zero", context => {
+  const game = setup(context);
+  const [first, second] = [game.create("OWNER"), game.createChoice(["East", "West"])];
+  game.trade("UBOB", first.id, 917);
+  game.trade("UALICE", second.id, 288, "West");
+  const input = { ...parlayTerms, legs: [{ marketId: first.id, outcome: "YES" }, { marketId: second.id, outcome: "West" }] };
+  const [open, traded, closed, zero] = ["UOPEN", "UTRADED", "UCLOSED", "UZERO"].map(creator => game.act(creator, input));
+  game.trade("UBOB", traded.id, 1, "NO");
+  game.setTime(start + 1);
+  game.act("UADMIN", { kind: "undoTrades", marketId: traded.id, startAt: traded.createdAt, endAt: traded.createdAt });
+  const saved = parseState(readFileSync(game.path));
+  for (const market of [open, traded, closed]) Reflect.deleteProperty(saved.markets[market.id], "openingGap");
+  saved.markets[traded.id].positions = {};
+  saved.markets[closed.id].earlyClosed = true;
+  writeFileSync(game.path, JSON.stringify(saved));
+  game.restart();
+  assert.deepEqual([zero.openingGap, ...[open, traded, closed].map(market => game.market(market.id).openingGap)], [0, 0, undefined, undefined]);
+  game.trade("UBOB", first.id, 25, "NO");
+  game.restart();
+  assert.deepEqual([open, zero].map(market => game.market(market.id).openingGap), [0, 0]);
+});
+
 test("parlay creation validates legs and dates, including choice outcomes, and keeps inherited exclusions", context => {
   const game = setup(context);
   const parent = game.act("OWNER", { ...parlayTerms, excludedIds: ["UALICE"] });
   const choice = game.act("UOTHER", { ...parlayTerms, marketKind: "choice", choices: ["East", "West"], excludedIds: ["UBOB"] });
-  const legs = [{ marketId: parent.id, outcome: "YES" }, { marketId: choice.id, outcome: "West" }];
+  game.trade("UBOB", parent.id, 100);
+  game.trade("UALICE", choice.id, 100, "West");
+  const legs = [{ marketId: parent.id, outcome: "NO" }, { marketId: choice.id, outcome: "West" }];
   const input = { ...parlayTerms, legs };
   const parlay = game.act("UPARLAY", input);
+  assert.equal(parlay.priceBasisPoints.YES, 2477);
+  assert.equal(priceBasisPoints(parlayOpeningGap([3000, 3000, 3000, 3000], 1000), 1000), 100);
   const conditional = game.create("UCOND", undefined, legs[0]);
   assert.equal(parlay.criteria, parlayCriteria());
   assert.deepEqual(parlay.excludedIds, ["UALICE", "UBOB"]);
@@ -236,6 +278,8 @@ test("parlay creation validates legs and dates, including choice outcomes, and k
     [{ decideAt: parlayTerms.decideAt - 1 }, /latest leg/],
   ] as const) assert.throws(() => game.act("UCREATOR", { ...input, ...changes, choices: "choices" in changes ? [...changes.choices] : undefined }), refusal);
   const saved = parseState(readFileSync(game.path));
+  const invalidMarkets = { ...saved.markets, [parent.id]: { ...saved.markets[parent.id], openingGap: 0 } };
+  assert.throws(() => parseState(Buffer.from(JSON.stringify({ ...saved, markets: invalidMarkets }))), /Invalid state field: markets/);
   for (const malformed of [[legs[0]], [legs[0], legs[0]], [legs[0], { ...legs[1], winner: "West" }], "Rain and West"]) {
     assert.throws(() => parseState(Buffer.from(JSON.stringify({ ...saved, markets: { ...saved.markets,
       [parlay.id]: { ...saved.markets[parlay.id], legs: malformed } } }))), /Invalid state field: markets/);
