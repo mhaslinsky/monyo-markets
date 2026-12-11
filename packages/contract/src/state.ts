@@ -22,6 +22,7 @@ type Bankruptcy = {
 };
 export type Player = {
   notesSeen?: number;
+  notifications?: { resultDms?: boolean };
   balance: number;
   allowancePeriodStart: number;
   bankruptcyCount: number;
@@ -147,6 +148,7 @@ export type Results = {
   setTheme: null;
   setAnnouncement: null;
   setPromos: null;
+  setResultDms: null;
 };
 
 type InteractionAction = Exclude<keyof Results, "setArt" | "setTheme" | "adjustBalance" | "setAdmin" | "setModerator"
@@ -335,6 +337,8 @@ function isPlayer(value: unknown): boolean {
     && isInteger(value.bankruptcyCount, 0) && (value.bankruptcyMonth === null || isText(value.bankruptcyMonth))
     && (value.lastBankruptcy === undefined || isBankruptcy(value.lastBankruptcy))
     && (value.notesSeen === undefined || isInteger(value.notesSeen, 1))
+    && (value.notifications === undefined || (isRecord(value.notifications)
+      && (value.notifications.resultDms === undefined || typeof value.notifications.resultDms === "boolean")))
     && (value.owned === undefined || (Array.isArray(value.owned) && value.owned.length <= ownedItemLimit
       && value.owned.every(isShopItemId) && new Set(value.owned).size === value.owned.length))
     && (value.equipped === undefined || (isRecord(value.equipped)
@@ -477,6 +481,7 @@ const resultValidators = {
   create: isMarketView,
   createRefusal: isText,
   sitePlayerAdmin: (value) => value === null,
+  setResultDms: (value) => value === null,
   post: isMarketView,
   close: isMarketView,
   resolve: isMarketView,

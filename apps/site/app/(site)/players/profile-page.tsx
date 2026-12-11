@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { getEntry, shopCatalog } from "@monyo-markets/contract";
 import { htmlString, renderProfileContent } from "@monyo-markets/site-server/profile-content";
-import { BANKRUPTCY_COOKIE, SHOP_PATH } from "@monyo-markets/site-server";
+import { actionCsrf, BANKRUPTCY_COOKIE, SHOP_PATH } from "@monyo-markets/site-server";
 import { bankruptcyRoute } from "../../../bankruptcy.ts";
 import { shopRoute } from "../../../shop.ts";
 import { cache, Suspense } from "react";
@@ -40,9 +40,31 @@ async function ProfileIsland({ ownRoute }: { ownRoute: boolean }) {
   } : undefined;
   const { content } = renderProfileContent(state, viewer, subject, displayPlayer, now,
     ownRoute ? "me" : `player-${subject}`, undefined, bankruptcy);
-  const profileLinks = <ProfileLinks className={layout} html={htmlString(content)} />;
+  const player = getEntry(state.players, viewer);
+  const showSettings = ownRoute && viewer === subject && access && config?.action;
+  const resultDms = player?.notifications?.resultDms === true;
+  const profileLinks = <>
+    {showSettings && <form method="post" action="/me/notifications"
+      className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-line bg-surface px-4 py-3">
+      <input type="hidden" name="csrf" value={actionCsrf(config.secret).token(access.session)} />
+      <input type="hidden" name="requestId" value={randomUUID()} />
+      <div>
+        <p className="text-sm font-bold">Result DMs</p>
+        <p id="result-dms-label" className="text-xs text-text-2">DM me when my markets settle</p>
+      </div>
+      <button type="submit" role="switch" aria-checked={resultDms} aria-labelledby="result-dms-label"
+        name="enabled" value={resultDms ? "off" : "on"}
+        className="flex min-h-11 items-center gap-2 rounded-full border border-line px-3 text-xs font-bold hover:border-gold focus-visible:outline-2 focus-visible:outline-gold">
+        <span aria-hidden="true" className={`flex h-5 w-9 items-center rounded-full px-0.5 ${resultDms ? "justify-end bg-gold-fill" : "bg-surface-3"}`}>
+          <span className={`size-4 rounded-full ${resultDms ? "bg-surface" : "bg-text-2"}`} />
+        </span>
+        {resultDms ? "On" : "Off"}
+      </button>
+    </form>}
+    <ProfileLinks className={layout} html={htmlString(content)} />
+  </>;
   const showShop = ownRoute && access && config?.action && shopCatalog.length > 0;
-  const owned = showShop ? getEntry(state.players, viewer)?.owned : undefined;
+  const owned = player?.owned;
   return <>
     <ShellData display={display} />
     {showShop ? <ShopTab action={SHOP_PATH} csrf={shopRoute().csrf(access.session)}

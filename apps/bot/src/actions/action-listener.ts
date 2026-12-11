@@ -67,6 +67,7 @@ function signed(request: IncomingMessage, body: Buffer, key: Buffer) {
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const payloadFields = {
   acknowledgeNotes: ["noteId"],
+  setResultDms: ["enabled"],
   bankrupt: [],
   shopBuy: ["itemId", "expectedPrice"],
   equip: ["slot", "itemId"],
@@ -85,6 +86,7 @@ const payloadFields = {
 
 function management(action: Action): SiteManage | undefined {
   switch (action.kind) {
+    case "setResultDms": return { kind: action.kind, enabled: action.enabled };
     case "undoTrades": {
       const { kind, marketId, startAt, endAt, preview } = action;
       return { kind, marketId, startAt, endAt, preview };
@@ -113,6 +115,7 @@ function management(action: Action): SiteManage | undefined {
 }
 
 function validPayload(value: Record<string, unknown>) {
+  if (value.kind === "setResultDms") return typeof value.enabled === "boolean";
   if (value.kind === "shopBuy") return isShopItemId(value.itemId) && isShopPrice(value.expectedPrice);
   if (value.kind === "equip") return isShopSlot(value.slot) && (value.itemId === null || isShopItemId(value.itemId));
   if (value.kind === "acknowledgeNotes") {

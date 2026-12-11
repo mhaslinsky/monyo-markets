@@ -79,6 +79,7 @@ export type EngineOptions = {
 };
 
 type Trade = Pick<Quote, "marketId" | "trade" | "side" | "amount">;
+type SetResultDms = { kind: "setResultDms"; enabled: boolean };
 type AdminMarketAction =
   | { kind: "close"; marketId: string }
   | { kind: "clearCreatorBetLock"; marketId: string }
@@ -127,12 +128,13 @@ export type Action =
   | { kind: "setTheme"; selection: string }
   | { kind: "setAnnouncement"; text: string | null }
   | { kind: "setPromos"; promos: PromoSlide[] }
+  | SetResultDms
   | { kind: "bankrupt" | "balance" | "positions" | "markets" | "leaderboard" }
   | ShopAction
   | UndoTrades
   | AdminAction;
 
-export type SiteManage = SitePlayerAction | Extract<Action, { kind: "setMarketNote" }> | (UndoTrades & { preview: string }) | ({ marketId: string } & (
+export type SiteManage = SitePlayerAction | SetResultDms | Extract<Action, { kind: "setMarketNote" }> | (UndoTrades & { preview: string }) | ({ marketId: string } & (
   { kind: "close"; reason: string } | { kind: "resolve"; winner: string } |
   { kind: "void" } | { kind: "exclude"; excludedIds: string[] } | { kind: "clearCreatorBetLock"; reason: string } |
   { kind: "editMarket"; reason: string; question: string; criteria: string;
@@ -484,6 +486,7 @@ function recordSettlementCredits({ state, now, settlementNotices }: MarketChange
     const amount = change.kind === "voided" ? -position.netCredits
       : position.shares[change.winner] * (change.kind === "reversed" ? -1 : 1);
     recordCredits(state, position, { at, kind, amount, userId, marketId: market.id });
+    if (state.players[userId].notifications?.resultDms !== true) continue;
     const outcomes = Object.keys(position.shares).filter(outcome => position.shares[outcome] > 0);
     if (outcomes.length) players.set(userId, { amount, outcomes });
   }
@@ -1017,7 +1020,7 @@ function recordPost(state: State, action: Extract<Action, { kind: "post" }>, now
   return view(market, now);
 }
 
-function applyAction(context: ActionContext, action: Exclude<Action, AdminAction | UndoTrades | { kind: "setTheme" | "setAnnouncement" | "setPromos" | "setMarketNote" }>): Results[keyof Results] {
+function applyAction(context: ActionContext, action: Exclude<Action, AdminAction | UndoTrades | { kind: "setTheme" | "setAnnouncement" | "setPromos" | "setMarketNote" | "setResultDms" }>): Results[keyof Results] {
   const { state, player, actorId, now } = context;
   switch (action.kind) {
     case "create": return createMarket(context, action);
@@ -1507,6 +1510,11 @@ export function openEngine(options: EngineOptions) {
         result = null;
       } else if (action.kind === "setPromos") {
         changePromos(state, actorId, action.promos, at, interactionId);
+        result = null;
+      } else if (action.kind === "setResultDms") {
+        if (typeof action.enabled !== "boolean") throw new Error("Select on or off.");
+        const player = getEntry(state.players, actorId) ?? preparePlayer(state, actorId, now, config).player;
+        player.notifications = { ...player.notifications, resultDms: action.enabled };
         result = null;
       } else if (action.kind === "setMarketNote") {
         result = setMarketNote(state, action, { actorId, now, requestId: interactionId,

@@ -825,6 +825,15 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
           assert.match(live, /role="radiogroup" aria-label="Filter markets"/);
           assert.deepEqual(filterCounts(live), [["all", "9"], ["live", "7"], ["soon", "1"], ["locked", "2"]]);
           assert.match(live, /tabindex="0"><div class="ticker-scroll /);
+          const ticker = /<div class="ticker-scroll [^>]*>([\s\S]*?)<\/div>/.exec(live)?.[1] ?? "";
+          const links = [...ticker.matchAll(/<a ([^>]+)>/g)].map(([, attrs]) => ({
+            href: /href="([^"]+)"/.exec(attrs)?.[1], tabIndex: /tabindex="([^"]+)"/.exec(attrs)?.[1],
+          }));
+          const paths = entries.filter(entry => !entry.settlement).map(entry => `/markets/${encodeURIComponent(entry.id)}`).sort();
+          assert.deepEqual(links.slice(0, paths.length).map(({ href }) => href).sort(), paths);
+          assert.deepEqual(links.slice(0, paths.length).map(({ tabIndex }) => tabIndex), paths.map(() => undefined));
+          assert.deepEqual(links.slice(paths.length).map(({ href, tabIndex }) => `${href}:${tabIndex}`).sort(),
+            [...paths, ...paths, ...paths].map(path => `${path}:-1`).sort());
           assert.match(live, /<b class="font-mono font-extrabold no [^"]*">NO 50%<\/b>/);
           assert.equal(live.match(/<span aria-hidden="true" class="[^"]*motion-reduce:hidden">/g)?.length, 3, "a repeat in each half and the duplicate half");
           assert.equal((live.match(/<a class="(?!wallet )[^"]*" href="\/me">/g) ?? []).length, 0, "the wallet is the only link to Me");
@@ -1340,6 +1349,11 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     const body = await text(request);
     const signature = createHmac("sha256", Buffer.from(key)).update("v1\nPOST\n/action\n").update(body).digest("hex");
     const action = JSON.parse(body);
+    if (action.kind === "setResultDms") {
+      assert.equal(request.headers["x-action-signature"], signature);
+      assert.deepEqual([action.actorId, action.enabled], ["U123", true]);
+      return response.end('{"kind":"updated","revision":0,"announcementFailed":false}');
+    }
     if (action.kind === "shopBuy") {
       assert.ok(request.headers["x-action-signature"] === signature);
       assert.deepEqual([action.actorId, action.itemId, action.expectedPrice], ["U123", "retired-title", 75]);
@@ -1370,6 +1384,16 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   const actionPort = (bot.address() as typeof address).port;
   const actionEnv = { ACTION_PORT: String(actionPort), ACTION_HOST: host, ACTION_SECRET: actionSecret };
   const enabled = await startServer(actionEnv);
+  await context.test("Me submits the Result DMs switch as a signed action", async () => {
+    const page = await (await requestRaw("/me", { cookie: memberCookie })).text();
+    assert.match(page, /role="switch" aria-checked="false"[^>]*name="enabled" value="on"/);
+    checkHtml("/me Result DMs", parse(page));
+    const csrf = actionCsrf(authSecret).token(memberCookie.slice(SESSION_COOKIE.length + 1));
+    const fields = new URLSearchParams({ csrf, requestId: randomUUID(), enabled: "on" });
+    const changed = await requestRaw("/me/notifications", { cookie: memberCookie, origin: authOrigin,
+      "content-type": "application/x-www-form-urlencoded" }, "POST", fields.toString());
+    assert.deepEqual([changed.status, changed.headers.get("location")], [303, "/me"]);
+  });
   await context.test("empty shop stays off Me and its signed route requires a session", async () => {
     assert.doesNotMatch(await (await requestRaw("/me", { cookie: memberCookie })).text(), /<button[^>]*>Shop<\/button>/);
     const fields = new URLSearchParams({ csrf: actionCsrf(authSecret).token(memberCookie.slice(SESSION_COOKIE.length + 1)),

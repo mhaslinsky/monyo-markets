@@ -403,6 +403,17 @@ export function marketHandlers({
       if (!moderatorListing && !await admitted(actorId, reply, subcommand === "create")) {
         return;
       }
+      const notifyCommand = /^notify(?:\s+([\s\S]+))?$/.exec(subcommand);
+      if (notifyCommand) {
+        const setting = notifyCommand[1];
+        if (setting !== "on" && setting !== "off") {
+          await reply({ text: "Usage: /market notify on or off." });
+          return;
+        }
+        engine.act(actorId, { kind: "setResultDms", enabled: setting === "on" }, interactionId);
+        await reply({ text: `Result DMs ${setting}.` });
+        return;
+      }
       if (subcommand === "create") {
         await client.views.open({ trigger_id: interactionId, view: createModal(channel) });
         return;
@@ -425,7 +436,7 @@ export function marketHandlers({
       await respond({
         response_type: "ephemeral",
         text: details === undefined
-          ? "/market create | list | balance | positions | leaderboard | bankrupt | theme | announcement | moderator"
+          ? "/market create | list | balance | positions | leaderboard | bankrupt | notify | theme | announcement | moderator"
           : `${details}\n${creditsLine}`,
       });
     } catch (error) {
@@ -825,6 +836,12 @@ export function marketHandlers({
       ({ kind: "updated" as const, announcementFailed, revision: engine.readBalance(actorId).revision });
     if (!("marketId" in action)) {
       try {
+        if (action.kind === "setResultDms") {
+          const prior = engine.readSiteManage(actorId, interactionId, digest);
+          if (prior?.conflict) return { conflict: true } as const;
+          if (!prior) engine.act(actorId, action, interactionId, digest);
+          return updated(false);
+        }
         const target = action.kind === "setAdmin" && action.enabled && isAdmin(actorId)
           ? await membership.checkMember(action.userId) : undefined;
         if (target === "unavailable") return "Couldn't check channel membership.";
