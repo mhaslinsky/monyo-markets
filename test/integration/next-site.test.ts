@@ -825,6 +825,15 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
           assert.match(live, /role="radiogroup" aria-label="Filter markets"/);
           assert.deepEqual(filterCounts(live), [["all", "9"], ["live", "7"], ["soon", "1"], ["locked", "2"]]);
           assert.match(live, /tabindex="0"><div class="ticker-scroll /);
+          const ticker = /<div class="ticker-scroll [^>]*>([\s\S]*?)<\/div>/.exec(live)?.[1] ?? "";
+          const links = [...ticker.matchAll(/<a ([^>]+)>/g)].map(([, attrs]) => ({
+            href: /href="([^"]+)"/.exec(attrs)?.[1], tabIndex: /tabindex="([^"]+)"/.exec(attrs)?.[1],
+          }));
+          const paths = entries.filter(entry => !entry.settlement).map(entry => `/markets/${encodeURIComponent(entry.id)}`).sort();
+          assert.deepEqual(links.slice(0, paths.length).map(({ href }) => href).sort(), paths);
+          assert.deepEqual(links.slice(0, paths.length).map(({ tabIndex }) => tabIndex), paths.map(() => undefined));
+          assert.deepEqual(links.slice(paths.length).map(({ href, tabIndex }) => `${href}:${tabIndex}`).sort(),
+            [...paths, ...paths, ...paths].map(path => `${path}:-1`).sort());
           assert.match(live, /<b class="font-mono font-extrabold no [^"]*">NO 50%<\/b>/);
           assert.equal(live.match(/<span aria-hidden="true" class="[^"]*motion-reduce:hidden">/g)?.length, 3, "a repeat in each half and the duplicate half");
           assert.equal((live.match(/<a class="(?!wallet )[^"]*" href="\/me">/g) ?? []).length, 0, "the wallet is the only link to Me");
