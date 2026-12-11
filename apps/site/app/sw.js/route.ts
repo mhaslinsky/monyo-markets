@@ -1,4 +1,4 @@
-import { offlinePath } from "../../pwa.ts";
+import { appIcons, appName, offlinePath } from "../../pwa.ts";
 
 type LifetimeEvent = Event & { waitUntil(task: Promise<unknown>): void };
 type NavigationEvent = Event & {
@@ -6,12 +6,29 @@ type NavigationEvent = Event & {
   preloadResponse: Promise<Response | undefined>;
   respondWith(response: Promise<Response>): void;
 };
+type PushEvent = LifetimeEvent & { data: { json(): unknown } | null };
+type NotificationClick = LifetimeEvent & { notification: Notification };
+type WindowClient = {
+  url: string;
+  navigate(url: string): Promise<WindowClient | null>;
+  focus(): Promise<WindowClient>;
+};
 type WorkerScope = {
   location: Location;
-  registration: { navigationPreload?: { enable(): Promise<void> } };
-  clients: { claim(): Promise<void> };
+  skipWaiting(): Promise<void>;
+  registration: {
+    navigationPreload?: { enable(): Promise<void> };
+    showNotification(title: string, options: NotificationOptions): Promise<void>;
+  };
+  clients: {
+    claim(): Promise<void>;
+    matchAll(options: { type: "window"; includeUncontrolled: boolean }): Promise<WindowClient[]>;
+    openWindow(url: string): Promise<WindowClient | null>;
+  };
   addEventListener(type: "install" | "activate", listener: (event: LifetimeEvent) => void): void;
   addEventListener(type: "fetch", listener: (event: NavigationEvent) => void): void;
+  addEventListener(type: "push", listener: (event: PushEvent) => void): void;
+  addEventListener(type: "notificationclick", listener: (event: NotificationClick) => void): void;
 };
 
 function serveOffline(worker: WorkerScope, path: string) {
@@ -29,6 +46,7 @@ function serveOffline(worker: WorkerScope, path: string) {
       }
       const cache = await caches.open(cacheName);
       await cache.put(offlineUrl, response);
+      await worker.skipWaiting();
     })());
   });
 
@@ -60,8 +78,51 @@ function serveOffline(worker: WorkerScope, path: string) {
   });
 }
 
+function receiveResults(worker: WorkerScope, title: string, icon: string) {
+  function marketUrl(value: unknown) {
+    if (typeof value !== "string") return;
+    try {
+      const url = new URL(value, worker.location.origin);
+      if (url.origin === worker.location.origin
+          && /^\/markets\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(url.pathname)) return url.href;
+    } catch {
+      return;
+    }
+  }
+
+  worker.addEventListener("push", event => {
+    let payload;
+    try {
+      payload = event.data?.json();
+    } catch {
+      return;
+    }
+    if (!payload || typeof payload !== "object" || !("body" in payload) || typeof payload.body !== "string"
+      || !("url" in payload)) return;
+    const url = marketUrl(payload.url);
+    if (url) event.waitUntil(worker.registration.showNotification(title, { body: payload.body, icon, data: url }));
+  });
+
+  worker.addEventListener("notificationclick", event => {
+    event.notification.close();
+    const url = marketUrl(event.notification.data);
+    if (!url) return;
+    event.waitUntil((async () => {
+      const tabs = await worker.clients.matchAll({ type: "window", includeUncontrolled: true });
+      const marketTab = tabs.find(tab => tab.url === url);
+      if (marketTab) return marketTab.focus();
+      if (tabs[0]) {
+        const navigated = await tabs[0].navigate(url).catch(() => null);
+        if (navigated) return navigated.focus();
+      }
+      return worker.clients.openWindow(url);
+    })());
+  });
+}
+
 export function GET() {
-  return new Response(`(${serveOffline})(self, ${JSON.stringify(offlinePath)});`, {
+  return new Response(`(${serveOffline})(self, ${JSON.stringify(offlinePath)});
+(${receiveResults})(self, ${JSON.stringify(appName)}, ${JSON.stringify(appIcons[0].src)});`, {
     headers: { "Content-Type": "text/javascript; charset=utf-8" },
   });
 }

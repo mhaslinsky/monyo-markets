@@ -2,7 +2,7 @@ import { createHash, createHmac, hkdfSync, timingSafeEqual } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { isResolvedSettlement } from "@monyo-markets/contract";
+import { isResolvedSettlement, isResultPushEndpoint, isResultPushKeys } from "@monyo-markets/contract";
 import { isExcludedIds, isMarketLink, isParlayLegs } from "@monyo-markets/contract";
 import { AUDIT_REASON_LIMIT, isAdminId, isShopItemId, isShopPrice, isShopSlot, isTradeWindow } from "@monyo-markets/contract";
 import type { Player, ShopAction, ShopPurchase } from "@monyo-markets/contract";
@@ -68,6 +68,7 @@ const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const payloadFields = {
   acknowledgeNotes: ["noteId"],
   setResultDms: ["enabled"],
+  setResultPush: ["endpoint", "keys"],
   bankrupt: [],
   shopBuy: ["itemId", "expectedPrice"],
   equip: ["slot", "itemId"],
@@ -87,6 +88,9 @@ const payloadFields = {
 function management(action: Action): SiteManage | undefined {
   switch (action.kind) {
     case "setResultDms": return { kind: action.kind, enabled: action.enabled };
+    case "setResultPush": return action.keys
+      ? { kind: action.kind, endpoint: action.endpoint, keys: { p256dh: action.keys.p256dh, auth: action.keys.auth } }
+      : { kind: action.kind, endpoint: action.endpoint, keys: null };
     case "undoTrades": {
       const { kind, marketId, startAt, endAt, preview } = action;
       return { kind, marketId, startAt, endAt, preview };
@@ -116,6 +120,10 @@ function management(action: Action): SiteManage | undefined {
 
 function validPayload(value: Record<string, unknown>) {
   if (value.kind === "setResultDms") return typeof value.enabled === "boolean";
+  if (value.kind === "setResultPush") {
+    if (value.endpoint === null) return value.keys === null;
+    return isResultPushEndpoint(value.endpoint) && (value.keys === null || isResultPushKeys(value.keys));
+  }
   if (value.kind === "shopBuy") return isShopItemId(value.itemId) && isShopPrice(value.expectedPrice);
   if (value.kind === "equip") return isShopSlot(value.slot) && (value.itemId === null || isShopItemId(value.itemId));
   if (value.kind === "acknowledgeNotes") {
@@ -274,7 +282,8 @@ export async function startActionListener(config: Config, services: Services) {
 
     if (action.kind === "create" || action.kind === "bankrupt" || change) request.socket.setTimeout(19_000);
     try {
-      if (action.kind !== "setResultDms" || action.enabled) {
+      const optingOut = (action.kind === "setResultDms" && !action.enabled) || (action.kind === "setResultPush" && !action.keys);
+      if (!optingOut) {
         const member = await services.checkMember(actorId).catch(() => "unavailable");
         if (member === "unavailable") return refuse(503, "Membership unavailable.");
         if (member === "absent") return refuse(403, "Join #monyo-markets to play.");
