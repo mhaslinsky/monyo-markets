@@ -500,8 +500,17 @@ export function marketHandlers(options: HandlerOptions & MembershipSource) {
     // Slack keeps the view ID when it restores the form, and gives the form a new hash.
     const refusalId = `${interactionId}:${view.hash}`;
     const values = view.state.values;
-    const outcomeView = (result: MarketView | string) => typeof result === "string"
-      ? createModal(channel, engine.readLiveEvents(), values, result) : createStatusModal(marketPosted);
+    function outcomeView(result: MarketView | string) {
+      if (typeof result !== "string") return createStatusModal(marketPosted);
+      let events: ReturnType<typeof engine.readLiveEvents> = [];
+      try {
+        events = engine.readLiveEvents();
+      } catch (error) {
+        // The submitted fields can still be restored when the event list is unavailable.
+        log("Market create event list unavailable", error);
+      }
+      return createModal(channel, events, values, result);
+    }
     const checking: ViewUpdateResponseAction = { response_action: "update", view: createStatusModal("Checking...") };
     const question = values.question?.value?.value ?? "";
     const criteria = values.criteria?.value?.value ?? "";

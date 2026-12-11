@@ -18,7 +18,9 @@ async function MarketForm({ searchParams }: { searchParams: CreateQuery }) {
   const { config, access, displayPlayer, state, now } = request;
   if (!config.action || !access || !state) notFound();
   const creation = marketCreation();
-  const draft = creation.readDraft(access.session, access.cookies.get(CREATE_COOKIE));
+  // A direct create link starts a new form even while a refused draft is still recoverable.
+  const freshEntry = query.event !== undefined || query.parlay !== undefined;
+  const draft = freshEntry ? undefined : creation.readDraft(access.session, access.cookies.get(CREATE_COOKIE));
   const events = Object.values(state.events ?? {}).filter(event => !isEventEnded(event, now))
     .sort((left, right) => left.name.localeCompare(right.name))
     .map(({ id, kind, name, description }) => ({ id, kind, name, description }));
@@ -58,7 +60,8 @@ async function MarketForm({ searchParams }: { searchParams: CreateQuery }) {
     .map(displayPlayer)
     .sort((left, right) => left.name.localeCompare(right.name));
 
-  return <CreateForm action={CREATE_SUBMIT_PATH} csrf={createActionForm(config).token(access.session)}
+  return <CreateForm key={JSON.stringify([query.event, query.parlay])}
+    action={CREATE_SUBMIT_PATH} csrf={createActionForm(config).token(access.session)}
     request={draft?.request ?? creation.requestToken(access.session)} creator={displayPlayer(access.userId)} players={players} draft={draft}
     marketOptions={marketOptions} initialCondition={unavailable !== undefined ? "" : draftCondition ?? "none"}
     unavailable={unavailable} draftLegs={draftLegs} initialParlay={draft ? Boolean(draftLegs) : query.parlay === "1"}

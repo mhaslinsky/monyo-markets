@@ -1682,6 +1682,25 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       assert.match(ignored, /<option value="" selected="">No event/);
       assert.doesNotMatch(ignored, new RegExp(`<option value="${id}"`));
     }
+    await pickerCase.test("fresh event and parlay links ignore the refusal draft", async () => {
+      const request = /name="request" value="([^"]+)"/.exec(await form(`event=${eventId}`))![1];
+      const fields = new URLSearchParams({ csrf: actionCsrf(authSecret).token(memberCookie.slice(SESSION_COOKIE.length + 1)),
+        request, eventId, question: "Original draft question?", criteria: "Check the recording.", marketKind: "binary",
+        choices: "", close: "2026-12-19T17:00", decide: "2026-12-20T17:00", conditionPair: `${marketId}:YES` });
+      const refused = await requestRaw("/create/submit", { cookie: memberCookie, origin: authOrigin,
+        "content-type": "application/x-www-form-urlencoded" }, "POST", fields.toString());
+      assert.deepEqual([refused.status, refused.headers.get("location")], [303, "/create"]);
+      const cookie = `${memberCookie}; ${refused.headers.getSetCookie()[0].split(";")[0]}`;
+      const page = async (query = "") => (await requestRaw(`/create${query}`, { cookie })).text();
+      assert.match(await page(), /value="Original draft question\?"/);
+      for (const [query, selected, parlay] of [[`?event=${leagueId}&parlay=1`, leagueId, true],
+        [`?event=${leagueId}`, leagueId, false], ["?parlay=1", "", true]] as const) {
+        const fresh = await page(query);
+        assert.match(fresh, new RegExp(`<option value="${selected}" selected="">`));
+        assert.equal(fresh.includes('name="legs"'), parlay);
+        assert.doesNotMatch(fresh, /Original draft question\?/);
+      }
+    });
   });
 
   await context.test("a closed condition in a restored draft must be replaced or cleared", async draftCase => {

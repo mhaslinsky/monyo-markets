@@ -23,6 +23,7 @@ import type { ModelRequest, ModelResult, ShopItem } from "@monyo-markets/contrac
 import { marketOddsCheck } from "../src/slack/market-odds.ts";
 import { tasteJudge } from "../src/slack/taste-judge.ts";
 import { appendAudit } from "../src/admin/index.ts";
+import { UnconfirmedSaveError } from "../src/storage/index.ts";
 import { generateVAPIDKeys } from "web-push";
 
 const now = Date.parse("2026-12-03T15:00:00Z");
@@ -993,6 +994,18 @@ test("a corrected create on the restored view gets a fresh verdict", async (cont
   assert.equal(request.mock.callCount(), 2);
   assert.deepEqual([errors[1], errors[3]], updates.map(({ view }) => ({ response_action: "update", view })));
   assert.deepEqual(updates.map(({ view }) => viewText(view)), ["Markets can't include sexual, hateful, discriminatory or graphic content. Try rewording it.", "Market posted."]);
+});
+
+test("a refused Slack create restores the form when live events cannot be read", async context => {
+  const { engine, handlers, submission, errors, updates } = fixture(context, undefined, undefined,
+    { apiKey: tasteKey, fetch: async () => decision("offensive") });
+  const read = context.mock.method(engine, "readLiveEvents", () => { throw new UnconfirmedSaveError("State save unconfirmed"); });
+  await handlers.submitCreate(submission("UCREATOR", location.channel, creationFields("Original draft question?")));
+  assert.equal(read.mock.callCount(), 1);
+  assert.equal(viewText((errors[0] as ViewUpdateResponseAction).view), "Checking...");
+  assert.match(viewText(updates[0]?.view) ?? "", /graphic content/);
+  const question = updates[0].view.blocks.find(block => block.block_id === "question") as types.InputBlock;
+  assert.equal((question.element as types.PlainTextInput).initial_value, "Original draft question?");
 });
 
 test("create refusals retain the newest 200 and clear when their view commits", (context) => {
