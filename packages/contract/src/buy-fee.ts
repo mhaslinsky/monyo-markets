@@ -1,6 +1,6 @@
 const basisPointsPerUnit = 10_000n;
 
-export const DEFAULT_BUY_FEE_BASIS_POINTS = 0;
+export const DEFAULT_BUY_FEE_BASIS_POINTS = 200;
 
 export function buyFee(credits: number, basisPoints: number): number {
   if (credits <= 0 || basisPoints === 0) return 0;
