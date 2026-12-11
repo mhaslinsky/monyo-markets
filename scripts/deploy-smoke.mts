@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { isIPv4 } from "node:net";
+import { bonyoFallback } from "../packages/site-server/src/bonyo-chat-shared.ts";
 import type { Command, Log, Stack } from "./deploy.mts";
 
 function check(log: Log, label: string, value: string, expected: string) {
@@ -98,12 +99,25 @@ function checkAction(command: Command, stack: Stack, botImage: string, origin: U
   const hostResult = command("curl", ["-sS", "--noproxy", "*", "--max-time", "3", ...codeOnly,
     ...publicAction, actionUrl], { allowExit: [7, 28] });
   check(log, "host->bot", hostResult, "000");
-  const tunnel = command("curl", ["-sS", "--max-time", "10", ...headersOnly, ...publicAction, new URL("/action", origin).href]);
-  const status = /^HTTP\/\S+ (\d{3})/gm;
-  const actionStatus = [...tunnel.matchAll(status)].at(-1)?.[1] ?? "missing";
-  log(`tunnel /action: ${actionStatus}`);
-  if (!["401", "404"].includes(actionStatus) || !/^content-security-policy:/im.test(tunnel)) {
-    throw new Error("tunnel /action check failed.");
+  checkTunnelRefusal(command, origin, "/action", publicAction, ["401", "404"], log);
+  checkTunnelRefusal(command, origin, "/probe/balance", ["-d", "csrf=invalid"], ["401"], log);
+}
+
+function checkTunnelRefusal(command: Command, origin: URL, path: string, post: string[], allowed: string[], log: Log) {
+  const response = command("curl", ["-sS", "--max-time", "10", "--suppress-connect-headers", "--include",
+    "-w", "\n%{http_code}", ...post, new URL(path, origin).href]);
+  const statusStart = response.lastIndexOf("\n");
+  const status = response.slice(statusStart + 1);
+  const [headers, ...body] = response.slice(0, statusStart).split(/\r?\n\r?\n/);
+  const headerStatus = /^HTTP\/\S+ (\d{3})\b/.exec(headers)?.[1];
+  const content = body.join("\n\n");
+  const label = `tunnel ${path}`;
+  log(`${label}: ${/^\d{3}$/.test(status) ? status : "missing"}`);
+  if (!body.length || status !== headerStatus || !allowed.includes(status) ||
+      !/^content-security-policy:[ \t]*\S/im.test(headers) ||
+      /^content-type:[ \t]*application\/(?:json|[^;\s]+\+json)\b/im.test(headers) ||
+      /^\s*(?:\{|\[)/.test(content)) {
+    throw new Error(`${label} check failed.`);
   }
 }
 
@@ -137,7 +151,7 @@ export async function runSmokes(command: Command, stack: Stack, botImage: string
   log("=== smokes");
   const input = readFileSync(new URL("./deploy-site-smoke.mts", import.meta.url), "utf8");
   const output = command("docker", ["exec", "-i", stack.site, "node", "--input-type=module-typescript", "-",
-    stack.dev ? "dev" : "live"], { input, allowExit: [1] });
+    stack.dev ? "dev" : "live", bonyoFallback], { input, onFailure: log });
   if (output) log(output);
-  if (!output.endsWith("final smoke exit=0")) throw new Error("Signed-in site smoke did not complete.");
+  if (output.split("\n").at(-1) !== "final smoke exit=0") throw new Error("Signed-in site smoke did not complete.");
 }

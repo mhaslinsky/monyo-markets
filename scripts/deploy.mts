@@ -23,6 +23,7 @@ export type Runner = (program: Program, args: string[], options?: {
 }) => { status: number; stdout: string };
 export type Command = (program: Program, args: string[], options?: NonNullable<Parameters<Runner>[2]> & {
   allowExit?: number[];
+  onFailure?: (stdout: string) => void;
 }) => string;
 export type Stack = ReturnType<typeof stackFor>;
 export type Log = (line: string) => void;
@@ -261,9 +262,10 @@ export async function deploy(args: string[], {
   const options = parseArgs(args);
   const log = (line: string) => writeLog(redact(line));
   const command: Command = (program, argv, settings) => {
-    const { allowExit, ...runOptions } = settings ?? {};
+    const { allowExit, onFailure, ...runOptions } = settings ?? {};
     const result = runner(program, argv, runOptions);
     if (result.status !== 0 && !allowExit?.includes(result.status)) {
+      onFailure?.(result.stdout.trim());
       throw new Error(`${program} ${argv[0]} failed (exit ${result.status}).`);
     }
     return result.stdout.trim();

@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { test } from "node:test";
 import type { TestContext } from "node:test";
 import { actionConfig } from "../apps/bot/src/actions/index.ts";
+import { bonyoFallback } from "../packages/site-server/src/bonyo-chat-shared.ts";
+import { hasOddsChart, isChatAnswer } from "../scripts/deploy-site-smoke.mts";
 import { deploy, parseArgs } from "../scripts/deploy.mts";
 import type { Runner } from "../scripts/deploy.mts";
 
@@ -22,7 +24,7 @@ function fixture(context: TestContext) {
   return { home, marker, botEnv, log: () => {} };
 }
 
-function fakeDev({ liveChanged = false, signedIn = true } = {}) {
+function fakeDev({ liveChanged = false, signedIn = true, smokeExit = 0, publicAction = "", publicProbe = 401 } = {}) {
   const calls: string[][] = [];
   let snapshots = 0;
   const runner: Runner = (tool, args) => {
@@ -36,7 +38,13 @@ function fakeDev({ liveChanged = false, signedIn = true } = {}) {
     }
     if (tool === "curl") {
       if (args.includes("--noproxy")) return { status: 7, stdout: "000" };
-      return output(args.at(-1)?.endsWith("/action") ? "HTTP/2 401\ncontent-security-policy: default-src 'none'" : "200");
+      if (args.at(-1)?.endsWith("/action")) {
+        return output(`HTTP/2 401\ncontent-security-policy: default-src 'none'\n\n${publicAction}\n401`);
+      }
+      if (args.at(-1)?.endsWith("/probe/balance")) {
+        return output(`HTTP/2 ${publicProbe}\ncontent-security-policy: default-src 'none'\n\n\n${publicProbe}`);
+      }
+      return output("200");
     }
     if (verb === "container" && subject === "inspect") {
       const name = args.at(-1);
@@ -63,7 +71,7 @@ function fakeDev({ liveChanged = false, signedIn = true } = {}) {
     }
     if (verb === "logs") return output(args.at(-1) === "monyo-dev-bot" ? "Slack off: messages go to the outbox" : "Ready");
     if (verb === "exec") {
-      if (subject === "-i") return signedIn ? output("final smoke exit=0") : { status: 1, stdout: "final smoke exit=1" };
+      if (subject === "-i") return { status: smokeExit, stdout: `final smoke exit=${signedIn ? 0 : 1}` };
       if (third === "id") return output("node");
       return output(args.includes("-v") ? "v24.19.0" : "401");
     }
@@ -134,12 +142,24 @@ test("dev refuses empty, missing, enabled, or duplicate SLACK_MODE before Docker
 test("dev records no revision if a live container changes or a signed-in smoke fails", async context => {
   const config = fixture(context);
   for (const [flags, failure] of [[{ liveChanged: true }, /Live containers changed/],
-    [{ signedIn: false }, /Signed-in site smoke/]] as const) {
+    [{ signedIn: false }, /Signed-in site smoke/], [{ smokeExit: 1 }, /docker exec failed/],
+    [{ publicAction: '{"kind":"refused","text":"Invalid signature."}' }, /tunnel \/action check failed/],
+    [{ publicProbe: 200 }, /tunnel \/probe\/balance check failed/]] as const) {
     const { runner, calls } = fakeDev(flags);
     await assert.rejects(deploy(["dev"], { ...config, runner }), failure);
     assert.ok(!existsSync(config.marker));
     assert.equal(calls.filter(call => call.includes("monyo-cloudflared")).length, 2);
   }
+});
+
+test("the chat smoke rejects the model error reply", () => {
+  assert.ok(!isChatAnswer(bonyoFallback, bonyoFallback));
+  assert.ok(isChatAnswer("Open the market and choose Sell.", bonyoFallback));
+});
+
+test("the market smoke requires the chart heading even when the ticker shows odds", () => {
+  assert.ok(!hasOddsChart('<header><span>Current odds: 30%</span></header>'));
+  assert.ok(hasOddsChart('<section><h2 class="title">Odds history</h2></section>'));
 });
 
 test("the action listener binds to the configured IPv4 subnet and refuses bad or missing interfaces", () => {

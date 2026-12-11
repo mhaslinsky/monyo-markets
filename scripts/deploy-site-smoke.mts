@@ -12,6 +12,14 @@ const css = (text: string) => count(text, /href="\/_next\/static\/[^"]+\.css"/g)
 const inlineScripts = (text: string) => count(text, /<script(?![^>]*\bsrc=)[^>]*>/g);
 const styleAttrs = (text: string) => count(text, / style="/g);
 
+export function hasOddsChart(markup: string) {
+  return /<h2\b[^>]*>Odds history<\/h2>/.test(markup);
+}
+
+export function isChatAnswer(reply: unknown, fallback: string) {
+  return typeof reply === "string" && reply.trim().length > 0 && reply.trim() !== fallback;
+}
+
 function verify(condition: unknown, check: string) {
   if (!condition) throw new SmokeFailure(check);
 }
@@ -74,7 +82,7 @@ async function checkBalance(cookie: string) {
   verify(shown.status === 200 && receipt !== "none" && cleared, "Balance receipt");
 }
 
-async function checkChat(lobby: Page, cookie: string, dev: boolean) {
+async function checkChat(lobby: Page, cookie: string, dev: boolean, fallback: string) {
   const urlSet = Boolean(process.env.MODEL_HELPER_URL);
   const tokenSet = Boolean(process.env.MODEL_HELPER_TOKEN);
   console.log(`helper url set=${urlSet} token set=${tokenSet}`);
@@ -96,14 +104,14 @@ async function checkChat(lobby: Page, cookie: string, dev: boolean) {
     const reply = await call(path, { ...headers, cookie, "sec-fetch-site": "same-origin" }, body);
     const type = reply.headers["content-type"];
     const response = type?.includes("application/json") ? JSON.parse(reply.text) : null;
-    const answered = typeof response?.reply === "string" && response.reply.trim().length > 0;
+    const answered = isChatAnswer(response?.reply, fallback);
     console.log(`${attempt} ${reply.status} in ${Date.now() - started} ms nap=${Boolean(response?.nap)} reply=${answered ? "present" : "missing"}`);
     if (reply.status === 200 && !response?.nap && answered) return;
   }
   throw new SmokeFailure("CHAT CHECK FAILED");
 }
 
-async function main() {
+async function main(dev: boolean, chatFallback: string) {
   const cookie = session();
   const member = { ...navigation, cookie };
   console.log("--- lobby");
@@ -125,7 +133,7 @@ async function main() {
   for (const [index, id] of ids.slice(0, 3).entries()) {
     const market = await call(`/markets/${id}`, member);
     const body = market.text;
-    const chart = /<svg[^>]*class="[^"]*chart/.test(body) || /odds/i.test(body);
+    const chart = hasOddsChart(body);
     console.log(`GET /markets/<id ${index + 1}> ${market.status} bytes=${body.length} chart=${chart} themed=${themed(body)} inlineScripts=${inlineScripts(body)} styleAttrs=${styleAttrs(body)}`);
     checkDocument(market, "Signed-in market");
     verify(chart, "Market chart");
@@ -171,7 +179,7 @@ async function main() {
   console.log(`lobby logout=${logouts(html)} leaderboard logout=${logouts(boardHtml)} me logout=${logouts(me.text)} closingNext=${/>Closing next</.test(html)} lastCall=${/>Last call</.test(html)}`);
   verify(!logouts(html) && !logouts(boardHtml) && logouts(me.text) === 1, "Sign-out placement");
   console.log("--- bonyo chat");
-  await checkChat(lobby, cookie, process.argv[2] === "dev");
+  await checkChat(lobby, cookie, dev, chatFallback);
 
   const marketPath = `/markets/${ids[0]}`;
   const signIn = await call(marketPath, navigation);
@@ -185,11 +193,15 @@ async function main() {
   verify(start.status === 302 && slack && stateCookie, "Sign-in start");
 }
 
-try {
-  await main();
-  console.log("final smoke exit=0");
-} catch (error) {
-  console.log(`DEPLOY CHECK FAILED: ${error instanceof SmokeFailure ? error.message : "Site smoke could not complete"}`);
-  console.log("final smoke exit=1");
-  process.exitCode = 1;
+if (import.meta.main) {
+  try {
+    const [mode, fallback] = process.argv.slice(2);
+    verify((mode === "dev" || mode === "live") && fallback, "Missing site smoke inputs.");
+    await main(mode === "dev", fallback);
+    console.log("final smoke exit=0");
+  } catch (error) {
+    console.log(`DEPLOY CHECK FAILED: ${error instanceof SmokeFailure ? error.message : "Site smoke could not complete"}`);
+    console.log("final smoke exit=1");
+    process.exitCode = 1;
+  }
 }
