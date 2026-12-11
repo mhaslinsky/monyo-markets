@@ -1454,6 +1454,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     save(closed, hit);
     const marketHtml = await page(`/markets/${parlayId}`);
     assert.match(marketHtml, /Settles from its legs[\s\S]*?YES<\/strong> · <span[^>]*>pending[\s\S]*?Train<\/strong> · <span[^>]*>hit/);
+    assert.doesNotMatch(marketHtml, /calls it YES or NO/);
     const preview = await submit(`${marketPath}/manage`, { request: randomUUID(), kind: "resolve", winner: "YES" });
     assert.equal(preview.status, 303);
     const previewCookie = `${memberCookie}; ${preview.headers.getSetCookie()[0].split(";")[0]}`;

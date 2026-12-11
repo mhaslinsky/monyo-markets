@@ -113,7 +113,7 @@ export function CreateForm({ action, csrf, request, creator, players, draft, con
             }} />
         </label>
         <label className={field}>Resolution criteria
-          <textarea name="criteria" className={control} rows={2} maxLength={500} required readOnly={parlay}
+          <textarea name="criteria" className={control} rows={parlay ? 5 : 2} maxLength={500} required readOnly={parlay}
             value={criteria} onChange={event => {
               const criteria = event.target.value;
               setValues(current => ({ ...current, criteria }));

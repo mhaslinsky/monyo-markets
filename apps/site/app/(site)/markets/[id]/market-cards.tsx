@@ -30,7 +30,10 @@ export function MarketRules({ market, creator, displayPlayer }: {
     <blockquote className="m-0 rounded-r-[10px] border-l-[3px] border-hype bg-surface-2 px-3.5 py-3 text-[15px]/[1.5] font-semibold whitespace-pre-wrap">
       {market.criteria}</blockquote>
     <ul className={`${list} mt-3.5 grid gap-2.5`}>
-      <li className={rule}><Icon name="results" /><span><Player player={creator} nameOnly />, an admin, or a moderator {market.choices ? "chooses the winner." : "calls it YES or NO."} Admins and moderators can void.<TermInfo term="settled" /></span></li>
+      <li className={rule}><Icon name="results" /><span>
+        {!market.legs && <><Player player={creator} nameOnly />, an admin, or a moderator {market.choices ? "chooses the winner." : "calls it YES or NO."}{" "}</>}
+        Admins and moderators can void.{!market.legs && <TermInfo term="settled" />}
+      </span></li>
       <li className={rule}><Coin /><span>Each winning share pays 1 credit.</span></li>
     </ul>
     <div className="mt-4 border-t border-line pt-3.5">
