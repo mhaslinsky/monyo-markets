@@ -105,11 +105,11 @@ export function MarketKindTag({ market }: { market: Pick<MarketView, "legs" | "c
   return null;
 }
 
-const cardEdge = "before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-1";
-function parlayEdge(status: LobbyMarket["status"]) {
-  return status === "soon" ? "before:bg-[linear-gradient(90deg,transparent_50%,var(--c1)_50%)]"
-    : "before:bg-[linear-gradient(var(--c1),var(--hype))]";
-}
+const cardEdge = "before:pointer-events-none before:absolute before:inset-y-0 before:left-0";
+const parlayCardStyle = [cardEdge, "isolate before:-z-1 before:w-full before:bg-no-repeat",
+  "before:bg-[linear-gradient(var(--c1),var(--hype)),radial-gradient(ellipse_at_top_left,color-mix(in_srgb,var(--hype)_16%,transparent),transparent_72%)]",
+  "before:bg-size-[4px_100%,100%_100%]",
+].join(" ");
 
 // Each card hides itself under the filters its status does not match.
 const cardStatus = {
@@ -124,7 +124,6 @@ const cardStatus = {
 const card = [
   "relative grid grid-cols-[minmax(0,1fr)] overflow-hidden rounded-[16px] border pt-3.5 pr-3.5 pb-3 pl-[18px]",
   "[grid-template-areas:'status'_'q'_'by'_'x'_'odds'_'foot']",
-  cardEdge, "before:bg-(--edge)",
   "nth-[3n]:[--lobby-tag-offset:.8s] nth-[3n+1]:[--lobby-tag-offset:1.6s] nth-[3n+2]:[--lobby-tag-offset:0s]",
   "wide:grid-cols-(--board-cols) wide:grid-rows-[auto_auto_auto_1fr] wide:gap-x-[18px] wide:rounded-none wide:border-x-0 wide:border-t-0",
   "wide:pt-4 wide:pr-5 wide:pb-4 wide:pl-6 wide:last:border-b-0",
@@ -137,7 +136,8 @@ export function marketCard(entry: LobbyMarket, viewer: Viewer, mostActive: boole
   const longshot = status !== "locked" && outcomes(market).some(({ price }) => price <= 1_000);
   const { shares, split } = marketVolume(market);
   const excluded = market.excludedIds;
-  return <article className={`mkt is-${status} ${card} ${cardStatus[status]}${market.legs ? ` ${parlayEdge(status)}` : ""}`} key={market.id}>
+  const style = market.legs ? parlayCardStyle : `${cardEdge} before:w-1 before:bg-(--edge)`;
+  return <article className={`mkt is-${status} ${card} ${cardStatus[status]} ${style}`} key={market.id}>
     <div className="flex flex-wrap items-center gap-1.5 [grid-area:status] wide:flex-col wide:items-start wide:gap-2"><StatusPill status={status} />
       <span className={`order-2 ml-auto inline-flex items-center gap-[5px] font-mono text-[12.5px] font-bold whitespace-nowrap [&_.i]:size-3.5 wide:order-1 wide:ml-0 ${status === "soon" ? "text-soon" : "text-text-2"}`}>
         <Icon name={status === "locked" ? "lock" : "clock"} />{relativeTime(entry)}</span>
@@ -175,8 +175,8 @@ export function featuredMarket(entry: LobbyMarket, viewer: Viewer) {
   const { market, status, remaining } = entry;
   const { art, drawing } = cardArtDrawing(market);
   const closeAt = new Date(market.closeAt).toISOString();
-  const edge = market.legs ? ` ${cardEdge} ${parlayEdge(status)} before:bg-soon-fill` : "";
-  return <article className={`${feature}${status === "soon" ? ` ${throb}` : ""}${edge}`} aria-label="Closing soonest">
+  const style = market.legs ? ` ${parlayCardStyle}` : "";
+  return <article className={`${feature}${status === "soon" ? ` ${throb}` : ""}${style}`} aria-label="Closing soonest">
     <div className="grid grid-cols-1 items-center gap-2.5 min-[601px]:grid-cols-[minmax(0,1fr)_auto]">
       <div className="market-sleeve col-span-full">
         <div>
