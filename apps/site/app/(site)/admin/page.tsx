@@ -134,7 +134,8 @@ const labels: Record<string, string> = {
 
 function Economy({ state, now, displayPlayer, csrf }: { state: State; now: number; displayPlayer: ResolvePlayer; csrf?: string }) {
   const firstChange = Math.min(...(state.economy ?? []).map(({ at }) => Date.parse(at)));
-  const weeks = economyWeeks(state, economyWeekStart(now), 8).filter((week, index) => index === 0 || week.start + economyWeekMs > firstChange);
+  const weeks = economyWeeks(state, economyWeekStart(now), 8).filter((week, index) =>
+    index === 0 || week.settledParlays > 0 || week.start + economyWeekMs > firstChange);
   const flags = state.flags?.slice(-10).reverse() ?? [];
   let positionValue = 0n;
   for (const market of Object.values(state.markets).filter(isUnsettled)) {
@@ -186,7 +187,7 @@ function Economy({ state, now, displayPlayer, csrf }: { state: State; now: numbe
           <th scope="col" className="px-2 text-left">Source</th>
           {["Created", "Destroyed", "Net"].map(label => <th key={label} scope="col" className="px-2 text-right">{label}</th>)}
         </tr></thead>
-        <tbody>{weeks.map(({ start, created, destroyed, byKind }) => {
+        <tbody>{weeks.map(({ start, created, destroyed, byKind, parlayMinting, settledParlays }) => {
           const date = new Date(start).toISOString().slice(0, 10);
           return <Fragment key={date}>
             <tr className="border-t border-line font-bold">
@@ -198,6 +199,12 @@ function Economy({ state, now, displayPlayer, csrf }: { state: State; now: numbe
               return totals && <tr key={kind}><td /><th scope="row" className="px-2 text-left font-normal">{kind}</th>
                 {cells(totals.created, totals.destroyed)}</tr>;
             })}
+            <tr>
+              <td />
+              <th scope="row" className="px-2 text-left font-normal">{`Parlay minting · ${number.format(settledParlays)} settled`}</th>
+              <td /><td />
+              <td className="px-2 text-right">{number.format(parlayMinting)}</td>
+            </tr>
           </Fragment>;
         })}</tbody>
       </table>
