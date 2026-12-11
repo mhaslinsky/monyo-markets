@@ -3,6 +3,7 @@ import { Fragment } from "react";
 import type { ReactNode } from "react";
 import { BonyoChat } from "./(site)/bonyo-chat.tsx";
 import { Bonyo } from "./bonyo.tsx";
+import { EventIcon, EventsDirectory, eventsPopoverId } from "./event-links.tsx";
 import { Coin, Flame, Icon } from "./site-icons.tsx";
 import { Player } from "./(site)/player.tsx";
 import type { ShellDisplay, TickerDisplay } from "./site-display.ts";
@@ -11,11 +12,11 @@ const tabs = [
   ["markets", "Markets", "/"], ["results", "Results", "/results"],
   ["leaderboard", "Leaderboard", "/leaderboard"],
 ] as const;
-export type SiteTab = (typeof tabs)[number][0] | "me" | "faq" | "admin";
-const desktopTabs = [...tabs, ["faq", "FAQ", "/faq"]] as const;
+export type SiteTab = (typeof tabs)[number][0] | "events" | "me" | "faq" | "admin";
+const desktopTabs = [tabs[0], ["events", "Events", ""], ...tabs.slice(1), ["faq", "FAQ", "/faq"]] as const;
 
-function Navigation({ mobile = false, current, openCount, consoleLabel }: {
-  mobile?: boolean; current?: SiteTab; openCount: number; consoleLabel?: ShellDisplay["consoleLabel"];
+function Navigation({ mobile = false, current, openCount, consoleLabel, showEvents }: {
+  mobile?: boolean; current?: SiteTab; openCount: number; consoleLabel?: ShellDisplay["consoleLabel"]; showEvents?: boolean;
 }) {
   const baseTabs = mobile ? tabs : desktopTabs;
   const visibleTabs = consoleLabel ? [...baseTabs, ["admin", consoleLabel, "/admin"] as const] : baseTabs;
@@ -31,6 +32,8 @@ function Navigation({ mobile = false, current, openCount, consoleLabel }: {
         : `relative inline-flex items-center gap-2 px-3.5 text-[14.5px] font-extrabold no-underline ${on
           ? `text-text after:absolute after:inset-x-[10px] after:-bottom-px after:h-[3px] after:rounded-t-[3px] after:bg-[linear-gradient(90deg,var(--hype),var(--hype-2))] after:shadow-[0_0_12px_var(--hype)]`
           : "text-text-2 hover:text-text"}`;
+      if (name === "events") return showEvents ? <button key={name} type="button" popoverTarget={eventsPopoverId}
+        className={`${tab} cursor-pointer border-0 bg-transparent`} {...(on ? { "aria-current": "page" as const } : {})}>{label}</button> : null;
       return <Link key={name} href={path} className={tab} {...(on ? { "aria-current": "page" as const } : {})}>
         {mobile && name !== "faq" && <Icon name={name} />}<span>{label}</span>
         {name === "markets" && openCount > 0 && <b className={mobile
@@ -106,7 +109,7 @@ const mascotTicker = "mr-[calc(max(0px,(100%_-_1240px)/2)+var(--bonyo-space)-4px
 export function SiteChrome({ page, current, display, bonyoShades, children }: {
   page: string; current?: SiteTab; display?: ShellDisplay; bonyoShades?: boolean; children?: ReactNode;
 }) {
-  const { theme, openCount = 0, wallet, ticker, viewerId, consoleLabel, bonyoChat } = display ?? {};
+  const { theme, openCount = 0, events, wallet, ticker, viewerId, consoleLabel, bonyoChat } = display ?? {};
   const snow = theme?.decoration === "snow" || theme?.decoration === "light-snow";
   const mascot = <Bonyo shades={bonyoShades} className={`bonyo-perch absolute! ${bonyoChat ? "right-0" : "right-[var(--bonyo-right)]"} top-px isolate max-[390px]:top-[14px] before:absolute before:inset-x-[-22%] before:bottom-[-8px] before:-z-10 before:h-[62%] before:rounded-full before:bg-[radial-gradient(closest-side,color-mix(in_srgb,var(--hype)_24%,transparent),transparent)]`} />;
   return <div className={`${page} isolate m-0 min-h-screen bg-page-glow font-sans text-[15px]/[1.45] text-text`} {...(theme ? { "data-theme": theme.name } : {})}>
@@ -124,9 +127,14 @@ export function SiteChrome({ page, current, display, bonyoShades, children }: {
             <em className="mt-1 bg-[linear-gradient(90deg,var(--hype),var(--hype-2))] bg-clip-text text-[9.5px] max-[521px]:text-[8px] font-black tracking-[.36em] text-transparent not-italic">MARKETS</em>
           </span>
         </Link>
-        <Navigation current={current} openCount={openCount} consoleLabel={consoleLabel} />
+        <Navigation current={current} openCount={openCount} consoleLabel={consoleLabel} showEvents={Boolean(events)} />
+        {events && <button type="button" aria-label="Events" popoverTarget={eventsPopoverId}
+          {...(current === "events" ? { "aria-current": "page" as const } : {})}
+          className={`ml-auto inline-flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center gap-1 border-0 bg-transparent text-xs font-extrabold wide:hidden ${current === "events" ? "text-hype" : "text-text-2"}`}>
+          <EventIcon /><span className="max-[375px]:sr-only">Events</span>
+        </button>}
         <Link href="/faq" aria-label="FAQ" {...(current === "faq" ? { "aria-current": "page" as const } : {})}
-          className={`ml-auto grid size-11 shrink-0 place-items-center rounded-full border bg-surface no-underline max-wide:[&+.wallet]:ml-0 wide:hidden ${current === "faq" ? "border-hype text-hype" : "border-line text-text-2"}`}>
+          className={`${events ? "" : "ml-auto"} grid size-11 shrink-0 place-items-center rounded-full border bg-surface no-underline max-wide:[&+.wallet]:ml-0 wide:hidden ${current === "faq" ? "border-hype text-hype" : "border-line text-text-2"}`}>
           <svg className="size-[21px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
             <circle cx="12" cy="12" r="9.5" /><path d="M9.3 9.3a2.8 2.8 0 0 1 5.4 1c0 1.9-2.7 2.3-2.7 4M12 17.6v.1" />
           </svg>
@@ -142,6 +150,7 @@ export function SiteChrome({ page, current, display, bonyoShades, children }: {
         </div>
       </div>}
     </header>
+    {events && <EventsDirectory groups={events} />}
     {children}
     <Navigation mobile current={current} openCount={openCount} consoleLabel={consoleLabel} />
   </div>;

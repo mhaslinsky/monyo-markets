@@ -130,7 +130,51 @@ const card = [
   "wide:[grid-template-areas:'status_q_odds_foot'_'status_by_odds_foot'_'status_x_odds_foot'_'status_._odds_foot']",
 ].join(" ");
 
-export function marketCard(entry: LobbyMarket, viewer: Viewer, mostActive: boolean) {
+type EventCardLayout = { legQuestion: (id: string) => string | undefined };
+
+function eventMarketCard(entry: LobbyMarket, viewer: Viewer, layout: EventCardLayout) {
+  const { market, status } = entry;
+  const title = <MarketTitle id={market.id} question={market.question}
+    className="flex min-h-11 items-center text-inherit no-underline wide:min-h-6" />;
+  const odds = <div className="event-odds grid min-w-0 grid-cols-2 gap-1">{marketOdds(entry)}</div>;
+  if (market.legs && status !== "locked") {
+    const { art, drawing } = cardArtDrawing(market);
+    return <article key={market.id} className="event-market relative overflow-hidden rounded-[14px] border border-line-2 bg-surface">
+      <header className="event-parlay-sleeve relative isolate overflow-hidden px-4 py-3 text-white">
+        <div className="flex items-center gap-2 text-xs font-bold"><MarketKindTag market={market} />{market.legs.length} legs</div>
+        <h3 className="max-w-[85%] text-[24px]/[1.04] font-black tracking-tight italic">{title}</h3>
+        <svg className="market-art absolute top-3 right-3 -z-1 w-[46px]!" data-market-art={art} viewBox="0 0 100 100" aria-hidden="true" focusable="false"
+          dangerouslySetInnerHTML={{ __html: drawing }} />
+      </header>
+      <div className="px-3 pt-2 pb-3">
+        <ul className="mb-2 grid gap-1.5">
+          {market.legs.map(leg => <li key={leg.marketId} className="flex items-baseline gap-2 text-xs font-bold wrap-anywhere">
+            <strong className={`min-w-8 shrink-0 rounded border px-1 text-center font-mono text-[9px] ${leg.outcome === "NO"
+              ? "border-no-line bg-no-tint text-no" : leg.outcome === "YES" ? "border-yes-line bg-yes-tint text-yes" : "border-line bg-surface-2 text-text-2"}`}>{leg.outcome}</strong>
+            {layout.legQuestion(leg.marketId) ?? "Linked market"}
+          </li>)}
+        </ul>
+        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
+          {odds}<Link className="btn btn-ghost px-2.5! text-xs!" href={`/markets/${market.id}`}>View parlay</Link>
+        </div>
+      </div>
+    </article>;
+  }
+  return <article key={market.id} className="event-market relative grid grid-cols-[minmax(0,1fr)_minmax(112px,31%)] items-center gap-2 px-3 py-2 wide:px-4">
+    <div className="min-w-0">
+      <h3 className="text-[15px]/[1.2] font-extrabold tracking-tight wrap-anywhere wide:text-base">{title}</h3>
+      <div className="flex flex-wrap items-center gap-x-2 text-xs text-text-2 [&_.i]:size-3">
+        {creator(market, viewer)}
+        <span className="inline-flex items-center gap-1 font-mono text-[10px] font-bold">
+          <Icon name={status === "locked" ? "lock" : "clock"} />{relativeTime(entry)}</span>
+      </div>
+    </div>
+    {odds}
+  </article>;
+}
+
+export function marketCard(entry: LobbyMarket, viewer: Viewer, mostActive: boolean, eventLayout?: EventCardLayout) {
+  if (eventLayout) return eventMarketCard(entry, viewer, eventLayout);
   const { market, status, created } = entry;
   const isNew = viewer.now >= created && viewer.now - created < 48 * HOUR;
   const longshot = status !== "locked" && outcomes(market).some(({ price }) => price <= 1_000);

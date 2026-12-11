@@ -16,6 +16,7 @@ type RequestContext = {
   method: string | undefined;
   closed: boolean;
   market?: { state: State; stored: Market };
+  event?: State;
   leaderboard?: State;
   results?: State;
   profilePath?: string;
@@ -123,6 +124,7 @@ export function registerNodeServer() {
     response.once("close", () => {
       context.closed = true;
       delete context.market;
+      delete context.event;
       delete context.leaderboard;
       delete context.results;
       delete context.profile;

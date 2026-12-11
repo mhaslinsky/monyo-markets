@@ -4,7 +4,7 @@ import {
 } from "@monyo-markets/site-server";
 import { hasStaffAccess } from "@monyo-markets/site-server";
 import type { AuthResponse } from "@monyo-markets/site-server";
-import { canViewPlayerProfile, findMarket } from "@monyo-markets/contract";
+import { canViewPlayerProfile, findEvent, findMarket } from "@monyo-markets/contract";
 import { NextResponse } from "next/server.js";
 import type { NextRequest } from "next/server.js";
 import { authResponse, isBackgroundRequest, navigationRefusal, protectedRefusal, protectedSession, signedInSession } from "./auth.ts";
@@ -17,6 +17,7 @@ import { notificationsOptOutPage } from "./result-dms.ts";
 import { decodeLocalPath, trailingSlashLocationHeader, trailingSlashRoute } from "./trailing-slash.ts";
 
 import { appIcons, manifestPath, offlinePath, registrationPath, touchIconPath, workerPath } from "./pwa.ts";
+import { eventRoute, notFoundHome, notFoundTitle } from "./app/site-route.ts";
 
 const publicPaths = new Set([
   // Browsers can request tab icons before sign-in.
@@ -27,6 +28,7 @@ const publicPaths = new Set([
 const sessionOnly = new Set(["/auth/logout", "/refused"]);
 const unauthorized: AuthResponse = { status: 401, headers: {}, body: "" };
 const marketNotFound = page("Monyo Markets", html`<h1>Market not found</h1><a href="/">Markets</a>`);
+const siteNotFound = page("Monyo Markets", html`<h1>${notFoundTitle}</h1><a href="/">${notFoundHome}</a>`);
 
 // Next buffers proxy bodies before calling route handlers, which would delay the form upload limits.
 export const config = { matcher: ["/((?!probe/balance$|bonyo/chat$|announcement/dismiss$|create/submit$|me/(?:reset|patch-notes|shop|notifications|push)$|admin/players/[UW][A-Z0-9]+/submit$|markets/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/(?:trade|manage)$).*)"] };
@@ -143,6 +145,15 @@ export function proxy(request: NextRequest) {
       return new NextResponse(marketNotFound, { status: 404, headers });
     }
     siteRequest.market = { state, stored };
+  } else if (!redirecting && eventRoute.test(pathname)) {
+    if (!siteRequest) return reject(500);
+    if (siteRequest.closed) return reject(204);
+    const state = readStateSnapshot();
+    if (!findEvent(state, decoded?.slice("/events/".length))) {
+      headers.set("Content-Type", "text/html; charset=utf-8");
+      return new NextResponse(siteNotFound, { status: 404, headers });
+    }
+    siteRequest.event = state;
   } else if (leaderboardRequest || resultsRequest) {
     if (!siteRequest) return reject(500);
     if (legacyPath !== pathname) return reject(404);

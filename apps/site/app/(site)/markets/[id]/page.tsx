@@ -1,5 +1,5 @@
 import {
-  canUseCreatorFallback, eastern, getEntry, leadingOutcomes, linkState, marketPageEntry, moderatorDecisionNotice, marketSlackLink,
+  canUseCreatorFallback, eastern, findEvent, getEntry, leadingOutcomes, linkState, marketPageEntry, moderatorDecisionNotice, marketSlackLink,
   oddsPercent, outcomes, payout, ranked, relativeTime, status,
 } from "@monyo-markets/contract";
 import type { LobbyMarket, Market, State } from "@monyo-markets/contract";
@@ -20,6 +20,7 @@ import { OddsChart } from "./odds-chart.tsx";
 import { readSitePage } from "../../../../site-page-request.ts";
 import { RefreshOnShow } from "../../../refresh-on-show.tsx";
 import { ShellData } from "../../../site-frame.tsx";
+import { EventChip } from "../../../event-links.tsx";
 import { TermInfo } from "../../term-info.tsx";
 import { PageMain } from "../../page-main.tsx";
 
@@ -178,6 +179,7 @@ async function MarketContent({ params, searchParams }: RouteProps) {
   const { market } = entry;
   const creator = displayPlayer(market.creatorId);
   const { art, drawing } = cardArtDrawing(market);
+  const event = findEvent(snapshot.state, snapshot.stored.eventId);
   return <><ShellData display={display} />
     <div className={`${crumbs} gap-2`}>{back}
       <div className="flex flex-wrap items-center justify-end gap-1.5">
@@ -190,7 +192,9 @@ async function MarketContent({ params, searchParams }: RouteProps) {
       {snapshot.announcementNotice && <p className="mb-3 rounded-[10px] bg-no-tint px-3 py-2.5 font-bold text-no" role="status">
         {snapshot.announcementNotice}
       </p>}
-      <div className="market-sleeve wide:-mx-[18px] wide:-mt-4"><h1 className={`${question} text-balance wrap-anywhere`}>{market.question}</h1>
+      <div className="market-sleeve wide:-mx-[18px] wide:-mt-4">
+        <div className="relative z-1 min-w-0">{event && <EventChip event={event} />}
+          <h1 className={`${question} text-balance wrap-anywhere`}>{market.question}</h1></div>
         <svg className="market-art" data-market-art={art} viewBox="0 0 100 100" aria-hidden="true" focusable="false"
           dangerouslySetInnerHTML={{ __html: drawing }} />
       </div>

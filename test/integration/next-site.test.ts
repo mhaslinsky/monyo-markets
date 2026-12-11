@@ -15,7 +15,7 @@ import { runInNewContext } from "node:vm";
 import { parse } from "parse5";
 import type { DefaultTreeAdapterTypes } from "parse5";
 import { buyFee, buyFill, DEFAULT_BUY_FEE_BASIS_POINTS, DEFAULT_MARKET_LIQUIDITY, emptyState, MARKET_ART_IDS } from "@monyo-markets/contract";
-import type { Market, TradeRecord } from "@monyo-markets/contract";
+import type { EventRecord, Market, TradeRecord } from "@monyo-markets/contract";
 import { pickMarketArt } from "@monyo-markets/contract/card-art";
 import { SITE_SCRIPT } from "@monyo-markets/contract/site-countdown";
 import { actionCsrf, faq, legacySiteHeaders, parseCookies, patchNotes, PROBE_COOKIE, SESSION_COOKIE, siteConfig, signedCookies, STATE_COOKIE, tradeForms } from "@monyo-markets/site-server";
@@ -62,11 +62,11 @@ function checkPopovers(markup: string, expected: readonly string[]) {
     if ("tagName" in node) {
       const attrs = new Map(node.attrs.map(({ name, value }) => [name, value]));
       const target = attrs.get("popovertarget");
-      if (node.tagName === "button" && target) {
+      if (node.tagName === "button" && target && target !== "events-directory") {
         assert.ok(!buttons.has(target), `Duplicate popover target ${target}`);
         buttons.set(target, attrs.get("aria-label") ?? "");
       }
-      if (attrs.has("popover")) panels.push(attrs.get("id") ?? "");
+      if (attrs.has("popover") && attrs.get("id") !== "events-directory") panels.push(attrs.get("id") ?? "");
     }
     if ("childNodes" in node) node.childNodes.forEach(visit);
   };
@@ -875,6 +875,75 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     positions: { U123: { shares: { YES: 1234, NO: 0 }, netCredits: -50 }, U789: { shares: { YES: 0, NO: 5678 }, netCredits: -60 } },
     post: { channel: "C123", ts: "10.01" } };
   const marketSnapshot = { ...emptyState(), players: { U123: player, U789: player } };
+  await context.test("events directory, market sections and event chips render in the standalone site", async eventsCase => {
+    eventsCase.after(() => writeFileSync(statePath, JSON.stringify(emptyState())));
+    const date = (days: number) => new Date(authTime + days * 86_400_000).toISOString();
+    const record = (name: string, starts: number, ends: number, kind: EventRecord["kind"] = "event"): EventRecord => ({
+      id: randomUUID(), kind, name, description: "Only bets about the party.", startsAt: date(starts), endsAt: date(ends),
+      createdAt: date(-4), updatedAt: date(-4), createdBy: "U123",
+    });
+    const current = record("Holiday party", -1, 2);
+    const upcoming = record("Planning day", 2, 4);
+    const past = record("Thanksgiving potluck", -3, 0);
+    const league = record("Winter league", 3, 8, "league");
+    const eventPath = (event: EventRecord) => `/events/${event.id}`;
+    const entries: Market[] = [
+      { ...market, eventId: current.id },
+      { ...market, id: randomUUID(), eventId: upcoming.id, question: "Second leg" },
+      { ...market, id: randomUUID(), eventId: current.id, question: "Awaiting party result", closeAt: date(0) },
+      { ...market, id: randomUUID(), eventId: current.id, question: "Settled party market", settlement: { status: "resolved", winner: "YES" } },
+      { ...market, id: randomUUID(), eventId: past.id, question: "Settled potluck market", settlement: { status: "voided" } },
+      { ...market, id: randomUUID(), eventId: randomUUID(), question: "Dangling event market" },
+      { ...market, id: randomUUID(), question: "Unassigned market" },
+    ];
+    entries.push({ ...market, id: randomUUID(), eventId: current.id, question: "Mixed event parlay", decideAt: market.closeAt,
+      legs: entries.slice(0, 2).map(({ id }) => ({ marketId: id, outcome: "YES" })) });
+    writeFileSync(statePath, JSON.stringify({ ...marketSnapshot,
+      events: Object.fromEntries([past, league, upcoming, current].map(event => [event.id, event])),
+      markets: Object.fromEntries(entries.map(entry => [entry.id, entry])),
+    }));
+    const navigate = (path: string) => requestRaw(path, { cookie: memberCookie });
+    const lobby = await (await navigate("/")).text();
+    const directory = lobby.match(/<aside id="events-directory"[^>]* popover="auto"[\s\S]*?<\/aside>/)?.[0];
+    assert.ok(directory, "the header has a native popover");
+    assert.equal(lobby.match(/<aside id="events-directory"/g)?.length, 1);
+    assert.equal(lobby.match(/<button[^>]*popovertarget="events-directory"/gi)?.length, 3);
+    for (const [index, [group, event]] of ([["leagues", league], ["current", current], ["upcoming", upcoming], ["past", past]] as const).entries()) {
+      const section = (directory.match(/<section[\s\S]*?<\/section>/g) ?? [])[index];
+      assert.ok(section?.includes(`aria-labelledby="events-${group}"`) && section.includes(`href="${eventPath(event)}"`));
+    }
+    const response = await navigate(eventPath(current));
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("content-security-policy"), headers["content-security-policy"]);
+    const body = await response.text();
+    checkHtml(eventPath(current), parse(body));
+    const page = body.match(/<main[^>]*event-page[\s\S]*?<\/main>/)?.[0];
+    assert.ok(page);
+    assert.match(page, /Ends in 2d 0h[\s\S]*Only bets about the party\./);
+    assert.ok(page.includes(`href="/create?event=${current.id}"`));
+    assert.ok(page.includes(`href="/create?event=${current.id}&amp;parlay=1"`));
+    for (const [label, question] of [["Open markets", "Mr. Brightside"], ["Open parlays", "Mixed event parlay"],
+      ["Awaiting result", "Awaiting party result"], ["Settled markets", "Settled party market"]]) {
+      const section = page.match(new RegExp(`<section[^>]*aria-label="${label}"[\\s\\S]*?</section>`))?.[0];
+      assert.ok(section?.includes(question), label);
+    }
+    assert.match(page, /Second leg/);
+    assert.ok(!page.includes(`href="/markets/${entries[1].id}"`), "the other event's leg appears only in the parlay");
+    assert.doesNotMatch(page, /Settled potluck market|Dangling event market|Unassigned market/);
+    const ended = await (await navigate(eventPath(past))).text();
+    assert.match(ended, /Ended Dec 1, 2026[\s\S]*Settled potluck market/);
+    assert.doesNotMatch(ended, /href="\/create\?event=/);
+    assert.match(await (await navigate(eventPath(league))).text(), /league<\/span>[\s\S]*Starts in [\s\S]*Winter league<\/h1>/);
+    const missing = await navigate(`/events/${randomUUID()}`);
+    assert.equal(missing.status, 404);
+    assert.match(await missing.text(), /<h1>Page not found<\/h1>/);
+    for (const [entry, expected] of [[entries[0], true], [entries[5], false], [entries[6], false]] as const) {
+      const markup = await (await navigate(`/markets/${entry.id}`)).text();
+      const sleeve = markup.match(/<div class="market-sleeve[^>]*>[\s\S]*?<h1/)?.[0];
+      assert.ok(sleeve);
+      assert.equal(sleeve.includes(`href="${eventPath(current)}"`), expected);
+    }
+  });
   await context.test("lobby identifies parlay and conditional cards", async tagsCase => {
     tagsCase.after(() => writeFileSync(statePath, JSON.stringify(emptyState())));
     const legs = [market, ...["Will the band play an encore?", "Will anyone request a holiday song?"].map(question => ({ ...market, id: randomUUID(), question }))];
