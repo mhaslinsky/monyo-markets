@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,6 +8,7 @@ import { test } from "node:test";
 import type { TestContext } from "node:test";
 import { actionConfig } from "../apps/bot/src/actions/index.ts";
 import { bonyoFallback } from "../packages/site-server/src/bonyo-chat-shared.ts";
+import { stateForDev } from "../scripts/deploy-refresh-state.mts";
 import { hasOddsChart, isChatAnswer } from "../scripts/deploy-site-smoke.mts";
 import { deploy, parseArgs } from "../scripts/deploy.mts";
 import type { Runner } from "../scripts/deploy.mts";
@@ -163,22 +165,42 @@ test("the market smoke requires the chart heading even when the ticker shows odd
   assert.ok(hasOddsChart('<section><h2 class="title">Odds history</h2></section>'));
 });
 
-test("dev reclaims a dead deploy owner and refuses a live owner", async context => {
+test("dev reclaims leftover PID content, even when the PID has been reused", async context => {
   const config = fixture(context);
   const lock = join(config.home, "deploy.lock");
   mkdirSync(lock);
   const owner = join(lock, "pid");
-  const exited = spawnSync(process.execPath, ["--version"]);
-  assert.equal(exited.status, 0);
-  writeFileSync(owner, `${exited.pid}\n`);
   writeFileSync(config.marker, `${sha}\n`);
   const { runner } = fakeDev();
   const lines: string[] = [];
-  await deploy(["dev", "--if-changed"], { ...config, runner, log: line => lines.push(line) });
-  assert.ok(lines.includes(`removed stale deploy lock from pid ${exited.pid}`));
-  assert.equal(readFileSync(owner, "utf8"), "");
-  writeFileSync(owner, `${process.pid}\n`);
-  await assert.rejects(deploy(["dev", "--if-changed"], { ...config, runner }), /holds deploy.lock/);
+  for (const [previous, suffix] of [[String(process.pid), ` from pid ${process.pid}`], ["invalid", ""]]) {
+    writeFileSync(owner, previous);
+    await deploy(["dev", "--if-changed"], { ...config, runner, log: line => lines.push(line) });
+    assert.ok(lines.includes(`removed stale deploy lock${suffix}`));
+    assert.equal(readFileSync(owner, "utf8"), "");
+  }
+});
+
+test("dev refuses a native lock held by another process", async context => {
+  const config = fixture(context);
+  const lock = join(config.home, "deploy.lock");
+  mkdirSync(lock);
+  const hold = 'if (!tryLock(openSync(process.argv[1], "a+"))) process.exit(1); process.stdout.write("locked"); process.stdin.resume();';
+  const child = spawn(process.execPath, ["--input-type=module", "-e",
+    'import {openSync} from "node:fs"; import {tryLock} from "fs-native-extensions"; ' + hold, join(lock, "pid")]);
+  const closed = once(child, "exit");
+  context.after(async () => { child.stdin.end(); await closed; });
+  assert.equal(await Promise.race([once(child.stdout, "data").then(([data]) => String(data)), closed]), "locked");
+  await assert.rejects(deploy(["dev", "--if-changed"], { ...config, runner: fakeDev().runner }), /holds deploy.lock/);
+});
+
+test("dev snapshots drop every push subscription and keep result DMs", () => {
+  const push = [{ endpoint: "https://device.example" }];
+  const players = { U123: { notifications: { resultPush: push, resultDms: true } },
+    U456: { notifications: { resultPush: push, resultDms: false } }, U789: {} };
+  assert.deepEqual(JSON.parse(stateForDev(JSON.stringify({ players }))), {
+    players: { U123: { notifications: { resultDms: true } }, U456: { notifications: { resultDms: false } }, U789: {} },
+  });
 });
 
 test("the action listener binds to the configured IPv4 subnet and refuses bad or missing interfaces", () => {

@@ -204,24 +204,10 @@ function backup(command: Command, home: string, revision: string, log: Log) {
 
 function refresh(command: Command, stack: Stack, botImage: string, log: Log) {
   command("docker", ["volume", "inspect", "--format", "{{.Name}}", "monyo-smoke-data"]);
-  const copy = `
-    import { chownSync, copyFileSync, mkdtempSync, readFileSync, renameSync, rmSync } from "node:fs";
-    const scratch = mkdtempSync("/data/.refresh-");
-    const files = ["state.json", "directory.json"];
-    try {
-      for (const name of files) {
-        const target = scratch + "/" + name;
-        copyFileSync("/live/" + name, target);
-        JSON.parse(readFileSync(target, "utf8"));
-        chownSync(target, 1000, 1000);
-      }
-      for (const name of files) renameSync(scratch + "/" + name, "/data/" + name);
-    } finally {
-      rmSync(scratch, { recursive: true, force: true });
-    }
-  `;
-  command("docker", ["run", "--rm", "--network", "none", "-v", "monyo-smoke-data:/live:ro",
-    "-v", `${stack.volume}:/data`, "--user", "0:0", "--entrypoint", "node", botImage, "--input-type=module", "--eval", copy]);
+  const input = readFileSync(new URL("./deploy-refresh-state.mts", import.meta.url), "utf8");
+  command("docker", ["run", "--rm", "-i", "--network", "none", "-v", "monyo-smoke-data:/live:ro",
+    "-v", `${stack.volume}:/data`, "--user", "0:0", "--entrypoint", "node", botImage,
+    "--input-type=module-typescript", "-", "/live", "/data"], { input });
   log("dev state refreshed");
 }
 
@@ -258,34 +244,18 @@ function deployContainers(command: Command, stack: Stack, images: ReturnType<typ
   command("docker", ["start", stack.site]);
 }
 
-function pidIsRunning(pid: number) {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code === "ESRCH") return false;
-    if (code === "EPERM") return true;
-    throw error;
-  }
-}
-
 function acquireDeployLock(directory: string, log: Log) {
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   // Keep the file in place so every contender locks the same inode.
   const descriptor = openSync(join(directory, "pid"), "a+", 0o600);
-  const busy = "A deployment holds deploy.lock.";
   try {
-    if (!tryLock(descriptor)) throw new Error(busy);
-    const owner = readFileSync(descriptor, "utf8").trim();
+    if (!tryLock(descriptor)) throw new Error("A deployment holds deploy.lock.");
+    const owner = readFileSync(descriptor, "utf8");
     if (owner) {
-      const pid = Number(owner);
-      if (!/^[1-9]\d*$/.test(owner) || pid > 0x7fffffff) {
-        throw new Error("Deploy lock contains an invalid PID.");
-      }
-      if (pidIsRunning(pid)) throw new Error(busy);
+      const pid = owner.trim();
+      const valid = /^[1-9]\d*$/.test(pid) && Number(pid) <= 0x7fffffff;
+      log(valid ? `removed stale deploy lock from pid ${pid}` : "removed stale deploy lock");
       ftruncateSync(descriptor, 0);
-      log(`removed stale deploy lock from pid ${pid}`);
     }
     writeFileSync(descriptor, `${process.pid}\n`);
   } catch (error) {
