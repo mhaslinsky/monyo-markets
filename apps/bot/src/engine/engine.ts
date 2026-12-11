@@ -2,8 +2,8 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
   activeMarketDependents, activeTheme, allowanceGrant, allowancePeriodStart, ANNOUNCEMENT_TEXT_LIMIT, appendEconomy, appendTrade,
-  AUDIT_REASON_LIMIT, bankruptcyEligibility, creatorFallbackReason, creditSupply, DEFAULT_ALLOWANCE_AMOUNT, DEFAULT_ALLOWANCE_CEILING,
-  DEFAULT_ALLOWANCE_PERIOD, DEFAULT_BANKRUPTCY_RESET, DEFAULT_BANKRUPTCY_THRESHOLD, economyKinds, economyWeekMs,
+  AUDIT_REASON_LIMIT, bankruptcyEligibility, buyBudget, buyFee, creatorFallbackReason, creditSupply, DEFAULT_ALLOWANCE_AMOUNT, DEFAULT_ALLOWANCE_CEILING,
+  DEFAULT_ALLOWANCE_PERIOD, DEFAULT_BANKRUPTCY_RESET, DEFAULT_BANKRUPTCY_THRESHOLD, DEFAULT_BUY_FEE_BASIS_POINTS, economyReportKinds, economyWeekMs,
   economyWeekStart, economyWeeks, getEntry, isAdminId, isAdminIds, isAnnouncementText, isChoiceList, isExcludedIds,
   isKnownInteractionAction, isMarketArt, isMarketLink, isMarketNoteText, isParlayLegs, isPromoList, isThemeOverride, linkState, MARKET_NOTE_LIMIT, marketLinks,
   marketResolutionRefusal, parlayCriteria, parlayState, planTradeUndo, putEntry, themeOptions,
@@ -50,6 +50,7 @@ export type EngineOptions = {
   adminIds?: readonly string[];
   isActiveMember?: (userId: string) => boolean;
   liquidity?: number;
+  buyFeeBasisPoints?: number;
   unsettledLimit?: number;
   weeklyCreationLimit?: number;
   allowanceAmount?: number;
@@ -200,6 +201,8 @@ function settings(options: EngineOptions) {
   }
   const liquidity = integer(options.liquidity ?? DEFAULT_MARKET_LIQUIDITY, "Liquidity", 10);
   if (liquidity > 100_000) throw new Error("Liquidity must be at most 100000");
+  const buyFeeBasisPoints = integer(options.buyFeeBasisPoints ?? DEFAULT_BUY_FEE_BASIS_POINTS, "Buy fee basis points", 0);
+  if (buyFeeBasisPoints > 10_000) throw new Error("Buy fee basis points must be at most 10000");
   const items = new Map<string, ShopItem>();
   for (const item of options.shopCatalog ?? shopCatalog) {
     if (!isShopItemId(item.id) || !isShopPrice(item.price) || !isShopSlot(item.kind) || items.has(item.id)) {
@@ -209,6 +212,7 @@ function settings(options: EngineOptions) {
   }
   return {
     liquidity,
+    buyFeeBasisPoints,
     shopCatalog: items,
     unsettledLimit: integer(options.unsettledLimit ?? 5, "Unsettled limit", 0),
     weeklyCreationLimit: integer(options.weeklyCreationLimit ?? 10, "Weekly creation limit", 0),
@@ -488,6 +492,13 @@ function redeemablePairs(market: Market, actorId: string, side: Side, fillShares
   return held ? Math.min(held[side] + fillShares, held[opposite(side)]) : 0;
 }
 
+function assertBuyBalance(balance: number, total: number, basisPoints: number): void {
+  if (balance < total) {
+    const available = buyBudget(Math.max(0, balance), basisPoints);
+    throw new Error(`Insufficient credits. Most you can buy with: ${available}.`);
+  }
+}
+
 function tradeTerms(context: ActionContext, market: Market, input: Trade) {
   if (status(market, context.now) !== "open") throw new Error("Market is not open");
   outcome(market, input.side);
@@ -501,13 +512,17 @@ function tradeTerms(context: ActionContext, market: Market, input: Trade) {
     if (excludedFromMarket || excludedFromLink) {
       throw new Error("You can't bet on this market.");
     }
-    if (context.player.balance < input.amount) throw new Error("Insufficient credits");
+    const { balance } = context.player;
+    const { buyFeeBasisPoints } = context.config;
+    assertBuyBalance(balance, input.amount, buyFeeBasisPoints);
     const fill = market.choices
       ? choiceBuyFill(outstanding, input.side, input.amount, liquidity)
       : buyFill(pricingShares(market), input.side as Side, input.amount, liquidity);
     if (fill.shares === 0) throw new Error("Budget buys zero shares");
+    const fee = buyFee(fill.credits, buyFeeBasisPoints);
+    assertBuyBalance(balance, fill.credits + fee, buyFeeBasisPoints);
     const redeemed = market.choices ? 0 : redeemablePairs(market, context.actorId, input.side as Side, fill.shares);
-    return { ...fill, ...(redeemed > 0 ? { redeemed } : {}) };
+    return { ...fill, ...(redeemed > 0 ? { redeemed } : {}), ...(fee > 0 ? { fee } : {}) };
   }
 
   if (input.trade !== "sell") throw new Error("Trade must be a buy or sell");
@@ -555,13 +570,14 @@ function confirmTrade(context: ActionContext, quoteId: string): Results["confirm
 
   const previousGap = pending.shareGap;
   const nextGap = updated.shareGap;
+  const fee = original.fee ?? 0;
   const priceMoved = Array.isArray(nextGap)
     ? !Array.isArray(previousGap) || previousGap.length !== nextGap.length
       || nextGap.some((quantity, index) => previousGap[index] !== quantity)
     : previousGap !== nextGap;
   if (now >= original.expiresAt || priceMoved
     || original.credits !== updated.quote.credits || original.shares !== updated.quote.shares
-    || (original.redeemed ?? 0) !== (updated.quote.redeemed ?? 0)) {
+    || (original.redeemed ?? 0) !== (updated.quote.redeemed ?? 0) || fee !== (updated.quote.fee ?? 0)) {
     putEntry(state.quotes, updated.quote.id, updated);
     return { kind: "requoted", quote: updated.quote };
   }
@@ -582,11 +598,15 @@ function confirmTrade(context: ActionContext, quoteId: string): Results["confirm
   recordCredits(state, position, {
     at: instant(now), kind: original.trade, amount: redeemed - direction * original.credits, userId: actorId, marketId: market.id,
   });
+  if (fee > 0) {
+    recordCredits(state, position, { at: instant(now), kind: "buy", amount: -fee, fee: true, userId: actorId, marketId: market.id });
+  }
   putEntry(market.positions, actorId, position);
   const { marketId, trade, side, shares, credits } = original;
   const record: TradeRecord = {
     marketId, userId: actorId, trade, side, shares, credits,
     ...(redeemed > 0 ? { redeemed } : {}),
+    ...(fee > 0 ? { fee } : {}),
     prices: view(market, now).priceBasisPoints,
     at: instant(now),
   };
@@ -1159,7 +1179,7 @@ export function openEngine(options: EngineOptions) {
       const week = instant(start);
       if (current.economyLoggedWeek !== undefined && current.economyLoggedWeek >= week) return;
       const [summary] = economyWeeks(current, start, 1);
-      const by = economyKinds.flatMap(kind => {
+      const by = economyReportKinds.flatMap(kind => {
         const totals = summary.byKind.get(kind);
         return totals ? [`${kind}:${totals.created + totals.destroyed}`] : [];
       });
@@ -1370,12 +1390,13 @@ export function openEngine(options: EngineOptions) {
         const { market, trades, players } = plan;
         const at = instant(now);
         const undoId = randomUUID();
-        for (const [userId, { position, balance, delta }] of players) {
+        for (const [userId, { position, balance, delta, fee }] of players) {
           position.costMicros = Object.fromEntries(Object.keys(position.shares).map(side => [side, "0"]));
           delete position.costShares;
           putEntry(market.positions, userId, position);
           state.players[userId].balance = balance;
-          appendEconomy(state, { at, kind: "admin", amount: delta, userId, marketId });
+          appendEconomy(state, { at, kind: "admin", amount: delta - fee, userId, marketId });
+          if (fee > 0) appendEconomy(state, { at, kind: "buy", amount: fee, fee: true, userId, marketId });
         }
         for (const count of Object.values(plan.outstanding)) integer(count, "Outstanding shares", 0);
         market.outstanding = plan.outstanding;

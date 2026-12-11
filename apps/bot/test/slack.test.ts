@@ -37,14 +37,14 @@ const decision = (choice = "ok") => Response.json({ model: "d1.3-ultra", answers
 } }, usage: { input_tokens: 132, output_tokens: 0, cost: 0.000005544 } });
 
 function fixture(context: TestContext, members: webApi.WebClient["conversations"]["members"] = async () => ({ ok: true, members: channelMembers }), schedule?: Parameters<typeof marketHandlers>[0]["schedule"],
-  { askOdds, ...judgeOptions }: Pick<Parameters<typeof tasteJudge>[0], "apiKey" | "fetch">
-    & { askOdds?: Parameters<typeof marketOddsCheck>[0]["model"] } = { apiKey: tasteKey, fetch: async () => decision() },
+  { askOdds, buyFeeBasisPoints = 0, ...judgeOptions }: Pick<Parameters<typeof tasteJudge>[0], "apiKey" | "fetch">
+    & { askOdds?: Parameters<typeof marketOddsCheck>[0]["model"]; buyFeeBasisPoints?: number } = { apiKey: tasteKey, fetch: async () => decision() },
   listUsers: webApi.WebClient["users"]["list"] = async () => ({ ok: true, members: [] }), moderators: string[] = [],
   onPost?: (post: { channel: string; text?: string }) => void, shopCatalog?: readonly ShopItem[], siteOrigin?: string) {
   const dataDir = mkdtempSync(join(tmpdir(), "monyo-slack-"));
   let clock = 0;
   let tradeTime = now;
-  const options = { dataDir, now: () => tradeTime, adminIds: ["UENV"], bankruptcyThreshold: 1001, botUserId: "UBOT", liquidity: 100, shopCatalog };
+  const options = { dataDir, now: () => tradeTime, adminIds: ["UENV"], bankruptcyThreshold: 1001, botUserId: "UBOT", liquidity: 100, buyFeeBasisPoints, shopCatalog };
   writeFileSync(join(dataDir, "state.json"), JSON.stringify({ ...emptyState(), admins: ["UADMIN"], moderators }));
   const posts: { text?: string; blocks?: (types.Block | types.KnownBlock)[]; channel: string }[] = [];
   const reminders: typeof posts = [];
@@ -99,7 +99,7 @@ function fixture(context: TestContext, members: webApi.WebClient["conversations"
     await handlers.submitTrade(submission(actorId, JSON.stringify({ marketId, trade: "buy", channel: location.channel }), {
       side: selection("YES"), amount: field({ value: "100" }),
     }));
-    assert.match(replies.at(-1)?.text ?? "", /shares.*100 credits.*50%/);
+    assert.match(replies.at(-1)?.text ?? "", new RegExp(`shares.*${buyFeeBasisPoints ? 102 : 100} credits.*50%`));
     return confirmValue();
   }
   function confirmValue() {
@@ -549,20 +549,21 @@ test("private personal views include the credits line and permanent bankruptcy c
   }
 });
 
-test("confirming a fresh quote fills and the post shows the new price", async (context) => {
-  const { create, quote, press, posts, replies, engine, handlers, submission } = fixture(context);
+test("Slack quotes and fills show the fee and net on a buy that cancels pairs", async (context) => {
+  const { create, quote, press, posts, replies, engine, handlers, submission, confirmValue } =
+    fixture(context, undefined, undefined, { apiKey: tasteKey, fetch: async () => decision(), buyFeeBasisPoints: 200 });
   const market = await create();
   await press("UPLAYER", "market_confirm", await quote("UPLAYER", market.id));
-  assert.match(replies.at(-1)?.text ?? "", /^Filled /);
-  assert.equal(engine.act("UPLAYER", { kind: "balance" }).balance, 900);
   const yes = engine.act("UPLAYER", { kind: "market", marketId: market.id }).priceBasisPoints.YES / 100;
   assert.ok(posts.at(-1)?.text?.includes(`YES ${yes}%`));
   assert.match(posts.at(-1)?.text ?? "", /Betting closes .* ET/);
   await handlers.submitTrade(submission("UPLAYER", JSON.stringify({ marketId: market.id, trade: "buy", channel: location.channel }), {
     side: selection("NO"), amount: field({ value: "10" }),
   }));
-  const receipt = /NO shares.*10 credits[^\n]*\n(\d+) YES \+ \1 NO cancel for \1 credits back\nNet: \+\d+ credits/;
-  assert.match(replies.at(-1)?.text ?? "", receipt);
+  const receipt = /\nShare cost: 10 credits\nFee: 1 credit\nTotal: 11 credits\n44 YES \+ 44 NO cancel for 44 credits back\nNet: \+33 credits$/;
+  assert.match(replies.at(-1)?.text ?? "", new RegExp(`^44 NO shares · 11 credits · [^\\n]+${receipt.source}`));
+  await press("UPLAYER", "market_confirm", confirmValue());
+  assert.match(replies.at(-1)?.text ?? "", new RegExp(`^Filled 44 NO shares · 11 credits\\.${receipt.source}`));
 });
 
 test("website trades fill like Slack trades and replay stored results", async (context) => {

@@ -1,6 +1,7 @@
 export { ADMIN_ACTIONS, AUDIT_LOG_LIMIT, AUDIT_REASON_LIMIT, creatorFallbackReason } from "./audit.ts";
 export type { SitePlayerAction } from "./audit.ts";
 export type { AuditChange, AuditEntry, AuditSource, AuditValue, TasteAuditAction } from "./audit.ts";
+export { buyBudget, buyFee, DEFAULT_BUY_FEE_BASIS_POINTS } from "./buy-fee.ts";
 export { isMarketArt, MARKET_ART_IDS } from "./market-art.ts";
 export type { MarketArt } from "./market-art.ts";
 export {
@@ -15,7 +16,7 @@ export {
   ANNOUNCEMENT_TEXT_LIMIT, appendTrade, canViewPlayerProfile, DEFAULT_BANKRUPTCY_THRESHOLD, emptyState, getEntry,
   isAdminId, isAdminIds, isAnnouncementId, isAnnouncementText, isChoiceList, isExcludedIds, isMarketLink, isMarketNoteText, isParlayLegs, MARKET_NOTE_LIMIT,
   isKnownAuditEntry, isKnownInteractionAction, isPromoList, isPromoSlide, PROMO_LIMIT, PROMO_TEXT_LIMITS, isValidRedemption, parseState, putEntry, schemaVersion,
-  TEAMING_FLAG_LIMIT,
+  isValidBuyFee, TEAMING_FLAG_LIMIT,
 } from "./state.ts";
 export type {
   BalanceView, JobDeclaration, LeaderboardRow, Market, MarketLink, MarketNote, MarketStatus, MarketView, Player, Position,
@@ -35,7 +36,7 @@ export {
 export type { LobbyMarket, Outcome } from "./lobby.ts";
 export { resolvePlayer } from "./player-display.ts";
 export type { PlayerDisplay, ResolvePlayer } from "./player-display.ts";
-export { redemptionLines } from "./trade-receipt.ts";
+export { redemptionLines, tradeReceiptLines, tradeTotal } from "./trade-receipt.ts";
 export { findMarket, marketHistory, marketPageEntry, plotWidth, plotY } from "./market-page.ts";
 export { createModelClient } from "./model-client.ts";
 export type { ModelRequest, ModelResult } from "./model-client.ts";
@@ -45,7 +46,7 @@ export {
 } from "./bankruptcy.ts";
 export { isResolvedSettlement } from "./state.ts";
 export { replyObject } from "./model-reply.ts";
-export { appendEconomy, creditSupply, economyKinds, economyWeekMs, economyWeekStart, economyWeeks } from "./economy.ts";
+export { appendEconomy, creditSupply, economyKinds, economyReportKinds, economyWeekMs, economyWeekStart, economyWeeks } from "./economy.ts";
 export type { EconomyKind, EconomyRecord } from "./economy.ts";
 export { isShopItemId, isShopPrice, isShopSlot, ownedItemLimit, resolveFlair, shopCatalog } from "./shop.ts";
 export type { ShopAction, ShopBuy, ShopEquip, ShopItem, ShopPurchase } from "./shop.ts";

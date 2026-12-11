@@ -76,16 +76,19 @@ export function planTradeUndo(state: State, marketId: string, { startAt, endAt }
   const trades = state.trades.filter(trade => trade.marketId === marketId && !trade.undoId && trade.at >= startAt && trade.at <= endAt)
     .reverse().sort((left, right) => right.at.localeCompare(left.at));
   if (!trades.length) throw new Error("No trades to undo in this window.");
-  const players = new Map<string, { position: Position; delta: number; balance: number; trades: TradeRecord[] }>();
+  const players = new Map<string, { position: Position; delta: number; fee: number; balance: number; trades: TradeRecord[] }>();
   for (const trade of trades) {
-    const { userId, side, credits, redeemed = 0 } = trade;
+    const { userId, side, credits, redeemed = 0, fee = 0 } = trade;
     const held = getEntry(market.positions, userId);
     const player = getEntry(state.players, userId);
     if (!held || !player) throw new Error(`${userId} has no position for the ${trade.trade} ${side} at ${tradeUndoTime(trade.at)} ET.`);
-    const change = players.get(userId) ?? { position: { ...held, shares: { ...held.shares } }, delta: 0, balance: player.balance, trades: [] };
+    const change = players.get(userId) ?? {
+      position: { ...held, shares: { ...held.shares } }, delta: 0, fee: 0, balance: player.balance, trades: [],
+    };
     const direction = trade.trade === "buy" ? 1 : -1;
     applyShares(change.position.shares, trade, -1);
-    change.delta += direction * credits - redeemed;
+    change.delta += direction * credits - redeemed + fee;
+    change.fee += fee;
     change.trades.push(trade);
     players.set(userId, change);
   }

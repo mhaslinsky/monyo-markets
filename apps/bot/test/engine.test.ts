@@ -8,7 +8,8 @@ import { join } from "node:path";
 import { test } from "node:test";
 import type { TestContext } from "node:test";
 import { openEngine } from "../src/engine/index.ts";
-import { buyFill, choiceBuyFill, choicePriceBasisPoints, choiceSellProceeds, parlayCriteria, parlayState, priceBasisPoints } from "@monyo-markets/contract";
+import { bankruptcyPartners } from "../src/engine/bankruptcy-partners.ts";
+import { buyFee, buyFill, choiceBuyFill, choicePriceBasisPoints, choiceSellProceeds, parlayCriteria, parlayState, priceBasisPoints } from "@monyo-markets/contract";
 import { settledResults } from "@monyo-markets/contract/results";
 import { parlayOpeningGap } from "@monyo-markets/contract/pricing";
 import { quoteMessage } from "../src/slack/slack-views.ts";
@@ -25,7 +26,7 @@ const processCeiling = 20_000;
 function setup(context: TestContext, config: Partial<EngineOptions> = {}, initialTime = start) {
   let now = initialTime;
   const dataDir = mkdtempSync(join(tmpdir(), "monyo-engine-"));
-  const options = { dataDir, now: () => now, adminIds: ["UADMIN"], ...config };
+  const options = { dataDir, now: () => now, adminIds: ["UADMIN"], buyFeeBasisPoints: 0, ...config };
   let engine = openEngine(options);
   const act: typeof engine.act = (...args) => engine.act(...args);
   const create = (creator = "OWNER", closeAt = now + day, condition?: MarketLink) =>
@@ -63,6 +64,28 @@ function setup(context: TestContext, config: Partial<EngineOptions> = {}, initia
     restart: () => { engine[Symbol.dispose](); engine = openEngine(options); },
   };
 }
+
+test("buy fees round up, fit the balance at quote and confirm, and refresh a changed quote", context => {
+  for (const [cost, fee] of [[1, 1], [10, 1], [49, 1], [50, 1], [51, 2], [100, 2], [250, 5], [1000, 20]])
+    assert.deepEqual([buyFee(cost, 200), buyFee(cost, 0)], [fee, 0]);
+  const game = setup(context);
+  const { id } = game.create();
+  const allIn = game.quote("ALICE", id, 900);
+  const small = game.quote("ALICE", id, 1);
+  game.act("UADMIN", { kind: "adjustBalance", playerId: "ALICE", delta: -100, reason: "Set starting balance", source: "slack" }, "balance");
+  game.options.buyFeeBasisPoints = 200;
+  game.restart();
+  assert.throws(() => game.quote("ALICE", id, 900), { message: "Insufficient credits. Most you can buy with: 882." });
+  assert.throws(() => game.confirm("ALICE", allIn.id), /Most you can buy with: 882/);
+  const refreshed = game.confirm("ALICE", small.id);
+  assert.deepEqual([refreshed.kind, refreshed.quote.credits, refreshed.quote.shares, refreshed.quote.fee], ["requoted", 1, small.shares, 1]);
+  game.trade("ALICE", id, 882);
+  assert.equal(game.balance("ALICE"), 0);
+  assert.deepEqual(parseState(readFileSync(game.path)).economy?.slice(-2).map(({ kind, amount, fee }) => [kind, amount, fee]),
+    [["buy", -882, undefined], ["buy", -18, true]]);
+  game.voidMarket(id);
+  assert.equal(game.balance("ALICE"), 900);
+});
 
 test("creator and staff can update a market note until settlement", context => {
   const game = setup(context);
@@ -910,15 +933,29 @@ test("only a moderator or admin can clear the creator's no-bet pledge", (context
   assert.equal(game.trade("UOWNER", marketId, 30).trade, "buy");
 });
 
-test("early close enables exactly one resolution and pays one credit per win", (context) => {
-  const game = setup(context);
+test("settlement counts fees in results and excludes debits and refunds from bankruptcy partnerships", (context) => {
+  const game = setup(context, { buyFeeBasisPoints: 200, liquidity: 10 });
   const { id } = game.create();
-  const { shares, credits } = game.trade("ALICE", id, 60);
+  game.trade("SEEDER", id, 15);
+  const { shares, credits, fee } = game.trade("ALICE", id, 51);
+  assert.deepEqual([shares, credits, fee], [52, 51, 2]);
+  const state = () => parseState(readFileSync(game.path));
+  game.setTime(start + 1000);
+  assert.ok(game.trade("ALICE", id, 10, "NO").redeemed);
+  const at = new Date(start + 1000).toISOString();
+  game.setTime(start + 2000);
+  game.trade("BOB", id, 50, "NO");
+  game.options.buyFeeBasisPoints = 0;
+  game.restart();
+  game.act("UADMIN", { kind: "undoTrades", marketId: id, startAt: at, endAt: at });
+  assert.deepEqual([state().markets[id].positions.ALICE.costMicros?.YES, game.balance("ALICE")], ["51000000", 947]);
+  assert.deepEqual(state().economy?.filter(record => record.fee && record.userId === "ALICE").map(record => record.amount), [-2, -1, 1]);
   assert.equal(game.close(id).status, "closed");
   assert.deepEqual(game.act("UADMIN", { kind: "resolve", marketId: id, winner: "YES" }).settlement,
-    { status: "resolved", winner: "YES", settledAt: new Date(start).toISOString() });
+    { status: "resolved", winner: "YES", settledAt: new Date(start + 2000).toISOString() });
   assert.throws(() => game.resolve(id), /closed market/);
-  assert.equal(game.balance("ALICE"), 1000 - credits + shares);
+  assert.deepEqual(settledResults(state(), "ALICE", start + 2000, assert.fail).results[0].viewer, { kind: "loss", net: -1 });
+  assert.deepEqual(bankruptcyPartners(state(), "BOB", new Date(start + 2000).toISOString()), [["SEEDER", 5n], ["ALICE", 1n]]);
 });
 
 test("exact void reverses buys, profitable sells and payouts", (context) => {

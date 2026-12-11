@@ -1,5 +1,5 @@
 import { signedAction } from "./actions.ts";
-import { isValidRedemption } from "@monyo-markets/contract";
+import { isValidBuyFee, isValidRedemption } from "@monyo-markets/contract";
 import type { Quote } from "@monyo-markets/contract";
 import type { siteActionConfig } from "./actions.ts";
 
@@ -23,6 +23,7 @@ export function isQuoteFor(value: unknown, actorId: string): value is Quote {
     typeof quote.marketId === "string" && (quote.trade === "buy" || quote.trade === "sell") &&
     typeof quote.side === "string" && quote.side.length > 0 && quote.side.length <= 100 &&
     (quote.marketKind === undefined || quote.marketKind === "choice") &&
+    isValidBuyFee(quote.fee, quote.trade) &&
     isValidRedemption(quote.redeemed, quote.trade, quote.marketKind === undefined &&
       (quote.side === "YES" || quote.side === "NO")) &&
     safe(quote.amount, 1) && safe(quote.shares, 1) && safe(quote.credits) && safe(quote.expiresAt);

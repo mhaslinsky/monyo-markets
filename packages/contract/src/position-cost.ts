@@ -87,7 +87,7 @@ function replayCost(market: Market, position: Position, trades: TradeRecord[]) {
       replay.shares.YES -= redeemed;
       replay.shares.NO -= redeemed;
     }
-    netCredits += BigInt(redeemed) - BigInt(direction) * BigInt(fill.credits);
+    netCredits += BigInt(redeemed) - BigInt(direction) * BigInt(fill.credits) - BigInt(fill.fee ?? 0);
   }
   const payout = market.settlement?.status === "resolved" ? position.shares[market.settlement.winner] : 0;
   if (netCredits + BigInt(payout) === BigInt(position.netCredits)
