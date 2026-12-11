@@ -603,11 +603,11 @@ test("choice markets show prices and allow members to trade and the creator to p
 test("signed settlement pushes to opted-in devices, prunes a 410 and delivers the DM through a push failure",
   { timeout: 20_000 }, async context => {
     const origin = "https://markets.example";
-    const subscriptions = ["expired", "working", "removed", "non-bettor"].map(device => ({
+    const subscriptions = ["expired", "working", "removed", "non-bettor", "push-only"].map(device => ({
       endpoint: `https://fcm.googleapis.com/fcm/send/${device}`,
       keys: { p256dh: generateVAPIDKeys().publicKey, auth: Buffer.alloc(16, 1).toString("base64url") },
     }));
-    const [expired, working, removed, nonBettor] = subscriptions;
+    const [expired, working, removed, nonBettor, pushOnly] = subscriptions;
     const pushes: { endpoint: string; body: string; url: string }[] = [];
     const held = Promise.withResolvers<void>();
     const { engine, handlers, posts, options, logs } = fixture(context, undefined, undefined, undefined, undefined, [],
@@ -631,22 +631,25 @@ test("signed settlement pushes to opted-in devices, prunes a 410 and delivers th
     const { id: marketId } = engine.act("UCREATOR", { kind: "create", question: "R&D ready?", criteria: "Official record",
       closeAt: now + 60_000, decideAt: now + 120_000 });
     const shares = fillTrade(engine, "UPLAYER", marketId, "YES");
-    fillTrade(engine, "UOTHER", marketId, "YES");
+    const otherShares = fillTrade(engine, "UOTHER", marketId, "YES");
+    fillTrade(engine, "UTHIRD", marketId, "YES");
     assert.equal((await send("UPLAYER", { kind: "setResultPush", ...working, endpoint: "https://localhost/push" })).status, 400);
     for (const subscription of [expired, working, removed]) {
       assert.equal((await send("UPLAYER", { kind: "setResultPush", ...subscription })).status, 200);
     }
     assert.equal((await send("UPLAYER", { kind: "setResultPush", endpoint: removed.endpoint, keys: null })).status, 200);
     assert.equal((await send("UCREATOR", { kind: "setResultPush", ...nonBettor })).status, 200);
+    assert.equal((await send("UOTHER", { kind: "setResultPush", ...pushOnly })).status, 200);
     assert.equal((await send("UPLAYER", { kind: "setResultDms", enabled: true })).status, 200);
     engine.act("UCREATOR", { kind: "close", marketId });
     const resolve = { kind: "resolve", marketId, winner: "YES", actorId: "UCREATOR", requestId: randomUUID() };
     assert.equal((await signed(resolve, context.signal)).status, 200);
     assert.equal((await signed(resolve, context.signal)).status, 200);
     assert.equal(engine.readMarket(marketId).status, "resolved");
-    assert.deepEqual(pushes, [expired, working].map(({ endpoint }) => ({
-      endpoint, body: `R&D ready? resolved YES. You won ${shares} credits.`, url: `${origin}/markets/${marketId}`,
-    })));
+    const expected = (endpoint: string, amount: number) => ({
+      endpoint, body: `R&D ready? resolved YES. You won ${amount} credits.`, url: `${origin}/markets/${marketId}`,
+    });
+    assert.deepEqual(pushes, [expected(expired.endpoint, shares), expected(working.endpoint, shares), expected(pushOnly.endpoint, otherShares)]);
     assert.deepEqual(posts.filter(post => post.channel.startsWith("D")).map(post => post.text),
       [`R&amp;D ready? resolved YES. You won ${shares} credits.\n<${origin}/markets/${marketId}|View market>`]);
     held.resolve();
