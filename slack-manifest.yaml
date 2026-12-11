@@ -14,6 +14,7 @@ features:
 oauth_config:
   redirect_urls:
     - https://monyo-markets.haslinsky.net/auth/callback
+    - https://monyo-markets-dev.haslinsky.net/auth/callback
   scopes:
     user:
       - channels:read
