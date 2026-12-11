@@ -13,6 +13,25 @@ export function priceBasisPoints(gap: number, liquidity: number): number {
   return gap < 0 ? lowerPrice : 10_000 - lowerPrice;
 }
 
+export function parlayOpeningGap(legPrices: readonly number[], liquidity: number): number {
+  const combined = legPrices.reduce((product, price) => product * (price / 10_000), 1);
+  const probability = Math.max(0.01, Math.min(0.99, combined));
+  const gap = Math.round(liquidity * Math.log(probability / (1 - probability)));
+  const limit = Math.floor(liquidity * Math.log(99));
+  const boundedGap = Math.max(-limit, Math.min(limit, gap));
+  return boundedGap === 0 ? 0 : boundedGap;
+}
+
+export function pricingShares({ outstanding, openingGap = 0 }: {
+  outstanding: Readonly<Record<string, number>>;
+  openingGap?: number;
+}): Shares {
+  return {
+    YES: outstanding.YES + Math.max(0, openingGap),
+    NO: outstanding.NO + Math.max(0, -openingGap),
+  };
+}
+
 function roundedCost(gap: number, quantity: number, liquidity: number, round: "up" | "down"): number {
   const end = gap + quantity;
   const rounding = round === "up" ? Math.ceil : Math.floor;

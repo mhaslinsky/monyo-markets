@@ -630,7 +630,7 @@ export function marketHandlers({
     const count = changes.filter(change => change.kind === "conditionVoided").length;
     if (!count) return;
     const summary = count === 1 ? "1 market voided" : `${count} markets voided`;
-    const link = siteOrigin ? ` · <${siteOrigin}/markets/${encodeURIComponent(parentId)}|View condition market>` : "";
+    const link = siteOrigin && parentId ? ` · <${siteOrigin}/markets/${encodeURIComponent(parentId)}|View condition market>` : "";
     await announce(`Condition not met · ${summary}${link}`);
   }
 
