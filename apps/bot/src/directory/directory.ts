@@ -1,6 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { webApi } from "@slack/bolt";
+import { parseDirectory, snapshotReader } from "@monyo-markets/site-server";
 import { replaceFile } from "../storage/index.ts";
 
 const REFRESH_MS = 60_000;
@@ -106,6 +107,55 @@ function scheduleInterval(tick: () => Promise<void>, interval: number) {
   const timer = setInterval(tick, interval);
   timer.unref();
   return () => clearInterval(timer);
+}
+
+export function localDirectory(
+  dataDir: string, marketChannel: string, now: () => number, log: DirectoryOptions["log"],
+) {
+  const path = join(dataDir, "directory.json");
+  const readSnapshot = snapshotReader(path, parseDirectory);
+  function read() {
+    try {
+      return readSnapshot();
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+      throw error;
+    }
+  }
+
+  async function refresh() {
+    try {
+      const directory = read();
+      if (!directory) return;
+      const updatedAt = now();
+      if (directory.channel === marketChannel && directory.updatedAt === updatedAt) return;
+      const contents = JSON.stringify({
+        version: 1, updatedAt: new Date(updatedAt).toISOString(), channel: marketChannel,
+        memberIds: [...directory.members], profiles: Object.fromEntries(directory.profiles),
+      });
+      replaceFile(path, contents, writeFileSync, () => {});
+    } catch (error) {
+      log("Local directory refresh failed", error);
+    }
+  }
+
+  return {
+    checkMember(actorId: string): "member" | "absent" | "unavailable" {
+      try {
+        return read()?.members.has(actorId) ? "member" : "absent";
+      } catch {
+        return "unavailable";
+      }
+    },
+    async listUsers() {
+      const directory = read();
+      return { ok: true, members: Array.from(directory?.profiles ?? [], ([id, { name }]) => ({ id, name })) };
+    },
+    publish() {
+      const initial = refresh();
+      return { initial, stop: scheduleInterval(refresh, REFRESH_MS) };
+    },
+  };
 }
 
 export function publishDirectory({

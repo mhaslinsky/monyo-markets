@@ -1,1 +1,1 @@
-export { publishDirectory } from "./directory.ts";
+export { localDirectory, publishDirectory } from "./directory.ts";

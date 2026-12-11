@@ -70,6 +70,7 @@ const system = [
 ].join(" ");
 
 export function dailyMarketConfig(env: NodeJS.ProcessEnv, helper = modelHelperConfig(env)): Config | undefined {
+  if (env.SLACK_MODE === "off") return;
   const mode = env.DAILY_MARKET ?? "off";
   if (mode === "off") return;
   if (mode !== "on" && mode !== "dry") throw new Error("DAILY_MARKET must be off, on or dry");

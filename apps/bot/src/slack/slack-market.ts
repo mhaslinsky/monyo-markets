@@ -22,7 +22,7 @@ type Client = {
 
 type ListUsers = webApi.WebClient["users"]["list"];
 
-type Options = {
+type HandlerOptions = {
   engine: Pick<ReturnType<typeof openEngine>,
     "act" | "siteTrade" | "auditTaste" | "checkCreate" | "readCreateOutcome" | "recordCreateRefusal" | "readMarket"
     | "sitePlayerAdmin" | "adminIds" | "readPromos" | "moderatorIds" | "themeStatus" | "readBalance" | "readSiteCreate" | "readSiteManage" | "recordSiteAnnouncementFailure"
@@ -36,13 +36,17 @@ type Options = {
   createViews: Pick<webApi.WebClient["views"], "update">;
   marketChannel: string;
   siteOrigin?: string;
-  membershipClient: Parameters<typeof channelMembership>[0]["conversations"];
-  websiteMembershipClient?: Parameters<typeof channelMembership>[0]["websiteConversations"];
   listUsers: ListUsers;
   monotonicNow: () => number;
   schedule?: Parameters<typeof channelMembership>[0]["schedule"];
   log: (message: string, error: unknown) => void;
 };
+type MembershipOptions = Parameters<typeof channelMembership>[0];
+type MembershipSource = { localMember: Extract<MembershipOptions, { localMember: unknown }>["localMember"] } | {
+  membershipClient: Pick<webApi.WebClient["conversations"], "members">;
+  websiteMembershipClient?: (signal: AbortSignal) => Pick<webApi.WebClient["conversations"], "members">;
+};
+export type SlackMarketOptions = Omit<HandlerOptions, "engine" | "recordVerdict"> & MembershipSource;
 
 type Reply = { text: string; blocks?: types.KnownBlock[]; mrkdwn?: boolean };
 type Respond = (reply: Reply & { response_type: "ephemeral"; replace_original?: boolean }) => Promise<unknown>;
@@ -123,15 +127,16 @@ function createField(error: string): string {
   return "question";
 }
 
-export function marketHandlers({
-  engine, judge, recordVerdict, client, dailyChat = client.chat, createViews, marketChannel, membershipClient,
-  siteOrigin, websiteMembershipClient, listUsers, monotonicNow, schedule = setTimeout, log, checkMarketOdds,
-}: Options) {
+export function marketHandlers(options: HandlerOptions & MembershipSource) {
+  const { engine, judge, recordVerdict, client, dailyChat = client.chat, createViews, marketChannel,
+    siteOrigin, listUsers, monotonicNow, schedule = setTimeout, log, checkMarketOdds } = options;
   const isAdmin = (actorId: string) => engine.adminIds().includes(actorId);
   const isModerator = (actorId: string) => engine.moderatorIds().includes(actorId);
   const roles = () => ({ admins: [...engine.adminIds()], moderators: [...engine.moderatorIds()] });
   const membership = channelMembership({
-    conversations: membershipClient, websiteConversations: websiteMembershipClient, marketChannel, isAdmin, monotonicNow, schedule, log,
+    marketChannel, isAdmin, monotonicNow, schedule, log,
+    ...("localMember" in options ? { localMember: options.localMember }
+      : { conversations: options.membershipClient, websiteConversations: options.websiteMembershipClient }),
   });
   const moderateCreate = createModeration(judge, monotonicNow, (action: TasteAuditAction, question: string, reason: string) =>
     engine.auditTaste(action, question, reason), recordVerdict);
