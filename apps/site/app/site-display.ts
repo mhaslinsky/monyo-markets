@@ -1,4 +1,4 @@
-import type { LobbyMarket, PlayerDisplay, SiteTheme } from "@monyo-markets/contract";
+import type { EventDirectory, LobbyMarket, PlayerDisplay, SiteTheme } from "@monyo-markets/contract";
 
 export type TickerDisplay = {
   items: { id: string; question: string; status: LobbyMarket["status"]; prices: { color: string; text: string }[] }[];
@@ -9,6 +9,7 @@ export type ShellDisplay = {
   wallet?: { balance: string; player: PlayerDisplay };
   ticker?: TickerDisplay;
   openCount?: number;
+  events?: EventDirectory;
   theme?: Pick<SiteTheme, "name" | "decoration">;
   viewerId?: string;
   consoleLabel?: "Admin" | "Moderator";

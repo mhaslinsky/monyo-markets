@@ -1,4 +1,4 @@
-import { activeTheme, canViewPlayerProfile, getEntry, lobbyMarkets, MARKET_BOT_PROFILE, number, resolvePlayer, view } from "@monyo-markets/contract";
+import { activeTheme, canViewPlayerProfile, eventDirectory, getEntry, lobbyMarkets, MARKET_BOT_PROFILE, number, resolvePlayer, view } from "@monyo-markets/contract";
 import { tickerContents } from "@monyo-markets/contract/lobby-display";
 import { CREATE_PATH, hasAdminAccess, hasStaffAccess, renderMarket, TRADE_COOKIE, tradeForms } from "@monyo-markets/site-server";
 import { headers } from "next/headers";
@@ -35,12 +35,12 @@ export const readSitePage = cache(async () => {
     now, config, candidates: undefined, panel: undefined, trade: undefined, missing: false,
   };
   if (access.refusal || !request || request.closed) return empty;
-  const { market, profile, leaderboard, results } = request;
+  const { market, event, profile, leaderboard, results } = request;
   let state;
   try {
     const adminPlayer = /^\/admin\/players\/[^/]+$/.test(pathname ?? "") ? readStateRevision() : undefined;
     if (adminPlayer?.fallback || (adminPlayer && !adminPlayer.value.admins?.includes(access.userId))) return empty;
-    state = adminPlayer?.value ?? market?.state ?? profile?.state ?? leaderboard ?? results
+    state = adminPlayer?.value ?? market?.state ?? event ?? profile?.state ?? leaderboard ?? results
       ?? (pathname === "/" || pathname === faqPath || pathname === whatsNewPath || pathname === CREATE_PATH || pathname === "/admin" ? await readState() : undefined);
   } catch (error) {
     return { ...empty, error };
@@ -64,6 +64,7 @@ export const readSitePage = cache(async () => {
     consoleLabel: hasAdminAccess(state, access.userId) ? "Admin" : hasStaffAccess(state, access.userId) ? "Moderator" : undefined,
     filledBuyPath: panel?.kind === "filled" && panel.quote.trade === "buy" ? pathname ?? undefined : undefined,
     openCount: candidates.filter(({ status }) => status !== "locked").length,
+    events: eventDirectory(state, now),
     wallet: { balance: number.format(getEntry(state.players, access.userId)?.balance ?? 1000), player: displayPlayer(access.userId) },
     ticker: { items: items.map(({ id, question, status, prices }) => ({ id, question, status, prices })), repeatCount },
   };

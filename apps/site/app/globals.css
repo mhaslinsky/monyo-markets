@@ -2,6 +2,7 @@
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" layer(utilities) source(none);
 @source "./site-chrome.tsx";
+@source "./event-links.tsx";
 @source "./bonyo.tsx";
 @source "./bonyo-idle.tsx";
 @source "./(site)/**/*.tsx";
@@ -1931,5 +1932,173 @@ body[data-theme] {
   .market-sleeve {
     gap: 18px;
     padding: 14px 22px;
+  }
+}
+
+.events-directory::backdrop {
+  background: #080b1865;
+  backdrop-filter: blur(3px);
+}
+body:has(.events-directory:popover-open) {
+  overflow: hidden;
+}
+.event-page section[id] {
+  scroll-margin-top: 108px;
+}
+.event-mast {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 184px;
+  gap: 18px;
+  padding: 12px 30px;
+  color: white;
+  background:
+    linear-gradient(90deg, #211444 3%, #302053bf 44%, transparent 81%),
+    radial-gradient(circle, #ebcbff52 .8px, transparent 1.1px) 0 0 / 6px 6px,
+    linear-gradient(118deg, #31205f 30%, #6740b7 73%, #a5629f);
+}
+.event-mast[data-timing="past"] {
+  background: linear-gradient(100deg, #40272a, #774536 77%, #835c2c);
+}
+.event-mast[data-kind="league"] {
+  background:
+    linear-gradient(90deg, #102d34 2%, #133b42c4 48%, transparent 78%),
+    linear-gradient(#b1ece524 1px, transparent 1px) 0 0 / 18px 18px,
+    linear-gradient(90deg, #b1ece524 1px, transparent 1px) 0 0 / 18px 18px,
+    linear-gradient(110deg, #123c41 15%, #23706f 76%, #468b77);
+}
+.event-art {
+  position: relative;
+  flex: 0 0 285px;
+  width: 285px;
+  height: 172px;
+  pointer-events: none;
+}
+.event-record {
+  position: absolute;
+  inset: 6px 17px auto auto;
+  width: 153px;
+  aspect-ratio: 1;
+  border: 2px solid #170f26;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle, #21152d 3%, #ffe092 4% 11%, #f49eb7 12% 23%, transparent 24%),
+    repeating-radial-gradient(circle, transparent 0 3px, #ceb1ea75 4px, transparent 5px 9px),
+    conic-gradient(#282039, #554766, #292235, #8d7597, #352a48, #282039);
+  box-shadow: 6px 7px #180e365e;
+}
+.event-date-sheet {
+  position: absolute;
+  top: 13px;
+  left: 59px;
+  display: grid;
+  grid-template-rows: 34px 1fr 11px;
+  width: 119px;
+  height: 145px;
+  overflow: hidden;
+  border: 2px solid #211737;
+  border-radius: 8px;
+  color: #241a33;
+  background: #ffde87;
+  box-shadow: 7px 8px #130e2759;
+  text-align: center;
+  transform: rotate(-9deg);
+}
+.event-date-sheet small {
+  display: grid;
+  place-items: center;
+  border-bottom: 2px solid currentColor;
+  background: #f4a5be;
+  font-weight: 900;
+  letter-spacing: .18em;
+  text-transform: uppercase;
+}
+.event-date-sheet b {
+  align-self: center;
+  font-size: 72px;
+  line-height: 1;
+  font-weight: 900;
+  letter-spacing: -.09em;
+}
+.event-date-sheet i {
+  margin: 0 11px 6px;
+  background: repeating-linear-gradient(90deg, currentColor 0 2px, transparent 2px 4px, currentColor 4px 5px, transparent 5px 8px);
+  opacity: .65;
+}
+.event-mast[data-kind="league"] .event-date-sheet {
+  color: #153b37;
+  background: #daf1c8;
+}
+.event-mast[data-kind="league"] .event-date-sheet small {
+  background: #83d0b3;
+}
+.event-spark {
+  position: absolute;
+  top: 18px;
+  left: 15px;
+  width: 30px;
+  height: 34px;
+  background: #ffe3a3;
+  clip-path: polygon(50% 0,60% 38%,100% 50%,60% 60%,50% 100%,40% 60%,0 50%,40% 39%);
+  transform: rotate(8deg);
+}
+.event-spark-small {
+  inset: auto 8px 12px auto;
+  width: 15px;
+  height: 18px;
+}
+.event-parlay-sleeve {
+  background:
+    linear-gradient(110deg, #192140 8%, #283660d0 54%, transparent 95%),
+    radial-gradient(circle, #d3deff55 .8px, transparent 1px) 0 0 / 5px 5px,
+    linear-gradient(110deg, #263055, #4758a0);
+}
+.event-parlay-sleeve .pill {
+  color: #242f69;
+  background: #dfe7ff;
+}
+.event-odds .tile {
+  min-height: 34px;
+  padding: 5px 7px;
+  gap: 2px;
+  border-radius: 8px;
+}
+.event-odds .tile-mult {
+  display: none;
+}
+.event-odds .tile-side {
+  font-size: 9px;
+}
+.event-odds .tile-px {
+  font-size: 16px;
+}
+@media (width < 960px) {
+  .event-market a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+@media (width < 691px) {
+  .event-mast {
+    display: block;
+    min-height: 0;
+    padding: 18px 17px;
+  }
+  .event-mast h1 {
+    max-width: calc(100% - 42px);
+  }
+  .event-art {
+    position: absolute;
+    z-index: -1;
+    top: 0;
+    right: 0;
+    transform: scale(.41);
+    transform-origin: top right;
   }
 }
