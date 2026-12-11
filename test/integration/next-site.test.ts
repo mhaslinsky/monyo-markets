@@ -1386,6 +1386,11 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   const actionPort = (bot.address() as typeof address).port;
   const actionEnv = { ACTION_PORT: String(actionPort), ACTION_HOST: host, ACTION_SECRET: actionSecret };
   const enabled = await startServer(actionEnv);
+  await context.test("Me hides Phone notifications without a VAPID public key", async () => {
+    const page = await (await requestRaw("/me", { cookie: memberCookie })).text();
+    assert.match(page, /Result DMs/);
+    assert.doesNotMatch(page, /Phone notifications|phone-notifications-label/);
+  });
   await context.test("Me signs Result DMs actions and lets former members opt out", async test => {
     test.after(() => { writeDirectory(); writeFileSync(statePath, JSON.stringify(emptyState())); });
     const page = await (await requestRaw("/me", { cookie: memberCookie })).text();

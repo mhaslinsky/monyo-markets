@@ -24,6 +24,8 @@ export type {
 } from "./state.ts";
 export { activeTheme, allowedThemeTokens, defineThemes, isThemeOverride, pickTheme, themeOptions, themes } from "./themes.ts";
 export type { SiteTheme } from "./themes.ts";
+export { isPushPublicKey, isResultPushEndpoint, isResultPushKeys, resultPushDeviceLimit } from "./result-push.ts";
+export type { ResultPushKeys, ResultPushSubscription, SetResultPush } from "./result-push.ts";
 export {
   activeMarketDependents, canUseCreatorFallback, choiceHoldings, creatorHasSettlementConflict, hasTraded, isUnsettled,
   leaderboard, linkState, marketLinks, marketResolutionRefusal, markets, moderatorDecisionNotice, parlayCriteria, parlayState,

@@ -14,6 +14,7 @@ import { marketHandlers } from "./slack-market.ts";
 import { tasteJudge } from "./taste-judge.ts";
 import { tasteVerdictLog } from "./taste-verdict-log.ts";
 import { isAdminId } from "@monyo-markets/contract";
+import { resultPushSender } from "./result-push.ts";
 
 export function slackConfig(env: NodeJS.ProcessEnv) {
   function required(name: string) {
@@ -45,7 +46,7 @@ export function slackConfig(env: NodeJS.ProcessEnv) {
   } catch (cause) {
     throw new Error(`DATA_DIR is not writable: ${dataDir}`, { cause });
   }
-  return { token, userToken, appToken, marketChannel, adminIds, dataDir, siteOrigin,
+  return { token, userToken, appToken, marketChannel, adminIds, dataDir, siteOrigin, sendResultPush: resultPushSender(env),
     liquidApiKey: env.LIQUID_API_KEY?.trim(), modelHelper: modelHelperConfig(env) };
 }
 
@@ -78,7 +79,8 @@ export function openConfiguredSlackMarket(
     ? new webApi.WebClient(config.userToken, dailyClientOptions)
     : undefined;
   const { engine, handlers } = openSlackMarket({ dataDir: config.dataDir, adminIds: config.adminIds, now }, {
-    marketChannel: config.marketChannel, siteOrigin: config.siteOrigin, monotonicNow, client, dailyChat: dailyClient?.chat,
+    marketChannel: config.marketChannel, siteOrigin: config.siteOrigin, sendResultPush: config.sendResultPush,
+    monotonicNow, client, dailyChat: dailyClient?.chat,
     listUsers: interactionClient.users.list,
     createViews: interactionClient.views,
     checkMarketOdds: marketOddsCheck(config.modelHelper, console.info),
