@@ -9,9 +9,8 @@ const older = "d".repeat(40);
 const day = "v2026.12.11";
 const now = new Date("2026-12-12T01:00:00Z");
 const note = (id: number, ...lines: string[]) => ({ id, lines });
-const notes = [note(12, "New note", "Another line"), ...Array.from({ length: 11 }, (_, index) =>
-  note(11 - index, `Note ${11 - index}`))];
-notes[1].lines.push("Appended line");
+const notes = [note(12, "New note", "Another line"), note(11, "Note 11", "Appended line"),
+  ...Array.from({ length: 10 }, (_, index) => note(10 - index, `Note ${10 - index}`))];
 
 function fake({ tags = "", dirty = "", ancestor = target, source = undefined as string | null | undefined,
   viewError = "", localTag = "", pushError = false } = {}) {
@@ -74,9 +73,8 @@ test("release publishes only notes and PRs since the previous tag", async () => 
 const resumeTags = `\n${previous}\trefs/tags/${day}\n${target}\trefs/tags/${day}.2`;
 test("resuming a pushed tag creates only the release, with notes since the earlier tag", async () => {
   const { run, writes } = fake({ tags: resumeTags, viewError: "release not found" });
-  const tag = `${day}.2`;
   assert.match(await runRelease([target], run, now), /Next: deploy\.mts live --tag v2026\.12\.11\.2$/);
-  assert.deepEqual(writes, [{ command: "gh", args: ["release", "create", tag, "--repo", "mhaslinsky/monyo-markets",
+  assert.deepEqual(writes, [{ command: "gh", args: ["release", "create", `${day}.2`, "--repo", "mhaslinsky/monyo-markets",
     "--notes-file", "-", "--verify-tag"], input: "## Patch notes\n\n- New note\n- Another line\n- Appended line\n\n## Changes\n\n- Add results (#27)\n" }]);
 });
 
@@ -91,10 +89,9 @@ test("an existing release or a release lookup error prevents writes", async () =
 test("an unpushed local tag keeps its name and must point at the target", async () => {
   const { run, writes } = fake({ localTag: `refs/tags/${day} tag ${target}`, pushError: true });
   await assert.rejects(runRelease([target], run, now), /git tag -d v2026\.12\.11 to retry/);
-  assert.deepEqual(writes, []);
   const conflict = fake({ localTag: `refs/tags/${day} tag ${previous}` });
   await assert.rejects(runRelease([target], conflict.run, now), /Local tag v2026\.12\.11 conflicts/);
-  assert.deepEqual(conflict.writes, []);
+  assert.deepEqual([...writes, ...conflict.writes], []);
 });
 
 test("a dirty checkout or revision outside main is refused before any write", async () => {
