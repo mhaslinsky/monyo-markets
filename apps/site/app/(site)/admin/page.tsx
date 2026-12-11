@@ -1,4 +1,4 @@
-import { AUDIT_REASON_LIMIT, creatorFallbackReason, creditSupply, economyKinds, economyWeeks, economyWeekStart, getEntry, isAdminId, isKnownAuditEntry, isUnsettled, marketResolutionRefusal, number, openPositionCostMicros, roundCostCredits, status } from "@monyo-markets/contract";
+import { AUDIT_REASON_LIMIT, creatorFallbackReason, creditSupply, economyKinds, economyWeeks, economyWeekStart, getEntry, isAdminId, isKnownAuditEntry, isUnsettled, marketLinks, marketResolutionRefusal, number, openPositionCostMicros, roundCostCredits, status } from "@monyo-markets/contract";
 import type { AuditChange, Market, ResolvePlayer, State } from "@monyo-markets/contract";
 import { hasAdminAccess, hasStaffAccess, MANAGE_COOKIE, marketControls, marketPath, recentAdminAudit } from "@monyo-markets/site-server";
 import { notFound } from "next/navigation";
@@ -8,6 +8,7 @@ import { readSitePage } from "../../../site-page-request.ts";
 import { ShellData } from "../../site-frame.tsx";
 import { Player } from "../player.tsx";
 import { PageMain } from "../page-main.tsx";
+import { ParlayPreview } from "../parlay-preview.tsx";
 
 export async function generateMetadata() {
   const { display } = await readSitePage();
@@ -61,6 +62,7 @@ function MarketActions({ market, controls, queue, voidedDependents }: {
         <ManageFields csrf={controls.csrf} kind="reopenMarket" />
         <input type="hidden" name="expectedSettlement" value={JSON.stringify(market.settlement)} />
         <p className="m-0 text-text-2">Reopening reverses payouts. Betting stays closed.</p>
+        <ParlayPreview markets={controls.state.markets} marketId={market.id} settlement={null} />
         {Boolean(voidedDependents?.length) && <div className="text-sm wrap-anywhere">
           <p className="m-0 font-bold">These markets stay voided</p>
           <ul className="m-0 mt-1 list-disc pl-4">{voidedDependents?.map(dependent => <li key={dependent.id}>
@@ -85,7 +87,7 @@ function MarketEditor({ market, csrf, players, displayPlayer, editCloseTime }: {
         <input className={field} name="question" defaultValue={market.question} required />
       </label>
       <label className="grid gap-1 font-bold">Resolution criteria
-        <textarea className={field} name="criteria" defaultValue={market.criteria} rows={3} required />
+        <textarea className={field} name="criteria" defaultValue={market.criteria} rows={3} required readOnly={Boolean(market.legs)} />
       </label>
       <div className="grid gap-2 sm:grid-cols-2">
         <label className="grid gap-1 font-bold">New close time (ET)
@@ -224,8 +226,16 @@ async function Console({ searchParams }: { searchParams: ConsoleParams }) {
     : [];
   const matches = players.filter(id => `${displayPlayer(id).name} ${id}`.toLowerCase().includes(query.toLowerCase()));
   const markets = Object.values(state.markets).sort((left, right) => right.createdAt.localeCompare(left.createdAt));
-  const voidedDependents = selected === "markets" && isAdmin ? Map.groupBy(markets.filter(market =>
-    market.settlement?.status === "voided" && market.settlement.voidCause === "condition"), market => market.condition?.marketId) : undefined;
+  const automaticDependents = selected === "markets" && isAdmin ? Map.groupBy(markets.flatMap(market => {
+    const links = marketLinks(market);
+    const settlement = market.settlement;
+    if (!settlement || !links.length) return [];
+    const automatic = (settlement.status === "voided" && settlement.voidCause === "condition") || (market.legs && (
+      settlement.status === "resolved" || state.auditLog?.some(entry => entry.subject === market.id && entry.action === "void" &&
+        links.some(link => entry.reason === `Parlay leg updated (${link.marketId})`))
+    ));
+    return automatic ? links.map(link => ({ market, legId: link.marketId })) : [];
+  }), entry => entry.legId) : undefined;
   const closed = markets.filter(market => !marketResolutionRefusal(market, status(market, now), state.markets));
   const management = config.action && marketManagement();
   const controls = management && { csrf: management.csrf(access.session), userId: access.userId, state, now, isAdmin };
@@ -275,13 +285,23 @@ async function Console({ searchParams }: { searchParams: ConsoleParams }) {
         <section id="markets" className={`${card} scroll-mt-28`}>
           <h2 className={heading}>All markets</h2>
           {!markets.length && <p className="m-0 mt-2 text-text-2">No markets yet.</p>}
-          {markets.map(market => <article key={market.id} className="mt-3 grid gap-x-3 border-t border-line pt-3 sm:grid-cols-[minmax(0,1fr)_auto]">
-            <div className="min-w-0 break-words">
-              <a className="font-bold text-text" href={marketPath(market.id)}>{market.question}</a>
-              <p className="m-0 text-sm text-text-2"><Player player={displayPlayer(market.creatorId)} nameOnly /> · <span className="capitalize">{status(market, now)}</span></p>
-            </div>
-            {controls && <MarketActions market={market} controls={controls} voidedDependents={voidedDependents?.get(market.id)} />}
-          </article>)}
+          {markets.map(market => {
+            const dependents = automaticDependents?.get(market.id)?.map(entry => entry.market) ?? [];
+            return <article key={market.id} className="mt-3 grid gap-x-3 border-t border-line pt-3 sm:grid-cols-[minmax(0,1fr)_auto]">
+              <div className="min-w-0 break-words">
+                <a className="font-bold text-text" href={marketPath(market.id)}>{market.question}</a>
+                <p className="m-0 text-sm text-text-2"><Player player={displayPlayer(market.creatorId)} nameOnly /> · <span className="capitalize">{status(market, now)}</span></p>
+                {dependents.length > 0 && <ul className="m-0 mt-1 list-disc pl-4 text-sm">
+                  {dependents.map(dependent => <li key={dependent.id}>
+                    <a className="underline" href={marketPath(dependent.id)}>{dependent.question}</a>
+                    {" · "}{dependent.settlement?.status === "resolved" ? `Paid ${dependent.settlement.winner}` : "Auto-voided"}
+                  </li>)}
+                </ul>}
+              </div>
+              {controls && <MarketActions market={market} controls={controls}
+                voidedDependents={dependents.filter(dependent => dependent.settlement?.status === "voided")} />}
+            </article>;
+          })}
         </section>
       </div>}
     {selected === "players" && <section id="players" className={`${card} scroll-mt-28`}>

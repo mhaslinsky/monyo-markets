@@ -1,5 +1,5 @@
-import { getEntry, status } from "@monyo-markets/contract";
-import { CREATE_COOKIE, CREATE_SUBMIT_PATH, createActionForm } from "@monyo-markets/site-server";
+import { getEntry, parlayCriteria, status } from "@monyo-markets/contract";
+import { CREATE_COOKIE, CREATE_SUBMIT_PATH, createActionForm, easternDateTime } from "@monyo-markets/site-server";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { marketCreation } from "../../../create.ts";
@@ -17,11 +17,14 @@ async function MarketForm() {
   const creation = marketCreation();
   const draft = creation.readDraft(access.session, access.cookies.get(CREATE_COOKIE));
   const conditionOptions = Object.values(state.markets)
-    .filter(market => !market.condition && status(market, now) === "open")
+    .filter(market => !market.condition && !market.legs && status(market, now) === "open")
     .flatMap(market => {
       const excludedPlayers = market.excludedIds.map(displayPlayer);
+      const close = easternDateTime(Date.parse(market.closeAt));
+      const decide = easternDateTime(Math.ceil(Date.parse(market.decideAt ?? market.closeAt) / 60_000) * 60_000);
       return (market.choices ?? ["YES", "NO"]).map(outcome => ({
-        value: `${market.id}:${outcome}`, label: `${outcome} · ${market.question}`, excludedPlayers,
+        value: `${market.id}:${outcome}`, label: `${outcome} · ${market.question}`, excludedPlayers, close, decide,
+        link: { marketId: market.id, outcome },
       }));
     });
   const draftMarketId = draft?.values.conditionMarketId;
@@ -30,6 +33,11 @@ async function MarketForm() {
   const unavailable = draftCondition && !conditionOptions.some(option => option.value === draftCondition)
     ? [draftMarketId && getEntry(state.markets, draftMarketId)?.question, draftOutcome].filter(Boolean).join(" · ")
     : undefined;
+  const draftLegs = draft?.values.legs?.map(({ marketId, outcome }) => {
+    const value = `${marketId}:${outcome}`;
+    return conditionOptions.some(option => option.value === value) ? { value }
+      : { value: "", unavailable: [getEntry(state.markets, marketId)?.question, outcome].filter(Boolean).join(" · ") };
+  });
   const { members } = access.directory;
   const players = [...new Set([...members, ...(draft?.values.excludedIds ?? [])])]
     .filter(id => id !== access.userId && /^[UW][A-Z0-9]{1,31}$/.test(id))
@@ -38,7 +46,8 @@ async function MarketForm() {
 
   return <CreateForm action={CREATE_SUBMIT_PATH} csrf={createActionForm(config).token(access.session)}
     request={draft?.request ?? creation.requestToken(access.session)} creator={displayPlayer(access.userId)} players={players} draft={draft}
-    conditionOptions={conditionOptions} initialCondition={unavailable !== undefined ? "" : draftCondition ?? "none"} unavailable={unavailable} />;
+    conditionOptions={conditionOptions} initialCondition={unavailable !== undefined ? "" : draftCondition ?? "none"}
+    unavailable={unavailable} draftLegs={draftLegs} parlayRules={parlayCriteria()} />;
 }
 
 export default function CreatePage() {

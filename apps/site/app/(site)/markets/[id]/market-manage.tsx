@@ -5,6 +5,7 @@ import type { protectedSession } from "../../../../auth.ts";
 import { marketManagement } from "../../../../manage.ts";
 import { Player } from "../../player.tsx";
 import { Icon } from "../../lobby-cards.tsx";
+import { ParlayPreview } from "../../parlay-preview.tsx";
 
 type Access = Extract<ReturnType<typeof protectedSession>, { userId: string }>;
 const button = "btn btn-ghost border-0 font-[inherit]";
@@ -13,7 +14,7 @@ const field = "w-full rounded-[10px] border border-line bg-surface p-2 font-[inh
 const summary = "cursor-pointer py-2 text-sm font-bold";
 const sheet = "absolute top-full right-0 z-20 max-w-[calc(100vw-32px)] rounded-[12px] border border-line-2 bg-surface p-3.5 [box-shadow:var(--shadow)]";
 
-function DependentVoids({ markets, marketId, decision }: {
+function SettlementPreview({ markets, marketId, decision }: {
   markets: State["markets"]; marketId: string; decision: { kind: "resolve"; winner: string } | { kind: "void" };
 }) {
   const settlement: Market["settlement"] = decision.kind === "resolve"
@@ -21,16 +22,18 @@ function DependentVoids({ markets, marketId, decision }: {
   const projected = { [marketId]: { settlement } };
   const dependents = activeMarketDependents(Object.values(markets), marketId)
     .filter(({ condition }) => condition && linkState(condition, projected) !== "met");
-  if (dependents.length === 0) return null;
-  return <div className="rounded-[10px] bg-no-tint p-2.5 text-sm wrap-anywhere">
-    <p className="m-0 font-bold text-no">These markets will be voided</p>
-    <ul className="m-0 mt-1 grid list-disc gap-1 pl-4">
-      {dependents.map(dependent => <li key={dependent.id}>
-        <a className="underline" href={marketPath(dependent.id)}>{dependent.question}</a>
-        {dependent.settlement?.status === "resolved" && <strong className="block text-no">Payouts will be taken back</strong>}
-      </li>)}
-    </ul>
-  </div>;
+  return <>
+    <ParlayPreview markets={markets} marketId={marketId} settlement={settlement} />
+    {dependents.length > 0 && <div className="rounded-[10px] bg-no-tint p-2.5 text-sm wrap-anywhere">
+      <p className="m-0 font-bold text-no">These markets will be voided</p>
+      <ul className="m-0 mt-1 grid list-disc gap-1 pl-4">
+        {dependents.map(dependent => <li key={dependent.id}>
+          <a className="underline" href={marketPath(dependent.id)}>{dependent.question}</a>
+          {dependent.settlement?.status === "resolved" && <strong className="block text-no">Payouts will be taken back</strong>}
+        </li>)}
+      </ul>
+    </div>}
+  </>;
 }
 
 export function ManageMarket({ access, displayPlayer, market, state, now, initiallyOpen }: {
@@ -82,7 +85,7 @@ export function ManageMarket({ access, displayPlayer, market, state, now, initia
           {pending.decision.kind === "resolve" ? `Resolve with ${pending.decision.winner} as winner?` : "Void this market?"}
         </p>
         {pending.decision.kind === "void" && <p className="m-0 text-sm text-text-2">All trades will be reversed.</p>}
-        <DependentVoids markets={state.markets} marketId={market.id} decision={pending.decision} />
+        <SettlementPreview markets={state.markets} marketId={market.id} decision={pending.decision} />
         <div className="flex flex-wrap gap-2">
           <form method="post" action={action}>
             {hidden(pending.decision.kind, pending.requestId)}

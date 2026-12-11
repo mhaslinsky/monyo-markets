@@ -90,6 +90,10 @@ test("Bonyo grounds Haiku in public market fields and shared FAQ and glossary te
   state.markets.open = market;
   state.markets.conditional = { ...market, id: "conditional", question: "Will the trail get covered?",
     condition: { marketId: market.id, outcome: "YES" } };
+  state.markets.shipment = { ...market, id: "shipment", question: "How will the shipment arrive?", kind: "choice",
+    choices: ["Train", "Truck"], outstanding: { Train: 0, Truck: 0 }, settlement: { status: "resolved", winner: "Train" } };
+  state.markets.parlay = { ...market, id: "parlay", question: "Will both picks hit?",
+    legs: [{ marketId: market.id, outcome: "YES" }, { marketId: "shipment", outcome: "Train" }] };
   state.markets.closed = { ...market, id: "closed", question: "Closed market", earlyClosed: true };
   for (let count = 0; count < 20; count++) {
     state.markets[`market-${count}`] = { ...market, id: `market-${count}`, createdAt: new Date(midnight - 200_000).toISOString() };
@@ -112,6 +116,10 @@ test("Bonyo grounds Haiku in public market fields and shared FAQ and glossary te
   assert.equal(markets.length, 20);
   assert.deepEqual(markets.find((entry: { question: string }) => entry.question === "Will the trail get covered?")?.condition,
     { question: market.question, outcome: "YES", status: "pending" });
+  assert.deepEqual(markets.find((entry: { question: string }) => entry.question === "Will both picks hit?")?.legs, [
+    { question: market.question, outcome: "YES", status: "pending" },
+    { question: "How will the shipment arrive?", outcome: "Train", status: "met" },
+  ]);
   assert.doesNotMatch(call.system + call.prompt, /private-|Closed market/);
   assert.deepEqual(JSON.parse(call.prompt), { ...payload, history: [{ role: "player", text: "Hello" }] });
 });

@@ -199,7 +199,20 @@ async function MarketContent({ params, searchParams }: RouteProps) {
         <Countdown entry={entry} />
       </div>
       <MarketCondition market={snapshot.stored} markets={snapshot.state.markets} now={snapshot.now} />
-      {!market.settlement && market.creatorHasBet && !canUseCreatorFallback(snapshot.state, market.creatorId) && <p className="mt-3 rounded-[10px] bg-locked-tint px-3 py-2.5 font-bold text-text-2">
+      {snapshot.stored.legs && <section className="mt-3 rounded-[10px] bg-surface-2 px-3 py-2.5" aria-label="Parlay legs">
+        <p className="m-0 font-bold">Settles from its legs</p>
+        <ul className="m-0 mt-1 grid list-disc gap-1 pl-4 text-sm">
+          {snapshot.stored.legs.map(leg => {
+            const result = linkState(leg, snapshot.state.markets);
+            return <li key={leg.marketId}>
+              <Link className="font-bold underline" href={marketPath(encodeURIComponent(leg.marketId))}>
+                {getEntry(snapshot.state.markets, leg.marketId)?.question ?? "Linked market"}
+              </Link>{" · "}<strong>{leg.outcome}</strong>{" · "}<span className="capitalize">{result === "met" ? "hit" : result}</span>
+            </li>;
+          })}
+        </ul>
+      </section>}
+      {!snapshot.stored.legs && !market.settlement && market.creatorHasBet && !canUseCreatorFallback(snapshot.state, market.creatorId) && <p className="mt-3 rounded-[10px] bg-locked-tint px-3 py-2.5 font-bold text-text-2">
         {moderatorDecisionNotice}
       </p>}
       <Suspense fallback={null}><MarketOdds id={id} /></Suspense>

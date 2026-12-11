@@ -79,7 +79,7 @@ function BonyoCard() {
 }
 
 function FaqCard({ term }: { term: keyof typeof faq }) {
-  const label = term === "house-rules" ? undefined : term === "weekly-drop" ? "Weekly drop" : glossary[term].label;
+  const label = term === "house-rules" || term === "parlay" ? undefined : term === "weekly-drop" ? "Weekly drop" : glossary[term].label;
   return <article id={term} className={`${card} scroll-mt-[110px] rounded-[14px] px-4 py-3.5 wide:px-[18px] ${term === "bankruptcy" ? "wide:col-start-1 wide:row-start-3 wide:self-start" : ""}`}>
     {label && <span className={`${kicker} text-hype`}>{label}</span>}
     <h2 id={term === "house-rules" ? "market-odds" : undefined} className="mt-[3px] scroll-mt-[110px] text-[17px]/[1.25] font-black tracking-[-.01em]">{faq[term].title}</h2>

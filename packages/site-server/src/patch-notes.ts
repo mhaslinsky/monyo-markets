@@ -2,6 +2,11 @@ export type PatchNote = { id: number; date: string; lines: string[] };
 
 export const patchNotes: readonly [PatchNote, ...PatchNote[]] = [
   {
+    id: 2026121012,
+    date: "2026-12-10",
+    lines: ["Build a parlay: pick 2 to 4 markets and the outcome each needs. It pays YES only if every leg hits."],
+  },
+  {
     id: 2026121011,
     date: "2026-12-10",
     lines: ["The FAQ lists the house rules, and Bonyo knows them."],

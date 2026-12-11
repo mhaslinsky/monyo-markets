@@ -46,6 +46,13 @@ function BetCard({ card, disabled, decide, dismiss }: {
       <a className="font-bold underline" href={`/markets/${encodeURIComponent(card.condition.marketId)}`} onClick={dismiss}>
         {card.condition.question ?? "the linked market"}</a> resolves <strong>{card.condition.outcome}</strong>
     </p>}
+    {card.legs && <ul className="mt-1 list-disc pl-4 text-sm">
+      {card.legs.map(leg => <li key={leg.marketId}>
+        <a className="font-bold underline" href={`/markets/${encodeURIComponent(leg.marketId)}`} onClick={dismiss}>
+          {leg.question ?? "Linked market"}
+        </a>{" · "}<strong>{leg.outcome}</strong>{" · "}<span className="capitalize">{leg.status === "met" ? "hit" : leg.status}</span>
+      </li>)}
+    </ul>}
     <dl className="my-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
       <dt>Side</dt><dd>{card.side}</dd>
       <dt>Amount</dt><dd>{credits(card.amount)}</dd>

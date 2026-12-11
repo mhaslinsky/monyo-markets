@@ -1,4 +1,4 @@
-import type { MarketLink } from "@monyo-markets/contract";
+import type { linkState, MarketLink } from "@monyo-markets/contract";
 
 export const bonyoFallback = "I lost my train of thought. Try again.";
 export const bonyoBodyLimit = 8 * 1024;
@@ -10,6 +10,7 @@ export type BonyoTurn = { role: "player" | "bonyo"; text: string };
 export type BonyoMarketDetails = {
   question: string;
   condition?: MarketLink & { question?: string };
+  legs?: (MarketLink & { question?: string; status: ReturnType<typeof linkState> })[];
 };
 
 type BetDetails = BonyoMarketDetails & {
