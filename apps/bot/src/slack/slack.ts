@@ -16,6 +16,7 @@ import { slackOutbox } from "./slack-outbox.ts";
 import { tasteJudge } from "./taste-judge.ts";
 import { tasteVerdictLog } from "./taste-verdict-log.ts";
 import { isAdminId } from "@monyo-markets/contract";
+import { resultPushSender } from "./result-push.ts";
 
 export function slackConfig(env: NodeJS.ProcessEnv) {
   function required(name: string) {
@@ -50,7 +51,7 @@ export function slackConfig(env: NodeJS.ProcessEnv) {
   } catch (cause) {
     throw new Error(`DATA_DIR is not writable: ${dataDir}`, { cause });
   }
-  return { slackOff, token, userToken, appToken, marketChannel, adminIds, dataDir, siteOrigin,
+  return { slackOff, token, userToken, appToken, marketChannel, adminIds, dataDir, siteOrigin, sendResultPush: resultPushSender(env),
     liquidApiKey: env.LIQUID_API_KEY?.trim(), modelHelper: modelHelperConfig(env) };
 }
 
@@ -71,7 +72,7 @@ const dailyClientOptions = { ...membershipOptions, timeout: 15_000 };
 
 function configuredMarketOptions(config: ReturnType<typeof slackConfig>, monotonicNow: () => number) {
   return {
-    marketChannel: config.marketChannel, siteOrigin: config.siteOrigin, monotonicNow,
+    marketChannel: config.marketChannel, siteOrigin: config.siteOrigin, sendResultPush: config.sendResultPush, monotonicNow,
     checkMarketOdds: marketOddsCheck(config.modelHelper, console.info),
     judge: tasteJudge({ apiKey: config.liquidApiKey, monotonicNow }),
     log: (message: string, error: unknown) => console.error(message, error),

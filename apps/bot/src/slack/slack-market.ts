@@ -7,7 +7,8 @@ import { channelMembership } from "../membership/index.ts";
 import { UnconfirmedSaveError } from "../storage/index.ts";
 import { themeOptions } from "@monyo-markets/contract";
 import { createModal, createStatusModal, creditsLine, escapeSlack, excludeModal, marketList, marketPost, quoteMessage, resolveModal, tradeModal } from "./slack-views.ts";
-import type { BalanceView, Player, ShopAction, TasteAuditAction, TradeWindow } from "@monyo-markets/contract";
+import type { BalanceView, Player, ResultPushSubscription, ShopAction, TasteAuditAction, TradeWindow } from "@monyo-markets/contract";
+import type { SendResultPush } from "./result-push.ts";
 import { createModeration, creationPaused } from "./create-moderation.ts";
 import { marketOddsRefusal } from "./market-odds.ts";
 import type { marketOddsCheck } from "./market-odds.ts";
@@ -27,6 +28,7 @@ type HandlerOptions = {
     "act" | "siteTrade" | "auditTaste" | "checkCreate" | "readCreateOutcome" | "recordCreateRefusal" | "readMarket"
     | "sitePlayerAdmin" | "adminIds" | "readPromos" | "moderatorIds" | "themeStatus" | "readBalance" | "readSiteCreate" | "readSiteManage" | "recordSiteAnnouncementFailure"
     | "hasBankruptcyReplay" | "bankruptcyPartners" | "readMarketQuestion" | "readLinkedMarkets" | "hasMarketDependents" | "checkResolve"
+    | "removeExpiredResultPush"
   >;
   judge: ReturnType<typeof tasteJudge>;
   checkMarketOdds: ReturnType<typeof marketOddsCheck>;
@@ -36,6 +38,7 @@ type HandlerOptions = {
   createViews: Pick<webApi.WebClient["views"], "update">;
   marketChannel: string;
   siteOrigin?: string;
+  sendResultPush?: SendResultPush;
   listUsers: ListUsers;
   monotonicNow: () => number;
   schedule?: Parameters<typeof channelMembership>[0]["schedule"];
@@ -129,7 +132,7 @@ function createField(error: string): string {
 
 export function marketHandlers(options: HandlerOptions & MembershipSource) {
   const { engine, judge, recordVerdict, client, dailyChat = client.chat, createViews, marketChannel,
-    siteOrigin, listUsers, monotonicNow, schedule = setTimeout, log, checkMarketOdds } = options;
+    siteOrigin, sendResultPush, listUsers, monotonicNow, schedule = setTimeout, log, checkMarketOdds } = options;
   const isAdmin = (actorId: string) => engine.adminIds().includes(actorId);
   const isModerator = (actorId: string) => engine.moderatorIds().includes(actorId);
   const roles = () => ({ admins: [...engine.adminIds()], moderators: [...engine.moderatorIds()] });
@@ -665,10 +668,12 @@ export function marketHandlers(options: HandlerOptions & MembershipSource) {
   }
 
   async function notifyMarketSettlement(notice: MarketSettlementNotice) {
-    const question = escapeSlack(notice.question);
-    const link = siteOrigin ? `\n<${siteOrigin}/markets/${encodeURIComponent(notice.marketId)}|View market>` : "";
+    const { question } = notice;
+    const url = siteOrigin && `${siteOrigin}/markets/${encodeURIComponent(notice.marketId)}`;
+    const link = url ? `\n<${url}|View market>` : "";
     const messages = new Map<string, string>();
-    for (const [userId, { amount, outcomes }] of notice.players) {
+    const pushes: { userId: string; subscription: ResultPushSubscription; body: string }[] = [];
+    for (const [userId, { amount, outcomes, resultDms, resultPush }] of notice.players) {
       let text: string;
       if (notice.kind === "reversed") {
         text = `${question} payouts were reversed.`;
@@ -677,13 +682,34 @@ export function marketHandlers(options: HandlerOptions & MembershipSource) {
         if (amount > 0) text += ` Your ${amount} credits are refunded.`;
       } else {
         const result = amount > 0 ? `You won ${amount} credits.`
-          : `Your ${outcomes.map(escapeSlack).join(" and ")} shares paid nothing.`;
-        text = `${question} resolved ${escapeSlack(notice.winner)}. ${result}`;
+          : `Your ${outcomes.join(" and ")} shares paid nothing.`;
+        text = `${question} resolved ${notice.winner}. ${result}`;
       }
       if (amount < 0) text += ` ${-amount} credits were taken back.`;
-      messages.set(userId, text + link);
+      if (resultDms) messages.set(userId, escapeSlack(text) + link);
+      for (const subscription of resultPush) pushes.push({ userId, subscription, body: text });
     }
-    await notifyPlayers(messages, "Market settlement DM failed");
+    const dmDelivery = notifyPlayers(messages, "Market settlement DM failed");
+    if (!url || !sendResultPush) {
+      await dmDelivery;
+      return;
+    }
+    await Promise.all([dmDelivery, ...pushes.map(async ({ userId, subscription, body }) => {
+      try {
+        await sendResultPush(subscription, { body, url });
+      } catch (error) {
+        const status = error instanceof Error && "statusCode" in error && typeof error.statusCode === "number"
+          ? error.statusCode : undefined;
+        log("Market settlement push failed", { marketId: notice.marketId, status });
+        if (status === 404 || status === 410) {
+          try {
+            engine.removeExpiredResultPush(userId, subscription);
+          } catch {
+            log("Expired phone subscription could not be removed", { marketId: notice.marketId });
+          }
+        }
+      }
+    })]);
   }
 
   function notifyReviewers(recipients: readonly string[], text: string, failure: string) {
@@ -843,7 +869,8 @@ export function marketHandlers(options: HandlerOptions & MembershipSource) {
       ({ kind: "updated" as const, announcementFailed, revision: engine.readBalance(actorId).revision });
     if (!("marketId" in action)) {
       try {
-        if (action.kind === "setResultDms") {
+        if (action.kind === "setResultDms" || action.kind === "setResultPush") {
+          if (action.kind === "setResultPush" && action.keys && (!sendResultPush || !siteOrigin)) return "Phone notifications unavailable.";
           const prior = engine.readSiteManage(actorId, interactionId, digest);
           if (prior?.conflict) return { conflict: true } as const;
           if (!prior) engine.act(actorId, action, interactionId, digest);

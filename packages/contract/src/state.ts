@@ -9,6 +9,8 @@ import { isAdminId } from "./player-id.ts";
 import { isThemeOverride } from "./themes.ts";
 import { isShopItemId, isShopPrice, isShopSlot, ownedItemLimit } from "./shop.ts";
 import type { EquippedItems, ShopPurchase } from "./shop.ts";
+import { isResultPushSubscription, resultPushDeviceLimit } from "./result-push.ts";
+import type { ResultPushSubscription } from "./result-push.ts";
 
 export { isAdminId };
 
@@ -22,7 +24,7 @@ type Bankruptcy = {
 };
 export type Player = {
   notesSeen?: number;
-  notifications?: { resultDms?: boolean };
+  notifications?: { resultDms?: boolean; resultPush?: ResultPushSubscription[] };
   balance: number;
   allowancePeriodStart: number;
   bankruptcyCount: number;
@@ -164,6 +166,7 @@ export type Results = {
   setAnnouncement: null;
   setPromos: null;
   setResultDms: null;
+  setResultPush: null;
 };
 
 type InteractionAction = Exclude<keyof Results, "setArt" | "setTheme" | "adjustBalance" | "setAdmin" | "setModerator"
@@ -357,7 +360,11 @@ function isPlayer(value: unknown): boolean {
     && (value.lastBankruptcy === undefined || isBankruptcy(value.lastBankruptcy))
     && (value.notesSeen === undefined || isInteger(value.notesSeen, 1))
     && (value.notifications === undefined || (isRecord(value.notifications)
-      && (value.notifications.resultDms === undefined || typeof value.notifications.resultDms === "boolean")))
+      && (value.notifications.resultDms === undefined || typeof value.notifications.resultDms === "boolean")
+      && (value.notifications.resultPush === undefined || (Array.isArray(value.notifications.resultPush)
+        && value.notifications.resultPush.length <= resultPushDeviceLimit
+        && value.notifications.resultPush.every(isResultPushSubscription)
+        && new Set(value.notifications.resultPush.map(subscription => subscription.endpoint)).size === value.notifications.resultPush.length))))
     && (value.owned === undefined || (Array.isArray(value.owned) && value.owned.length <= ownedItemLimit
       && value.owned.every(isShopItemId) && new Set(value.owned).size === value.owned.length))
     && (value.equipped === undefined || (isRecord(value.equipped)
@@ -532,6 +539,7 @@ const resultValidators = {
   createRefusal: isText,
   sitePlayerAdmin: (value) => value === null,
   setResultDms: (value) => value === null,
+  setResultPush: (value) => value === null,
   post: isMarketView,
   close: isMarketView,
   resolve: isMarketView,
