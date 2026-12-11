@@ -1,4 +1,4 @@
-import { activeMarketDependents, AUDIT_REASON_LIMIT, isAdminId, linkState, planTradeUndo, tradeUndoTime } from "@monyo-markets/contract";
+import { activeMarketDependents, AUDIT_REASON_LIMIT, isAdminId, linkState, MARKET_NOTE_LIMIT, planTradeUndo, tradeUndoTime } from "@monyo-markets/contract";
 import type { Market, ResolvePlayer, State } from "@monyo-markets/contract";
 import { easternDateTime, MANAGE_COOKIE, marketControls, marketPath } from "@monyo-markets/site-server";
 import type { protectedSession } from "../../../../auth.ts";
@@ -43,7 +43,8 @@ export function ManageMarket({ access, displayPlayer, market, state, now, initia
   const viewer = { session: access.session, userId: access.userId, marketId: market.id };
   const panel = management.panel(viewer, access.cookies.get(MANAGE_COOKIE));
   const controls = marketControls(state, market, access.userId, now);
-  const hasControls = controls.resolve || controls.void || controls.close || controls.exclude || controls.clearCreatorBetLock || controls.undoTrades;
+  const hasControls = controls.resolve || controls.void || controls.close || controls.exclude
+    || controls.clearCreatorBetLock || controls.undoTrades || controls.setMarketNote;
   const action = `${marketPath(market.id)}/manage`;
   const csrf = <input type="hidden" name="csrf" value={management.csrf(access.session)} />;
   const hidden = (kind: string, requestId: string = management.requestId()) => <>
@@ -100,6 +101,18 @@ export function ManageMarket({ access, displayPlayer, market, state, now, initia
           </form>
         </div>
       </div> : <div className="grid gap-2">
+        {controls.setMarketNote && <details>
+          <summary className={summary}>Status note</summary>
+          <form method="post" action={action} className="grid justify-items-start gap-2">
+            {hidden("setMarketNote")}
+            <label className="grid w-full gap-1 text-sm">Note
+              <input name="text" type="text" maxLength={MARKET_NOTE_LIMIT} defaultValue={market.note?.text} className={field}
+                aria-describedby="market-note-hint" />
+            </label>
+            <small id="market-note-hint" className="text-text-2">Leave blank to clear.</small>
+            <button className={button}>Save note</button>
+          </form>
+        </details>}
         {controls.resolve && <details>
           <summary className={summary}>Resolve</summary>
           <form method="post" action={action} className="grid justify-items-start gap-2">

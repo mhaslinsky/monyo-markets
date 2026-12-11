@@ -72,6 +72,7 @@ const payloadFields = {
   equip: ["slot", "itemId"],
   balance: [], quote: ["marketId", "trade", "side", "amount"], confirm: ["quoteId"],
   clearCreatorBetLock: ["marketId", "reason"],
+  setMarketNote: ["marketId", "text"],
   close: ["marketId", "reason"], resolve: ["marketId", "winner"], void: ["marketId"], exclude: ["marketId", "excludedIds"],
   adjustBalance: ["playerId", "delta", "expectedBalance", "reason"],
   undoBankruptcy: ["playerId", "reason"], resetPlayer: ["playerId", "reason"],
@@ -90,6 +91,7 @@ function management(action: Action): SiteManage | undefined {
     }
     case "clearCreatorBetLock":
     case "close": return { kind: action.kind, marketId: action.marketId, reason: action.reason };
+    case "setMarketNote": return { kind: action.kind, marketId: action.marketId, text: action.text };
     case "resolve": return { kind: action.kind, marketId: action.marketId, winner: action.winner };
     case "void": return { kind: action.kind, marketId: action.marketId };
     case "adjustBalance": return { kind: action.kind, playerId: action.playerId, delta: action.delta,
@@ -115,6 +117,9 @@ function validPayload(value: Record<string, unknown>) {
   if (value.kind === "equip") return isShopSlot(value.slot) && (value.itemId === null || isShopItemId(value.itemId));
   if (value.kind === "acknowledgeNotes") {
     return typeof value.noteId === "number" && Number.isSafeInteger(value.noteId) && value.noteId > 0;
+  }
+  if (value.kind === "setMarketNote") {
+    return typeof value.marketId === "string" && uuid.test(value.marketId) && typeof value.text === "string";
   }
   if (value.kind === "undoTrades") {
     return typeof value.marketId === "string" && uuid.test(value.marketId) &&

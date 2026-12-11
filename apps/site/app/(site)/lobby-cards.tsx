@@ -8,6 +8,7 @@ import { Player } from "./player.tsx";
 import { cardArtDrawing } from "@monyo-markets/site-server/lobby-card-art";
 import Link from "next/link.js";
 import { LobbyCountdown } from "./lobby-countdown.tsx";
+import { MarketNoteLine } from "./market-note.tsx";
 
 import { Coin, Flame, Icon } from "../site-icons.tsx";
 export { Coin, Flame, Icon } from "../site-icons.tsx";
@@ -130,9 +131,12 @@ export function marketCard(entry: LobbyMarket, viewer: Viewer, mostActive: boole
         {longshot && <span className={`${tag} bg-gold-tint text-gold [box-shadow:inset_0_0_0_1.5px_var(--gold-line)]`}>Longshot</span>}
       </span>
     </div>
-    <h3 className="mkt-q mt-2 mb-1 text-[18.5px]/[1.22] font-extrabold tracking-[-.01em] wrap-anywhere [grid-area:q] wide:mt-0 wide:mb-1.5 wide:text-[18px]">
-      <MarketTitle id={market.id} question={market.question} className="flex min-h-11 items-center text-text no-underline wide:min-h-[22px]" />
-    </h3>
+    <div className="min-w-0 [grid-area:q]">
+      <h3 className="mkt-q mt-2 mb-1 text-[18.5px]/[1.22] font-extrabold tracking-[-.01em] wrap-anywhere wide:mt-0 wide:mb-1.5 wide:text-[18px]">
+        <MarketTitle id={market.id} question={market.question} className="flex min-h-11 items-center text-text no-underline wide:min-h-[22px]" />
+      </h3>
+      {market.note && <MarketNoteLine note={market.note} />}
+    </div>
     <div className="mkt-by flex flex-wrap items-center gap-x-2 gap-y-1.5 text-[15px] text-text-2 wrap-anywhere [grid-area:by]">{creator(market, viewer)}</div>
     {excluded.length > 0 && <span className="mt-2 flex items-center gap-1.5 text-[12.5px] text-text-2 wrap-anywhere [grid-area:x] [&_.i]:size-3.5 [&_.i]:text-no">
       <Icon name="excluded" /><span>Can't bet: {excluded.map((id, index) => <Fragment key={id}>
@@ -167,6 +171,7 @@ export function featuredMarket(entry: LobbyMarket, viewer: Viewer) {
         <svg className="market-art" data-market-art={art} viewBox="0 0 100 100" aria-hidden="true" focusable="false"
           dangerouslySetInnerHTML={{ __html: drawing }} />
       </div>
+      {market.note && <div className="col-span-full"><MarketNoteLine note={market.note} /></div>}
       <div className="feature-by flex flex-wrap items-center gap-2 text-[15px] text-text-2 wrap-anywhere">{creator(market, viewer)}</div>
       <LobbyCountdown key={closeAt} closeAt={closeAt} remaining={remaining} label={relativeTime(entry)}
         date={`${eastern.format(Date.parse(market.closeAt))} ET`} />

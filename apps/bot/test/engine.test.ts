@@ -61,6 +61,34 @@ function setup(context: TestContext, config: Partial<EngineOptions> = {}, initia
   };
 }
 
+test("creator and staff can update a market note until settlement", context => {
+  const game = setup(context);
+  const { id: marketId } = game.create("UOWNER");
+  let sequence = 0;
+  const setNote = (actorId: string, text: string) => game.act(actorId, { kind: "setMarketNote", marketId, text }, `note-${++sequence}`);
+  const read = () => parseState(readFileSync(game.path));
+  const initial = read();
+  const first = { text: "Rain confirmed", at: new Date(start).toISOString() };
+  assert.deepEqual(setNote("UOWNER", "  Rain confirmed  ").note, first);
+  assert.deepEqual(read().auditLog, initial.auditLog);
+  assert.throws(() => setNote("UOTHER", "No rain"), /Only the creator or staff/);
+  assert.throws(() => setNote("UOWNER", "Rain ".repeat(30)), /up to 140 characters/);
+  assert.throws(() => setNote("UOWNER", "Rain today\nSnow tomorrow"), /one line/);
+  game.act("UOWNER", { kind: "close", marketId });
+  game.setTime(start + 1000);
+  const replacement = { text: "Two reports now", at: new Date(start + 1000).toISOString() };
+  assert.deepEqual(setNote("UADMIN", replacement.text).note, replacement);
+  const saved = read();
+  assert.equal(saved.auditLog?.[0].action, "setMarketNote");
+  assert.deepEqual(saved.players, initial.players);
+  assert.equal(setNote("UOWNER", " ").note, undefined);
+  assert.equal(Object.hasOwn(read().markets[marketId], "note"), false);
+  setNote("UOWNER", first.text);
+  game.act("UOWNER", { kind: "resolve", marketId, winner: "YES" });
+  assert.throws(() => setNote("UADMIN", "Too late"), /settled/);
+  assert.equal(read().markets[marketId].note?.text, first.text);
+});
+
 test("conditional creation validates the link and market edits preserve exclusions and expire quotes", context => {
   const game = setup(context);
   const terms = { kind: "create", question: "Will the storm reach Boston?", criteria: "Official report",

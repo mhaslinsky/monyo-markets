@@ -833,6 +833,7 @@ export function marketHandlers({
       if (!(error instanceof Error) || Object.getPrototypeOf(error) !== Error.prototype) throw error;
       return error.message;
     }
+    if (action.kind === "setMarketNote") return updated(false);
     const announcementFailed = !await writeMarketPost(actorId, action.marketId);
     if (announcementFailed) engine.recordSiteAnnouncementFailure(interactionId);
     return updated(announcementFailed);
