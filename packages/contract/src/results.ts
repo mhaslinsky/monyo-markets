@@ -1,6 +1,6 @@
 import { leadingOutcomes } from "./lobby.ts";
 import { getEntry, isChoiceList } from "./state.ts";
-import type { Market, MarketView, State } from "./state.ts";
+import type { Market, MarketView, Position, State } from "./state.ts";
 import { positions, view } from "./views.ts";
 
 export type ViewerResult = { kind: "win" | "loss" | "even" | "void" | "none"; net: number };
@@ -25,12 +25,16 @@ function timestamp(value: string | undefined) {
   return Number.isFinite(parsed) ? parsed : -Infinity;
 }
 
+export function settledNetCredits(position: Pick<Position, "netCredits">) {
+  if (!Number.isSafeInteger(position.netCredits)) throw new Error("Invalid settled credits");
+  return position.netCredits;
+}
+
 function viewerResult(state: State, raw: Market, viewer: string, now: number): ViewerResult {
   const holding = positions({ ...state, markets: { [raw.id]: raw } }, viewer, now)[0];
   if (!holding) return { kind: "none", net: 0 };
   if (raw.settlement?.status === "voided") return { kind: "void", net: 0 };
-  const net = holding.netCredits;
-  if (!Number.isSafeInteger(net)) throw new Error("Invalid viewer credits");
+  const net = settledNetCredits(holding);
   return { kind: net > 0 ? "win" : net < 0 ? "loss" : "even", net };
 }
 

@@ -14,7 +14,7 @@ import { settledResults } from "@monyo-markets/contract/results";
 import { parlayOpeningGap } from "@monyo-markets/contract/pricing";
 import { quoteMessage } from "../src/slack/slack-views.ts";
 import type { EngineOptions } from "../src/engine/index.ts";
-import { appendEconomy, bankruptcyEligibility, emptyState, flaggedTradeWindow, isKnownAuditEntry, linkState, marketHistory, parseState, planTradeUndo, resolveFlair } from "@monyo-markets/contract";
+import { appendEconomy, bankruptcyEligibility, emptyState, eventPage, flaggedTradeWindow, isKnownAuditEntry, linkState, marketHistory, parseState, planTradeUndo, resolveFlair } from "@monyo-markets/contract";
 import { requestDigest } from "../src/actions/index.ts";
 import { UnconfirmedSaveError } from "../src/storage/index.ts";
 import type { MarketLink, State } from "@monyo-markets/contract";
@@ -255,6 +255,54 @@ test("a corrected parent result claws back a resolved dependent's payout", conte
 
 const parlayTerms = { kind: "create", question: "Rain and a delayed train?", criteria: "Official reports",
   closeAt: start + day, decideAt: start + 2 * day } as const;
+
+test("league standings use settled engine balances and omit refunds and other markets", context => {
+  const game = setup(context);
+  const league = game.act("UADMIN", { kind: "createEvent", ...eventFields, eventKind: "league" });
+  const market = game.act("UOWNER", { ...parlayTerms, eventId: league.id });
+  const other = game.create("UOWNER");
+  const refund = game.act("UOWNER", { ...parlayTerms, eventId: league.id });
+  const parlay = game.act("UPARLAY", { ...parlayTerms, eventId: league.id,
+    legs: [market, other].map(({ id }) => ({ marketId: id, outcome: "YES" })) });
+  const names: Record<string, string> = { UWIN: "Chris", ULOSS: "Zoe", UTIE: "Avery" };
+  const rows = () => eventPage(parseState(readFileSync(game.path)), league, [], start, id => names[id]).league?.standings;
+  const before = new Map(Object.keys(names).map(id => [id, game.balance(id)]));
+  game.trade("UWIN", market.id, 75);
+  game.trade("ULOSS", market.id, 40, "NO");
+  game.trade("UWIN", parlay.id, 60);
+  game.trade("UTIE", parlay.id, 40, "NO");
+  game.trade("UWIN", refund.id, 25);
+  game.trade("UREFUND", refund.id, 60);
+  game.trade("UOUTSIDE", other.id, 80);
+  game.voidMarket(refund.id);
+  assert.deepEqual(rows(), []);
+  for (const { id } of [market, other]) {
+    game.act("UOWNER", { kind: "close", marketId: id });
+    game.act("UOWNER", { kind: "resolve", marketId: id, winner: "YES" });
+  }
+  const net = (id: string) => BigInt(game.balance(id) - before.get(id)!);
+  assert.ok(net("UWIN") > 0n && net("UTIE") === net("ULOSS") && net("ULOSS") < 0n);
+  assert.deepEqual(rows()?.map(({ userId, net, settledBets, rank }) => [userId, net, settledBets, rank]),
+    [["UWIN", net("UWIN"), 2, 1], ["UTIE", net("UTIE"), 1, 2], ["ULOSS", net("ULOSS"), 1, 2]]);
+});
+
+test("league weeks follow Eastern time across daylight saving", () => {
+  const league = { ...eventFields, id: "spring", kind: "league" as const, createdBy: "UADMIN",
+    startsAt: "2027-03-07T15:00:00.000Z", endsAt: "2027-03-21T14:00:00.000Z",
+    createdAt: "2027-03-01T15:00:00.000Z", updatedAt: "2027-03-01T15:00:00.000Z" };
+  const season = (at: string) => eventPage(emptyState(), league, [], Date.parse(at), id => id).league?.season;
+  assert.equal(season("2027-03-07T14:59:59Z")?.label, "Preseason");
+  assert.equal(season("2027-03-14T13:59:59Z")?.label, "Week 1 of 2");
+  assert.equal(season("2027-03-14T14:00:00Z")?.label, "Week 2 of 2");
+  assert.equal(season(league.endsAt)?.label, "Final");
+  const winter = { ...league, startsAt: "2027-02-28T15:00:00.000Z" };
+  const segments = eventPage(emptyState(), winter, [], Date.parse(winter.startsAt), id => id).league?.season.segments;
+  assert.deepEqual(segments?.flatMap(segment => segment.months), ["Feb", "Mar"]);
+  const fall = { ...league, startsAt: "2027-10-31T05:30:00.000Z", endsAt: "2027-11-14T06:30:00.000Z" };
+  const fallWeek = (at: string) => eventPage(emptyState(), fall, [], Date.parse(at), id => id).league?.season.label;
+  assert.equal(fallWeek("2027-11-07T05:30:00Z"), "Week 2 of 2");
+  assert.equal(fallWeek("2027-11-07T06:00:00Z"), "Week 2 of 2");
+});
 
 for (const { outcomes, derived, winner } of [
   { outcomes: ["NO", "YES"], derived: ["no", "no"], winner: "NO" },
