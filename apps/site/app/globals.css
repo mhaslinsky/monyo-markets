@@ -315,6 +315,10 @@
 }
 
 @layer base {
+  button {
+    font: inherit;
+  }
+
   :is(.p-markets, .p-profile) :where(a) {
     color: inherit;
   }
@@ -742,10 +746,6 @@ body:not(.p-markets, .p-profile) > main {
   max-width: 42rem;
   margin: 3rem auto;
   padding: 0 1rem;
-}
-
-button {
-  font: inherit;
 }
 
 :is(.p-markets, .p-profile) *, :is(.p-markets, .p-profile) *::before, :is(.p-markets, .p-profile) *::after {
