@@ -1,7 +1,7 @@
 import { canUseCreatorFallback, getEntry, isAdminId, isPromoSlide, marketLinks, number, parlayCriteria, PROMO_LIMIT, PROMO_TEXT_LIMITS, tradeReceiptLines, tradeTotal, tradeUndoTime } from "@monyo-markets/contract";
 import { signed } from "@monyo-markets/contract/results";
 import type { AckFn, types, ViewErrorsResponseAction, ViewOutput, ViewUpdateResponseAction, webApi } from "@slack/bolt";
-import type { Action, MarketDependentsNotice, MarketView, openEngine, SiteManage, SiteTrade, TeamingNotice } from "../engine/index.ts";
+import type { Action, MarketDependentsNotice, MarketSettlementNotice, MarketView, openEngine, SiteManage, SiteTrade, TeamingNotice } from "../engine/index.ts";
 import { assertCanEditExclusions, ShopPriceChanged, ShopRequestConflict } from "../engine/index.ts";
 import { channelMembership } from "../membership/index.ts";
 import { UnconfirmedSaveError } from "../storage/index.ts";
@@ -647,6 +647,27 @@ export function marketHandlers({
     return results.every(result => result.status === "fulfilled");
   }
 
+  async function notifyMarketSettlement(notice: MarketSettlementNotice) {
+    const question = escapeSlack(notice.question);
+    const link = siteOrigin ? `\n<${siteOrigin}/markets/${encodeURIComponent(notice.marketId)}|View market>` : "";
+    const messages = new Map<string, string>();
+    for (const [userId, { amount, outcomes }] of notice.players) {
+      let text: string;
+      if (notice.kind === "reversed") {
+        text = `${question} payouts were reversed. ${Math.abs(amount)} credits were ${amount > 0 ? "returned" : "taken back"}.`;
+      } else if (notice.kind === "voided") {
+        const refund = amount < 0 ? `${-amount} credits were taken back.` : `Your ${amount} credits are refunded.`;
+        text = `${question} was voided. ${refund}`;
+      } else {
+        const result = amount > 0 ? `You won ${amount} credits.`
+          : `Your ${outcomes.map(escapeSlack).join(" and ")} shares paid nothing.`;
+        text = `${question} resolved ${escapeSlack(notice.winner)}. ${result}`;
+      }
+      messages.set(userId, text + link);
+    }
+    await notifyPlayers(messages, "Market settlement DM failed");
+  }
+
   function notifyReviewers(recipients: readonly string[], text: string, failure: string) {
     return notifyPlayers(new Map(recipients.map(userId => [userId, text])), failure);
   }
@@ -877,6 +898,6 @@ export function marketHandlers({
     await syncPost(actorId, result.id, undefined, true);
   }
 
-  return { createDailyMarket, command, notifyTradeUndo, notifyTeamingFlag, notifyMarketDependents, siteCreate, siteBankrupt, siteShop, siteManage, siteTrade, submitCreate, submitExclude, submitTrade, submitResolve, press, syncPost,
+  return { createDailyMarket, command, notifyTradeUndo, notifyTeamingFlag, notifyMarketDependents, notifyMarketSettlement, siteCreate, siteBankrupt, siteShop, siteManage, siteTrade, submitCreate, submitExclude, submitTrade, submitResolve, press, syncPost,
     checkMember: membership.checkMember, verifyMembership: membership.verify, isActiveMember: membership.isActiveMember };
 }

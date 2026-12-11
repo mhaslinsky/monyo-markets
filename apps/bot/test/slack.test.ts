@@ -77,7 +77,7 @@ function fixture(context: TestContext, members: webApi.WebClient["conversations"
         postEphemeral: async (post) => { replies.push({ text: "text" in post ? post.text : undefined, blocks: "blocks" in post ? post.blocks : undefined }); return { ok: true }; },
       },
       views: { open: async ({ view }) => { views.push(view); return { ok: true }; } },
-      conversations: { open: async (request) => ({ ok: true, channel: { id: "users" in request && request.users === "UCREATOR" ? "DCREATOR" : "users" in request && request.users === "UMOD" ? "DMOD" : "DADMIN" } }) },
+      conversations: { open: async (request) => ({ ok: true, channel: { id: "users" in request ? request.users?.replace(/^U/, "D") : undefined } }) },
     },
     createViews: { update: async (update) => { updates.push(update); return { ok: true }; } },
   });
@@ -349,6 +349,45 @@ for (const origin of ["https://markets.example.com", undefined]) test(`Slack voi
   assert.ok(game.logs.includes("Market post update failed"));
 });
 
+function marketWithBettor(engine: ReturnType<typeof openEngine>, question: string, legs?: { marketId: string; outcome: string }[]) {
+  const { id } = engine.act("UCREATOR", { kind: "create", question, criteria: "Official record",
+    closeAt: now + 60_000, decideAt: now + 120_000, legs });
+  const quote = engine.act("UPLAYER", { kind: "quote", marketId: id, trade: "buy", side: "YES", amount: 100 });
+  engine.act("UPLAYER", { kind: "confirm", quoteId: quote.id });
+  return { id, shares: quote.shares };
+}
+
+for (const scenario of ["resolve", "replay", "failed DM"] as const) test(`Slack settlement DM: ${scenario}`, async context => {
+  const game = fixture(context);
+  const { id, shares } = marketWithBettor(game.engine, "Rain & snow?");
+  const other = game.engine.act("UOTHER", { kind: "quote", marketId: id, trade: "buy", side: "NO", amount: 100 });
+  game.engine.act("UOTHER", { kind: "confirm", quoteId: other.id });
+  game.engine.act("UCREATOR", { kind: "close", marketId: id });
+  game.failures.dm = scenario === "failed DM";
+  await game.press("UCREATOR", "market_resolve_yes", id, "resolve-result");
+  if (scenario === "replay") await game.press("UCREATOR", "market_resolve_yes", id, "resolve-result");
+  assert.equal(parseState(readFileSync(join(game.options.dataDir, "state.json"))).markets[id].settlement?.status, "resolved");
+  assert.deepEqual(game.posts.filter(post => post.channel.startsWith("D")).map(({ channel, text }) => [channel, text]),
+    scenario === "failed DM" ? [] : [
+      ["DPLAYER", `Rain &amp; snow? resolved YES. You won ${shares} credits.`],
+      ["DOTHER", "Rain &amp; snow? resolved YES. Your NO shares paid nothing."],
+    ]);
+  assert.equal(game.logs.includes("Market settlement DM failed"), scenario === "failed DM");
+});
+
+test("an automatically resolved parlay DMs its bettor", async context => {
+  const game = fixture(context);
+  const leg = marketWithBettor(game.engine, "First leg?");
+  const other = marketWithBettor(game.engine, "Other leg?");
+  marketWithBettor(game.engine, "Both legs?", [leg, other].map(({ id }) => ({ marketId: id, outcome: "YES" })));
+  game.engine.act("UCREATOR", { kind: "close", marketId: leg.id });
+  await game.press("UCREATOR", "market_resolve_no", leg.id);
+  assert.deepEqual(game.posts.filter(post => post.channel.startsWith("D")).map(({ channel, text }) => [channel, text]), [
+    ["DPLAYER", "First leg? resolved NO. Your YES shares paid nothing."],
+    ["DPLAYER", "Both legs? resolved NO. Your YES shares paid nothing."],
+  ]);
+});
+
 test("daily market uses the taste judge and posts through the market handler", async (context) => {
   let verdict = "harassment";
   const { handlers, posts, reminders, engine, failures } = fixture(context, undefined, undefined, {
@@ -533,6 +572,7 @@ test("choice markets show prices and allow members to trade and the creator to p
   await handlers.submitResolve(submission("UOUTSIDE", private_metadata, { winner: selection("<!channel>") }));
   assert.deepEqual(errors.at(-1), { response_action: "errors", errors: { winner: "Join <#CMARKETS> to play." } });
   await handlers.submitResolve(submission("UCREATOR", private_metadata, { winner: selection("<!channel>") }));
+  assert.match(posts.find(post => post.channel === "DPLAYER")?.text ?? "", /^Weather\? resolved &lt;!channel&gt;\. You won \d+ credits\.$/);
   assert.match(posts.at(-1)?.text ?? "", /Resolved: &lt;!channel&gt;/);
 });
 
@@ -663,7 +703,8 @@ test("bankruptcy DMs each reviewer once about a same-market payout capped at the
   engine.act("UCREATOR", { kind: "resolve", marketId, winner: "NO" });
   await command("bankrupt");
   const text = "<@UPLAYER> went bankrupt (12 credits left). Biggest trade partners this week: <@UMOD> +1,029.";
-  assert.deepEqual(posts.filter(post => post.channel.startsWith("D")), [{ channel: "DADMIN", text }, { channel: "DMOD", text }]);
+  assert.deepEqual(posts.filter(post => post.channel.startsWith("D") && post.text?.includes("went bankrupt")),
+    [{ channel: "DADMIN", text }, { channel: "DMOD", text }]);
 });
 
 test("trade undo DMs report each player's signed balance change", async context => {
@@ -1112,9 +1153,10 @@ for (const [actorId, allowed] of [
   ["UADMIN", ["close", "exclude", "resolve", "void", "editMarket", "reopenMarket"]],
   ["UPLAYER", []],
 ] as const) test(`signed site management respects the permissions of ${actorId}`, async context => {
+  const siteOrigin = "https://markets.example.com";
   const { engine, handlers, posts } = fixture(context, async () => ({
     ok: true, members: [...channelMembers, "UADMIN"],
-  }));
+  }), undefined, undefined, undefined, [], undefined, undefined, siteOrigin);
   await handlers.verifyMembership();
   engine.act("UADMIN", { kind: "setModerator", userId: "UOTHER", enabled: true, reason: "On call", source: "site" }, "grant");
   const secret = "test".repeat(8);
@@ -1148,10 +1190,11 @@ for (const [actorId, allowed] of [
       engine.act("UPLAYER", { kind: "confirm", quoteId: quote.id });
     }
     if (scenario.kind === "resolve") engine.act("UCREATOR", { kind: "close", marketId });
-    const resolved = scenario.kind === "reopenMarket" ? (() => {
+    if (scenario.kind === "reopenMarket") {
       engine.act(creator, { kind: "close", marketId });
-      return engine.act(creator, { kind: "resolve", marketId, winner: "YES" }).settlement;
-    })() : undefined;
+      await handlers.siteManage(creator, randomUUID(), "setup", { kind: "resolve", marketId, winner: "YES" });
+    }
+    const resolved = engine.readMarket(marketId).settlement;
     const count = posts.length;
     const before = engine.readBalance("UPLAYER").player?.balance ?? 0;
     const payload = { kind: scenario.kind, ...scenario.payload, ...(resolved ? { expectedSettlement: resolved } : {}),
@@ -1171,8 +1214,11 @@ for (const [actorId, allowed] of [
       continue;
     }
     assert.equal(response.status, 200);
-    assert.equal(posts.at(-1)?.channel, location.channel);
     const balance = engine.readBalance("UPLAYER").player?.balance ?? 0;
+    const settlementDm = (ending: string) => assert.deepEqual(posts.slice(count).filter(post => post.channel.startsWith("D"))
+      .map(({ channel, text }) => [channel, text]), [["DPLAYER", `Will ${scenario.kind} work? ${ending}\n<${siteOrigin}/markets/${marketId}|View market>`]]);
+    if (scenario.kind === "resolve") settlementDm(`resolved YES. You won ${balance - before} credits.`);
+    if (scenario.kind === "void") settlementDm(`was voided. Your ${balance - before} credits are refunded.`);
     if (scenario.kind === "resolve" || scenario.kind === "void") assert.ok(balance > before);
     if (scenario.kind === "editMarket") {
       const market = engine.readMarket(marketId);
@@ -1183,6 +1229,7 @@ for (const [actorId, allowed] of [
       assert.deepEqual(market.excludedIds, ["UPLAYER"]);
     }
     if (scenario.kind === "reopenMarket") {
+      settlementDm(`payouts were reversed. ${before - balance} credits were taken back.`);
       assert.ok(balance < before);
       assert.equal(engine.readMarket(marketId).settlement, null);
     }
@@ -1190,7 +1237,7 @@ for (const [actorId, allowed] of [
     assert.equal(replay.status, 200);
     assert.deepEqual(await replay.json(), await response.json());
     assert.equal(engine.readBalance("UPLAYER").player?.balance ?? 0, balance);
-    assert.equal(posts.length, count + 1);
+    assert.equal(posts.length, count + (scenario.kind === "resolve" || scenario.kind === "void" || scenario.kind === "reopenMarket" ? 2 : 1));
     assert.equal((await send({ ...payload, marketId: randomUUID() })).status, 409);
   }
 });
