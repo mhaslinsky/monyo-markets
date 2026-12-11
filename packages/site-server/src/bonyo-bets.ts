@@ -1,5 +1,5 @@
-import { getEntry, isMarketId, status } from "@monyo-markets/contract";
-import type { Market, Quote, State } from "@monyo-markets/contract";
+import { getEntry, isMarketId, linkState, marketLinks, status } from "@monyo-markets/contract";
+import type { Market, MarketLink, Quote, State } from "@monyo-markets/contract";
 import type { BonyoBetCard, BonyoMarketDetails } from "./bonyo-chat-shared.ts";
 import { tradeForms } from "./trade-route.ts";
 import type { createTradeActions } from "./trade-route.ts";
@@ -30,19 +30,21 @@ export function parseBuy(value: unknown) {
   return { marketId: value.marketId, side: value.side, amount: value.amount, trade: "buy" as const };
 }
 
-export function bonyoMarketDetails({ question, condition }: Pick<Market, "question" | "condition">, markets: State["markets"]): BonyoMarketDetails {
-  return { question, ...(condition && { condition: { ...condition, question: getEntry(markets, condition.marketId)?.question } }) };
+export function bonyoMarketDetails({ question, condition, legs }: Pick<Market, "question" | "condition" | "legs">, markets: State["markets"]): BonyoMarketDetails {
+  const details = (link: MarketLink) => ({ ...link, question: getEntry(markets, link.marketId)?.question });
+  return { question, ...(condition && { condition: details(condition) }),
+    ...(legs && { legs: legs.map(leg => ({ ...details(leg), status: linkState(leg, markets) })) }) };
 }
 
 export function createBonyoBets({ secret, actions }: BonyoTradeConfig, now: () => number, readState: () => State | Promise<State>) {
   const forms = tradeForms(secret, now, "bonyo");
   const active = new Map<string, Pending>();
 
-  function saveQuote(session: string, { question, condition }: BonyoMarketDetails, quote: Quote, refreshed = false): BetResponse {
+  function saveQuote(session: string, { question, condition, legs }: BonyoMarketDetails, quote: Quote, refreshed = false): BetResponse {
     const { marketId, id, side, amount, shares, credits, redeemed } = quote;
     const token = forms.token(session, marketId, id);
     const card = { kind: "quote", marketId, question, side, amount, shares, credits, redeemed, token, refreshed,
-      ...(condition && { condition }) } as const;
+      ...(condition && { condition }), ...(legs && { legs }) } as const;
     active.set(session, { card, marketId, token, expiresAt: now() + confirmationLifetime });
     return { status: 200, card, reply: refreshed ? "Quote refreshed. Place this bet?" : "Place this bet?" };
   }
@@ -51,7 +53,8 @@ export function createBonyoBets({ secret, actions }: BonyoTradeConfig, now: () =
     async propose({ userId, session }: BonyoPlayer, buy: NonNullable<ReturnType<typeof parseBuy>>, state: State): Promise<BetResponse> {
       const market = getEntry(state.markets, buy.marketId);
       if (!session || !market || status(market, now()) !== "open" ||
-          market.excludedIds.includes(userId) || !(market.choices ?? ["YES", "NO"]).includes(buy.side)) {
+          market.excludedIds.includes(userId) || !(market.choices ?? ["YES", "NO"]).includes(buy.side) ||
+          marketLinks(market).some(link => getEntry(state.markets, link.marketId)?.excludedIds.includes(userId))) {
         return { status: 200, reply: clarifyBet };
       }
       if (active.size >= sessionLimit) {
@@ -90,13 +93,13 @@ export function createBonyoBets({ secret, actions }: BonyoTradeConfig, now: () =
       entry.confirmation = confirmation.then(async result => {
         if (result.kind === "filled") {
           const { marketId, side, amount, shares, credits, redeemed } = result.quote;
-          const { question, condition } = entry.card;
+          const { question, condition, legs } = entry.card;
           entry.card = { kind: "filled", question, marketId, side, amount, shares, credits, redeemed, balance: result.balance,
-            ...(condition && { condition }) };
+            ...(condition && { condition }), ...(legs && { legs }) };
           return { status: 200, reply: "Bet filled.", card: entry.card };
         }
         if (result.kind === "requoted") {
-          if (!entry.card.condition) return saveQuote(session, entry.card, result.quote, true);
+          if (!entry.card.condition && !entry.card.legs) return saveQuote(session, entry.card, result.quote, true);
           const { markets } = await readState();
           const market = getEntry(markets, entry.marketId);
           return saveQuote(session, market ? bonyoMarketDetails(market, markets) : entry.card, result.quote, true);

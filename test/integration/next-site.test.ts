@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { createHmac, hkdfSync } from "node:crypto";
+import { createHmac, hkdfSync, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer as httpServer, METHODS, request as httpRequest } from "node:http";
@@ -1328,6 +1328,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     }
     if (action.kind === "create") {
       assert.ok(request.headers["x-action-signature"] === signature);
+      if (action.legs) return response.writeHead(422).end('{"kind":"refused","text":"Review the legs."}');
       assert.deepEqual(action.condition, { marketId, outcome: "YES" });
       return response.writeHead(422).end('{"kind":"refused","text":"Decided by must be at or after the condition market\'s decision time."}');
     }
@@ -1417,6 +1418,58 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     assert.match(restored, /<option[^>]*disabled[^>]*selected[^>]*>[^<]*Unavailable/);
     assert.match(restored, /<option value="none">No condition<\/option>/);
     assert.doesNotMatch(restored, new RegExp(`<option value="${conditionPair}">`));
+  });
+
+  await context.test("parlay drafts flag stale legs individually and settling a leg previews the payout", async parlayCase => {
+    parlayCase.after(() => writeFileSync(statePath, JSON.stringify(emptyState())));
+    const secondId = randomUUID();
+    const parlayId = randomUUID();
+    const legs = [{ marketId, outcome: "YES" }, { marketId: secondId, outcome: "Train" }];
+    const first = { ...market, creatorId: "U789", positions: {} };
+    const second: Market = { ...first, id: secondId, question: "How will the shipment arrive?", kind: "choice", choices: ["Train", "Truck"],
+      outstanding: { Train: 0, Truck: 0 } };
+    const parlay: Market = { ...first, id: parlayId, question: "Will both picks hit?", legs };
+    const save = (firstLeg: Market, secondLeg: Market, stored = parlay) => writeFileSync(statePath, JSON.stringify({
+      ...marketSnapshot, admins: ["U123"], markets: { [marketId]: firstLeg, [secondId]: secondLeg, [parlayId]: stored },
+    }));
+    const page = async (path: string, cookie = memberCookie) => (await requestRaw(path, { cookie })).text();
+    const submit = (path: string, fields: Record<string, string>) => requestRaw(path, {
+      cookie: memberCookie, origin: authOrigin, "content-type": "application/x-www-form-urlencoded",
+    }, "POST", new URLSearchParams({ ...fields, csrf: actionCsrf(authSecret).token(memberCookie.slice(SESSION_COOKIE.length + 1)) }).toString());
+    save(first, second);
+    const create = await page("/create");
+    const request = /name="request" value="([^"]+)"/.exec(create)?.[1];
+    assert.ok(request);
+    const refused = await submit("/create/submit", { request, question: parlay.question, criteria: parlay.criteria,
+      marketKind: "binary", choices: "", close: "2026-12-19T17:00", decide: "2026-12-20T17:00", legs: JSON.stringify(legs) });
+    assert.equal(refused.status, 303);
+    save({ ...first, earlyClosed: true }, second);
+    const draft = await page("/create", `${memberCookie}; ${refused.headers.getSetCookie()[0].split(";")[0]}`);
+    assert.match(draft, /Leg (?:<!-- -->)?1<select[^>]*><option[^>]*selected[^>]*>Unavailable · [^<]* · YES/);
+    assert.match(draft, new RegExp(`value="${secondId}:Train" selected`));
+    assert.equal((draft.match(/>Unavailable · /g) ?? []).length, 1);
+
+    const closed = { ...first, earlyClosed: true };
+    const hit: Market = { ...second, settlement: { status: "resolved", winner: "Train" } };
+    save(closed, hit);
+    const marketHtml = await page(`/markets/${parlayId}`);
+    assert.match(marketHtml, /Settles from its legs[\s\S]*?YES<\/strong> · <span[^>]*>pending[\s\S]*?Train<\/strong> · <span[^>]*>hit/);
+    assert.doesNotMatch(marketHtml, /calls it YES or NO/);
+    const preview = await submit(`${marketPath}/manage`, { request: randomUUID(), kind: "resolve", winner: "YES" });
+    assert.equal(preview.status, 303);
+    const previewCookie = `${memberCookie}; ${preview.headers.getSetCookie()[0].split(";")[0]}`;
+    assert.match(await page(marketPath, previewCookie), /Affected parlays[\s\S]*?Will both picks hit\?<\/a><strong[^>]*>Will pay YES/);
+    const paid: Market = { ...parlay, settlement: { status: "resolved", winner: "YES" } };
+    save(closed, hit, paid);
+    assert.doesNotMatch(await page(marketPath, previewCookie), /Will pay YES/);
+    save({ ...first, settlement: { status: "resolved", winner: "YES" } }, hit, paid);
+    assert.match(await page("/admin?tab=markets"), /Affected parlays[\s\S]*?Will both picks hit\?<\/a><strong[^>]*>Payouts will be taken back/);
+    const voidPreview = await submit(`${marketPath}/manage`, { request: randomUUID(), kind: "void" });
+    assert.equal(voidPreview.status, 303);
+    const voidCookie = `${memberCookie}; ${voidPreview.headers.getSetCookie()[0].split(";")[0]}`;
+    assert.match(await page(marketPath, voidCookie), /Will be voided · Payouts will be taken back/);
+    save({ ...first, settlement: { status: "voided" } }, hit, { ...parlay, settlement: { status: "voided" } });
+    assert.match(await page("/admin?tab=markets"), /Will both picks hit\?<\/a> · (?:<!-- -->)?Auto-voided/);
   });
 
   await context.test("console Resolve and Void links open the market management panel", async linkCase => {

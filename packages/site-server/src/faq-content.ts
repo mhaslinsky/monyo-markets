@@ -1,4 +1,4 @@
-import { DEFAULT_ALLOWANCE_AMOUNT, DEFAULT_ALLOWANCE_CEILING } from "@monyo-markets/contract";
+import { DEFAULT_ALLOWANCE_AMOUNT, DEFAULT_ALLOWANCE_CEILING, parlayCriteria } from "@monyo-markets/contract";
 import type { GlossaryTerm } from "./profile-content.ts";
 
 type AnswerSpan = string | { bold: string };
@@ -50,8 +50,12 @@ export const faq = {
     answer: ["The creator, an admin, or a moderator picks the winner. Winning shares pay out. Admins and moderators can void a market and undo every trade.",
       " Open bets count at what you paid until the market settles."],
   },
+  parlay: {
+    title: "What is a parlay?",
+    answer: [`Pick 2 to 4 markets and the outcome each needs. ${parlayCriteria()} Reopening a leg can reverse a payout.`],
+  },
   bankruptcy: {
     title: "What if I go broke?",
     answer: ["You can ", { bold: "reset to 500" }, " once a month if you have under 50 credits and hold no shares in markets still waiting for a result. It adds a skull on the leaderboard."],
   },
-} satisfies Record<GlossaryTerm | "weekly-drop" | "house-rules", { title: string; answer: AnswerSpan[] }>;
+} satisfies Record<GlossaryTerm | "weekly-drop" | "house-rules" | "parlay", { title: string; answer: AnswerSpan[] }>;
