@@ -12,11 +12,17 @@ function record(value: unknown, label: string): Record<string, unknown> {
 
 export function stateForDev(json: string): string {
   const state = record(JSON.parse(json), "state");
-  for (const entry of Object.values(record(state.players, "players"))) {
-    const player = record(entry, "player");
-    if (player.notifications === undefined) continue;
-    const notifications = record(player.notifications, "player notifications");
-    delete notifications.resultPush;
+  record(state.players, "players");
+  const pending: object[] = [state];
+  while (pending.length) {
+    const current = pending.pop()!;
+    for (const [key, value] of Object.entries(current)) {
+      if (value === null || typeof value !== "object") continue;
+      if (key === "notifications" && !Array.isArray(value)) {
+        delete value.resultPush;
+      }
+      pending.push(value);
+    }
   }
   return JSON.stringify(state);
 }

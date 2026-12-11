@@ -198,8 +198,10 @@ test("dev snapshots drop every push subscription and keep result DMs", () => {
   const push = [{ endpoint: "https://device.example" }];
   const players = { U123: { notifications: { resultPush: push, resultDms: true } },
     U456: { notifications: { resultPush: push, resultDms: false } }, U789: {} };
-  assert.deepEqual(JSON.parse(stateForDev(JSON.stringify({ players }))), {
+  const interactions = { reset: { actorId: "U123", action: "bankrupt", result: players.U123 } };
+  assert.deepEqual(JSON.parse(stateForDev(JSON.stringify({ players, interactions }))), {
     players: { U123: { notifications: { resultDms: true } }, U456: { notifications: { resultDms: false } }, U789: {} },
+    interactions: { reset: { actorId: "U123", action: "bankrupt", result: { notifications: { resultDms: true } } } },
   });
 });
 
