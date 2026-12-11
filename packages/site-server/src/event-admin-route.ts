@@ -1,0 +1,142 @@
+import { randomUUID } from "node:crypto";
+import { getEntry, isMarketId } from "@monyo-markets/contract";
+import type { EventRecord, State } from "@monyo-markets/contract";
+import { actionThrottle, redirectAfterActionWrite, signedAction } from "./actions.ts";
+import { hasStaffAccess } from "./admin-console.ts";
+import { createActionForm } from "./balance-probe.ts";
+import type { siteConfig } from "./config.ts";
+import { easternDateTime, easternInstant } from "./create-route.ts";
+import { adminRefusal } from "./site-auth-routes.ts";
+import type { AuthResponse } from "./site-auth-routes.ts";
+import { MANAGE_COOKIE } from "./site-auth.ts";
+import { signedCookies } from "./site-cookies.ts";
+
+export const EVENT_ADMIN_SUBMIT_PATH = "/admin/events/submit";
+const eventsTab = "/admin?tab=events";
+const editorPath = (eventId: string) => `${eventsTab}&edit=${eventId}#event-editor`;
+const detailsFields = new Set(["csrf", "request", "eventId", "updatedAt", "kind", "name", "description", "startsAt", "endsAt"]);
+const reply = (status: number, headers: AuthResponse["headers"] = {}): AuthResponse => ({ status, headers, body: "" });
+
+type Config = Pick<ReturnType<typeof siteConfig>, "action" | "origin" | "secret">;
+type FormRequest = Parameters<ReturnType<typeof createActionForm>["read"]>[0] & { method: string };
+type Viewer = { session: string; userId: string };
+type Move = { marketId: string; eventId: string | null; previous: string | null };
+
+function eventTime(value: string, saved?: string) {
+  const instant = saved === undefined ? undefined : Date.parse(saved);
+  return instant !== undefined && easternDateTime(instant) === value ? instant : easternInstant(value);
+}
+
+function marketMoves(fields: Map<string, string>, state: State, event?: EventRecord) {
+  const original = new Set<string>();
+  const checked = new Map<string, string | null>();
+  for (const [field, value] of fields) {
+    if (detailsFields.has(field)) continue;
+    if (!event) return;
+    const marketId = field.slice(7);
+    if (!isMarketId(marketId) || !getEntry(state.markets, marketId)) return;
+    if (field.startsWith("member-") && value === "on") original.add(marketId);
+    else if (field.startsWith("market-") && (value === "none" || isMarketId(value))) {
+      checked.set(marketId, value === "none" ? null : value);
+    } else return;
+  }
+  if (!event) return [];
+  const moves: Move[] = [];
+  for (const marketId of original) {
+    if (!checked.has(marketId)) moves.push({ marketId, eventId: null, previous: event.id });
+  }
+  for (const [marketId, previous] of checked) {
+    if (!original.has(marketId) && previous !== event.id) moves.push({ marketId, eventId: event.id, previous });
+  }
+  return moves;
+}
+
+export function createEventAdminRoute(config: Config, read: (force?: boolean) => { value: State; fallback: boolean },
+  now: () => number, fetchAction = fetch) {
+  const post = config.action && signedAction(config.action, now, fetchAction);
+  const form = createActionForm(config, 65_536);
+  const receipts = signedCookies(config.secret, now);
+  const throttle = actionThrottle(now);
+
+  async function submit(request: FormRequest, viewer: Viewer | null): Promise<AuthResponse> {
+    if (!viewer) return reply(401);
+    if (request.method !== "POST") return reply(405, { Allow: "POST" });
+    if (!post) return reply(404);
+    const fields = await form.read(request, viewer.session);
+    if (!(fields instanceof Map)) return fields;
+    const snapshot = read(true);
+    if (snapshot.fallback) return reply(503);
+    if (!hasStaffAccess(snapshot.value, viewer.userId)) return adminRefusal();
+
+    const eventId = fields.get("eventId");
+    const current = eventId && getEntry(snapshot.value.events ?? {}, eventId);
+    if (eventId !== undefined && (!isMarketId(eventId) || !current)) return reply(404);
+    const event = current || undefined;
+    const requestId = fields.get("request");
+    const eventKind = fields.get("kind");
+    const name = fields.get("name")?.trim();
+    const description = fields.get("description")?.trim();
+    const start = fields.get("startsAt");
+    const end = fields.get("endsAt");
+    const originalUpdatedAt = fields.get("updatedAt");
+    if (!isMarketId(requestId) || (eventKind !== "event" && eventKind !== "league") ||
+        name === undefined || description === undefined || start === undefined || end === undefined ||
+        Boolean(event) !== Boolean(originalUpdatedAt)) return reply(400);
+    const moves = marketMoves(fields, snapshot.value, event);
+    if (!moves) return reply(400);
+
+    let location = event ? editorPath(event.id) : `${eventsTab}&new=${eventKind}#event-editor`;
+    const flash = (notice: string) => receipts.sign(MANAGE_COOKIE, {
+      notice, owner: form.token(viewer.session),
+    }, 300, "/admin");
+    const redirect = (notice: string) => reply(303, { Location: location, "Set-Cookie": flash(notice) });
+    const startsAt = eventTime(start, event?.startsAt);
+    const endsAt = eventTime(end, event?.endsAt);
+    if (startsAt === undefined || endsAt === undefined) return redirect("Enter valid Eastern dates.");
+    if (startsAt >= endsAt) return redirect("End must be after start.");
+    const changed = !event || event.kind !== eventKind || event.name !== name || event.description !== description ||
+      Date.parse(event.startsAt) !== startsAt || Date.parse(event.endsAt) !== endsAt;
+    if (changed && event && event.updatedAt !== originalUpdatedAt) return redirect("This event changed. Review it before saving.");
+
+    const pending = moves.filter(move => (getEntry(snapshot.value.markets, move.marketId)?.eventId ?? null) !== move.eventId);
+    if (pending.some(move => (getEntry(snapshot.value.markets, move.marketId)?.eventId ?? null) !== move.previous)) {
+      return redirect("A market moved. Review the list before saving.");
+    }
+    if (throttle(viewer.userId)) return redirect("Try again shortly.");
+
+    let revision: number | undefined;
+    const send = async (action: object, actionRequestId: string, create = false) => {
+      const response = await post({ ...action, actorId: viewer.userId, requestId: actionRequestId }, AbortSignal.timeout(16_000));
+      const result = await response.json();
+      if (!response.ok && result?.kind === "refused" && typeof result.text === "string" && result.text.length <= 256) {
+        return result.text;
+      }
+      if (!response.ok || !Number.isSafeInteger(result?.revision) || result.revision < 0) throw new Error();
+      if (create) {
+        if (result.kind !== "eventCreated" || !isMarketId(result.eventId)) throw new Error();
+        location = editorPath(result.eventId);
+      } else if (result.kind !== "updated" || result.announcementFailed !== false) throw new Error();
+      revision = result.revision;
+    };
+
+    try {
+      if (changed) {
+        const action = event ? { kind: "updateEvent", eventId: event.id } : { kind: "createEvent" };
+        const refusal = await send({ ...action, eventKind, name, description, startsAt, endsAt }, requestId, !event);
+        if (refusal !== undefined) return redirect(refusal);
+      }
+      for (const { marketId, eventId } of pending) {
+        const refusal = await send({ kind: "setMarketEvent", marketId, eventId }, randomUUID());
+        if (refusal !== undefined) return redirect(refusal);
+      }
+    } catch {
+      return redirect("Save unconfirmed. Review before retrying.");
+    }
+    if (revision === undefined) return redirect("No changes to save.");
+    const result = await redirectAfterActionWrite(revision, read, flash, { location });
+    result.headers["Set-Cookie"] ??= flash(eventKind === "league" ? "League saved." : "Event saved.");
+    return result;
+  }
+
+  return { submit };
+}

@@ -9,6 +9,7 @@ import { ShellData } from "../../site-frame.tsx";
 import { Player } from "../player.tsx";
 import { PageMain } from "../page-main.tsx";
 import { ParlayPreview } from "../parlay-preview.tsx";
+import { AdminEvents } from "./events.tsx";
 
 export async function generateMetadata() {
   const { display } = await readSitePage();
@@ -113,12 +114,14 @@ function MarketEditor({ market, csrf, players, displayPlayer, editCloseTime }: {
   </section>;
 }
 
-function auditValue(fieldName: string, value: AuditChange["before"], displayPlayer: ResolvePlayer) {
+function auditValue(fieldName: string, value: AuditChange["before"], displayPlayer: ResolvePlayer, state: State) {
   if (value === null) return "None";
   if (fieldName === "excludedIds" && Array.isArray(value)) return value.length
     ? value.map((id, index) => <Fragment key={id}>{index > 0 && ", "}<Player player={displayPlayer(String(id))} nameOnly /></Fragment>)
     : "None";
-  if (["closeAt", "decideAt", "settledAt", "startAt", "endAt", "noteAt"].includes(fieldName) && typeof value === "string" && Number.isFinite(Date.parse(value))) return time(value);
+  if (["closeAt", "decideAt", "settledAt", "startAt", "endAt", "noteAt", "startsAt", "endsAt"].includes(fieldName) && typeof value === "string" && Number.isFinite(Date.parse(value))) return time(value);
+  if (["startsAt", "endsAt"].includes(fieldName) && typeof value === "number" && Number.isFinite(new Date(value).getTime())) return time(new Date(value).toISOString());
+  if (fieldName === "eventId" && typeof value === "string") return getEntry(state.events ?? {}, value)?.name ?? value;
   if (typeof value === "boolean") return value ? "Yes" : "No";
   return Array.isArray(value) ? value.join(", ") : String(value);
 }
@@ -127,6 +130,8 @@ const labels: Record<string, string> = {
   clearCreatorBetLock: "Cleared creator pledge", creatorWontBet: "Creator pledge",
   editMarket: "Edited market", reopenMarket: "Reopened market", adjustBalance: "Adjusted balance",
   setMarketNote: "Updated status note", note: "Status note", noteAt: "Note time",
+  createEvent: "Created event or league", updateEvent: "Edited event or league", setMarketEvent: "Moved market",
+  startsAt: "Start time", endsAt: "End time", eventId: "Event or league", kind: "Kind", name: "Name", description: "Description",
   setAdmin: "Changed admin role", setModerator: "Changed moderator role", close: "Closed market",
   undoBankruptcy: "Undid bankruptcy", resetPlayer: "Reset player", resolve: "Resolved market", void: "Voided market",
   undoTrades: "Undid trades", exclude: "Changed exclusions", closeAt: "Close time", decideAt: "Decision time", excludedIds: "Who can’t bet",
@@ -213,9 +218,9 @@ function Economy({ state, now, displayPlayer, csrf }: { state: State; now: numbe
 }
 
 const consoleTabs = [
-  ["markets", "Markets"], ["players", "Players"], ["audit", "Audit log"], ["economy", "Economy"],
+  ["markets", "Markets"], ["events", "Events"], ["players", "Players"], ["audit", "Audit log"], ["economy", "Economy"],
 ] as const;
-type ConsoleParams = Promise<{ tab?: string; q?: string; edit?: string }>;
+type ConsoleParams = Promise<{ tab?: string; q?: string; edit?: string; new?: string }>;
 
 async function Console({ searchParams }: { searchParams: ConsoleParams }) {
   const request = await readSitePage();
@@ -223,7 +228,7 @@ async function Console({ searchParams }: { searchParams: ConsoleParams }) {
   const { access, config, display, displayPlayer, state, now } = request;
   if (!access || !state || !hasStaffAccess(state, access.userId)) notFound();
   const isAdmin = hasAdminAccess(state, access.userId);
-  const { tab, q: playerSearch, edit } = await searchParams;
+  const { tab, q: playerSearch, edit, new: createEvent } = await searchParams;
   const tabs = consoleTabs.filter(([id]) => id !== "players" || isAdmin);
   const requested = tab ?? (isAdmin && playerSearch !== undefined ? "players" : "markets");
   const selected = tabs.find(([id]) => id === requested)?.[0] ?? "markets";
@@ -254,9 +259,13 @@ async function Console({ searchParams }: { searchParams: ConsoleParams }) {
 
   return <>
     <ShellData display={display} />
-    <h1 className="h1 m-0 mb-3">{isAdmin ? "Admin console" : "Moderator console"}</h1>
+    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+      <h1 className="h1 m-0">{isAdmin ? "Admin console" : "Moderator console"}</h1>
+      {selected === "events" && closed.length > 0 && <a className="flex min-h-11 items-center text-sm text-text-2"
+        href="/admin?tab=markets#needs-attention">{closed.length} awaiting result</a>}
+    </div>
     {notice && <p role="status" className={`${card} m-0 mb-4`}>{notice}</p>}
-    <section className={`${card} mb-4 border-gold-line`}>
+    {selected !== "events" && <section id="needs-attention" className={`${card} mb-4 border-gold-line`}>
       <h2 className={heading}>Needs attention</h2>
       {!closed.length && <p className="m-0 mt-2 text-text-2">No markets awaiting a result.</p>}
       {closed.map(market => <article key={market.id} className="mt-3 border-t border-line pt-3">
@@ -264,12 +273,15 @@ async function Console({ searchParams }: { searchParams: ConsoleParams }) {
         <p className="m-0 text-sm text-text-2"><Player player={displayPlayer(market.creatorId)} nameOnly /> · Close time {time(market.closeAt)}</p>
         {controls && <MarketActions market={market} controls={controls} queue />}
       </article>)}
-    </section>
+    </section>}
     <nav className="mb-4 flex flex-wrap gap-2" aria-label={isAdmin ? "Admin sections" : "Moderator sections"}>
       {tabs.map(([id, label]) => <a key={id} href={`/admin?tab=${id}`}
-        className="chip no-underline aria-[current=page]:border-text! aria-[current=page]:bg-text! aria-[current=page]:text-bg!"
+        className={`chip max-wide:min-h-11! max-wide:min-w-11! no-underline ${selected === "events" ? "max-wide:px-2! max-wide:text-xs!" : ""} aria-[current=page]:border-text! aria-[current=page]:bg-text! aria-[current=page]:text-bg!`}
         aria-current={selected === id ? "page" : undefined}>{label}</a>)}
     </nav>
+    {selected === "events" && <AdminEvents events={state.events ?? {}} markets={markets} now={now}
+      csrf={controls ? controls.csrf : undefined} requestId={management ? management.requestId() : undefined}
+      edit={typeof edit === "string" ? edit : undefined} create={createEvent} />}
     {selected === "economy" && <Economy state={state} now={now} displayPlayer={displayPlayer} csrf={controls ? controls.csrf : undefined} />}
     {selected === "audit" && <section id="audit" className={`${card} scroll-mt-28`}>
         <h2 className={heading}>Latest changes</h2>
@@ -279,10 +291,12 @@ async function Console({ searchParams }: { searchParams: ConsoleParams }) {
             <strong>{getEntry(labels, entry.action) ?? entry.action}</strong>
             <time className="text-sm text-text-2" dateTime={entry.at}>{time(entry.at)}</time>
           </div>
-          <p className="m-0 text-text-2">{getEntry(state.markets, entry.subject)?.question ?? (isAdminId(entry.subject) ? <Player player={displayPlayer(entry.subject)} nameOnly /> : entry.subject)}</p>
+          <p className="m-0 text-text-2">{entry.action === "createEvent" || entry.action === "updateEvent"
+            ? getEntry(state.events ?? {}, entry.subject)?.name ?? entry.subject
+            : getEntry(state.markets, entry.subject)?.question ?? (isAdminId(entry.subject) ? <Player player={displayPlayer(entry.subject)} nameOnly /> : entry.subject)}</p>
           {isKnownAuditEntry(entry) && entry.changes.map((change, changeIndex) => <p key={changeIndex} className="m-0 text-sm">
             {change.field.map(part => getEntry(labels, part) ?? part).join(" / ")}:{" "}
-            {auditValue(change.field.at(-1) ?? "", change.before, displayPlayer)} → {auditValue(change.field.at(-1) ?? "", change.after, displayPlayer)}
+            {auditValue(change.field.at(-1) ?? "", change.before, displayPlayer, state)} → {auditValue(change.field.at(-1) ?? "", change.after, displayPlayer, state)}
           </p>)}
           {isKnownAuditEntry(entry) && entry.creatorConflictFallback && <p className="m-0">{creatorFallbackReason}</p>}
           {entry.reason && (!isKnownAuditEntry(entry) || !entry.creatorConflictFallback || entry.reason !== creatorFallbackReason) && <p className="m-0">{entry.reason}</p>}
