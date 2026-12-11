@@ -14,7 +14,7 @@ export function renderMarket<Rendered>(id: string, logError: MarketErrorLogger, 
 export function renderLobbyMarkets<Rendered>(
   state: State, now: number, logError: MarketErrorLogger,
   renderCard: (entry: LobbyMarket, isMostActive: boolean) => Rendered,
-  renderFeature: (entry: LobbyMarket) => Rendered,
+  renderFeature: ((entry: LobbyMarket) => Rendered) | undefined,
   candidates = lobbyMarkets(state, now),
 ) {
   const mostActive = mostActiveMarket(candidates, state.trades, now);
@@ -26,9 +26,9 @@ export function renderLobbyMarkets<Rendered>(
   });
   const entries = cards.map(({ entry }) => entry);
   const open = entries.filter((entry) => entry.status !== "locked");
-  const next = open.reduce<LobbyMarket | undefined>((earliest, entry) =>
+  const next = renderFeature && open.reduce<LobbyMarket | undefined>((earliest, entry) =>
     !earliest || entry.remaining < earliest.remaining ? entry : earliest, undefined);
-  const featured = next && renderMarket(next.market.id, logError,
+  const featured = next && renderFeature && renderMarket(next.market.id, logError,
     () => renderFeature(next));
   const dropped = candidates.length - cards.length;
   const heroFailed = next && !featured;

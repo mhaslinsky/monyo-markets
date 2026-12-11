@@ -4,8 +4,8 @@ import { HOUR, remainingParts } from "@monyo-markets/contract/site-countdown";
 import { Fragment, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
-export function LobbyCountdown({ closeAt, remaining, label, date, children }: {
-  closeAt: string; remaining: number; label: string; date: string; children?: ReactNode;
+export function LobbyCountdown({ closeAt, remaining, label, date, children, compact = false }: {
+  closeAt: string; remaining: number; label: string; date: string; children?: ReactNode; compact?: boolean;
 }) {
   const [liveRemaining, setLiveRemaining] = useState<number | null>(null);
   useEffect(() => {
@@ -30,19 +30,21 @@ export function LobbyCountdown({ closeAt, remaining, label, date, children }: {
   }
 
   const { days, hours, minutes, seconds } = remainingParts(liveRemaining ?? remaining);
-  const cells = [[days, "days"], [hours, "hrs"], [minutes, "min"]] as const;
+  const timeCells = [[days, "days"], [hours, "hrs"], [minutes, "min"], [seconds, "sec"]] as const;
+  const running = liveRemaining !== null;
+  const start = compact ? days ? 0 : hours ? 1 : 2 : 0;
+  const cells = timeCells.slice(start, compact ? start + 2 : running ? 4 : 3);
   const duration = [[days, "day"], [hours, "hour"], [minutes, "minute"]] as const;
   const words = duration.flatMap(([value, unit]) => value ? [`${value} ${unit}${value === 1 ? "" : "s"}`] : []);
-  const running = liveRemaining !== null;
-  return <div className={running && liveRemaining <= HOUR ? "clock is-final" : "clock"} data-close-at={closeAt}
+  const compactClock = compact ? " max-w-none! justify-end! gap-x-1! [&_.clock-cell]:min-w-8! [&_.clock-cell]:rounded-md! [&_.clock-cell]:px-1! [&_.clock-cell]:py-1! [&_.clock-cell_b]:text-[14px]! [&_.clock-cell_small]:mt-0! [&_.clock-cell_small]:text-[7px]!" : "";
+  return <div className={`clock${running && liveRemaining <= HOUR ? " is-final" : ""}${compactClock}`} data-close-at={closeAt}
     role={running ? "group" : undefined} aria-label={running ? `Closes in ${words.join(" ") || "less than a minute"}` : label}>
+    {compact && <span className="text-[11px] font-bold text-text-2">Closes in</span>}
     {cells.map(([value, unit], index) => <Fragment key={unit}>
       {index > 0 && <i aria-hidden="true">:</i>}
-      <span className="clock-cell"><b>{String(value).padStart(2, "0")}</b><small>{unit}</small></span>
+      <span className={unit === "sec" ? "clock-cell clock-seconds" : "clock-cell"}><b>{String(value).padStart(2, "0")}</b><small>{unit}</small></span>
     </Fragment>)}
-    {running && <><i aria-hidden="true">:</i>
-      <span className="clock-cell clock-seconds"><b>{String(seconds).padStart(2, "0")}</b><small>sec</small></span></>}
     {children}
-    <span className="clock-when">{date}</span>
+    <span className={compact ? "sr-only" : "clock-when"}>{date}</span>
   </div>;
 }
