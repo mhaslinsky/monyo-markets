@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createModelClient, emptyState } from "@monyo-markets/contract";
+import { createModelClient, DEFAULT_BUY_FEE_BASIS_POINTS, emptyState } from "@monyo-markets/contract";
 import type { Market, ModelRequest, ModelResult } from "@monyo-markets/contract";
 import { createBonyoChat } from "@monyo-markets/site-server";
 
@@ -111,7 +111,8 @@ test("Bonyo grounds Haiku in public market fields and shared FAQ and glossary te
     "No betting on confidential company information: things you know from work that aren't public. Public chatter and your own read are fine.",
     "Teaming up to hand another player credits isn't allowed. Moderators reverse it.",
     "Markets can't bet on other markets' odds. Anyone can move another market's price for a few credits and sell straight back.",
-  ].join("\n") })), "the model sees all five House rules");
+    ...(DEFAULT_BUY_FEE_BASIS_POINTS ? [`Buys add a ${DEFAULT_BUY_FEE_BASIS_POINTS / 100}% fee, rounded up to a minimum of 1 credit. Sells have no fee. Results are after fees.`] : []),
+  ].join("\n") })), "the model sees all House rules");
   assert.match(call.system, /Will the leaves fall.*"label":"YES","percent":"50".*Dec 8, 12:00 AM ET/);
   const marketData = call.system.split("\nOpen markets: ")[1];
   const markets = JSON.parse(marketData);
