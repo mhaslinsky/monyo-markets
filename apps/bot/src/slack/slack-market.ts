@@ -1,7 +1,7 @@
 import { canUseCreatorFallback, getEntry, isAdminId, isPromoSlide, marketLinks, number, parlayCriteria, PROMO_LIMIT, PROMO_TEXT_LIMITS, tradeReceiptLines, tradeTotal, tradeUndoTime } from "@monyo-markets/contract";
 import { signed } from "@monyo-markets/contract/results";
 import type { AckFn, types, ViewErrorsResponseAction, ViewOutput, ViewUpdateResponseAction, webApi } from "@slack/bolt";
-import type { Action, MarketDependentsNotice, MarketView, openEngine, SiteManage, SiteTrade, TeamingNotice } from "../engine/index.ts";
+import type { Action, MarketDependentsNotice, MarketSettlementNotice, MarketView, openEngine, SiteManage, SiteTrade, TeamingNotice } from "../engine/index.ts";
 import { assertCanEditExclusions, ShopPriceChanged, ShopRequestConflict } from "../engine/index.ts";
 import { channelMembership } from "../membership/index.ts";
 import { UnconfirmedSaveError } from "../storage/index.ts";
@@ -399,6 +399,18 @@ export function marketHandlers({
         await reply({ text: `Theme: ${name ?? "off"} (${source})\n${themeOptions}` });
         return;
       }
+      const notifyCommand = /^notify(?:\s+([\s\S]+))?$/.exec(subcommand);
+      if (notifyCommand) {
+        const setting = notifyCommand[1];
+        if (setting !== "on" && setting !== "off") {
+          await reply({ text: "Usage: /market notify on or off." });
+          return;
+        }
+        if (setting === "on" && !await admitted(actorId, reply)) return;
+        engine.act(actorId, { kind: "setResultDms", enabled: setting === "on" }, interactionId);
+        await reply({ text: `Result DMs ${setting}.` });
+        return;
+      }
       const moderatorListing = subcommand === "list" && isModerator(actorId);
       if (!moderatorListing && !await admitted(actorId, reply, subcommand === "create")) {
         return;
@@ -425,7 +437,7 @@ export function marketHandlers({
       await respond({
         response_type: "ephemeral",
         text: details === undefined
-          ? "/market create | list | balance | positions | leaderboard | bankrupt | theme | announcement | moderator"
+          ? "/market create | list | balance | positions | leaderboard | bankrupt | notify | theme | announcement | moderator"
           : `${details}\n${creditsLine}`,
       });
     } catch (error) {
@@ -647,6 +659,28 @@ export function marketHandlers({
     return results.every(result => result.status === "fulfilled");
   }
 
+  async function notifyMarketSettlement(notice: MarketSettlementNotice) {
+    const question = escapeSlack(notice.question);
+    const link = siteOrigin ? `\n<${siteOrigin}/markets/${encodeURIComponent(notice.marketId)}|View market>` : "";
+    const messages = new Map<string, string>();
+    for (const [userId, { amount, outcomes }] of notice.players) {
+      let text: string;
+      if (notice.kind === "reversed") {
+        text = `${question} payouts were reversed.`;
+      } else if (notice.kind === "voided") {
+        text = `${question} was voided.`;
+        if (amount > 0) text += ` Your ${amount} credits are refunded.`;
+      } else {
+        const result = amount > 0 ? `You won ${amount} credits.`
+          : `Your ${outcomes.map(escapeSlack).join(" and ")} shares paid nothing.`;
+        text = `${question} resolved ${escapeSlack(notice.winner)}. ${result}`;
+      }
+      if (amount < 0) text += ` ${-amount} credits were taken back.`;
+      messages.set(userId, text + link);
+    }
+    await notifyPlayers(messages, "Market settlement DM failed");
+  }
+
   function notifyReviewers(recipients: readonly string[], text: string, failure: string) {
     return notifyPlayers(new Map(recipients.map(userId => [userId, text])), failure);
   }
@@ -804,6 +838,12 @@ export function marketHandlers({
       ({ kind: "updated" as const, announcementFailed, revision: engine.readBalance(actorId).revision });
     if (!("marketId" in action)) {
       try {
+        if (action.kind === "setResultDms") {
+          const prior = engine.readSiteManage(actorId, interactionId, digest);
+          if (prior?.conflict) return { conflict: true } as const;
+          if (!prior) engine.act(actorId, action, interactionId, digest);
+          return updated(false);
+        }
         const target = action.kind === "setAdmin" && action.enabled && isAdmin(actorId)
           ? await membership.checkMember(action.userId) : undefined;
         if (target === "unavailable") return "Couldn't check channel membership.";
@@ -877,6 +917,6 @@ export function marketHandlers({
     await syncPost(actorId, result.id, undefined, true);
   }
 
-  return { createDailyMarket, command, notifyTradeUndo, notifyTeamingFlag, notifyMarketDependents, siteCreate, siteBankrupt, siteShop, siteManage, siteTrade, submitCreate, submitExclude, submitTrade, submitResolve, press, syncPost,
+  return { createDailyMarket, command, notifyTradeUndo, notifyTeamingFlag, notifyMarketDependents, notifyMarketSettlement, siteCreate, siteBankrupt, siteShop, siteManage, siteTrade, submitCreate, submitExclude, submitTrade, submitResolve, press, syncPost,
     checkMember: membership.checkMember, verifyMembership: membership.verify, isActiveMember: membership.isActiveMember };
 }

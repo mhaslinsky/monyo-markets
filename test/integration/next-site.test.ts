@@ -1345,10 +1345,17 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     { status: 503, reply: { kind: "outcome-unknown" }, message: /Balance unavailable\./ },
     { status: 200, reply: { kind: "ok", revision, player: null }, message: /No player yet/ },
   ];
+  let resultDms = false;
   const bot = httpServer(async (request, response) => {
     const body = await text(request);
     const signature = createHmac("sha256", Buffer.from(key)).update("v1\nPOST\n/action\n").update(body).digest("hex");
     const action = JSON.parse(body);
+    if (action.kind === "setResultDms") {
+      assert.equal(request.headers["x-action-signature"], signature);
+      assert.deepEqual([action.actorId, action.enabled], ["U123", !resultDms]);
+      resultDms = action.enabled;
+      return response.end('{"kind":"updated","revision":0,"announcementFailed":false}');
+    }
     if (action.kind === "shopBuy") {
       assert.ok(request.headers["x-action-signature"] === signature);
       assert.deepEqual([action.actorId, action.itemId, action.expectedPrice], ["U123", "retired-title", 75]);
@@ -1379,6 +1386,26 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   const actionPort = (bot.address() as typeof address).port;
   const actionEnv = { ACTION_PORT: String(actionPort), ACTION_HOST: host, ACTION_SECRET: actionSecret };
   const enabled = await startServer(actionEnv);
+  await context.test("Me signs Result DMs actions and lets former members opt out", async test => {
+    test.after(() => { writeDirectory(); writeFileSync(statePath, JSON.stringify(emptyState())); });
+    const page = await (await requestRaw("/me", { cookie: memberCookie })).text();
+    assert.match(page, /role="switch" aria-checked="false"[^>]*value="on"/);
+    checkHtml("/me Result DMs", parse(page));
+    const csrf = actionCsrf(authSecret).token(memberCookie.slice(SESSION_COOKIE.length + 1));
+    const submit = (enabled: string, cookie = memberCookie) => requestRaw("/me/notifications", { cookie, origin: authOrigin,
+      "content-type": "application/x-www-form-urlencoded" }, "POST", new URLSearchParams({ csrf, requestId: randomUUID(), enabled }).toString());
+    assert.equal((await submit("on")).headers.get("location"), "/me");
+    writeFileSync(statePath, JSON.stringify({ ...emptyState(), players: { U123: { balance: 1000, allowancePeriodStart: 0,
+      bankruptcyCount: 0, bankruptcyMonth: null, notifications: { resultDms: true } } } }));
+    writeDirectory("C123", authTime, []);
+    const limited = await requestRaw("/me", { cookie: memberCookie });
+    assert.equal(limited.status, 403);
+    assert.match(await limited.text(), /name="enabled" value="off">Turn off Result DMs/);
+    assert.equal((await submit("off", "")).status, 401);
+    assert.equal((await submit("on")).status, 403);
+    assert.equal((await submit("off")).headers.get("location"), "/me");
+    assert.equal(resultDms, false);
+  });
   await context.test("empty shop stays off Me and its signed route requires a session", async () => {
     assert.doesNotMatch(await (await requestRaw("/me", { cookie: memberCookie })).text(), /<button[^>]*>Shop<\/button>/);
     const fields = new URLSearchParams({ csrf: actionCsrf(authSecret).token(memberCookie.slice(SESSION_COOKIE.length + 1)),

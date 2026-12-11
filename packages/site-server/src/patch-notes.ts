@@ -2,6 +2,11 @@ export type PatchNote = { id: number; date: string; lines: string[] };
 
 export const patchNotes: readonly [PatchNote, ...PatchNote[]] = [
   {
+    id: 2026121108,
+    date: "2026-12-11",
+    lines: ["Turn on Result DMs on your Me page and Bonyo will DM you when a market you bet on settles."],
+  },
+  {
     id: 2026121107,
     date: "2026-12-11",
     lines: ["Click a market in the odds ticker to open it."],

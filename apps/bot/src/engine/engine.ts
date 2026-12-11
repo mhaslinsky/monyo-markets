@@ -43,6 +43,16 @@ export type MarketDependentsNotice = {
   | { parentId?: never; changes: readonly { marketId: string; kind: "refresh" }[] }
 );
 
+type SettlementChange =
+  | { kind: "resolved" | "reversed"; winner: string }
+  | { kind: "voided" };
+
+export type MarketSettlementNotice = SettlementChange & {
+  marketId: string;
+  question: string;
+  players: ReadonlyMap<string, { amount: number; outcomes: string[] }>;
+};
+
 export type EngineOptions = {
   botUserId?: string;
   dataDir: string;
@@ -65,9 +75,11 @@ export type EngineOptions = {
   onTradeUndo?: (window: TradeWindow, question: string, changes: ReadonlyMap<string, number>) => void | Promise<void>;
   onTeamingFlag?: (notice: TeamingNotice, question: string) => void | Promise<void>;
   onMarketDependents?: (notice: MarketDependentsNotice) => void | Promise<void>;
+  onMarketSettlement?: (notice: MarketSettlementNotice) => void | Promise<void>;
 };
 
 type Trade = Pick<Quote, "marketId" | "trade" | "side" | "amount">;
+type SetResultDms = { kind: "setResultDms"; enabled: boolean };
 type AdminMarketAction =
   | { kind: "close"; marketId: string }
   | { kind: "clearCreatorBetLock"; marketId: string }
@@ -116,12 +128,13 @@ export type Action =
   | { kind: "setTheme"; selection: string }
   | { kind: "setAnnouncement"; text: string | null }
   | { kind: "setPromos"; promos: PromoSlide[] }
+  | SetResultDms
   | { kind: "bankrupt" | "balance" | "positions" | "markets" | "leaderboard" }
   | ShopAction
   | UndoTrades
   | AdminAction;
 
-export type SiteManage = SitePlayerAction | Extract<Action, { kind: "setMarketNote" }> | (UndoTrades & { preview: string }) | ({ marketId: string } & (
+export type SiteManage = SitePlayerAction | SetResultDms | Extract<Action, { kind: "setMarketNote" }> | (UndoTrades & { preview: string }) | ({ marketId: string } & (
   { kind: "close"; reason: string } | { kind: "resolve"; winner: string } |
   { kind: "void" } | { kind: "exclude"; excludedIds: string[] } | { kind: "clearCreatorBetLock"; reason: string } |
   { kind: "editMarket"; reason: string; question: string; criteria: string;
@@ -227,15 +240,18 @@ function settings(options: EngineOptions) {
 }
 
 type Settings = ReturnType<typeof settings>;
-type ActionContext = {
+type MarketChangeContext = {
   state: State;
+  now: number;
+  dependentChanges: DependentChange[];
+  settlementNotices: MarketSettlementNotice[];
+};
+type ActionContext = MarketChangeContext & {
   config: Settings;
   actorId: string;
   isAdmin: boolean;
   player: Player;
-  now: number;
   teamingNotices: TeamingNotice[];
-  dependentChanges: DependentChange[];
   requestId?: string;
   source?: "site";
 };
@@ -462,22 +478,36 @@ function resolveMarket(context: ActionContext, market: Market, winner: string): 
   return payMarket(context, market, winner);
 }
 
-function payMarket({ now, state }: Pick<ActionContext, "now" | "state">, market: Market, winner: string): MarketView {
+function recordSettlementCredits({ state, now, settlementNotices }: MarketChangeContext, market: Market, change: SettlementChange): void {
+  const players = new Map<string, { amount: number; outcomes: string[] }>();
+  const at = instant(now);
+  const kind = change.kind === "voided" ? "refund" : "payout";
   for (const [userId, position] of Object.entries(market.positions)) {
-    recordCredits(state, position, { at: instant(now), kind: "payout", amount: position.shares[winner], userId, marketId: market.id });
+    const amount = change.kind === "voided" ? -position.netCredits
+      : position.shares[change.winner] * (change.kind === "reversed" ? -1 : 1);
+    recordCredits(state, position, { at, kind, amount, userId, marketId: market.id });
+    if (state.players[userId].notifications?.resultDms !== true) continue;
+    const outcomes = Object.keys(position.shares).filter(outcome => position.shares[outcome] > 0);
+    if (outcomes.length || (change.kind === "voided" && amount !== 0)) players.set(userId, { amount, outcomes });
   }
+  if (players.size) settlementNotices.push({ ...change, marketId: market.id, question: market.question, players });
+}
+
+function payMarket(context: MarketChangeContext, market: Market, winner: string): MarketView {
+  const { now } = context;
+  recordSettlementCredits(context, market, { kind: "resolved", winner });
   const previousSettlement = market.lastReopenedSettlementAt;
   const settledAt = previousSettlement === undefined ? now : Math.max(now, Date.parse(previousSettlement) + 1);
   market.settlement = { status: "resolved", winner, settledAt: instant(settledAt) };
   return view(market, now);
 }
 
-function voidMarket(context: Pick<ActionContext, "now" | "state">, market: Market, voidCause?: "condition"): MarketView {
-  const { now, state } = context;
+function voidMarket(context: MarketChangeContext, market: Market, voidCause?: "condition"): MarketView {
+  const { now } = context;
   if (market.settlement?.status === "voided") throw new Error("Market is already voided");
 
-  for (const [userId, position] of Object.entries(market.positions)) {
-    recordCredits(state, position, { at: instant(now), kind: "refund", amount: -position.netCredits, userId, marketId: market.id });
+  recordSettlementCredits(context, market, { kind: "voided" });
+  for (const position of Object.values(market.positions)) {
     delete position.costMicros;
     delete position.costShares;
     position.shares = emptyShares(market.choices);
@@ -678,9 +708,9 @@ function applyMarketModeration(
     appendAudit(state, { adminId: actorId, action: action.kind, subject: market.id, source: context.source ?? "slack", requestId,
       at: instant(now), payout, creatorConflictFallback }, before, auditMarketFields(market, settlementAction));
   }
-  if (settlementAction) reconcileDependents(state, market, context.dependentChanges, {
+  if (settlementAction) reconcileDependents(context, market, {
     adminId: actorId, source: context.source ?? "slack", requestId, at: instant(now),
-  }, now);
+  });
   return result;
 }
 
@@ -710,12 +740,13 @@ function setMarketNote(state: State, action: Extract<Action, { kind: "setMarketN
   return view(market, now, state.trades, Object.values(state.markets));
 }
 
-function reversePayout(state: State, market: Market, settlement: Extract<Market["settlement"], { status: "resolved" }>, at: string) {
+function reversePayout(context: MarketChangeContext, market: Market, settlement: Extract<Market["settlement"], { status: "resolved" }>) {
+  const { state } = context;
   const bankruptPlayers: string[] = [];
   const { settledAt, winner } = settlement;
-  for (const [userId, position] of Object.entries(market.positions)) {
+  recordSettlementCredits(context, market, { kind: "reversed", winner });
+  for (const userId of Object.keys(market.positions)) {
     const player = state.players[userId];
-    recordCredits(state, position, { at, kind: "payout", amount: -position.shares[winner], userId, marketId: market.id });
     const bankruptcyAt = effectiveBankruptcyAt(player);
     if (settledAt === undefined ? player.bankruptcyCount > 0
       : bankruptcyAt !== undefined && Date.parse(bankruptcyAt) >= Date.parse(settledAt)) {
@@ -728,8 +759,9 @@ function reversePayout(state: State, market: Market, settlement: Extract<Market[
   return { bankruptPlayers, ...(settledAt === undefined ? { settlementTimeNotRecorded: true as const } : {}) };
 }
 
-function reconcileDependents(state: State, parent: Market, changes: DependentChange[],
-  entry: Pick<AuditDetails, "adminId" | "source" | "requestId" | "at">, now: number): void {
+function reconcileDependents(context: MarketChangeContext, parent: Market,
+  entry: Pick<AuditDetails, "adminId" | "source" | "requestId" | "at">): void {
+  const { state, dependentChanges } = context;
   for (const market of Object.values(state.markets)) {
     if (!marketLinks(market).some(link => link.marketId === parent.id)) continue;
     const { settlement, condition, legs } = market;
@@ -738,10 +770,10 @@ function reconcileDependents(state: State, parent: Market, changes: DependentCha
       if (!parent.settlement || settlement?.status === "voided" || linkState(condition, state.markets) === "met") continue;
       const before = auditMarketFields(market, true);
       const payout = summarizePayout(market);
-      voidMarket({ state, now }, market, "condition");
+      voidMarket(context, market, "condition");
       appendAudit(state, { ...details, action: "void", reason: `Condition not met (${parent.id})`, payout },
         before, auditMarketFields(market, true));
-      changes.push({ marketId: market.id, kind: "conditionVoided" });
+      dependentChanges.push({ marketId: market.id, kind: "conditionVoided" });
       continue;
     }
     if (!legs) continue;
@@ -755,28 +787,28 @@ function reconcileDependents(state: State, parent: Market, changes: DependentCha
         const payout = summarizePayout(market, winner);
         if (winner) {
           market.earlyClosed = true;
-          payMarket({ state, now }, market, winner);
+          payMarket(context, market, winner);
         } else {
-          voidMarket({ state, now }, market);
+          voidMarket(context, market);
         }
         appendAudit(state, { ...details, action: winner ? "resolve" : "void", reason, payout },
           before, auditMarketFields(market, true));
         kind = winner === "YES" ? "yes" : winner === "NO" ? "no" : "voided";
       } else if (result === "pending" && settlement?.status === "resolved") {
         const before = { ...auditMarketFields(market, true), earlyClosed: market.earlyClosed };
-        const reversal = reversePayout(state, market, settlement, entry.at);
+        const reversal = reversePayout(context, market, settlement);
         // Use an independent request ID so the site's leg replay finds the leg audit.
         appendAudit(state, { ...details, ...reversal, action: "reopenMarket", reason, requestId: randomUUID() },
           before, { ...auditMarketFields(market, true), earlyClosed: true });
         kind = "reversed";
       }
     }
-    changes.push({ marketId: market.id, kind });
+    dependentChanges.push({ marketId: market.id, kind });
   }
 }
 
-function applyAdminMarket(state: State, action: AdminMarketAction, entry: AuditDetails, now: number,
-  dependentChanges: DependentChange[]): MarketView {
+function applyAdminMarket(context: MarketChangeContext, action: AdminMarketAction, entry: AuditDetails): MarketView {
+  const { state, now, dependentChanges } = context;
   const market = findMarket(state, action.marketId);
   const details = { ...entry, subject: market.id };
   if (action.kind === "clearCreatorBetLock") {
@@ -792,10 +824,10 @@ function applyAdminMarket(state: State, action: AdminMarketAction, entry: AuditD
     if (settlement?.status !== "resolved") throw new Error("Only a resolved market can be reopened");
     if (!isDeepStrictEqual(settlement, action.expectedSettlement)) throw new Error("Settlement changed");
     const before = { ...auditMarketFields(market, true), earlyClosed: market.earlyClosed };
-    const reversal = reversePayout(state, market, settlement, entry.at);
+    const reversal = reversePayout(context, market, settlement);
     appendAudit(state, { ...details, ...reversal },
       before, { ...auditMarketFields(market, true), earlyClosed: true });
-    reconcileDependents(state, market, dependentChanges, entry, now);
+    reconcileDependents(context, market, entry);
   } else {
     const fields = () => ({
       question: market.question,
@@ -878,9 +910,10 @@ function auditPlayerFields(player: Player) {
 }
 
 function applyAdminAction(
-  state: State, action: AdminAction, adminId: string, now: number, requestId: string | undefined,
-  isActiveMember: EngineOptions["isActiveMember"], config: Settings, dependentChanges: DependentChange[],
+  context: MarketChangeContext, action: AdminAction, adminId: string, requestId: string | undefined,
+  isActiveMember: EngineOptions["isActiveMember"], config: Settings,
 ): Results[AdminAction["kind"]] {
+  const { state, now } = context;
   const admins = state.admins ?? [];
   if (!admins.includes(adminId)) {
     if (action.kind !== "close" && action.kind !== "clearCreatorBetLock") throw new Error("Admin access required");
@@ -891,7 +924,7 @@ function applyAdminAction(
   const { source, kind } = action;
   if (source !== "site" && source !== "slack") throw new Error("Invalid audit source");
   const entry = { adminId, action: kind, reason, source, requestId: text(requestId, "Request ID"), at: instant(now) };
-  if ("marketId" in action) return applyAdminMarket(state, action, entry, now, dependentChanges);
+  if ("marketId" in action) return applyAdminMarket(context, action, entry);
   if (kind === "resetPlayer" || kind === "undoBankruptcy") {
     const player = getEntry(state.players, text(action.playerId, "Player ID"));
     if (!player) throw new Error("Player not found");
@@ -987,7 +1020,7 @@ function recordPost(state: State, action: Extract<Action, { kind: "post" }>, now
   return view(market, now);
 }
 
-function applyAction(context: ActionContext, action: Exclude<Action, AdminAction | UndoTrades | { kind: "setTheme" | "setAnnouncement" | "setPromos" | "setMarketNote" }>): Results[keyof Results] {
+function applyAction(context: ActionContext, action: Exclude<Action, AdminAction | UndoTrades | { kind: "setTheme" | "setAnnouncement" | "setPromos" | "setMarketNote" | "setResultDms" }>): Results[keyof Results] {
   const { state, player, actorId, now } = context;
   switch (action.kind) {
     case "create": return createMarket(context, action);
@@ -999,9 +1032,9 @@ function applyAction(context: ActionContext, action: Exclude<Action, AdminAction
         throw new Error("Only the creator, an admin, or a moderator can close this market.");
       }
       if (checkCreatorConflict(state, market, actorId, true)) {
-        return applyAdminMarket(state, { kind: "close", marketId: market.id }, { action: "close", adminId: actorId, at: instant(now),
+        return applyAdminMarket(context, { kind: "close", marketId: market.id }, { action: "close", adminId: actorId, at: instant(now),
           reason: creatorFallbackReason, source: context.source ?? "slack",
-          requestId: context.requestId ?? randomUUID() }, now, context.dependentChanges);
+          requestId: context.requestId ?? randomUUID() });
       }
       return closeMarket(context, market);
     }
@@ -1076,10 +1109,19 @@ export function openEngine(options: EngineOptions) {
   let botUserId = options.botUserId;
   const store = openStateStore(options.dataDir, options.writeState);
   let current: SiteState = store.state;
-  function save(next: State, notices: TeamingNotice[] = [], dependents?: MarketDependentsNotice) {
+  function save(next: State, notices: TeamingNotice[] = [], dependents?: MarketDependentsNotice,
+    settlements: MarketSettlementNotice[] = []) {
     next.revision = integer((current.revision ?? 0) + 1, "State revision", 1);
     store.save(next);
     current = next;
+    for (const settlement of settlements) {
+      try {
+        const delivery = options.onMarketSettlement?.(settlement);
+        delivery?.catch(error => console.error("Market settlement notification failed", error));
+      } catch (error) {
+        console.error("Market settlement notification failed", error);
+      }
+    }
     // Slack refreshes these posts by reading the installed state.
     if (dependents) {
       try {
@@ -1241,7 +1283,8 @@ export function openEngine(options: EngineOptions) {
         throw new Error("Balance changed. Review again.");
       }
       const state = structuredClone(current);
-      applyAdminAction(state, { ...action, source: "site" }, actorId, options.now(), interactionId, () => targetIsMember, config, []);
+      const context = { state, now: options.now(), dependentChanges: [], settlementNotices: [] };
+      applyAdminAction(context, { ...action, source: "site" }, actorId, interactionId, () => targetIsMember, config);
       putEntry(state.interactions, interactionId, { actorId, action: "sitePlayerAdmin", result: null, digest });
       save(state);
     },
@@ -1357,7 +1400,8 @@ export function openEngine(options: EngineOptions) {
       const teamingNotices: TeamingNotice[] = [];
       try {
         const { player } = preparePlayer(state, actorId, now, config);
-        const result = applyAction({ state, config, actorId, isAdmin: adminIds().includes(actorId), player, now, teamingNotices, dependentChanges: [] }, action);
+        const result = applyAction({ state, config, actorId, isAdmin: adminIds().includes(actorId), player, now,
+          teamingNotices, dependentChanges: [], settlementNotices: [] }, action);
         reply = { status: 200, body: action.kind === "quote"
           ? { kind: "quoted", quote: result as Quote, revision } : { ...result as Results["confirm"], revision } };
       } catch (error) {
@@ -1453,6 +1497,8 @@ export function openEngine(options: EngineOptions) {
       let result: Results[keyof Results];
       const teamingNotices: TeamingNotice[] = [];
       const dependentChanges: DependentChange[] = [];
+      const settlementNotices: MarketSettlementNotice[] = [];
+      const marketChanges = { state, now, dependentChanges, settlementNotices };
       if (action.kind === "setTheme") {
         if (action.selection === "auto") delete state.themeOverride;
         else if (isThemeOverride(action.selection)) state.themeOverride = action.selection;
@@ -1465,13 +1511,19 @@ export function openEngine(options: EngineOptions) {
       } else if (action.kind === "setPromos") {
         changePromos(state, actorId, action.promos, at, interactionId);
         result = null;
+      } else if (action.kind === "setResultDms") {
+        if (typeof action.enabled !== "boolean") throw new Error("Select on or off.");
+        const existing = getEntry(state.players, actorId);
+        const player = existing ?? (action.enabled ? preparePlayer(state, actorId, now, config).player : undefined);
+        if (player) player.notifications = { ...player.notifications, resultDms: action.enabled };
+        result = null;
       } else if (action.kind === "setMarketNote") {
         result = setMarketNote(state, action, { actorId, now, requestId: interactionId,
           staff: adminIds().includes(actorId) || moderatorIds().includes(actorId), source: digest === undefined ? "slack" : "site" });
       } else if (adminAction) {
         const auditRequestId = interactionId && digest && (actionKind === "editMarket" || actionKind === "reopenMarket" || actionKind === "clearCreatorBetLock")
           ? `${interactionId}:${digest}` : interactionId;
-        result = applyAdminAction(state, action, actorId, now, auditRequestId, options.isActiveMember, config, dependentChanges);
+        result = applyAdminAction(marketChanges, action, actorId, auditRequestId, options.isActiveMember, config);
       } else if (actorId === botUserId) {
         if (action.kind === "create") result = createMarket({ state, actorId, config, now }, action);
         else if (action.kind === "post") result = recordPost(state, action, now);
@@ -1482,8 +1534,8 @@ export function openEngine(options: EngineOptions) {
       } else {
         const prepared = preparePlayer(state, actorId, now, config);
         changed = prepared.changed;
-        result = applyAction({ state, config, actorId, isAdmin: adminIds().includes(actorId), player: prepared.player,
-          now, teamingNotices, dependentChanges, requestId: interactionId, source: digest === undefined ? undefined : "site" }, action);
+        result = applyAction({ ...marketChanges, config, actorId, isAdmin: adminIds().includes(actorId), player: prepared.player,
+          teamingNotices, requestId: interactionId, source: digest === undefined ? undefined : "site" }, action);
       }
       if (recordInteraction) {
         putEntry(state.interactions, interactionId, { actorId, action: actionKind, result: structuredClone(result), ...(digest === undefined ? {} : { digest }) });
@@ -1493,7 +1545,7 @@ export function openEngine(options: EngineOptions) {
         const dependents = "marketId" in action && dependentChanges.length > 0
           ? { actorId, parentId: action.marketId, changes: dependentChanges }
           : undefined;
-        save(state, teamingNotices, dependents);
+        save(state, teamingNotices, dependents, settlementNotices);
       }
       return structuredClone(result) as Results[TAction["kind"]];
     },

@@ -27,13 +27,18 @@ function directoryMembership(config: ReturnType<typeof readSiteConfig>) {
   return membership ??= createDirectoryMembership(config.dataDir, config.marketChannel, Date.now);
 }
 
-export function protectedSession(headers: Pick<Headers, "get">, config = readSiteConfig()) {
+export function signedInSession(headers: Pick<Headers, "get">, secret: string) {
   const cookies = parseCookies(headers.get("cookie") ?? undefined);
   const session = cookies.get(SESSION_COOKIE);
-  const userId = getSession(cookies, config.secret);
-  if (!session || !userId) return { refusal: { status: 401, headers: {}, body: "" } };
-  const access = directoryMembership(config)(userId);
-  return access.status === 200 ? { cookies, session, userId, directory: access.directory }
+  const userId = getSession(cookies, secret);
+  return session && userId ? { cookies, session, userId } : undefined;
+}
+
+export function protectedSession(headers: Pick<Headers, "get">, config = readSiteConfig()) {
+  const session = signedInSession(headers, config.secret);
+  if (!session) return { refusal: { status: 401, headers: {}, body: "" } };
+  const access = directoryMembership(config)(session.userId);
+  return access.status === 200 ? { ...session, directory: access.directory }
     : { refusal: membershipRefusal(access.status, true) };
 }
 
