@@ -1,6 +1,6 @@
 import {
   allowanceGrant, allowancePeriodStart, bankruptcyEligibility, DEFAULT_ALLOWANCE_AMOUNT, DEFAULT_ALLOWANCE_CEILING, DEFAULT_ALLOWANCE_PERIOD,
-  DEFAULT_BANKRUPTCY_RESET, DEFAULT_BANKRUPTCY_THRESHOLD, getEntry, isMarketId, leaderboard, lobbyMarkets, relativeTime, view,
+  DEFAULT_BANKRUPTCY_RESET, DEFAULT_BANKRUPTCY_THRESHOLD, DEFAULT_BUY_FEE_BASIS_POINTS, getEntry, isMarketId, leaderboard, lobbyMarkets, relativeTime, view,
 } from "@monyo-markets/contract";
 import type { LeaderboardRow, LobbyMarket, MarketView, PlayerDisplay, ResolvePlayer, State } from "@monyo-markets/contract";
 import { playerLinkClass, playerWithAvatarClass } from "@monyo-markets/contract/player-display";
@@ -12,15 +12,21 @@ import { html } from "./site-html.ts";
 
 export { htmlString } from "./site-html.ts";
 
+const hasBuyFee = DEFAULT_BUY_FEE_BASIS_POINTS > 0;
+
 export const glossary = {
   credits: { label: "Credits", explanation: `Play money. Get up to ${DEFAULT_ALLOWANCE_AMOUNT} a week, until you have ${DEFAULT_ALLOWANCE_CEILING.toLocaleString("en-US")}.` },
   shares: { label: "Shares", explanation: "A share is a ticket on one answer. It pays 1 credit if that answer wins and 0 if it loses." },
   price: { label: "Price / odds", explanation: "What one share costs, shown as a percent. 73% means a YES share costs about 0.73 credits, and the crowd thinks YES is likely." },
-  payout: { label: "Payout", explanation: "“Pays 1.37x” means about 1.37 credits back per credit spent at today’s price if you win. Your quote shows exactly how many shares you’ll get." },
-  spread: { label: "The spread", explanation: "Buys round up and sells round down to whole credits. Selling straight back costs about 1 credit." },
+  payout: { label: "Payout", explanation: hasBuyFee
+    ? "“Pays 1.37x” means about 1.37 credits back per credit for shares at today’s price if you win. The fee is extra. Your quote shows exactly how many shares you’ll get."
+    : "“Pays 1.37x” means about 1.37 credits back per credit spent at today’s price if you win. Your quote shows exactly how many shares you’ll get." },
+  spread: { label: "The spread", explanation: "Buys round up and sells round down to whole credits. Selling straight back costs about 1 credit"
+    + (hasBuyFee ? " plus the buy fee." : ".") },
   bankruptcy: { label: "Bankruptcy", explanation: "You can reset to 500 once a month if you have under 50 credits and hold no shares in markets still waiting for a result. It adds a skull on the leaderboard." },
   closes: { label: "Market closes", explanation: "Trading stops at the close. Then the market waits for its result." },
-  settled: { label: "Settled / voided", explanation: "Settled: winning shares pay. Voided: an admin cancels the market and every trade is undone." },
+  settled: { label: "Settled / voided", explanation: "Settled: winning shares pay. Voided: an admin cancels the market and every trade is undone."
+    + (hasBuyFee ? " Results are after fees." : "") },
 } as const;
 export type GlossaryTerm = keyof typeof glossary;
 

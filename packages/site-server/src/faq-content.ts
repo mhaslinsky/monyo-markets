@@ -1,10 +1,11 @@
-import { DEFAULT_ALLOWANCE_AMOUNT, DEFAULT_ALLOWANCE_CEILING, parlayCriteria } from "@monyo-markets/contract";
+import { DEFAULT_ALLOWANCE_AMOUNT, DEFAULT_ALLOWANCE_CEILING, DEFAULT_BUY_FEE_BASIS_POINTS, parlayCriteria } from "@monyo-markets/contract";
 import type { GlossaryTerm } from "./profile-content.ts";
 
 type AnswerSpan = string | { bold: string };
 
 const weeklyDrop = ["Get up to ", { bold: `${DEFAULT_ALLOWANCE_AMOUNT} a week` },
   `, until you have ${DEFAULT_ALLOWANCE_CEILING.toLocaleString("en-US")}.`];
+const buyFeePercent = DEFAULT_BUY_FEE_BASIS_POINTS / 100;
 
 export const faq = {
   credits: {
@@ -31,15 +32,21 @@ export const faq = {
       "No betting on confidential company information: things you know from work that aren't public. Public chatter and your own read are fine.",
       "Teaming up to hand another player credits isn't allowed. Moderators reverse it.",
       "Markets can't bet on other markets' odds. Anyone can move another market's price for a few credits and sell straight back.",
+      ...(buyFeePercent > 0 ? [
+        `Buys add a ${buyFeePercent}% fee, rounded up to a minimum of 1 credit. Sells have no fee. Results are after fees.`,
+      ] : []),
     ],
   },
   payout: {
     title: "How much can I win?",
-    answer: ["“Pays 1.89x” means about ", { bold: "1.89 credits back per credit spent" }, " at today’s price if you win. Your quote shows exactly how many shares you’ll get."],
+    answer: ["“Pays 1.89x” means about ", { bold: buyFeePercent > 0 ? "1.89 credits back per credit for shares" : "1.89 credits back per credit spent" },
+      " at today’s price if you win. Your quote shows exactly how many shares you’ll get.",
+      ...(buyFeePercent > 0 ? [" The fee is extra."] : [])],
   },
   spread: {
     title: "Can I sell early?",
-    answer: ["Yes, any time before the close; the house always quotes a price. Buys round up and sells round down, so selling straight back costs ", { bold: "about 1 credit" }, "."],
+    answer: ["Yes, any time before the close; the house always quotes a price. Buys round up and sells round down, so selling straight back costs ",
+      { bold: "about 1 credit" }, buyFeePercent > 0 ? " plus the buy fee." : "."],
   },
   closes: {
     title: "When does betting stop?",
@@ -48,7 +55,7 @@ export const faq = {
   settled: {
     title: "Who decides the result?",
     answer: ["The creator, an admin, or a moderator picks the winner. Winning shares pay out. Admins and moderators can void a market and undo every trade.",
-      " Open bets count at what you paid until the market settles."],
+      buyFeePercent > 0 ? " Open bets count at their share cost until the market settles." : " Open bets count at what you paid until the market settles."],
   },
   parlay: {
     title: "What is a parlay?",

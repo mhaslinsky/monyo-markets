@@ -19,6 +19,7 @@ type BetDetails = BonyoMarketDetails & {
   amount: number;
   shares: number;
   credits: number;
+  fee?: number;
   redeemed?: number;
 };
 
