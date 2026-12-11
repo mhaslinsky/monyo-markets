@@ -1,9 +1,77 @@
+import { remainingParts } from "./countdown.ts";
+import { eventTiming, findEvent } from "./event-page.ts";
+import type { EventDirectory } from "./event-page.ts";
+import { leagueSeason } from "./league-page.ts";
 import { oddsPercent, outcomes, ranked } from "./lobby.ts";
 import type { LobbyMarket } from "./lobby.ts";
+import { isEventEnded } from "./state.ts";
+import type { EventRecord, State } from "./state.ts";
 
 export const filters = [
   ["all", "All"], ["live", "Live"], ["soon", "Closing soon"], ["locked", "Awaiting result"],
 ] as const;
+
+type LobbyStatus = (typeof filters)[number][0];
+export type LobbyQuery = { event?: string | string[]; status?: string | string[] };
+
+export function lobbyFilterPath(status: LobbyStatus, eventId?: string) {
+  const params = new URLSearchParams();
+  if (eventId) params.set("event", eventId);
+  if (status !== "all") params.set("status", status);
+  return params.size ? `/?${params}` : "/";
+}
+
+function matchesStatus(entry: LobbyMarket, status: LobbyStatus) {
+  if (status === "all") return true;
+  if (status === "live") return entry.status !== "locked";
+  return entry.status === status;
+}
+
+export function lobbyFilters(state: State, entries: LobbyMarket[], query: LobbyQuery) {
+  const selected = typeof query.event === "string" ? findEvent(state, query.event) : undefined;
+  const candidates = selected ? entries.filter(entry => entry.event?.id === selected.id) : entries;
+  const status = filters.find(([name]) => name === query.status)?.[0] ?? "all";
+  const counts = { all: candidates.length, live: 0, soon: 0, locked: 0 };
+  for (const entry of candidates) {
+    counts[entry.status] += 1;
+    if (entry.status === "soon") counts.live += 1;
+  }
+  const links = filters.map(([name, label]) => ({
+    name, label, href: lobbyFilterPath(name, selected?.id), count: counts[name], active: name === status,
+  }));
+  return { candidates, selected, links, status, counts, matches: (entry: LobbyMarket) => matchesStatus(entry, status) };
+}
+
+const seasonDate = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", month: "short", day: "numeric" });
+
+function eventCountdown(start: number, end: number, now: number) {
+  const upcoming = now < start;
+  const { days, hours, minutes } = remainingParts((upcoming ? start : end) - now);
+  const duration = days ? `${days}d ${hours}h` : hours ? `${hours}h ${minutes}m` : minutes ? `${minutes}m` : "<1m";
+  return `${upcoming ? "Starts" : "Ends"} in ${duration}`;
+}
+
+export function lobbyEventDisplay(directory: EventDirectory | undefined, now: number) {
+  const leagues = directory?.leagues ?? [];
+  const events = [...(directory?.current ?? []), ...(directory?.upcoming ?? [])];
+  const group = (label: string, items: { event: EventRecord }[]) => ({
+    label, events: items.map(({ event }) => event),
+  });
+  const groups = [group("Leagues", leagues), group("Events", [...events, ...(directory?.past ?? [])])]
+    .filter(({ events }) => events.length > 0);
+  const upcoming = [...events, ...leagues].filter(({ event }) => !isEventEnded(event, now))
+    .map(({ event, marketCount }) => {
+      const start = Date.parse(event.startsAt);
+      const end = Date.parse(event.endsAt);
+      const league = event.kind === "league";
+      const timing = league ? seasonDate.formatRange(start, end).replace(/\s*–\s*/, " to ") : eventCountdown(start, end, now);
+      return {
+        event, start, league, summary: `${timing} · ${marketCount} ${marketCount === 1 ? "market" : "markets"}`,
+        season: league ? leagueSeason(event, eventTiming(event, now), now) : undefined,
+      };
+    }).sort((left, right) => left.start - right.start);
+  return { groups, upcoming };
+}
 
 export function tickerContents(entries: readonly LobbyMarket[], onError?: (id: string, error: unknown) => void) {
   // Use a conservative text width and the smallest fixed item width to fill a 2560 px screen.

@@ -9,6 +9,7 @@ import { cardArtDrawing } from "@monyo-markets/site-server/lobby-card-art";
 import Link from "next/link.js";
 import { LobbyCountdown } from "./lobby-countdown.tsx";
 import { MarketNoteLine } from "./market-note.tsx";
+import { EventChip } from "../event-links.tsx";
 
 import { Coin, Flame, Icon } from "../site-icons.tsx";
 export { Coin, Flame, Icon } from "../site-icons.tsx";
@@ -24,13 +25,13 @@ type Viewer = {
 
 const chip = "inline-flex min-h-6 max-w-full items-center gap-[5px] rounded-[99px] text-[12px] font-extrabold wrap-anywhere";
 
-function creator(market: MarketView, viewer: Viewer) {
+function creator(market: MarketView, viewer: Viewer, compact = false) {
   const shares = holdingLabel(viewer.holdings.get(market.id));
-  return <><Player player={viewer.displayPlayer(market.creatorId)} prefix="by " linkClassName="relative z-2" />
+  return <><Player player={viewer.displayPlayer(market.creatorId)} prefix={compact ? undefined : "by "} linkClassName="relative z-2" />
     {market.choices && <span className="chip-kind">Multiple choice</span>}
     {market.legs && <span className="text-[12px] font-bold text-text-2">{`${market.legs.length} legs`}</span>}
     {market.creatorId === viewer.id && <span className={`${chip} px-[9px] text-hype [box-shadow:inset_0_0_0_1px_color-mix(in_srgb,var(--hype)_55%,transparent)]`}>Your market</span>}
-    {shares && <span className={`${chip} pr-[9px] pl-1 [&_.i-coin]:shrink-0 bg-gold-tint text-gold [box-shadow:inset_0_0_0_1px_var(--gold-line)]`}><Coin /><span className="truncate" title={`You hold ${shares}`}>{`You hold ${shares}`}</span></span>}
+    {shares && <span className={`${chip} pr-[9px] pl-1 [&_.i-coin]:shrink-0 bg-gold-tint text-gold [box-shadow:inset_0_0_0_1px_var(--gold-line)] ${compact ? "text-[10px]! [&_.i-coin]:size-4" : ""}`}><Coin /><span className="truncate" title={`You hold ${shares}`}>{`You hold ${shares}`}</span></span>}
   </>;
 }
 
@@ -111,7 +112,6 @@ const parlayCardStyle = [cardEdge, "isolate before:-z-1 before:w-full before:bg-
   "before:bg-size-[4px_100%,100%_100%]",
 ].join(" ");
 
-// Each card hides itself under the filters its status does not match.
 const cardStatus = {
   live: ["border-line bg-surface [box-shadow:var(--shadow)] hover:border-line-2 wide:[box-shadow:none]",
     "group-has-[#filter-soon:checked]/lobby:hidden group-has-[#filter-locked:checked]/lobby:hidden"].join(" "),
@@ -128,6 +128,11 @@ const card = [
   "wide:grid-cols-(--board-cols) wide:grid-rows-[auto_auto_auto_1fr] wide:gap-x-[18px] wide:rounded-none wide:border-x-0 wide:border-t-0",
   "wide:pt-4 wide:pr-5 wide:pb-4 wide:pl-6 wide:last:border-b-0",
   "wide:[grid-template-areas:'status_q_odds_foot'_'status_by_odds_foot'_'status_x_odds_foot'_'status_._odds_foot']",
+].join(" ");
+
+const compactOdds = [
+  "[&_.tile]:min-h-9! [&_.tile]:rounded-[9px]! [&_.tile]:px-2! [&_.tile]:py-1!",
+  "[&_.tile-px]:text-xl! [&_.tile-mult]:text-[9px]! [&_.bar]:h-1!",
 ].join(" ");
 
 type EventCardLayout = { legQuestion: (id: string) => string | undefined; legStatus?: (leg: MarketLink) => ReturnType<typeof linkState> };
@@ -190,10 +195,17 @@ export function marketCard(entry: LobbyMarket, viewer: Viewer, mostActive: boole
   const { shares, split } = marketVolume(market);
   const excluded = market.excludedIds;
   const style = market.legs ? parlayCardStyle : `${cardEdge} before:w-1 before:bg-(--edge)`;
-  return <article className={`mkt is-${status} ${card} ${cardStatus[status]} ${style}`} key={market.id}>
+  const eventRow = entry.event ? [
+    "max-wide:grid-cols-[minmax(0,1fr)_auto] max-wide:gap-x-2 max-wide:pt-2.5! max-wide:pb-2!",
+    "max-wide:[grid-template-areas:'status_status'_'q_q'_'by_by'_'x_x'_'odds_foot']",
+    "max-wide:[&_.pill]:px-2! max-wide:[&_.pill]:text-[9px]!",
+  ].join(" ") : "";
+  const compactTime = Boolean(entry.event) && status !== "locked" && !entry.earlyClosed;
+  return <article className={`mkt is-${status} ${card} ${cardStatus[status]} ${style} ${eventRow}`} key={market.id}>
     <div className="flex flex-wrap items-center gap-1.5 [grid-area:status] wide:flex-col wide:items-start wide:gap-2"><StatusPill status={status} />
-      <span className={`order-2 ml-auto inline-flex items-center gap-[5px] font-mono text-[12.5px] font-bold whitespace-nowrap [&_.i]:size-3.5 wide:order-1 wide:ml-0 ${status === "soon" ? market.legs ? "text-[color:color-mix(in_srgb,var(--soon)_75%,var(--text))]" : "text-soon" : "text-text-2"}`}>
-        <Icon name={status === "locked" ? "lock" : "clock"} />{relativeTime(entry)}</span>
+      <span className={`order-2 ml-auto inline-flex items-center gap-[5px] font-mono text-[12.5px] font-bold whitespace-nowrap [&_.i]:size-3.5 wide:order-1 wide:ml-0 ${status === "soon" ? market.legs ? "text-[color:color-mix(in_srgb,var(--soon)_75%,var(--text))]" : "text-soon" : "text-text-2"} ${entry.event ? "max-wide:text-[11px]!" : ""}`}>
+        <Icon name={status === "locked" ? "lock" : "clock"} />
+        <span>{compactTime && <span className="sr-only wide:not-sr-only">Closes in </span>}{relativeTime(entry, compactTime)}</span></span>
       <span className="order-1 flex flex-wrap items-center gap-1.5 empty:hidden wide:order-2">
         {isNew && <span className={`${tag} text-hype [box-shadow:inset_0_0_0_1.5px_var(--hype)]`}>New</span>}
         {mostActive && <span className={`${tag} text-no [box-shadow:inset_0_0_0_1.5px_var(--live)]`}>Most action</span>}
@@ -202,19 +214,21 @@ export function marketCard(entry: LobbyMarket, viewer: Viewer, mostActive: boole
       </span>
     </div>
     <div className="min-w-0 [grid-area:q]">
-      <h3 className="mkt-q mt-2 mb-1 text-[18.5px]/[1.22] font-extrabold tracking-[-.01em] wrap-anywhere wide:mt-0 wide:mb-1.5 wide:text-[18px]">
+      <h3 className={`mkt-q mt-2 mb-1 text-[18.5px]/[1.22] font-extrabold tracking-[-.01em] wrap-anywhere wide:mt-0 wide:mb-1.5 wide:text-[18px] ${entry.event ? "max-wide:text-[15.5px]!" : ""}`}>
         <MarketTitle id={market.id} question={market.question} className="flex min-h-11 items-center text-text no-underline wide:min-h-[22px]" />
       </h3>
       {market.note && <MarketNoteLine note={market.note} />}
     </div>
-    <div className="mkt-by flex flex-wrap items-center gap-x-2 gap-y-1.5 text-[15px] text-text-2 wrap-anywhere [grid-area:by]">{creator(market, viewer)}</div>
+    <div className={`mkt-by flex flex-wrap items-center gap-x-2 gap-y-1.5 text-[15px] text-text-2 wrap-anywhere [grid-area:by] ${entry.event ? "text-[11px]! wide:text-xs!" : ""}`}>
+      {creator(market, viewer, Boolean(entry.event))}{entry.event && <EventChip event={entry.event} placement="lobby" />}
+    </div>
     {excluded.length > 0 && <span className="mt-2 flex items-center gap-1.5 text-[12.5px] text-text-2 wrap-anywhere [grid-area:x] [&_.i]:size-3.5 [&_.i]:text-no">
       <Icon name="excluded" /><span>Can't bet: {excluded.map((id, index) => <Fragment key={id}>
         {index > 0 && ", "}<Player player={viewer.displayPlayer(id)} nameOnly linkClassName="relative z-2" />
       </Fragment>)}</span></span>}
-    <div className={`mkt-odds${status === "locked" ? " is-final" : ""} mt-3 grid grid-cols-2 gap-2 [grid-area:odds] wide:mt-0 wide:self-center`}>{marketOdds(entry)}</div>
-    <div className="mt-3 flex flex-wrap items-center gap-x-2.5 gap-y-2 [grid-area:foot] wide:mt-0 wide:flex-col wide:items-stretch wide:justify-center wide:gap-x-2 wide:self-center wide:text-center">
-      <span className="text-[12.5px] text-text-3 wide:order-2"><b className="font-mono font-extrabold text-text">{number.format(shares)}</b> shares in play
+    <div className={`mkt-odds${status === "locked" ? " is-final" : ""} mt-3 grid grid-cols-2 gap-2 [grid-area:odds] wide:mt-0 wide:self-center ${entry.event ? `${compactOdds} max-wide:mt-1.5! max-wide:gap-y-1` : ""}`}>{marketOdds(entry)}</div>
+    <div className={`mt-3 flex flex-wrap items-center gap-x-2.5 gap-y-2 [grid-area:foot] wide:mt-0 wide:flex-col wide:items-stretch wide:justify-center wide:gap-x-2 wide:self-center wide:text-center ${entry.event ? "max-wide:mt-1.5! max-wide:self-start" : ""}`}>
+      <span className={`text-[12.5px] text-text-3 wide:order-2 ${entry.event ? "max-wide:sr-only" : ""}`}><b className="font-mono font-extrabold text-text">{number.format(shares)}</b> shares in play
         {split && <span className="wide:block"><i className="not-italic wide:hidden"> · </i>{split}</span>}</span>
       {betButton(entry, viewer, "ml-auto wide:order-1 wide:ml-0")}
     </div>
@@ -229,27 +243,32 @@ export function featuredMarket(entry: LobbyMarket, viewer: Viewer) {
   const { art, drawing } = cardArtDrawing(market);
   const closeAt = new Date(market.closeAt).toISOString();
   const style = market.legs ? ` ${parlayCardStyle}` : "";
-  return <article className={`${feature}${status === "soon" ? ` ${throb}` : ""}${style}`} aria-label="Closing soonest">
-    <div className="grid grid-cols-1 items-center gap-2.5 min-[601px]:grid-cols-[minmax(0,1fr)_auto]">
-      <div className="market-sleeve col-span-full">
-        <div>
+  const event = entry.event;
+  const eventSleeve = event ? "-mx-3 -mt-3 min-h-[124px] grid-cols-1! rounded-none! wide:-mx-4 wide:-mt-3.5 wide:min-h-[150px]" : "";
+  return <article className={`${feature}${status === "soon" ? ` ${throb}` : ""}${style} ${event ? "wide:pb-3!" : ""}`} aria-label="Closing soonest">
+    <div className={`grid items-center gap-2.5 ${event ? "grid-cols-[minmax(0,1fr)_auto]" : "grid-cols-1 min-[601px]:grid-cols-[minmax(0,1fr)_auto]"}`}>
+      <div className={`market-sleeve col-span-full ${eventSleeve}`}>
+        <div className={event ? "col-start-1 row-start-1" : undefined}>
           <div className="flex flex-wrap items-center gap-2"><StatusPill status={status} />
             <MarketKindTag market={market} />
-            <span className="text-[11.5px] font-black tracking-[.2em] text-[#f8d8b6] uppercase">{status === "soon" ? "Last call" : "Closing next"}</span></div>
-          <h2 className="mt-2 text-[24px]/[1.08] font-black tracking-[-.02em] text-balance italic wrap-anywhere wide:text-[30px]">
+            {event ? <EventChip event={event} placement="featured" />
+              : <span className="text-[11.5px] font-black tracking-[.2em] text-[#f8d8b6] uppercase">{status === "soon" ? "Last call" : "Closing next"}</span>}
+          </div>
+          <h2 className={`mt-2 text-[24px]/[1.08] font-black tracking-[-.02em] text-balance italic wrap-anywhere wide:text-[30px] ${event ? "mt-0! max-w-[calc(100%-65px)] wide:max-w-[75%] wide:text-[36px]!" : ""}`}>
             <MarketTitle id={market.id} question={market.question} className="text-inherit no-underline" />
           </h2>
         </div>
-        <svg className="market-art" data-market-art={art} viewBox="0 0 100 100" aria-hidden="true" focusable="false"
+        <svg className={`market-art${event ? " pointer-events-none col-start-1 row-start-1 w-[65px]! justify-self-end wide:mr-1 wide:w-[96px]!" : ""}`} data-market-art={art} viewBox="0 0 100 100" aria-hidden="true" focusable="false"
           dangerouslySetInnerHTML={{ __html: drawing }} />
       </div>
       {market.note && <div className="col-span-full"><MarketNoteLine note={market.note} /></div>}
-      <div className="feature-by flex flex-wrap items-center gap-2 text-[15px] text-text-2 wrap-anywhere">{creator(market, viewer)}</div>
-      <LobbyCountdown key={closeAt} closeAt={closeAt} remaining={remaining} label={relativeTime(entry)}
+      <div className={`feature-by flex flex-wrap items-center gap-2 text-[15px] text-text-2 wrap-anywhere ${event ? "text-xs!" : ""}`}>{creator(market, viewer, Boolean(event))}</div>
+      <LobbyCountdown key={closeAt} closeAt={closeAt} remaining={remaining} label={relativeTime(entry)} compact={Boolean(event)}
         date={`${eastern.format(Date.parse(market.closeAt))} ET`} />
     </div>
-    <div className="feature-grid mt-3 grid gap-2.5 wide:grid-cols-[minmax(0,1fr)_auto] wide:gap-4">
-      <div className="grid grid-cols-2 gap-2.5">{marketOdds(entry, true)}</div>{betButton(entry, viewer, "btn-xl")}
+    <div className={`feature-grid mt-3 grid gap-2.5 wide:grid-cols-[minmax(0,1fr)_auto] wide:gap-4 ${event ? "mt-2! grid-cols-[minmax(0,1fr)_auto] items-center" : ""}`}>
+      <div className={`grid grid-cols-2 gap-2.5 ${event ? `${compactOdds} gap-y-1` : ""}`}>{marketOdds(entry, true)}</div>
+      {betButton(entry, viewer, event ? "btn-xl min-h-11! px-4! text-sm! tracking-normal! normal-case!" : "btn-xl")}
     </div>
   </article>;
 }

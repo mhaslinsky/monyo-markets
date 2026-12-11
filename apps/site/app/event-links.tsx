@@ -33,9 +33,18 @@ export function EventIcon({ league = false }: { league?: boolean }) {
   </svg>;
 }
 
-export function EventChip({ event }: { event: EventRecord }) {
-  return <Link href={eventPath(event.id)} className="mb-2 inline-flex min-h-11 max-w-full items-center gap-2 rounded-full border border-line-2 bg-surface-2 px-3 text-xs font-extrabold text-text-2 no-underline wrap-anywhere hover:text-text wide:min-h-8">
-    <span className={event.kind === "league" ? "text-(--c10)" : ""}><EventIcon league={event.kind === "league"} /></span>{event.name}
+export function EventChip({ event, placement = "market" }: { event: EventRecord; placement?: "market" | "lobby" | "featured" }) {
+  const league = event.kind === "league";
+  if (placement === "market") return <Link href={eventPath(event.id)} className="mb-2 inline-flex min-h-11 max-w-full items-center gap-2 rounded-full border border-line-2 bg-surface-2 px-3 text-xs font-extrabold text-text-2 no-underline wrap-anywhere hover:text-text wide:min-h-8">
+    <span className={league ? "text-(--c10)" : ""}><EventIcon league={league} /></span>{event.name}
+  </Link>;
+  return <Link href={eventPath(event.id)} className={`event-chip group relative z-2 inline-flex min-h-11 min-w-11 max-w-full items-center
+    justify-center font-extrabold no-underline wide:min-h-6 ${placement === "lobby" ? "ml-auto text-[11px] wide:ml-0 wide:text-xs" : "text-xs"}`}>
+    <span className={`inline-flex min-w-0 items-center gap-1 rounded-md border px-[7px] py-1 leading-none wrap-anywhere
+      group-hover:border-hype [&_svg]:size-[13px] ${placement === "featured"
+      ? "border-white/40 bg-[#20153479] text-white" : "border-line-2 bg-surface-2 text-text-2 group-hover:text-text"}`}>
+      <span className={league ? "text-c10" : undefined}><EventIcon league={league} /></span>{event.name}
+    </span>
   </Link>;
 }
 

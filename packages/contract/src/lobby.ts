@@ -1,6 +1,7 @@
 import { getEntry } from "./state.ts";
-import type { MarketView, State, TradeRecord } from "./state.ts";
+import type { EventRecord, MarketView, State, TradeRecord } from "./state.ts";
 import { HOUR, remainingParts } from "./countdown.ts";
+import { findEvent } from "./event-page.ts";
 import { markets, positions } from "./views.ts";
 import { pricingShares } from "./pricing.ts";
 
@@ -14,6 +15,7 @@ export const eastern = new Intl.DateTimeFormat("en-US", {
 
 export type LobbyMarket = {
   market: MarketView;
+  event?: EventRecord;
   created: number;
   remaining: number;
   earlyClosed: boolean;
@@ -37,8 +39,9 @@ export function lobbyMarkets(state: State, now: number, summaries = markets(stat
   }
   return summaries.filter((market) => market.settlement === null).map((market): LobbyMarket => {
     const remaining = Date.parse(market.closeAt) - now;
+    const event = findEvent(state, market.eventId);
     return {
-      market, created: Date.parse(market.createdAt), remaining,
+      market, ...(event && { event }), created: Date.parse(market.createdAt), remaining,
       earlyClosed: getEntry(state.markets, market.id)?.earlyClosed === true,
       status: market.status === "closed" ? "locked" : remaining < 72 * HOUR ? "soon" : "live",
     };
@@ -103,11 +106,12 @@ export function leadingOutcomes(market: MarketView) {
   return labels.filter((label) => shares[label] === highestShares);
 }
 
-export function relativeTime(entry: LobbyMarket) {
+export function relativeTime(entry: LobbyMarket, compact = false) {
   if (entry.earlyClosed) return "Closed early";
   const { days, hours, minutes } = remainingParts(Math.abs(entry.remaining));
   const time = days ? `${days}d ${hours}h` : hours ? `${hours}h` : `${minutes}m`;
-  return entry.status === "locked" ? `Closed ${time} ago` : `Closes in ${time}`;
+  if (entry.status === "locked") return `Closed ${time} ago`;
+  return compact ? time : `Closes in ${time}`;
 }
 
 export function oddsPercent(price: number) {

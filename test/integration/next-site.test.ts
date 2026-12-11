@@ -716,7 +716,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     assert.equal(stateReads, "open\n");
   });
   await context.test("lobby prerender is shared and live HTML, RSC and prefetch isolate members", async () => {
-    const filterCounts = (markup: string) => [...markup.matchAll(/id="filter-(\w+)"[^>]*>[^<]+ <b>(\d+)<\/b>/g)]
+    const filterCounts = (markup: string) => [...markup.matchAll(/id="filter-(\w+)"[^>]*>[^<]+ <b[^>]*>(\d+)<\/b>/g)]
       .map(([, name, count]) => [name, count]);
     const secondCookie = signer.sign(SESSION_COOKIE, { userId: "U789" }, 43_200).split(";")[0];
     const memberIds = ["U123", "U789"];
@@ -876,6 +876,14 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     positions: { U123: { shares: { YES: 1234, NO: 0 }, netCredits: -50 }, U789: { shares: { YES: 0, NO: 5678 }, netCredits: -60 } },
     post: { channel: "C123", ts: "10.01" } };
   const marketSnapshot = { ...emptyState(), players: { U123: player, U789: player } };
+  await context.test("lobbies without events keep the original status controls", async lobbyCase => {
+    lobbyCase.after(() => writeFileSync(statePath, JSON.stringify(emptyState())));
+    writeFileSync(statePath, JSON.stringify({ ...marketSnapshot, events: {}, markets: { [marketId]: market } }));
+    const lobby = await (await requestRaw("/", { cookie: memberCookie })).text();
+    assert.match(lobby, /wide:flex-row wide:items-end wide:justify-between"><div><h1[^>]*>Markets<\/h1>[\s\S]*?<div class="chips" role="radiogroup" aria-label="Filter markets"/);
+    assert.match(lobby, /<label class="chip"><input[^>]*id="filter-all"[^>]*>All <b>1<\/b><\/label>/);
+    assert.doesNotMatch(lobby, /lobby-event-picker|upcoming-events-title/);
+  });
   await context.test("events directory, market sections and event chips render in the standalone site", async eventsCase => {
     eventsCase.after(() => writeFileSync(statePath, JSON.stringify(emptyState())));
     const date = (days: number) => new Date(authTime + days * 86_400_000).toISOString();
@@ -887,6 +895,8 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     const upcoming = record("Planning day", 2, 4);
     const past = record("Thanksgiving potluck", -3, 0);
     const league = record("Winter league", 3, 8, "league");
+    const autumn = { ...record("Autumn league", 0, 1, "league"),
+      startsAt: "2026-10-25T13:00:00.000Z", endsAt: "2026-12-06T14:00:00.000Z" };
     const eventPath = (event: EventRecord) => `/events/${event.id}`;
     const entries: Market[] = [
       { ...market, eventId: current.id },
@@ -899,16 +909,52 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     ];
     entries.push({ ...market, id: randomUUID(), eventId: current.id, question: "Mixed event parlay", decideAt: market.closeAt,
       legs: entries.slice(0, 2).map(({ id }) => ({ marketId: id, outcome: "YES" })) });
+    entries.push({ ...market, id: randomUUID(), eventId: current.id, question: "Party closes soon", closeAt: date(1) });
+    entries.push({ ...market, id: randomUUID(), eventId: league.id, question: "League opener" });
     writeFileSync(statePath, JSON.stringify({ ...marketSnapshot,
-      events: Object.fromEntries([past, league, upcoming, current].map(event => [event.id, event])),
+      events: Object.fromEntries([past, league, upcoming, current, autumn].map(event => [event.id, event])),
       markets: Object.fromEntries(entries.map(entry => [entry.id, entry])),
     }));
     const navigate = (path: string) => requestRaw(path, { cookie: memberCookie });
     const lobby = await (await navigate("/")).text();
+    const rows = (markup: string) => [...markup.matchAll(/<article class="mkt [^"]*"[^>]*>[\s\S]*?<\/article>/g)]
+      .map(([row]) => row);
+    const rowFor = (entry: Market) => rows(lobby).find(row => row.includes(`href="/markets/${entry.id}"`)) ?? "";
+    for (const entry of [entries[0], entries.at(-1)!]) {
+      assert.ok(rowFor(entry).includes(`href="/events/${entry.eventId}"`), entry.question);
+    }
+    for (const entry of [entries[5], entries[6]]) {
+      assert.ok(rowFor(entry));
+      assert.doesNotMatch(rowFor(entry), /href="\/events\//);
+    }
+    assert.match(rowFor(entries.at(-1)!), /text-c10[^>]*><svg[^>]*>[\s\S]*?M8 21h8/);
+    const feature = lobby.match(/<article[^>]*aria-label="Closing soonest"[\s\S]*?<\/article>/)?.[0];
+    assert.ok(feature?.includes(`href="${eventPath(current)}"`));
+    const panel = lobby.match(/<aside[^>]*aria-labelledby="upcoming-events-title"[\s\S]*?<\/aside>/)?.[0];
+    assert.ok(panel);
+    assert.match(panel, /Autumn league[\s\S]*?Week 6 of 6[\s\S]*?Holiday party/);
+    assert.match(panel, /Holiday party[\s\S]*Ends in 2d 0h[\s\S]*Planning day[\s\S]*Starts in 2d 0h[\s\S]*Winter league[\s\S]*Preseason/);
+    assert.doesNotMatch(panel, /Thanksgiving potluck/);
+    assert.match(lobby, /<h3[^>]*>Leagues<\/h3>[\s\S]*?Winter league[\s\S]*?<h3[^>]*>Events<\/h3>[\s\S]*?Holiday party/);
+    for (const [status, shown] of [["all", [0, 2, 7, 8]], ["live", [0, 7, 8]], ["soon", [8]], ["locked", [2]]] as const) {
+      const path = `/?event=${current.id}&status=${status}`;
+      const filtered = await (await navigate(path)).text();
+      checkHtml(path, parse(filtered));
+      assert.equal(rows(filtered).length, shown.length, status);
+      for (const index of shown) assert.ok(rows(filtered).some(row => row.includes(`href="/markets/${entries[index].id}"`)), status);
+      assert.ok(filtered.includes(`href="${eventPath(current)}">View event`));
+      assert.ok(filtered.includes(`href="${status === "all" ? "/" : `/?status=${status}`}">Clear</a>`));
+      assert.doesNotMatch(filtered, /aria-label="Closing soonest"|aria-labelledby="upcoming-events-title"/);
+    }
+    const unknown = await (await navigate(`/?event=${randomUUID()}&status=soon`)).text();
+    assert.deepEqual(rows(unknown), rows(await (await navigate("/?status=soon")).text()));
+    assert.equal(rows(unknown).length, 1);
+    const noMatches = await (await navigate(`/?event=${past.id}`)).text();
+    assert.match(noMatches, /No markets match these filters\./);
     const directory = lobby.match(/<aside id="events-directory"[^>]* popover="auto"[\s\S]*?<\/aside>/)?.[0];
     assert.ok(directory, "the header has a native popover");
     assert.equal(lobby.match(/<aside id="events-directory"/g)?.length, 1);
-    assert.equal(lobby.match(/<button[^>]*popovertarget="events-directory"/gi)?.length, 3);
+    assert.equal(lobby.match(/<button[^>]*popovertarget="events-directory"/gi)?.length, 4);
     for (const [index, [group, event]] of ([["leagues", league], ["current", current], ["upcoming", upcoming], ["past", past]] as const).entries()) {
       const section = (directory.match(/<section[\s\S]*?<\/section>/g) ?? [])[index];
       assert.ok(section?.includes(`aria-labelledby="events-${group}"`) && section.includes(`href="${eventPath(event)}"`));
