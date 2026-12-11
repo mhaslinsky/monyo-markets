@@ -37,6 +37,17 @@ export type Position = {
 };
 export type MarketLink = { readonly marketId: string; readonly outcome: string };
 export type MarketNote = { text: string; at: string };
+export type EventRecord = {
+  id: string;
+  kind: "event" | "league";
+  name: string;
+  description: string;
+  startsAt: string;
+  endsAt: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+};
 export type Market = {
   kind?: "binary" | "choice";
   choices?: string[];
@@ -48,6 +59,7 @@ export type Market = {
   question: string;
   criteria: string;
   note?: MarketNote;
+  eventId?: string;
   jobDeclaration: JobDeclaration;
   createdAt: string;
   closeAt: string;
@@ -125,6 +137,9 @@ export type Results = {
   resolve: MarketView;
   exclude: MarketView;
   setMarketNote: MarketView;
+  createEvent: EventRecord;
+  updateEvent: EventRecord;
+  setMarketEvent: MarketView;
   setArt: MarketView;
   adjustBalance: Player;
   editMarket: MarketView;
@@ -168,6 +183,7 @@ export type State = {
   auditLog?: AuditLogEntry[];
   players: Record<string, Player>;
   markets: Record<string, Market>;
+  events?: Record<string, EventRecord>;
   quotes: Record<string, { quote: Quote; shareGap: number | number[] }>;
   interactions: Record<string, { action: string; actorId?: unknown; result?: unknown; digest?: string; announcementFailed?: boolean }>;
   trades: TradeRecord[];
@@ -258,7 +274,10 @@ function isAuditValue(value: unknown): boolean {
 }
 
 const adminAuditKinds = new Set<string>(ADMIN_ACTIONS);
-const moderationAuditKinds = new Set(["resolve", "void", "exclude", "setMarketNote"]);
+const moderationAuditKinds = new Set([
+  "resolve", "void", "exclude", "setMarketNote",
+  "createEvent", "updateEvent", "setMarketEvent",
+]);
 const slackAuditKinds = new Set(["setAnnouncement", "setPromos", ...TASTE_AUDIT_ACTIONS]);
 const reservedAuditKinds = new Set([...adminAuditKinds, ...moderationAuditKinds, ...slackAuditKinds].map((kind) => kind.toLowerCase()));
 
@@ -379,14 +398,44 @@ function isSettlement(value: unknown, labels: string[] | undefined, hasCondition
 
 export const MARKET_NOTE_LIMIT = 140;
 
+function isSingleLine(value: unknown): value is string {
+  return typeof value === "string" && value === value.trim() && !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(value);
+}
+
 export function isMarketNoteText(value: unknown): value is string {
-  return typeof value === "string" && value.length > 0 && value.length <= MARKET_NOTE_LIMIT
-    && value === value.trim() && !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(value);
+  return isSingleLine(value) && value.length > 0 && value.length <= MARKET_NOTE_LIMIT;
 }
 
 function isMarketNote(value: unknown): value is MarketNote {
   return isRecord(value) && Object.keys(value).length === 2 && Object.hasOwn(value, "text")
     && Object.hasOwn(value, "at") && isMarketNoteText(value.text) && isUtcDate(value.at);
+}
+
+export function isMarketId(id: unknown): id is string {
+  return typeof id === "string" && id.length === 36
+    && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id);
+}
+
+export const EVENT_NAME_LIMIT = 60;
+export const EVENT_DESCRIPTION_LIMIT = 280;
+
+function isEventResult(value: unknown): value is { id: string } {
+  return isRecord(value) && isMarketId(value.id);
+}
+
+export function isEventRecord(value: unknown): value is EventRecord {
+  if (!isRecord(value)) return false;
+  const { id, kind, name, description, startsAt, endsAt, createdBy, createdAt, updatedAt } = value;
+  return isMarketId(id)
+    && (kind === "event" || kind === "league")
+    && isSingleLine(name) && name.length > 0 && Array.from(name).length <= EVENT_NAME_LIMIT
+    && isSingleLine(description) && Array.from(description).length <= EVENT_DESCRIPTION_LIMIT
+    && isAdminId(createdBy) && isUtcDate(createdAt) && isUtcDate(updatedAt)
+    && isUtcDate(startsAt) && isUtcDate(endsAt) && !isEventEnded({ endsAt }, Date.parse(startsAt));
+}
+
+export function isEventEnded(event: Pick<EventRecord, "endsAt">, now: number): boolean {
+  return now >= Date.parse(event.endsAt);
 }
 
 function isMarketFields(value: unknown): value is Record<string, unknown> & { choices?: string[] } {
@@ -397,6 +446,7 @@ function isMarketFields(value: unknown): value is Record<string, unknown> & { ch
   }
   const labels = isChoiceList(choices) ? choices : undefined;
   if (Object.hasOwn(value, "art") && !isMarketArt(value.art)) delete value.art;
+  if (Object.hasOwn(value, "eventId") && !isMarketId(value.eventId)) delete value.eventId;
   if (!Object.hasOwn(value, "excludedIds")) value.excludedIds = [];
   return isText(value.id) && isText(value.creatorId) && isText(value.question) && isText(value.criteria)
     && isExcludedIds(value.excludedIds)
@@ -487,6 +537,9 @@ const resultValidators = {
   resolve: isMarketView,
   exclude: isMarketView,
   setMarketNote: isMarketView,
+  createEvent: isEventResult,
+  updateEvent: isEventResult,
+  setMarketEvent: isMarketView,
   void: isMarketView,
   quote: isQuote,
   confirm: isConfirmation,
@@ -573,7 +626,8 @@ const stateValidators = {
   markets: isMarket,
   quotes: isPendingQuote,
 } satisfies Record<Exclude<keyof State, "schemaVersion" | "trades" | "revision" | "auditLog" | "admins"
-  | "flags" | "economy" | "economyLoggedWeek" | "moderators" | "botUserId" | "themeOverride" | "announcement" | "promos" | "dailyMarket" | "interactions">,
+  | "flags" | "economy" | "economyLoggedWeek" | "moderators" | "botUserId" | "themeOverride" | "announcement" | "promos" | "dailyMarket" | "interactions"
+  | "events">,
   (value: unknown, players: unknown) => boolean>;
 
 export function parseState(bytes: Buffer): State {
@@ -586,6 +640,9 @@ export function parseState(bytes: Buffer): State {
     if (!isRecord(entries) || !Object.values(entries).every((entry) => validate(entry, state.players))) {
       throw new Error(`Invalid state field: ${field}`);
     }
+  }
+  if (Object.hasOwn(state, "events") && (!isRecord(state.events) || !Object.values(state.events).every(isEventRecord))) {
+    throw new Error("Invalid state field: events");
   }
   validateInteractions(state.interactions);
   if (Object.hasOwn(state, "admins") && !isAdminIds(state.admins)) {

@@ -5,6 +5,7 @@ import { markets, positions } from "./views.ts";
 import { pricingShares } from "./pricing.ts";
 
 export { HOUR, remainingParts } from "./countdown.ts";
+export { isMarketId } from "./state.ts";
 export const number = new Intl.NumberFormat("en-US");
 export const eastern = new Intl.DateTimeFormat("en-US", {
   timeZone: "America/New_York", weekday: "short", month: "short", day: "numeric",
@@ -19,10 +20,6 @@ export type LobbyMarket = {
   status: "live" | "soon" | "locked";
 };
 export type Outcome = { label: string; price: number; color: string };
-
-export function isMarketId(id: string) {
-  return id.length === 36 && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id);
-}
 
 function tradeTime(trade: TradeRecord) {
   if (!trade || typeof trade.marketId !== "string" || typeof trade.at !== "string") return undefined;

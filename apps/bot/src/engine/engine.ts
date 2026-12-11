@@ -4,13 +4,15 @@ import {
   activeMarketDependents, activeTheme, allowanceGrant, allowancePeriodStart, ANNOUNCEMENT_TEXT_LIMIT, appendEconomy, appendTrade,
   AUDIT_REASON_LIMIT, bankruptcyEligibility, buyBudget, buyFee, creatorFallbackReason, creditSupply, DEFAULT_ALLOWANCE_AMOUNT, DEFAULT_ALLOWANCE_CEILING,
   DEFAULT_ALLOWANCE_PERIOD, DEFAULT_BANKRUPTCY_RESET, DEFAULT_BANKRUPTCY_THRESHOLD, DEFAULT_BUY_FEE_BASIS_POINTS, economyReportKinds, economyWeekMs,
-  economyWeekStart, economyWeeks, getEntry, isAdminId, isAdminIds, isAnnouncementText, isChoiceList, isExcludedIds,
+  economyWeekStart, economyWeeks, getEntry, isAdminId, isAdminIds, isAnnouncementText, isChoiceList,
+  isEventEnded, isEventRecord, isExcludedIds, isMarketId,
   isKnownInteractionAction, isMarketArt, isMarketLink, isMarketNoteText, isParlayLegs, isPromoList, isThemeOverride, linkState, MARKET_NOTE_LIMIT, marketLinks,
   marketResolutionRefusal, parlayCriteria, parlayState, planTradeUndo, putEntry, themeOptions,
   isShopItemId, isShopPrice, isShopSlot, ownedItemLimit, shopCatalog,
 } from "@monyo-markets/contract";
 import type {
-  AuditEntry, AuditSource, EconomyRecord, Market, MarketArt, MarketLink, MarketNote, MarketView, Player, Position, PromoSlide, Quote, Results, SitePlayerAction, State, TasteAuditAction, TradeRecord, TradeWindow, UndoTrades,
+  AuditEntry, AuditSource, EconomyRecord, EventRecord, Market, MarketArt, MarketLink, MarketNote, MarketView,
+  Player, Position, PromoSlide, Quote, Results, SitePlayerAction, State, TasteAuditAction, TradeRecord, TradeWindow, UndoTrades,
 } from "@monyo-markets/contract";
 import { appendAudit, auditMarketFields, summarizePayout } from "../admin/index.ts";
 import { applyFillCost, seedPositionCosts } from "@monyo-markets/contract";
@@ -80,6 +82,17 @@ export type EngineOptions = {
 
 type Trade = Pick<Quote, "marketId" | "trade" | "side" | "amount">;
 type SetResultDms = { kind: "setResultDms"; enabled: boolean };
+type EventFields = {
+  eventKind: EventRecord["kind"];
+  name: string;
+  description: string;
+  startsAt: number;
+  endsAt: number;
+};
+type EventAction =
+  | ({ kind: "createEvent" } & EventFields)
+  | ({ kind: "updateEvent"; eventId: string } & EventFields)
+  | { kind: "setMarketEvent"; marketId: string; eventId: string | null };
 type AdminMarketAction =
   | { kind: "close"; marketId: string }
   | { kind: "clearCreatorBetLock"; marketId: string }
@@ -112,6 +125,7 @@ type Creation = {
   choices?: string[];
   condition?: MarketLink;
   legs?: readonly MarketLink[];
+  eventId?: string;
 };
 
 export type Action =
@@ -129,12 +143,14 @@ export type Action =
   | { kind: "setAnnouncement"; text: string | null }
   | { kind: "setPromos"; promos: PromoSlide[] }
   | SetResultDms
+  | EventAction
   | { kind: "bankrupt" | "balance" | "positions" | "markets" | "leaderboard" }
   | ShopAction
   | UndoTrades
   | AdminAction;
 
-export type SiteManage = SitePlayerAction | SetResultDms | Extract<Action, { kind: "setMarketNote" }> | (UndoTrades & { preview: string }) | ({ marketId: string } & (
+export type SiteManage = SitePlayerAction | SetResultDms | EventAction | Extract<Action, { kind: "setMarketNote" }>
+  | (UndoTrades & { preview: string }) | ({ marketId: string } & (
   { kind: "close"; reason: string } | { kind: "resolve"; winner: string } |
   { kind: "void" } | { kind: "exclude"; excludedIds: string[] } | { kind: "clearCreatorBetLock"; reason: string } |
   { kind: "editMarket"; reason: string; question: string; criteria: string;
@@ -193,11 +209,10 @@ function instant(value: number): string {
   return new Date(integer(value, "Time")).toISOString();
 }
 
-function decisionInstant(value: number): string {
+function decisionInstant(value: number, label = "Decided by"): string {
+  if (!Number.isSafeInteger(value)) throw new Error(`${label} must be a valid date and time.`);
   const date = new Date(value);
-  if (!Number.isSafeInteger(value) || !Number.isFinite(date.getTime())) {
-    throw new Error("Decided by must be a valid date and time.");
-  }
+  if (!Number.isFinite(date.getTime())) throw new Error(`${label} must be a valid date and time.`);
   return date.toISOString();
 }
 
@@ -308,6 +323,12 @@ export function assertCanEditExclusions(actorId: string, staff: boolean, market:
   if (!isUnsettled(market)) throw new Error("Market is already settled.");
 }
 
+function findEvent(state: State, eventId: string): EventRecord {
+  const event = isMarketId(eventId) ? getEntry(state.events ?? {}, eventId) : undefined;
+  if (!event) throw new Error("Event not found.");
+  return event;
+}
+
 function validateCreation({ state, actorId, config, now }: Pick<ActionContext, "state" | "actorId" | "config" | "now">, input: Creation) {
   text(input.question, "Question");
   if (!input.legs) text(input.criteria, "Resolution criteria");
@@ -315,6 +336,9 @@ function validateCreation({ state, actorId, config, now }: Pick<ActionContext, "
   if (input.closeAt <= now) throw new Error("Betting must close in the future.");
   const decideAt = decisionInstant(input.decideAt);
   assertDecisionOrder(closeAt, decideAt);
+  if (input.eventId !== undefined && isEventEnded(findEvent(state, input.eventId), now)) {
+    throw new Error("Event has ended.");
+  }
   if (input.marketKind !== undefined && input.marketKind !== "binary" && input.marketKind !== "choice") {
     throw new Error("Select a market type");
   }
@@ -400,6 +424,7 @@ function createMarket(context: Pick<ActionContext, "state" | "actorId" | "config
     ...(input.creatorWontBet && { creatorWontBet: true }),
     ...(condition && { condition }),
     ...(legs && { legs, openingGap }),
+    ...(input.eventId !== undefined && { eventId: input.eventId }),
   };
   putEntry(state.markets, market.id, market);
   return view(market, now);
@@ -716,6 +741,52 @@ function applyMarketModeration(
 
 type AuditDetails = Omit<AuditEntry, "changes" | "subject">;
 
+function eventAuditFields(event?: EventRecord) {
+  return {
+    kind: event?.kind ?? null,
+    name: event?.name ?? null,
+    description: event?.description || null,
+    startsAt: event?.startsAt ?? null,
+    endsAt: event?.endsAt ?? null,
+  };
+}
+
+function applyEventAction(state: State, action: EventAction, audit: AuditDetails, now: number): EventRecord | MarketView {
+  if (action.kind === "setMarketEvent") {
+    const market = findMarket(state, action.marketId);
+    const { eventId } = action;
+    if (eventId !== null) findEvent(state, eventId);
+    const before = { eventId: market.eventId ?? null };
+    const after = { eventId };
+    if (before.eventId === after.eventId) throw new Error("Market event is unchanged.");
+    if (eventId === null) delete market.eventId;
+    else market.eventId = eventId;
+    appendAudit(state, { ...audit, subject: market.id }, before, after);
+    return view(market, now, state.trades, Object.values(state.markets));
+  }
+
+  const previous = action.kind === "updateEvent" ? findEvent(state, action.eventId) : undefined;
+  const id = action.kind === "updateEvent" ? action.eventId : randomUUID();
+  const startsAt = decisionInstant(action.startsAt, "Start");
+  const endsAt = decisionInstant(action.endsAt, "End");
+  if (action.endsAt <= action.startsAt) throw new Error("End must be after start.");
+  const event: EventRecord = {
+    ...(previous ?? { id, createdBy: audit.adminId, createdAt: audit.at }),
+    kind: action.eventKind,
+    name: typeof action.name === "string" ? action.name.trim() : action.name,
+    description: typeof action.description === "string" ? action.description.trim() : action.description,
+    startsAt, endsAt, updatedAt: audit.at,
+  };
+  if (!isEventRecord(event)) throw new Error("Invalid event fields.");
+  const before = eventAuditFields(previous);
+  const after = eventAuditFields(event);
+  if (isDeepStrictEqual(before, after)) throw new Error("Event is unchanged.");
+  state.events ??= {};
+  putEntry(state.events, id, event);
+  appendAudit(state, { ...audit, subject: id }, before, after);
+  return event;
+}
+
 function setMarketNote(state: State, action: Extract<Action, { kind: "setMarketNote" }>, editor: {
   actorId: string; staff: boolean; now: number; source: AuditSource; requestId?: string;
 }): MarketView {
@@ -1020,7 +1091,12 @@ function recordPost(state: State, action: Extract<Action, { kind: "post" }>, now
   return view(market, now);
 }
 
-function applyAction(context: ActionContext, action: Exclude<Action, AdminAction | UndoTrades | { kind: "setTheme" | "setAnnouncement" | "setPromos" | "setMarketNote" | "setResultDms" }>): Results[keyof Results] {
+function applyAction(
+  context: ActionContext,
+  action: Exclude<Action, AdminAction | EventAction | UndoTrades | {
+    kind: "setTheme" | "setAnnouncement" | "setPromos" | "setMarketNote" | "setResultDms";
+  }>,
+): Results[keyof Results] {
   const { state, player, actorId, now } = context;
   switch (action.kind) {
     case "create": return createMarket(context, action);
@@ -1464,6 +1540,7 @@ export function openEngine(options: EngineOptions) {
         return view(market, now) as Results[TAction["kind"]];
       }
       const actionKind = action.kind;
+      const eventAction = actionKind === "createEvent" || actionKind === "updateEvent" || actionKind === "setMarketEvent";
       const adminAction = actionKind === "adjustBalance" || actionKind === "setAdmin" || actionKind === "editMarket"
         || actionKind === "setModerator" || actionKind === "reopenMarket" || actionKind === "clearCreatorBetLock"
         || actionKind === "undoBankruptcy" || actionKind === "resetPlayer"
@@ -1487,7 +1564,10 @@ export function openEngine(options: EngineOptions) {
       }
       if (recordInteraction) {
         const prior = getReplay(actorId, actionKind, interactionId, digest);
-        if (prior) return structuredClone(prior.result) as Results[TAction["kind"]];
+        if (prior) {
+          if (eventAction && prior.digest !== digest) throw new Error("Interaction ID already used");
+          return structuredClone(prior.result) as Results[TAction["kind"]];
+        }
       }
 
       const now = options.now();
@@ -1520,6 +1600,10 @@ export function openEngine(options: EngineOptions) {
       } else if (action.kind === "setMarketNote") {
         result = setMarketNote(state, action, { actorId, now, requestId: interactionId,
           staff: adminIds().includes(actorId) || moderatorIds().includes(actorId), source: digest === undefined ? "slack" : "site" });
+      } else if (eventAction) {
+        if (!adminIds().includes(actorId) && !moderatorIds().includes(actorId)) throw new Error("Admin or moderator access required.");
+        result = applyEventAction(state, action, { action: actionKind, adminId: actorId, at,
+          requestId: interactionId, source: digest === undefined ? "slack" : "site" }, now);
       } else if (adminAction) {
         const auditRequestId = interactionId && digest && (actionKind === "editMarket" || actionKind === "reopenMarket" || actionKind === "clearCreatorBetLock")
           ? `${interactionId}:${digest}` : interactionId;

@@ -849,6 +849,14 @@ export function marketHandlers(options: HandlerOptions & MembershipSource) {
           if (!prior) engine.act(actorId, action, interactionId, digest);
           return updated(false);
         }
+        if (action.kind === "createEvent" || action.kind === "updateEvent") {
+          const prior = engine.readSiteManage(actorId, interactionId, digest);
+          if (prior?.conflict) return { conflict: true } as const;
+          const event = engine.act(actorId, action, interactionId, digest);
+          return action.kind === "createEvent"
+            ? { kind: "eventCreated" as const, eventId: event.id, revision: engine.readBalance(actorId).revision }
+            : updated(false);
+        }
         const target = action.kind === "setAdmin" && action.enabled && isAdmin(actorId)
           ? await membership.checkMember(action.userId) : undefined;
         if (target === "unavailable") return "Couldn't check channel membership.";
@@ -878,7 +886,7 @@ export function marketHandlers(options: HandlerOptions & MembershipSource) {
       if (!(error instanceof Error) || Object.getPrototypeOf(error) !== Error.prototype) throw error;
       return error.message;
     }
-    if (action.kind === "setMarketNote") return updated(false);
+    if (action.kind === "setMarketNote" || action.kind === "setMarketEvent") return updated(false);
     const announcementFailed = !await writeMarketPost(actorId, action.marketId);
     if (announcementFailed) engine.recordSiteAnnouncementFailure(interactionId);
     return updated(announcementFailed);

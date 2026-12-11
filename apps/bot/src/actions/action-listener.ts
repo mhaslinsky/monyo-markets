@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isResolvedSettlement } from "@monyo-markets/contract";
-import { isExcludedIds, isMarketLink, isParlayLegs } from "@monyo-markets/contract";
+import { isExcludedIds, isMarketId, isMarketLink, isParlayLegs } from "@monyo-markets/contract";
 import { AUDIT_REASON_LIMIT, isAdminId, isShopItemId, isShopPrice, isShopSlot, isTradeWindow } from "@monyo-markets/contract";
 import type { Player, ShopAction, ShopPurchase } from "@monyo-markets/contract";
 import type { Action as EngineAction, SiteManage, SiteReply, SiteTrade } from "../engine/index.ts";
@@ -19,6 +19,7 @@ const path = "/action";
 type Config = { secret: string; port: number; host?: string };
 type Create = Extract<EngineAction, { kind: "create" }>;
 type Created = { kind: "created"; marketId: string; revision: number; announcementFailed: boolean };
+type EventCreated = { kind: "eventCreated"; eventId: string; revision: number };
 type Updated = { kind: "updated"; revision: number; announcementFailed: boolean };
 type Bankrupt = { kind: "bankrupt" };
 type AcknowledgeNotes = { kind: "acknowledgeNotes"; noteId: number };
@@ -26,7 +27,8 @@ type Reset = Updated & { balance: number };
 type Balance = { player: Player | null; revision: number };
 type ShopOutcome = ({ kind: "purchased" } & ShopPurchase) | { kind: "equipped" }
   | { kind: "priceChanged"; price: number; text: string };
-type Result = ({ kind: "ok" } & Balance) | SiteReply["body"] | Created | Updated | Reset | ShopOutcome | { kind: "notesAcknowledged" } | { kind: "refused"; text: string };
+type Result = ({ kind: "ok" } & Balance) | SiteReply["body"] | Created | EventCreated | Updated | Reset | ShopOutcome
+  | { kind: "notesAcknowledged" } | { kind: "refused"; text: string };
 type Base = { actorId: string; requestId: string; at: number };
 type Action = Base & ({ kind: "balance" } | SiteTrade | Create | SiteManage | Bankrupt | AcknowledgeNotes | ShopAction);
 
@@ -37,7 +39,8 @@ type Services = {
   readBalance: (actorId: string) => Balance;
   acknowledgeNotes?: (actorId: string, noteId: number) => void;
   create?: (actorId: string, requestId: string, digest: string, action: Create) => Promise<Created | string | { conflict: true }>;
-  manage?: (actorId: string, requestId: string, digest: string, action: SiteManage) => Promise<Updated | string | { conflict: true }>;
+  manage?: (actorId: string, requestId: string, digest: string, action: SiteManage) =>
+    Promise<EventCreated | Updated | string | { conflict: true }>;
   bankrupt?: (actorId: string, requestId: string, digest: string) => Promise<Reset | string | { conflict: true }>;
   shop?: (actorId: string, requestId: string, digest: string, action: ShopAction) => ShopOutcome | string | { conflict: true };
   trade: (actorId: string, requestId: string, digest: string, action: SiteTrade) => SiteReply | { status: 409 };
@@ -65,6 +68,7 @@ function signed(request: IncomingMessage, body: Buffer, key: Buffer) {
 }
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+const eventFields = ["eventKind", "name", "description", "startsAt", "endsAt"] as const;
 const payloadFields = {
   acknowledgeNotes: ["noteId"],
   setResultDms: ["enabled"],
@@ -74,6 +78,9 @@ const payloadFields = {
   balance: [], quote: ["marketId", "trade", "side", "amount"], confirm: ["quoteId"],
   clearCreatorBetLock: ["marketId", "reason"],
   setMarketNote: ["marketId", "text"],
+  createEvent: eventFields,
+  updateEvent: ["eventId", ...eventFields],
+  setMarketEvent: ["marketId", "eventId"],
   close: ["marketId", "reason"], resolve: ["marketId", "winner"], void: ["marketId"], exclude: ["marketId", "excludedIds"],
   adjustBalance: ["playerId", "delta", "expectedBalance", "reason"],
   undoBankruptcy: ["playerId", "reason"], resetPlayer: ["playerId", "reason"],
@@ -94,6 +101,13 @@ function management(action: Action): SiteManage | undefined {
     case "clearCreatorBetLock":
     case "close": return { kind: action.kind, marketId: action.marketId, reason: action.reason };
     case "setMarketNote": return { kind: action.kind, marketId: action.marketId, text: action.text };
+    case "createEvent":
+    case "updateEvent": {
+      const { kind, eventKind, name, description, startsAt, endsAt } = action;
+      const fields = { eventKind, name, description, startsAt, endsAt };
+      return kind === "createEvent" ? { kind, ...fields } : { kind, eventId: action.eventId, ...fields };
+    }
+    case "setMarketEvent": return { kind: action.kind, marketId: action.marketId, eventId: action.eventId };
     case "resolve": return { kind: action.kind, marketId: action.marketId, winner: action.winner };
     case "void": return { kind: action.kind, marketId: action.marketId };
     case "adjustBalance": return { kind: action.kind, playerId: action.playerId, delta: action.delta,
@@ -124,6 +138,15 @@ function validPayload(value: Record<string, unknown>) {
   if (value.kind === "setMarketNote") {
     return typeof value.marketId === "string" && uuid.test(value.marketId) && typeof value.text === "string";
   }
+  if (value.kind === "createEvent" || value.kind === "updateEvent") {
+    const { eventKind, name, description, startsAt, endsAt, eventId } = value;
+    return (value.kind === "createEvent" || isMarketId(eventId)) && (eventKind === "event" || eventKind === "league")
+      && typeof name === "string" && typeof description === "string"
+      && Number.isSafeInteger(startsAt) && Number.isSafeInteger(endsAt);
+  }
+  if (value.kind === "setMarketEvent") {
+    return isMarketId(value.marketId) && (value.eventId === null || isMarketId(value.eventId));
+  }
   if (value.kind === "undoTrades") {
     return typeof value.marketId === "string" && uuid.test(value.marketId) &&
       isTradeWindow(value.startAt, value.endAt) && typeof value.preview === "string" && /^[a-f0-9]{64}$/.test(value.preview);
@@ -138,7 +161,7 @@ function validPayload(value: Record<string, unknown>) {
       (!Object.hasOwn(value, "excludedIds") || isExcludedIds(excludedIds));
   }
   if (value.kind === "create") {
-    const { question, criteria, closeAt, decideAt, marketKind, choices, excludedIds, condition, legs } = value;
+    const { question, criteria, closeAt, decideAt, marketKind, choices, excludedIds, condition, legs, eventId } = value;
     const strings = (list: unknown): list is string[] =>
       Array.isArray(list) && list.every(entry => typeof entry === "string");
     return typeof question === "string" && typeof criteria === "string" &&
@@ -146,6 +169,7 @@ function validPayload(value: Record<string, unknown>) {
       (value.creatorWontBet === undefined || typeof value.creatorWontBet === "boolean") &&
       (!Object.hasOwn(value, "condition") || isMarketLink(condition)) &&
       (!Object.hasOwn(value, "legs") || (!Object.hasOwn(value, "condition") && isParlayLegs(legs))) &&
+      (!Object.hasOwn(value, "eventId") || isMarketId(eventId)) &&
       (marketKind === "binary" || marketKind === "choice") && strings(choices) && strings(excludedIds);
   }
   if (value.kind === "clearCreatorBetLock" || value.kind === "close" || value.kind === "resolve" || value.kind === "void" || value.kind === "exclude") {
@@ -181,7 +205,7 @@ function parseAction(body: Buffer): Action | undefined {
     if (typeof record.kind !== "string" || !Object.hasOwn(payloadFields, record.kind)) return;
     const fields = ["kind", "actorId", "requestId", "at", ...payloadFields[record.kind as Action["kind"]]];
     if (record.kind === "create") {
-      for (const optional of ["creatorWontBet", "condition", "legs"]) {
+      for (const optional of ["creatorWontBet", "condition", "legs", "eventId"]) {
         if (Object.hasOwn(record, optional)) fields.push(optional);
       }
     }
@@ -303,11 +327,12 @@ export async function startActionListener(config: Config, services: Services) {
       }
       if (action.kind === "create") {
         if (!services.create) return refuse(404, "Action not found.");
-        const { question, criteria, closeAt, decideAt, marketKind, choices, excludedIds, creatorWontBet, condition, legs } = action;
+        const { question, criteria, closeAt, decideAt, marketKind, choices, excludedIds, creatorWontBet, condition, legs, eventId } = action;
         const creation = { kind: "create", question, criteria, closeAt, decideAt, marketKind, choices, excludedIds,
           ...(creatorWontBet && { creatorWontBet }),
           ...(condition && { condition: { marketId: condition.marketId, outcome: condition.outcome } }),
           ...(legs && { legs: legs.map(({ marketId, outcome }) => ({ marketId, outcome })) }),
+          ...(eventId !== undefined && { eventId }),
         } as const;
         const outcome = await services.create(actorId, requestId, requestDigest(actorId, creation), creation);
         if (typeof outcome === "string") return refuse(422, outcome);
