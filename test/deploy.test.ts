@@ -16,6 +16,7 @@ import type { Runner } from "../scripts/deploy.mts";
 const sha = "a".repeat(40);
 const safeSecret = "fixture".repeat(5);
 const output = (stdout: string) => ({ status: 0, stdout });
+const accessRedirect = "302\nhttps://haslinsky.cloudflareaccess.com/cdn-cgi/access/login/monyo-markets-dev.haslinsky.net?kid=fixture";
 
 function fixture(context: TestContext) {
   const home = mkdtempSync(join(tmpdir(), "test-deploy-"));
@@ -27,7 +28,8 @@ function fixture(context: TestContext) {
   return { home, marker, botEnv, log: () => {} };
 }
 
-function fakeDev({ liveChanged = false, signedIn = true, smokeExit = 0, publicAction = "", publicProbe = 401 } = {}) {
+function fakeDev({ liveChanged = false, signedIn = true, smokeExit = 0,
+  publicHealth = accessRedirect, publicAction = accessRedirect, publicProbe = accessRedirect } = {}) {
   const calls: string[][] = [];
   let snapshots = 0;
   const runner: Runner = (tool, args) => {
@@ -41,13 +43,9 @@ function fakeDev({ liveChanged = false, signedIn = true, smokeExit = 0, publicAc
     }
     if (tool === "curl") {
       if (args.includes("--noproxy")) return { status: 7, stdout: "000" };
-      if (args.at(-1)?.endsWith("/action")) {
-        return output(`HTTP/2 401\ncontent-security-policy: default-src 'none'\n\n${publicAction}\n401`);
-      }
-      if (args.at(-1)?.endsWith("/probe/balance")) {
-        return output(`HTTP/2 ${publicProbe}\ncontent-security-policy: default-src 'none'\n\n\n${publicProbe}`);
-      }
-      return output("200");
+      if (args.at(-1)?.endsWith("/action")) return output(publicAction);
+      if (args.at(-1)?.endsWith("/probe/balance")) return output(publicProbe);
+      return output(publicHealth);
     }
     if (verb === "container" && subject === "inspect") {
       const name = args.at(-1);
@@ -113,7 +111,7 @@ test("live rejects a SHA and an unknown tag before Docker", async context => {
   assert.deepEqual(calls, [["git", "ls-remote", "--tags", "origin", "refs/tags/v0000.00.00", "refs/tags/v0000.00.00^{}"]]);
 });
 
-test("dev --if-changed records a passing deployment and then skips Docker", async context => {
+test("dev --if-changed accepts the Access redirect and records the deployment before skipping Docker", async context => {
   const config = fixture(context);
   const { runner, calls } = fakeDev();
   writeFileSync(config.marker, "malformed\n");
@@ -142,12 +140,20 @@ test("dev refuses empty, missing, enabled, or duplicate SLACK_MODE before Docker
   assert.ok(calls.every(([tool]) => tool === "git"));
 });
 
-test("dev records no revision if a live container changes or a signed-in smoke fails", async context => {
+for (const publicHealth of ["200", "502"]) {
+  test(`dev rejects public healthz HTTP ${publicHealth}`, async context => {
+    const config = fixture(context);
+    await assert.rejects(deploy(["dev"], { ...config, runner: fakeDev({ publicHealth }).runner }), /public healthz .* check failed/);
+    assert.ok(!existsSync(config.marker));
+  });
+}
+
+test("dev records no revision if a deployment check fails", async context => {
   const config = fixture(context);
   for (const [flags, failure] of [[{ liveChanged: true }, /Live containers changed/],
     [{ signedIn: false }, /Signed-in site smoke/], [{ smokeExit: 1 }, /docker exec failed/],
-    [{ publicAction: '{"kind":"refused","text":"Invalid signature."}' }, /tunnel \/action check failed/],
-    [{ publicProbe: 200 }, /tunnel \/probe\/balance check failed/]] as const) {
+    [{ publicAction: "302\nhttps://other.example/login" }, /tunnel \/action check failed/],
+    [{ publicProbe: "200" }, /tunnel \/probe\/balance check failed/]] as const) {
     const { runner, calls } = fakeDev(flags);
     await assert.rejects(deploy(["dev"], { ...config, runner }), failure);
     assert.ok(!existsSync(config.marker));
