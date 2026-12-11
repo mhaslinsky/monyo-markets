@@ -1441,10 +1441,10 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     parlayCase.after(() => writeFileSync(statePath, JSON.stringify(emptyState())));
     const secondId = randomUUID();
     const parlayId = randomUUID();
-    const legs = [{ marketId, outcome: "YES" }, { marketId: secondId, outcome: "Train" }];
-    const first = { ...market, creatorId: "U789", positions: {} };
+    const legs = [{ marketId, outcome: "NO" }, { marketId: secondId, outcome: "Train" }];
+    const first = { ...market, creatorId: "U789", liquidity: 1000, positions: {}, outstanding: { YES: 1099, NO: 0 } };
     const second: Market = { ...first, id: secondId, question: "How will the shipment arrive?", kind: "choice", choices: ["Train", "Truck"],
-      outstanding: { Train: 0, Truck: 0 } };
+      outstanding: { Train: 1099, Truck: 0 } };
     const parlay: Market = { ...first, id: parlayId, question: "Will both picks hit?", legs };
     const save = (firstLeg: Market, secondLeg: Market, stored = parlay) => writeFileSync(statePath, JSON.stringify({
       ...marketSnapshot, admins: ["U123"], markets: { [marketId]: firstLeg, [secondId]: secondLeg, [parlayId]: stored },
@@ -1460,9 +1460,12 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     const refused = await submit("/create/submit", { request, question: parlay.question, criteria: parlay.criteria,
       marketKind: "binary", choices: "", close: "2026-12-19T17:00", decide: "2026-12-20T17:00", legs: JSON.stringify(legs) });
     assert.equal(refused.status, 303);
+    const draftCookie = `${memberCookie}; ${refused.headers.getSetCookie()[0].split(";")[0]}`;
+    assert.equal((await page("/create", draftCookie)).match(/Opens at about[^<]*/)?.[0], "Opens at about 19% YES · pays up to 5.34x");
     save({ ...first, earlyClosed: true }, second);
-    const draft = await page("/create", `${memberCookie}; ${refused.headers.getSetCookie()[0].split(";")[0]}`);
-    assert.match(draft, /Leg (?:<!-- -->)?1<select[^>]*><option[^>]*selected[^>]*>Unavailable · [^<]* · YES/);
+    const draft = await page("/create", draftCookie);
+    assert.doesNotMatch(draft, /Opens at about/);
+    assert.match(draft, /Leg (?:<!-- -->)?1<select[^>]*><option[^>]*selected[^>]*>Unavailable · [^<]* · NO/);
     assert.match(draft, new RegExp(`value="${secondId}:Train" selected`));
     assert.equal((draft.match(/>Unavailable · /g) ?? []).length, 1);
 
@@ -1470,16 +1473,16 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     const hit: Market = { ...second, settlement: { status: "resolved", winner: "Train" } };
     save(closed, hit);
     const marketHtml = await page(`/markets/${parlayId}`);
-    assert.match(marketHtml, /Settles from its legs[\s\S]*?YES<\/strong> · <span[^>]*>pending[\s\S]*?Train<\/strong> · <span[^>]*>hit/);
+    assert.match(marketHtml, /Settles from its legs[\s\S]*?NO<\/strong> · <span[^>]*>pending[\s\S]*?Train<\/strong> · <span[^>]*>hit/);
     assert.doesNotMatch(marketHtml, /calls it YES or NO/);
-    const preview = await submit(`${marketPath}/manage`, { request: randomUUID(), kind: "resolve", winner: "YES" });
+    const preview = await submit(`${marketPath}/manage`, { request: randomUUID(), kind: "resolve", winner: "NO" });
     assert.equal(preview.status, 303);
     const previewCookie = `${memberCookie}; ${preview.headers.getSetCookie()[0].split(";")[0]}`;
     assert.match(await page(marketPath, previewCookie), /Affected parlays[\s\S]*?Will both picks hit\?<\/a><strong[^>]*>Will pay YES/);
     const paid: Market = { ...parlay, settlement: { status: "resolved", winner: "YES" } };
     save(closed, hit, paid);
     assert.doesNotMatch(await page(marketPath, previewCookie), /Will pay YES/);
-    save({ ...first, settlement: { status: "resolved", winner: "YES" } }, hit, paid);
+    save({ ...first, settlement: { status: "resolved", winner: "NO" } }, hit, paid);
     assert.match(await page("/admin?tab=markets"), /Affected parlays[\s\S]*?Will both picks hit\?<\/a><strong[^>]*>Payouts will be taken back/);
     const voidPreview = await submit(`${marketPath}/manage`, { request: randomUUID(), kind: "void" });
     assert.equal(voidPreview.status, 303);
@@ -1487,6 +1490,14 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     assert.match(await page(marketPath, voidCookie), /Will be voided · Payouts will be taken back/);
     save({ ...first, settlement: { status: "voided" } }, hit, { ...parlay, settlement: { status: "voided" } });
     assert.match(await page("/admin?tab=markets"), /Will both picks hit\?<\/a> · (?:<!-- -->)?Auto-voided/);
+
+    const settledAt = new Date(authTime).toISOString();
+    const economy = () => page("/admin?tab=economy");
+    const positions = { U123: { shares: { YES: 120, NO: 0 }, netCredits: 90 }, U789: { shares: { YES: 0, NO: 20 }, netCredits: -15 } };
+    save({ ...closed, settlement: { status: "resolved", winner: "NO" } }, hit, { ...paid, positions, settlement: { status: "resolved", winner: "YES", settledAt } });
+    assert.match(await economy(), /Parlay minting · 1 settled<\/th><td[^>]*><\/td><td[^>]*><\/td><td[^>]*>75<\/td>/);
+    save(closed, hit, { ...parlay, positions: { ...positions, U123: { ...positions.U123, netCredits: -30 } } });
+    assert.match(await economy(), /Parlay minting · 0 settled<\/th><td[^>]*><\/td><td[^>]*><\/td><td[^>]*>0<\/td>/);
   });
 
   await context.test("console Resolve and Void links open the market management panel", async linkCase => {

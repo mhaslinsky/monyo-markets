@@ -1,4 +1,4 @@
-import { getEntry, parlayCriteria, status } from "@monyo-markets/contract";
+import { getEntry, parlayCriteria, status, view } from "@monyo-markets/contract";
 import { CREATE_COOKIE, CREATE_SUBMIT_PATH, createActionForm, easternDateTime } from "@monyo-markets/site-server";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -22,8 +22,10 @@ async function MarketForm() {
       const excludedPlayers = market.excludedIds.map(displayPlayer);
       const close = easternDateTime(Date.parse(market.closeAt));
       const decide = easternDateTime(Math.ceil(Date.parse(market.decideAt ?? market.closeAt) / 60_000) * 60_000);
+      const { priceBasisPoints } = view(market, now);
       return (market.choices ?? ["YES", "NO"]).map(outcome => ({
         value: `${market.id}:${outcome}`, label: `${outcome} · ${market.question}`, excludedPlayers, close, decide,
+        price: priceBasisPoints[outcome],
         link: { marketId: market.id, outcome },
       }));
     });

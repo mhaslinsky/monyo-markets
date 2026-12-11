@@ -39,6 +39,8 @@ export function economyWeeks(state: State, latest: number, count: number) {
     start: latest - index * economyWeekMs,
     created: 0n,
     destroyed: 0n,
+    parlayMinting: 0n,
+    settledParlays: 0,
     byKind: new Map<EconomyKind, { created: bigint; destroyed: bigint }>(),
   }));
   for (const { at, kind, amount } of state.economy ?? []) {
@@ -50,6 +52,17 @@ export function economyWeeks(state: State, latest: number, count: number) {
     totals[field] += BigInt(amount);
     week[field] += BigInt(amount);
     week.byKind.set(kind, totals);
+  }
+  for (const { legs, positions, settlement } of Object.values(state.markets)) {
+    if (!legs || !settlement?.settledAt) continue;
+    const week = weeks[(latest - economyWeekStart(Date.parse(settlement.settledAt))) / economyWeekMs];
+    if (!week) continue;
+    week.settledParlays++;
+    if (settlement.status === "resolved") {
+      for (const { netCredits } of Object.values(positions)) {
+        week.parlayMinting += BigInt(netCredits);
+      }
+    }
   }
   return weeks;
 }
