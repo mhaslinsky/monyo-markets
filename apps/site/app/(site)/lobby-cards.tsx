@@ -139,7 +139,7 @@ export function marketCard(entry: LobbyMarket, viewer: Viewer, mostActive: boole
   const style = market.legs ? parlayCardStyle : `${cardEdge} before:w-1 before:bg-(--edge)`;
   return <article className={`mkt is-${status} ${card} ${cardStatus[status]} ${style}`} key={market.id}>
     <div className="flex flex-wrap items-center gap-1.5 [grid-area:status] wide:flex-col wide:items-start wide:gap-2"><StatusPill status={status} />
-      <span className={`order-2 ml-auto inline-flex items-center gap-[5px] font-mono text-[12.5px] font-bold whitespace-nowrap [&_.i]:size-3.5 wide:order-1 wide:ml-0 ${status === "soon" ? "text-soon" : "text-text-2"}`}>
+      <span className={`order-2 ml-auto inline-flex items-center gap-[5px] font-mono text-[12.5px] font-bold whitespace-nowrap [&_.i]:size-3.5 wide:order-1 wide:ml-0 ${status === "soon" ? market.legs ? "text-[color:color-mix(in_srgb,var(--soon)_75%,var(--text))]" : "text-soon" : "text-text-2"}`}>
         <Icon name={status === "locked" ? "lock" : "clock"} />{relativeTime(entry)}</span>
       <span className="order-1 flex flex-wrap items-center gap-1.5 empty:hidden wide:order-2">
         {isNew && <span className={`${tag} text-hype [box-shadow:inset_0_0_0_1.5px_var(--hype)]`}>New</span>}
