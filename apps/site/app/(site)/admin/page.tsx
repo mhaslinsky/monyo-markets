@@ -1,4 +1,4 @@
-import { AUDIT_REASON_LIMIT, creatorFallbackReason, creditSupply, economyKinds, economyWeeks, economyWeekStart, getEntry, isAdminId, isKnownAuditEntry, isUnsettled, marketLinks, marketResolutionRefusal, number, openPositionCostMicros, parlayState, roundCostCredits, status } from "@monyo-markets/contract";
+import { AUDIT_REASON_LIMIT, creatorFallbackReason, creditSupply, economyKinds, economyWeekMs, economyWeeks, economyWeekStart, getEntry, isAdminId, isKnownAuditEntry, isUnsettled, marketLinks, marketResolutionRefusal, number, openPositionCostMicros, parlayState, roundCostCredits, status } from "@monyo-markets/contract";
 import type { AuditChange, Market, ResolvePlayer, State } from "@monyo-markets/contract";
 import { hasAdminAccess, hasStaffAccess, MANAGE_COOKIE, marketControls, marketPath, recentAdminAudit } from "@monyo-markets/site-server";
 import { notFound } from "next/navigation";
@@ -132,7 +132,8 @@ const labels: Record<string, string> = {
 };
 
 function Economy({ state, now, displayPlayer, csrf }: { state: State; now: number; displayPlayer: ResolvePlayer; csrf?: string }) {
-  const weeks = economyWeeks(state, economyWeekStart(now), 8);
+  const firstChange = Math.min(...(state.economy ?? []).map(({ at }) => Date.parse(at)));
+  const weeks = economyWeeks(state, economyWeekStart(now), 8).filter((week, index) => index === 0 || week.start + economyWeekMs > firstChange);
   const flags = state.flags?.slice(-10).reverse() ?? [];
   let positionValue = 0n;
   for (const market of Object.values(state.markets).filter(isUnsettled)) {
@@ -178,7 +179,7 @@ function Economy({ state, now, displayPlayer, csrf }: { state: State; now: numbe
     </div>
     <div className="overflow-x-auto">
       <table className="w-full border-collapse text-sm tabular-nums">
-        <caption className="mb-2 text-left text-text-2">Last 8 weeks from recorded changes (UTC)</caption>
+        <caption className="mb-2 text-left text-text-2">Recorded changes by week, last 8 at most (UTC)</caption>
         <thead><tr>
           <th scope="col" className="px-2 text-left">Week starting</th>
           <th scope="col" className="px-2 text-left">Source</th>
