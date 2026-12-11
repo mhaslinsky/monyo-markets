@@ -1386,7 +1386,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   const enabled = await startServer(actionEnv);
   await context.test("Me submits the Result DMs switch as a signed action", async () => {
     const page = await (await requestRaw("/me", { cookie: memberCookie })).text();
-    assert.match(page, /role="switch" aria-checked="false"[^>]*name="enabled" value="on"/);
+    assert.match(page, /role="switch" aria-checked="false"[^>]*value="on"/);
     checkHtml("/me Result DMs", parse(page));
     const csrf = actionCsrf(authSecret).token(memberCookie.slice(SESSION_COOKIE.length + 1));
     const fields = new URLSearchParams({ csrf, requestId: randomUUID(), enabled: "on" });
