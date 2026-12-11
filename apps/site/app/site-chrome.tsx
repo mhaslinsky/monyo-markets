@@ -67,28 +67,33 @@ const tickerContent = "[@media(width>1240px)]:h-full [@media(width>1240px)]:bord
 
 function OddsTicker({ ticker, className = "" }: { ticker?: TickerDisplay; className?: string }) {
   const { items, repeatCount } = ticker ?? { items: [], repeatCount: 0 };
-  const markets = items.map(({ id, question, status, prices }) => <span key={id} className={tickerItem}>
-    {status === "locked" ? <span className="inline-flex text-[#8a97ae] [&_.i]:size-[13px]"><Icon name="lock" /></span>
-      : status === "soon" ? <span className="inline-flex text-[#ffab3d] [&_.i]:size-[13px]"><Flame /></span>
-        : <i className="size-[7px] rounded-[50%] bg-[#ff2b4a] shadow-[0_0_8px_#ff2b4a]" />}
-    <span className="font-bold text-[#b9c4d6]">{question}</span>
-    {prices.map(({ text, color }) => <b key={color} className={`font-mono font-extrabold ${priceColor(color)}`}>{text}</b>)}
-  </span>);
-  const half = <>
-    {markets}
-    {repeatCount > 0 && <span aria-hidden="true" className={`${tickerHalf} motion-reduce:hidden`}>
-      {Array.from({ length: repeatCount }, (_, index) => <Fragment key={index}>{markets}</Fragment>)}
-    </span>}
-  </>;
+  const renderMarkets = (repeated: boolean) => items.map(({ id, question, status, prices }) =>
+    <Link
+      key={id}
+      href={`/markets/${encodeURIComponent(id)}`}
+      prefetch={false}
+      tabIndex={repeated ? -1 : undefined}
+      className={`${tickerItem} group/ticker-link no-underline focus-visible:outline-2! focus-visible:-outline-offset-2! focus-visible:outline-white!`}
+    >
+      {status === "locked" ? <span className="inline-flex text-[#8a97ae] [&_.i]:size-[13px]"><Icon name="lock" /></span>
+        : status === "soon" ? <span className="inline-flex text-[#ffab3d] [&_.i]:size-[13px]"><Flame /></span>
+          : <i className="size-[7px] rounded-[50%] bg-[#ff2b4a] shadow-[0_0_8px_#ff2b4a]" />}
+      <span className="font-bold text-[#b9c4d6] group-hover/ticker-link:text-white">{question}</span>
+      {prices.map(({ text, color }) => <b key={color} className={`font-mono font-extrabold ${priceColor(color)}`}>{text}</b>)}
+    </Link>);
+  const repeatedMarkets = renderMarkets(true);
+  const repeats = repeatCount > 0 && <span aria-hidden="true" className={`${tickerHalf} motion-reduce:hidden`}>
+    {Array.from({ length: repeatCount }, (_, index) => <Fragment key={index}>{repeatedMarkets}</Fragment>)}
+  </span>;
   return <div className={`${tickerBand} ${tickerContent} flex items-center overflow-hidden text-[12.5px] text-[#dde4f0] ${className}`} aria-label="Current odds">
     <span className="inline-flex h-full flex-none items-center gap-[7px] bg-live pr-[22px] pl-3.5 text-[11px] font-black tracking-[.14em] text-white uppercase [clip-path:polygon(0_0,100%_0,calc(100%-10px)_100%,0_100%)]">
       <span className="dot" />Odds
     </span>
-    <div className="group min-w-0 flex-1 overflow-hidden [scrollbar-width:none] [mask-image:linear-gradient(90deg,transparent,#000_18px,#000_calc(100%-28px),transparent)] motion-reduce:overflow-x-auto" tabIndex={0}>
+    <div className="group min-w-0 flex-1 overflow-clip [scrollbar-width:none] [mask-image:linear-gradient(90deg,transparent,#000_18px,#000_calc(100%-28px),transparent)] motion-safe:focus-within:overflow-hidden motion-reduce:overflow-x-auto" tabIndex={0}>
       {ticker && !items.length && <span className={tickerItem}>No markets</span>}
-      <div className="ticker-scroll inline-flex w-max whitespace-nowrap group-hover:[animation-play-state:paused] group-focus:[animation-play-state:paused]">
-        <span className={tickerHalf}>{half}</span>
-        <span aria-hidden="true" className={`${tickerHalf} motion-reduce:hidden`}>{half}</span>
+      <div className="ticker-scroll inline-flex w-max whitespace-nowrap group-hover:[animation-play-state:paused] group-focus-within:[animation-play-state:paused] group-focus-visible:[animation-name:none] group-has-[:focus-visible]:[animation-name:none]">
+        <span className={tickerHalf}>{renderMarkets(false)}{repeats}</span>
+        <span aria-hidden="true" className={`${tickerHalf} motion-reduce:hidden`}>{repeatedMarkets}{repeats}</span>
       </div>
     </div>
   </div>;
