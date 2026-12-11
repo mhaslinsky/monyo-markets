@@ -1,0 +1,151 @@
+import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import type { TestContext } from "node:test";
+import { actionConfig } from "../apps/bot/src/actions/index.ts";
+import { deploy, parseArgs } from "../scripts/deploy.mts";
+import type { Runner } from "../scripts/deploy.mts";
+
+const sha = "a".repeat(40);
+const safeSecret = "fixture".repeat(5);
+const output = (stdout: string) => ({ status: 0, stdout });
+
+function fixture(context: TestContext) {
+  const home = mkdtempSync(join(tmpdir(), "test-deploy-"));
+  context.after(() => rmSync(home, { recursive: true, force: true }));
+  const marker = join(home, "dev-deployed-sha");
+  const botEnv = join(home, ".env.dev");
+  writeFileSync(botEnv, `SLACK_MODE=off\nACTION_SECRET=${safeSecret}\n`);
+  writeFileSync(join(home, ".env.site.dev"), `SITE_ORIGIN=https://fixture.example\nACTION_SECRET=${safeSecret}\n`);
+  return { home, marker, botEnv, log: () => {} };
+}
+
+function fakeDev({ liveChanged = false, signedIn = true } = {}) {
+  const calls: string[][] = [];
+  let snapshots = 0;
+  const runner: Runner = (tool, args) => {
+    calls.push([tool, ...args]);
+    const [verb, subject, third] = args;
+    if (tool === "git") {
+      if (verb === "ls-remote") return output(`${sha}\trefs/heads/main`);
+      if (verb === "remote") return output("https://fixture.example/repo");
+      if (verb === "rev-parse") return output(sha);
+      if (verb === "clone" || verb === "checkout") return output("");
+    }
+    if (tool === "curl") {
+      if (args.includes("--noproxy")) return { status: 7, stdout: "000" };
+      return output(args.at(-1)?.endsWith("/action") ? "HTTP/2 401\ncontent-security-policy: default-src 'none'" : "200");
+    }
+    if (verb === "container" && subject === "inspect") {
+      const name = args.at(-1);
+      if (name === "monyo-cloudflared") {
+        snapshots++;
+        return output(`${liveChanged && snapshots > 1 ? "changed" : "bot"} start\nsite start\ntunnel start`);
+      }
+      if (args.some(arg => arg.includes("IPAddress"))) {
+        return output(args.some(arg => arg.includes("egress")) ? "172.23.0.2" : "172.24.0.2");
+      }
+      return output(name === "monyo-dev-bot" ? "monyo-dev-action-net\nmonyo-dev-bot-egress" :
+        "monyo-dev-action-net\nmonyo-dev-site-net");
+    }
+    if (verb === "network") {
+      if (subject === "ls") return output("");
+      if (subject === "inspect") {
+        if (args.some(arg => arg.includes(".IPAM.Config"))) return output("172.24.0.0/16");
+        if (args.some(arg => arg.includes(".Containers"))) {
+          return output(args.includes("monyo-dev-action-net") ? "monyo-dev-bot\nmonyo-dev-next" : "monyo-dev-next");
+        }
+        return output(args.at(-1) === "monyo-dev-action-net" ? "true" : "false");
+      }
+      if (subject === "connect" || subject === "create") return output("");
+    }
+    if (verb === "logs") return output(args.at(-1) === "monyo-dev-bot" ? "Slack off: messages go to the outbox" : "Ready");
+    if (verb === "exec") {
+      if (subject === "-i") return signedIn ? output("final smoke exit=0") : { status: 1, stdout: "final smoke exit=1" };
+      if (third === "id") return output("node");
+      return output(args.includes("-v") ? "v24.19.0" : "401");
+    }
+    if (verb === "run") {
+      if (args.includes("curlimages/curl:latest")) {
+        if (args.includes("-D")) return output(["content-security-policy", "x-content-type-options",
+          "strict-transport-security", "referrer-policy", "cache-control"].map(header => `${header}: value`).join("\n"));
+        return output(args.includes("Host: other.example") ? "400" : args.includes("Sec-Fetch-Mode: cors") ? "401" : "200");
+      }
+      if (args.includes("monyo-dev-bot-egress")) return output("blocked\nblocked");
+      return output(args.includes("none") ? "" : "blocked");
+    }
+    if (["build", "volume", "create", "start", "ps", "port"].includes(verb)) return output("");
+    throw new Error(`Unexpected command: ${tool} ${args.join(" ")}`);
+  };
+  return { runner, calls };
+}
+
+test("deploy parses each mode and rejects conflicting or malformed flags", () => {
+  assert.deepEqual(parseArgs(["dev", "--ref", "abcdef0", "--if-changed", "--refresh-state"]),
+    { mode: "dev", ref: "abcdef0", ifChanged: true, refreshState: true });
+  assert.deepEqual(parseArgs(["live", "--tag", "v2026.12.11.1"]), { mode: "live", tag: "v2026.12.11.1" });
+  for (const args of [[], ["dev", "--ref"], ["dev", "--ref", "main"], ["dev", "--if-changed", "--if-changed"],
+    ["dev", "--tag", "v2026.12.11"], ["live", "--tag"], ["live", "--tag", "v2026.12.11", "--if-changed"]]) {
+    assert.throws(() => parseArgs(args));
+  }
+});
+
+test("live rejects a SHA and an unknown tag before Docker", async context => {
+  const { home, log } = fixture(context);
+  const calls: string[][] = [];
+  const runner: Runner = (tool, args) => { calls.push([tool, ...args]); return output(""); };
+  await assert.rejects(deploy(["live", "--tag", sha], { runner, home, log }), /requires a .* release tag/);
+  assert.deepEqual(calls, []);
+  await assert.rejects(deploy(["live", "--tag", "v0000.00.00"], { runner, home, log }), /not found on origin/);
+  assert.deepEqual(calls, [["git", "ls-remote", "--tags", "origin", "refs/tags/v0000.00.00", "refs/tags/v0000.00.00^{}"]]);
+});
+
+test("dev --if-changed records a passing deployment and then skips Docker", async context => {
+  const config = fixture(context);
+  const { runner, calls } = fakeDev();
+  writeFileSync(config.marker, "malformed\n");
+  await deploy(["dev", "--if-changed"], { ...config, runner });
+  assert.equal(readFileSync(config.marker, "utf8"), `${sha}\n`);
+  assert.equal(calls.filter(([tool, verb]) => tool === "docker" && verb === "build").length, 2);
+  assert.ok(!calls.some(call => call.includes("monyo-smoke-data:/live:ro")));
+  calls.length = 0;
+  await deploy(["dev", "--if-changed"], { ...config, runner });
+  assert.deepEqual(calls, [["git", "ls-remote", "--heads", "origin", "refs/heads/main"]]);
+  calls.length = 0;
+  await deploy(["dev", "--if-changed", "--refresh-state"], { ...config, runner });
+  const copies = calls.filter(call => call.includes("monyo-smoke-data:/live:ro"));
+  assert.equal(copies.length, 1);
+  assert.ok(copies[0].includes("monyo-dev-data:/data"));
+  assert.equal(readFileSync(config.marker, "utf8"), `${sha}\n`);
+});
+
+test("dev refuses empty, missing, enabled, or duplicate SLACK_MODE before Docker", async context => {
+  const config = fixture(context);
+  const { runner, calls } = fakeDev();
+  for (const entry of ["", "SLACK_MODE", "SLACK_MODE=on", "SLACK_MODE=off\nSLACK_MODE=on"]) {
+    writeFileSync(config.botEnv, entry);
+    await assert.rejects(deploy(["dev"], { ...config, runner }), /must set SLACK_MODE=off exactly once/);
+  }
+  assert.ok(calls.every(([tool]) => tool === "git"));
+});
+
+test("dev records no revision if a live container changes or a signed-in smoke fails", async context => {
+  const config = fixture(context);
+  for (const [flags, failure] of [[{ liveChanged: true }, /Live containers changed/],
+    [{ signedIn: false }, /Signed-in site smoke/]] as const) {
+    const { runner, calls } = fakeDev(flags);
+    await assert.rejects(deploy(["dev"], { ...config, runner }), failure);
+    assert.ok(!existsSync(config.marker));
+    assert.equal(calls.filter(call => call.includes("monyo-cloudflared")).length, 2);
+  }
+});
+
+test("the action listener binds to the configured IPv4 subnet and refuses bad or missing interfaces", () => {
+  const env = { ACTION_PORT: "8081", ACTION_SECRET: safeSecret };
+  assert.equal(actionConfig({ ...env, ACTION_BIND_SUBNET: "127.0.0.0/8" })?.host, "127.0.0.1");
+  assert.equal(actionConfig(env)?.host, undefined);
+  assert.throws(() => actionConfig({ ...env, ACTION_BIND_SUBNET: "malformed" }), /IPv4 CIDR/);
+  assert.throws(() => actionConfig({ ...env, ACTION_BIND_SUBNET: "192.0.2.0/24" }), /match one local/);
+});

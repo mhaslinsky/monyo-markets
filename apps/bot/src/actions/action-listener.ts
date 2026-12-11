@@ -2,6 +2,8 @@ import { createHash, createHmac, hkdfSync, timingSafeEqual } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { BlockList, isIPv4 } from "node:net";
+import { networkInterfaces } from "node:os";
 import { isResolvedSettlement } from "@monyo-markets/contract";
 import { isExcludedIds, isMarketLink, isParlayLegs } from "@monyo-markets/contract";
 import { AUDIT_REASON_LIMIT, isAdminId, isShopItemId, isShopPrice, isShopSlot, isTradeWindow } from "@monyo-markets/contract";
@@ -54,7 +56,21 @@ export function actionConfig(env: NodeJS.ProcessEnv): Config | undefined {
   if (!port || !/^\d{1,5}$/.test(port) || Number(port) < 1 || Number(port) > 65_535) {
     throw new Error("ACTION_PORT must be a valid port");
   }
-  return { secret, port: Number(port) };
+  const subnet = env.ACTION_BIND_SUBNET;
+  if (subnet === undefined) return { secret, port: Number(port) };
+  const [network, prefix] = subnet.split("/");
+  if (!isIPv4(network) || !/^\d{1,2}$/.test(prefix ?? "") ||
+      Number(prefix) > 32 || subnet !== `${network}/${prefix}`) {
+    throw new Error("ACTION_BIND_SUBNET must be an IPv4 CIDR.");
+  }
+  const range = new BlockList();
+  range.addSubnet(network, Number(prefix), "ipv4");
+  const matches = Object.values(networkInterfaces()).flat().filter(
+    address => address?.family === "IPv4" && range.check(address.address, "ipv4"),
+  );
+  const host = matches.length === 1 ? matches[0]?.address : undefined;
+  if (!host) throw new Error("ACTION_BIND_SUBNET must match one local address.");
+  return { secret, port: Number(port), host };
 }
 
 function signed(request: IncomingMessage, body: Buffer, key: Buffer) {
