@@ -488,7 +488,7 @@ function recordSettlementCredits({ state, now, settlementNotices }: MarketChange
     recordCredits(state, position, { at, kind, amount, userId, marketId: market.id });
     if (state.players[userId].notifications?.resultDms !== true) continue;
     const outcomes = Object.keys(position.shares).filter(outcome => position.shares[outcome] > 0);
-    if (outcomes.length) players.set(userId, { amount, outcomes });
+    if (outcomes.length || (change.kind === "voided" && amount !== 0)) players.set(userId, { amount, outcomes });
   }
   if (players.size) settlementNotices.push({ ...change, marketId: market.id, question: market.question, players });
 }

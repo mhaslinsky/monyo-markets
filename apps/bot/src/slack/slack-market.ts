@@ -665,15 +665,16 @@ export function marketHandlers({
     for (const [userId, { amount, outcomes }] of notice.players) {
       let text: string;
       if (notice.kind === "reversed") {
-        text = `${question} payouts were reversed. ${Math.abs(amount)} credits were ${amount > 0 ? "returned" : "taken back"}.`;
+        text = `${question} payouts were reversed.`;
       } else if (notice.kind === "voided") {
-        const refund = amount < 0 ? `${-amount} credits were taken back.` : `Your ${amount} credits are refunded.`;
-        text = `${question} was voided. ${refund}`;
+        text = `${question} was voided.`;
+        if (amount > 0) text += ` Your ${amount} credits are refunded.`;
       } else {
         const result = amount > 0 ? `You won ${amount} credits.`
           : `Your ${outcomes.map(escapeSlack).join(" and ")} shares paid nothing.`;
         text = `${question} resolved ${escapeSlack(notice.winner)}. ${result}`;
       }
+      if (amount < 0) text += ` ${-amount} credits were taken back.`;
       messages.set(userId, text + link);
     }
     await notifyPlayers(messages, "Market settlement DM failed");
