@@ -1,4 +1,4 @@
-import { AUDIT_REASON_LIMIT, creatorFallbackReason, creditSupply, economyKinds, economyWeeks, economyWeekStart, getEntry, isAdminId, isKnownAuditEntry, isUnsettled, marketLinks, marketResolutionRefusal, number, openPositionCostMicros, roundCostCredits, status } from "@monyo-markets/contract";
+import { AUDIT_REASON_LIMIT, creatorFallbackReason, creditSupply, economyKinds, economyWeeks, economyWeekStart, getEntry, isAdminId, isKnownAuditEntry, isUnsettled, marketLinks, marketResolutionRefusal, number, openPositionCostMicros, parlayState, roundCostCredits, status } from "@monyo-markets/contract";
 import type { AuditChange, Market, ResolvePlayer, State } from "@monyo-markets/contract";
 import { hasAdminAccess, hasStaffAccess, MANAGE_COOKIE, marketControls, marketPath, recentAdminAudit } from "@monyo-markets/site-server";
 import { notFound } from "next/navigation";
@@ -231,7 +231,8 @@ async function Console({ searchParams }: { searchParams: ConsoleParams }) {
     const settlement = market.settlement;
     if (!settlement || !links.length) return [];
     const automatic = (settlement.status === "voided" && settlement.voidCause === "condition") || (market.legs && (
-      settlement.status === "resolved" || state.auditLog?.some(entry => entry.subject === market.id && entry.action === "void" &&
+      settlement.status === "resolved" || parlayState(market.legs, state.markets) === "voided" ||
+      state.auditLog?.some(entry => entry.subject === market.id && entry.action === "void" &&
         links.some(link => entry.reason === `Parlay leg updated (${link.marketId})`))
     ));
     return automatic ? links.map(link => ({ market, legId: link.marketId })) : [];

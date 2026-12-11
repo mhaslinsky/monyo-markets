@@ -49,7 +49,7 @@ export function CreateForm({ action, csrf, request, creator, players, draft, con
   const [conditionPair, setConditionPair] = useState(initialCondition);
   const [parlay, setParlay] = useState(Boolean(draftLegs));
   const [legs, setLegs] = useState(draftLegs ?? emptyLegs);
-  const [questionEdited, setQuestionEdited] = useState(Boolean(draft?.values.question));
+  const [questionEdited, setQuestionEdited] = useState(Boolean(draft?.values.question && !draft.generatedQuestion));
   const [checking, setChecking] = useState(false);
   useEffect(() => {
     const reset = () => setChecking(false);
@@ -134,10 +134,16 @@ export function CreateForm({ action, csrf, request, creator, players, draft, con
       <section className={`${section} border-t border-line`} aria-labelledby="create-rules">
         <h2 id="create-rules" className={heading}>Betting rules</h2>
         <label className={segment}><input type="checkbox" checked={parlay}
-          onChange={event => { setParlay(event.target.checked); if (event.target.checked && selectedLegs.length) changeLegs(legs); }} />Parlay</label>
+          onChange={event => {
+            const enabled = event.target.checked;
+            setParlay(enabled);
+            if (enabled && selectedLegs.length) changeLegs(legs);
+            if (!enabled && values.criteria === parlayRules) setValues(current => ({ ...current, criteria: "" }));
+          }} />Parlay</label>
         {parlay ? <fieldset className="m-0 grid min-w-0 gap-2 border-0 p-0">
           <legend className="mb-1.5 text-sm font-bold text-text-2">Pick 2 to 4 legs</legend>
           <input type="hidden" name="legs" value={JSON.stringify(selectedLegs.map(option => option.link))} />
+          {!questionEdited && <input type="hidden" name="generatedQuestion" value="on" />}
           {legs.map((leg, index) => <label key={index} className={field}>Leg {index + 1}
             <select className={control} required value={leg.value}
               onChange={event => changeLegs(legs.map((entry, slot) => slot === index ? { value: event.target.value } : entry))}>

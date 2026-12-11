@@ -1464,6 +1464,12 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     assert.doesNotMatch(await page(marketPath, previewCookie), /Will pay YES/);
     save({ ...first, settlement: { status: "resolved", winner: "YES" } }, hit, paid);
     assert.match(await page("/admin?tab=markets"), /Affected parlays[\s\S]*?Will both picks hit\?<\/a><strong[^>]*>Payouts will be taken back/);
+    const voidPreview = await submit(`${marketPath}/manage`, { request: randomUUID(), kind: "void" });
+    assert.equal(voidPreview.status, 303);
+    const voidCookie = `${memberCookie}; ${voidPreview.headers.getSetCookie()[0].split(";")[0]}`;
+    assert.match(await page(marketPath, voidCookie), /Will be voided · Payouts will be taken back/);
+    save({ ...first, settlement: { status: "voided" } }, hit, { ...parlay, settlement: { status: "voided" } });
+    assert.match(await page("/admin?tab=markets"), /Will both picks hit\?<\/a> · Auto-voided/);
   });
 
   await context.test("console Resolve and Void links open the market management panel", async linkCase => {

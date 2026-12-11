@@ -9,7 +9,8 @@ export function ParlayPreview({ markets, marketId, settlement }: {
   const changes = activeMarketDependents(Object.values(markets), marketId).flatMap(parlay => {
     if (!parlay.legs) return [];
     const result = parlayState(parlay.legs, projected);
-    if (result === "voided") return [{ parlay, change: "Will be voided" }];
+    if (result === "voided") return [{ parlay, change: parlay.settlement?.status === "resolved"
+      ? "Will be voided · Payouts will be taken back" : "Will be voided" }];
     if (parlay.settlement?.status === "resolved") {
       return result === "pending" ? [{ parlay, change: "Payouts will be taken back" }] : [];
     }

@@ -94,10 +94,11 @@ test("site create signs and restores parlay legs, separates edits from replays, 
     }) }),
   }, session, "U123");
   const fields = { legs: JSON.stringify(legs) };
-  const refused = await send(route.requestToken(session), fields);
+  const refused = await send(route.requestToken(session), { ...fields, generatedQuestion: "on" });
   assert.equal(refused.status, 303);
   const draft = route.readDraft(session, parseCookies(String(refused.headers["Set-Cookie"]).split(";")[0]).get(CREATE_COOKIE));
   assert.deepEqual(draft?.values.legs, legs);
+  assert.equal(draft?.generatedQuestion, true);
   assert.deepEqual(calls[0]?.legs, legs);
   assert.equal(calls[0]?.criteria, parlayCriteria());
   assert.ok(draft?.request);

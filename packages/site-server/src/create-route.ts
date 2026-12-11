@@ -17,7 +17,7 @@ type Values = Record<typeof names[number], string> & {
   excludedIds: string[]; creatorWontBet?: boolean; conditionMarketId?: string; conditionOutcome?: string;
   legs?: readonly MarketLink[];
 };
-export type CreateDraft = { values: Values; notice: string; request?: string };
+export type CreateDraft = { values: Values; notice: string; request?: string; generatedQuestion?: boolean };
 const draftSeconds = 300;
 const draftLimit = 128;
 const noticeSeconds = 30;
@@ -85,7 +85,7 @@ export function createMarketRoute(config: Config, readState: Snapshot, now: () =
     const excludedIds: string[] = [];
     for (const [name, value] of fields) {
       if (name === "csrf" || name === "request" || name === "legs" || names.some(field => field === name) || conditionNames.some(field => field === name)) continue;
-      if (name === "creatorWontBet" && value === "on") continue;
+      if ((name === "creatorWontBet" || name === "generatedQuestion") && value === "on") continue;
       if (!/^exclude-[UW][A-Z0-9]{1,31}$/.test(name) || value !== "on") return empty(400);
       excludedIds.push(name.slice("exclude-".length));
     }
@@ -116,12 +116,13 @@ export function createMarketRoute(config: Config, readState: Snapshot, now: () =
     const originalDigest = previousDigest || digest;
     const requestId = digest === originalDigest ? id : editedRequestId(session, id, digest);
     const retry = requestToken(session, id, originalDigest);
+    const generatedQuestion = legs && fields.has("generatedQuestion");
 
     function restore(notice: string, request?: string) {
       for (const [id, entry] of drafts) if (entry.expiresAt <= now()) drafts.delete(id);
       if (drafts.size >= draftLimit) drafts.delete(drafts.keys().next().value!);
       const id = randomUUID();
-      drafts.set(id, { owner: owner(session), draft: { notice, values, request }, expiresAt: now() + draftSeconds * 1000 });
+      drafts.set(id, { owner: owner(session), draft: { notice, values, request, generatedQuestion }, expiresAt: now() + draftSeconds * 1000 });
       return empty(303, { Location: CREATE_PATH, "Set-Cookie": cookie(CREATE_COOKIE, id, draftSeconds, CREATE_PATH) });
     }
 
