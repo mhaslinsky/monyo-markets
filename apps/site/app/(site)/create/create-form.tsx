@@ -83,21 +83,22 @@ export function CreateForm({ action, csrf, request, creator, players, draft, con
       ...(parlay ? selectedLegs.flatMap(option => option.excludedPlayers) : [])].map(player => [player.id, player]),
   ).values());
 
+  function changeMarketKind(marketKind: CreateDraft["values"]["marketKind"]) {
+    setValues(current => ({ ...current, marketKind }));
+  }
+
+  function changeExclusion(playerId: string, checked: boolean) {
+    setValues(current => ({
+      ...current,
+      excludedIds: checked ? [...current.excludedIds, playerId] : current.excludedIds.filter(id => id !== playerId),
+    }));
+  }
+
   return <div className="grid items-start gap-4 wide:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] wide:gap-5">
     <form className={`${card} group`} method="post" action={action}
       onSubmit={event => {
         if (checking) event.preventDefault();
         else flushSync(() => setChecking(true));
-      }}
-      onInput={event => {
-        const fields = new FormData(event.currentTarget);
-        const read = (name: string) => String(fields.get(name) ?? "");
-        setValues(current => ({
-          ...current,
-          ...(!parlay && { choices: read("choices"), marketKind: read("marketKind") }),
-          creatorWontBet: fields.has("creatorWontBet"),
-          excludedIds: players.filter(player => fields.has(`exclude-${player.id}`)).map(player => player.id),
-        }));
       }}>
       <input type="hidden" name="csrf" value={csrf} />
       <input type="hidden" name="request" value={request} />
@@ -122,11 +123,18 @@ export function CreateForm({ action, csrf, request, creator, players, draft, con
         {parlay ? <><input type="hidden" name="marketKind" value="binary" /><input type="hidden" name="choices" value="" /></> : <>
           <fieldset className="m-0 grid min-w-0 grid-cols-2 gap-2 border-0 p-0">
             <legend className="mb-1.5 text-sm font-bold text-text-2">Market type</legend>
-            <label className={segment}><input type="radio" name="marketKind" value="binary" defaultChecked={values.marketKind === "binary"} />YES / NO</label>
-            <label className={segment}><input id="create-choice" type="radio" name="marketKind" value="choice" defaultChecked={values.marketKind === "choice"} />Multiple choice</label>
+            <label className={segment}><input type="radio" name="marketKind" value="binary"
+              checked={values.marketKind === "binary"} onChange={() => changeMarketKind("binary")} />YES / NO</label>
+            <label className={segment}><input id="create-choice" type="radio" name="marketKind" value="choice"
+              checked={values.marketKind === "choice"} onChange={() => changeMarketKind("choice")} />Multiple choice</label>
           </fieldset>
           <label className={`${field} hidden group-has-[#create-choice:checked]:grid`}>Choices
-            <textarea name="choices" className={control} rows={4} maxLength={1000} aria-describedby="choice-help" defaultValue={values.choices} />
+            <textarea name="choices" className={control} rows={4} maxLength={1000} aria-describedby="choice-help"
+              value={values.choices}
+              onChange={event => {
+                const choices = event.currentTarget.value;
+                setValues(current => ({ ...current, choices }));
+              }} />
             <span id="choice-help" className="text-xs font-medium">2 to 10 choices, one per line.</span>
           </label>
         </>}
@@ -197,7 +205,11 @@ export function CreateForm({ action, csrf, request, creator, players, draft, con
           </label>
         </div>
         <label className={segment}>
-          <input type="checkbox" name="creatorWontBet" defaultChecked={initial.creatorWontBet} />I won't bet on this market
+          <input type="checkbox" name="creatorWontBet" checked={Boolean(values.creatorWontBet)}
+            onChange={event => {
+              const creatorWontBet = event.currentTarget.checked;
+              setValues(current => ({ ...current, creatorWontBet }));
+            }} />I won't bet on this market
         </label>
         <div className={field}>
           <span>Who can’t bet</span>
@@ -206,7 +218,8 @@ export function CreateForm({ action, csrf, request, creator, players, draft, con
             <div className="grid max-h-44 overflow-auto border-t border-line px-3 py-1">
               {players.length === 0 && <p className="py-2">No other players</p>}
               {players.map(player => <label key={player.id} className="flex min-h-9 cursor-pointer items-center gap-2">
-                <input type="checkbox" name={`exclude-${player.id}`} defaultChecked={initial.excludedIds.includes(player.id)} /><Player player={player} nameOnly noLink />
+                <input type="checkbox" name={`exclude-${player.id}`} checked={values.excludedIds.includes(player.id)}
+                  onChange={event => changeExclusion(player.id, event.currentTarget.checked)} /><Player player={player} nameOnly noLink />
               </label>)}
             </div>
           </details>
