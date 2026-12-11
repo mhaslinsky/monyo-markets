@@ -1356,6 +1356,14 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       resultDms = action.enabled;
       return response.end('{"kind":"updated","revision":0,"announcementFailed":false}');
     }
+    if (action.kind === "setResultPush") {
+      assert.equal(request.headers["x-action-signature"], signature);
+      assert.deepEqual([action.actorId, action.endpoint, action.keys], ["U123", null, null]);
+      const state = JSON.parse(readFileSync(statePath, "utf8"));
+      state.players.U123.notifications.resultPush = [];
+      writeFileSync(statePath, JSON.stringify(state));
+      return response.end('{"kind":"updated","revision":0,"announcementFailed":false}');
+    }
     if (action.kind === "shopBuy") {
       assert.ok(request.headers["x-action-signature"] === signature);
       assert.deepEqual([action.actorId, action.itemId, action.expectedPrice], ["U123", "retired-title", 75]);
@@ -1386,6 +1394,16 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   const actionPort = (bot.address() as typeof address).port;
   const actionEnv = { ACTION_PORT: String(actionPort), ACTION_HOST: host, ACTION_SECRET: actionSecret };
   const enabled = await startServer(actionEnv);
+  await context.test("Me hides Phone notifications without a VAPID public key", async () => {
+    const page = await (await requestRaw("/me", { cookie: memberCookie })).text();
+    assert.match(page, /Result DMs/);
+    assert.doesNotMatch(page, /Phone notifications|phone-notifications-label/);
+    for (const method of ["GET", "TRACE"]) {
+      const refused = await requestRaw("/me/push", { cookie: memberCookie }, method);
+      assert.deepEqual([refused.status, refused.headers.get("allow"), refused.headers.get("x-robots-tag")], [405, "POST", "noindex"]);
+      assert.equal((await requestRaw("/me/push", {}, method)).status, 401);
+    }
+  });
   await context.test("Me signs Result DMs actions and lets former members opt out", async test => {
     test.after(() => { writeDirectory(); writeFileSync(statePath, JSON.stringify(emptyState())); });
     const page = await (await requestRaw("/me", { cookie: memberCookie })).text();
@@ -1396,11 +1414,20 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       "content-type": "application/x-www-form-urlencoded" }, "POST", new URLSearchParams({ csrf, requestId: randomUUID(), enabled }).toString());
     assert.equal((await submit("on")).headers.get("location"), "/me");
     writeFileSync(statePath, JSON.stringify({ ...emptyState(), players: { U123: { balance: 1000, allowancePeriodStart: 0,
-      bankruptcyCount: 0, bankruptcyMonth: null, notifications: { resultDms: true } } } }));
+      bankruptcyCount: 0, bankruptcyMonth: null, notifications: { resultDms: true, resultPush: [{
+        endpoint: "https://fcm.googleapis.com/wp/fixture",
+        keys: { p256dh: Buffer.concat([Buffer.from([4]), Buffer.alloc(64)]).toString("base64url"), auth: Buffer.alloc(16).toString("base64url") },
+      }] } } } }));
     writeDirectory("C123", authTime, []);
     const limited = await requestRaw("/me", { cookie: memberCookie });
     assert.equal(limited.status, 403);
-    assert.match(await limited.text(), /name="enabled" value="off">Turn off Result DMs/);
+    const limitedPage = await limited.text();
+    assert.match(limitedPage, /name="enabled" value="off">Turn off Result DMs/);
+    assert.match(limitedPage, /action="\/me\/push"[\s\S]*Turn off phone notifications on all devices/);
+    const stopPush = await requestRaw("/me/push", { cookie: memberCookie, origin: authOrigin,
+      "content-type": "application/x-www-form-urlencoded" }, "POST", new URLSearchParams({ csrf, requestId: randomUUID(), enabled: "off" }).toString());
+    assert.deepEqual([stopPush.status, stopPush.headers.get("location")], [303, "/me"]);
+    assert.doesNotMatch(await (await requestRaw("/me", { cookie: memberCookie })).text(), /Turn off phone notifications/);
     assert.equal((await submit("off", "")).status, 401);
     assert.equal((await submit("on")).status, 403);
     assert.equal((await submit("off")).headers.get("location"), "/me");

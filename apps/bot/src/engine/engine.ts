@@ -7,10 +7,11 @@ import {
   economyWeekStart, economyWeeks, getEntry, isAdminId, isAdminIds, isAnnouncementText, isChoiceList, isExcludedIds,
   isKnownInteractionAction, isMarketArt, isMarketLink, isMarketNoteText, isParlayLegs, isPromoList, isThemeOverride, linkState, MARKET_NOTE_LIMIT, marketLinks,
   marketResolutionRefusal, parlayCriteria, parlayState, planTradeUndo, putEntry, themeOptions,
-  isShopItemId, isShopPrice, isShopSlot, ownedItemLimit, shopCatalog,
+  isResultPushEndpoint, isResultPushKeys, isShopItemId, isShopPrice, isShopSlot, ownedItemLimit, resultPushDeviceLimit, shopCatalog,
 } from "@monyo-markets/contract";
 import type {
-  AuditEntry, AuditSource, EconomyRecord, Market, MarketArt, MarketLink, MarketNote, MarketView, Player, Position, PromoSlide, Quote, Results, SitePlayerAction, State, TasteAuditAction, TradeRecord, TradeWindow, UndoTrades,
+  AuditEntry, AuditSource, EconomyRecord, Market, MarketArt, MarketLink, MarketNote, MarketView, Player, Position, PromoSlide, Quote,
+  ResultPushSubscription, Results, SetResultPush, SitePlayerAction, State, TasteAuditAction, TradeRecord, TradeWindow, UndoTrades,
 } from "@monyo-markets/contract";
 import { appendAudit, auditMarketFields, summarizePayout } from "../admin/index.ts";
 import { applyFillCost, seedPositionCosts } from "@monyo-markets/contract";
@@ -50,7 +51,14 @@ type SettlementChange =
 export type MarketSettlementNotice = SettlementChange & {
   marketId: string;
   question: string;
-  players: ReadonlyMap<string, { amount: number; outcomes: string[] }>;
+  players: ReadonlyMap<string, SettlementRecipient>;
+};
+
+type SettlementRecipient = {
+  amount: number;
+  outcomes: string[];
+  resultDms: boolean;
+  resultPush: readonly ResultPushSubscription[];
 };
 
 export type EngineOptions = {
@@ -128,13 +136,13 @@ export type Action =
   | { kind: "setTheme"; selection: string }
   | { kind: "setAnnouncement"; text: string | null }
   | { kind: "setPromos"; promos: PromoSlide[] }
-  | SetResultDms
+  | SetResultDms | SetResultPush
   | { kind: "bankrupt" | "balance" | "positions" | "markets" | "leaderboard" }
   | ShopAction
   | UndoTrades
   | AdminAction;
 
-export type SiteManage = SitePlayerAction | SetResultDms | Extract<Action, { kind: "setMarketNote" }> | (UndoTrades & { preview: string }) | ({ marketId: string } & (
+export type SiteManage = SitePlayerAction | SetResultDms | SetResultPush | Extract<Action, { kind: "setMarketNote" }> | (UndoTrades & { preview: string }) | ({ marketId: string } & (
   { kind: "close"; reason: string } | { kind: "resolve"; winner: string } |
   { kind: "void" } | { kind: "exclude"; excludedIds: string[] } | { kind: "clearCreatorBetLock"; reason: string } |
   { kind: "editMarket"; reason: string; question: string; criteria: string;
@@ -479,16 +487,19 @@ function resolveMarket(context: ActionContext, market: Market, winner: string): 
 }
 
 function recordSettlementCredits({ state, now, settlementNotices }: MarketChangeContext, market: Market, change: SettlementChange): void {
-  const players = new Map<string, { amount: number; outcomes: string[] }>();
+  const players = new Map<string, SettlementRecipient>();
   const at = instant(now);
   const kind = change.kind === "voided" ? "refund" : "payout";
   for (const [userId, position] of Object.entries(market.positions)) {
     const amount = change.kind === "voided" ? -position.netCredits
       : position.shares[change.winner] * (change.kind === "reversed" ? -1 : 1);
     recordCredits(state, position, { at, kind, amount, userId, marketId: market.id });
-    if (state.players[userId].notifications?.resultDms !== true) continue;
+    const notifications = state.players[userId].notifications;
+    const resultDms = notifications?.resultDms === true;
+    const resultPush = notifications?.resultPush ?? [];
+    if (!resultDms && !resultPush.length) continue;
     const outcomes = Object.keys(position.shares).filter(outcome => position.shares[outcome] > 0);
-    if (outcomes.length || (change.kind === "voided" && amount !== 0)) players.set(userId, { amount, outcomes });
+    if (outcomes.length || (change.kind === "voided" && amount !== 0)) players.set(userId, { amount, outcomes, resultDms, resultPush });
   }
   if (players.size) settlementNotices.push({ ...change, marketId: market.id, question: market.question, players });
 }
@@ -1020,7 +1031,7 @@ function recordPost(state: State, action: Extract<Action, { kind: "post" }>, now
   return view(market, now);
 }
 
-function applyAction(context: ActionContext, action: Exclude<Action, AdminAction | UndoTrades | { kind: "setTheme" | "setAnnouncement" | "setPromos" | "setMarketNote" | "setResultDms" }>): Results[keyof Results] {
+function applyAction(context: ActionContext, action: Exclude<Action, AdminAction | UndoTrades | SetResultPush | { kind: "setTheme" | "setAnnouncement" | "setPromos" | "setMarketNote" | "setResultDms" }>): Results[keyof Results] {
   const { state, player, actorId, now } = context;
   switch (action.kind) {
     case "create": return createMarket(context, action);
@@ -1195,6 +1206,16 @@ export function openEngine(options: EngineOptions) {
     adminIds,
     moderatorIds,
     repricedParlayIds,
+    removeExpiredResultPush(userId: string, expired: ResultPushSubscription) {
+      store.assertAvailable();
+      const subscriptions = getEntry(current.players, userId)?.notifications?.resultPush;
+      if (!subscriptions?.some(subscription => isDeepStrictEqual(subscription, expired))) return;
+      const state = structuredClone(current);
+      const player = state.players[userId];
+      player.notifications = { ...player.notifications,
+        resultPush: subscriptions.filter(subscription => !isDeepStrictEqual(subscription, expired)) };
+      save(state);
+    },
     hasBankruptcyReplay(actorId: string, interactionId: string) {
       store.assertAvailable();
       return getReplay(actorId, "bankrupt", interactionId) !== undefined;
@@ -1516,6 +1537,28 @@ export function openEngine(options: EngineOptions) {
         const existing = getEntry(state.players, actorId);
         const player = existing ?? (action.enabled ? preparePlayer(state, actorId, now, config).player : undefined);
         if (player) player.notifications = { ...player.notifications, resultDms: action.enabled };
+        result = null;
+      } else if (action.kind === "setResultPush") {
+        const { endpoint, keys } = action;
+        if (keys ? !isResultPushEndpoint(endpoint) || !isResultPushKeys(keys)
+          : endpoint !== null && !isResultPushEndpoint(endpoint)) {
+          throw new Error("Invalid phone subscription.");
+        }
+        const existing = getEntry(state.players, actorId);
+        const subscriptions = endpoint === null ? []
+          : (existing?.notifications?.resultPush ?? []).filter(subscription => subscription.endpoint !== endpoint);
+        if (keys) {
+          if (subscriptions.length >= resultPushDeviceLimit) throw new Error("Too many devices.");
+          for (const [userId, player] of Object.entries(state.players)) {
+            const previous = player.notifications?.resultPush;
+            if (userId !== actorId && previous?.some(subscription => subscription.endpoint === endpoint)) {
+              player.notifications = { ...player.notifications, resultPush: previous.filter(subscription => subscription.endpoint !== endpoint) };
+            }
+          }
+          subscriptions.push({ endpoint, keys });
+        }
+        const player = existing ?? (keys ? preparePlayer(state, actorId, now, config).player : undefined);
+        if (player) player.notifications = { ...player.notifications, resultPush: subscriptions };
         result = null;
       } else if (action.kind === "setMarketNote") {
         result = setMarketNote(state, action, { actorId, now, requestId: interactionId,

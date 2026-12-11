@@ -13,7 +13,7 @@ import { currentSiteRequest, leaderboardPath, marketPathPrefix, resultsPath, mar
 import { callbackSecurityHeaders, privateCacheHeaders, securityHeaders } from "./response-headers.ts";
 import { readStateRevision } from "./snapshots.ts";
 import { readStateSnapshot } from "./snapshots.ts";
-import { resultDmsOptOutPage } from "./result-dms.ts";
+import { notificationsOptOutPage } from "./result-dms.ts";
 import { decodeLocalPath, trailingSlashLocationHeader, trailingSlashRoute } from "./trailing-slash.ts";
 
 import { appIcons, manifestPath, offlinePath, registrationPath, touchIconPath, workerPath } from "./pwa.ts";
@@ -29,7 +29,7 @@ const unauthorized: AuthResponse = { status: 401, headers: {}, body: "" };
 const marketNotFound = page("Monyo Markets", html`<h1>Market not found</h1><a href="/">Markets</a>`);
 
 // Next buffers proxy bodies before calling route handlers, which would delay the form upload limits.
-export const config = { matcher: ["/((?!probe/balance$|bonyo/chat$|announcement/dismiss$|create/submit$|me/(?:reset|patch-notes|shop|notifications)$|admin/players/[UW][A-Z0-9]+/submit$|markets/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/(?:trade|manage)$).*)"] };
+export const config = { matcher: ["/((?!probe/balance$|bonyo/chat$|announcement/dismiss$|create/submit$|me/(?:reset|patch-notes|shop|notifications|push)$|admin/players/[UW][A-Z0-9]+/submit$|markets/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/(?:trade|manage)$).*)"] };
 
 const errorDocument = `<!doctype html>
 <html lang="en">
@@ -99,7 +99,7 @@ export function proxy(request: NextRequest) {
     if (access.refusal) {
       if (config.action && legacyPath === "/me" && siteRequest.method === "GET" && !isBackgroundRequest(incoming)) {
         const session = signedInSession(incoming, config.secret);
-        if (session) return authResponse(resultDmsOptOutPage(access.refusal.status, session.userId, session.session, config.secret));
+        if (session) return authResponse(notificationsOptOutPage(access.refusal.status, session.userId, session.session, config.secret));
       }
       return authResponse(navigationRefusal(request, access.refusal, target));
     }

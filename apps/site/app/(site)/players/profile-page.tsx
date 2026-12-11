@@ -1,5 +1,5 @@
-import { randomUUID } from "node:crypto";
-import { getEntry, shopCatalog } from "@monyo-markets/contract";
+import { createHash, randomUUID } from "node:crypto";
+import { getEntry, isPushPublicKey, shopCatalog } from "@monyo-markets/contract";
 import { htmlString, renderProfileContent } from "@monyo-markets/site-server/profile-content";
 import { actionCsrf, BANKRUPTCY_COOKIE, SHOP_PATH } from "@monyo-markets/site-server";
 import { bankruptcyRoute } from "../../../bankruptcy.ts";
@@ -10,6 +10,7 @@ import { RefreshOnShow } from "../../refresh-on-show.tsx";
 import { ShellData } from "../../site-frame.tsx";
 import { PageMain } from "../page-main.tsx";
 import { ShopTab } from "../me/shop-tab.tsx";
+import { PhoneNotifications } from "../me/phone-notifications.tsx";
 import { ProfileLinks } from "./profile-links.tsx";
 
 const readProfile = cache(async () => {
@@ -61,6 +62,9 @@ async function ProfileIsland({ ownRoute }: { ownRoute: boolean }) {
         {resultDms ? "On" : "Off"}
       </button>
     </form>}
+    {showSettings && isPushPublicKey(config.vapidPublicKey) && <PhoneNotifications
+      csrf={actionCsrf(config.secret).token(access.session)} publicKey={config.vapidPublicKey}
+      savedDevices={player?.notifications?.resultPush?.map(({ endpoint }) => createHash("sha256").update(endpoint).digest("hex")) ?? []} />}
     <ProfileLinks className={layout} html={htmlString(content)} />
   </>;
   const showShop = ownRoute && access && config?.action && shopCatalog.length > 0;
