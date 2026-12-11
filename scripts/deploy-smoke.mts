@@ -24,8 +24,33 @@ const curlImage = "curlimages/curl:latest";
 const publicAction = ["-H", "Content-Type: application/json", "-d", "{}"];
 const codeOnly = ["-o", "/dev/null", "-w", "%{http_code}"];
 const headersOnly = ["-o", "/dev/null", "-D", "-"];
+const devAccessLogin =
+  "https://haslinsky.cloudflareaccess.com/cdn-cgi/access/login/monyo-markets-dev.haslinsky.net";
+const publicCurl = ["-sS", "--max-time", "10"];
 const securityHeaders = ["content-security-policy", "x-content-type-options", "strict-transport-security",
   "referrer-policy", "cache-control"];
+
+function checkAccessRedirect(command: Command, url: URL, args: string[], label: string, log: Log) {
+  const response = command("curl", [
+    ...publicCurl, "-o", "/dev/null", "-w", "%{http_code}\n%header{location}",
+    ...args, url.href,
+  ]);
+  const [status, location] = response.split("\n", 2);
+  log(`${label}: ${/^\d{3}$/.test(status) ? status : "missing"}`);
+  if (status !== "302" || !location?.startsWith(devAccessLogin)) {
+    throw new Error(`${label} check failed (expected 302 to the dev Cloudflare Access login).`);
+  }
+}
+
+function checkPublicHealth(command: Command, stack: Stack, origin: URL, log: Log) {
+  const url = new URL("/healthz", origin);
+  const label = "public healthz (Next via tunnel)";
+  if (stack.dev) {
+    checkAccessRedirect(command, url, [], label, log);
+    return;
+  }
+  check(log, label, command("curl", [...publicCurl, ...codeOnly, url.href]), "200");
+}
 
 function networks(command: Command, name: string) {
   return command("docker", ["container", "inspect", "--format",
@@ -99,19 +124,24 @@ function checkAction(command: Command, stack: Stack, botImage: string, origin: U
   const hostResult = command("curl", ["-sS", "--noproxy", "*", "--max-time", "3", ...codeOnly,
     ...publicAction, actionUrl], { allowExit: [7, 28] });
   check(log, "host->bot", hostResult, "000");
-  checkTunnelRefusal(command, origin, "/action", publicAction, ["401", "404"], log);
-  checkTunnelRefusal(command, origin, "/probe/balance", ["-d", "csrf=invalid"], ["401"], log);
+  checkTunnelRefusal(command, stack, origin, "/action", publicAction, ["401", "404"], log);
+  checkTunnelRefusal(command, stack, origin, "/probe/balance", ["-d", "csrf=invalid"], ["401"], log);
 }
 
-function checkTunnelRefusal(command: Command, origin: URL, path: string, post: string[], allowed: string[], log: Log) {
-  const response = command("curl", ["-sS", "--max-time", "10", "--suppress-connect-headers", "--include",
-    "-w", "\n%{http_code}", ...post, new URL(path, origin).href]);
+function checkTunnelRefusal(command: Command, stack: Stack, origin: URL, path: string, post: string[], allowed: string[], log: Log) {
+  const url = new URL(path, origin);
+  const label = `tunnel ${path}`;
+  if (stack.dev) {
+    checkAccessRedirect(command, url, post, label, log);
+    return;
+  }
+  const response = command("curl", [...publicCurl, "--suppress-connect-headers", "--include",
+    "-w", "\n%{http_code}", ...post, url.href]);
   const statusStart = response.lastIndexOf("\n");
   const status = response.slice(statusStart + 1);
   const [headers, ...body] = response.slice(0, statusStart).split(/\r?\n\r?\n/);
   const headerStatus = /^HTTP\/\S+ (\d{3})\b/.exec(headers)?.[1];
   const content = body.join("\n\n");
-  const label = `tunnel ${path}`;
   log(`${label}: ${/^\d{3}$/.test(status) ? status : "missing"}`);
   if (!body.length || status !== headerStatus || !allowed.includes(status) ||
       !/^content-security-policy:[ \t]*\S/im.test(headers) ||
@@ -144,8 +174,7 @@ export async function runSmokes(command: Command, stack: Stack, botImage: string
   const version = command("docker", ["exec", stack.site, "node", "-v"]);
   log(`next user: ${user} node ${version}`);
   if (user !== "node" || !/^v\d+\.\d+\.\d+$/.test(version)) throw new Error("next user or Node version check failed.");
-  check(log, "public healthz (Next via tunnel)", command("curl", ["-sS", "--max-time", "10", ...codeOnly,
-    new URL("/healthz", origin).href]), "200");
+  checkPublicHealth(command, stack, origin, log);
   checkAction(command, stack, botImage, origin, log);
 
   log("=== smokes");
