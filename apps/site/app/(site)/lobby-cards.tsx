@@ -101,7 +101,7 @@ export function MarketKindTag({ market }: { market: Pick<MarketView, "legs" | "c
     "pill bg-[color-mix(in_srgb,var(--c1)_10%,var(--surface))]",
     "text-[color:color-mix(in_srgb,var(--c1)_65%,var(--text))] [box-shadow:inset_0_0_0_1.5px_var(--c1)]",
   ].join(" ")}>Parlay</span>;
-  if (market.condition) return <span className="pill h-5 bg-surface-3 px-2 text-[10px] text-text-2">Only if</span>;
+  if (market.condition) return <span className="pill h-5! bg-surface-3 px-2! text-[10px]! text-text-2">Only if</span>;
   return null;
 }
 
