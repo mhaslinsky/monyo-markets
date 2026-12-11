@@ -114,4 +114,6 @@ test("admin audit shows the 30 most recent entries in descending time order", ()
   const ordered = recentAdminAudit({ ...emptyState(), auditLog: auditLog.toReversed() });
   assert.equal(ordered.length, 30);
   assert.deepEqual([ordered.at(0)?.subject, ordered.at(-1)?.subject], ["31", "2"]);
+  const noteEdit = { ...auditLog[0]!, action: "setMarketNote" as const };
+  assert.deepEqual(recentAdminAudit({ ...emptyState(), auditLog: [noteEdit] }, false), [noteEdit], "moderators see note edits");
 });

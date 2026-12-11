@@ -115,7 +115,7 @@ test("Bonyo grounds Haiku in public market fields and shared FAQ and glossary te
   assert.match(call.system, /Will the leaves fall.*"label":"YES","percent":"50".*Dec 8, 12:00 AM ET/);
   const marketData = call.system.split("\nOpen markets: ")[1];
   const markets = JSON.parse(marketData);
-  assert.match(call.system, /Status notes for markets awaiting results: .*One outage so far/);
+  assert.match(call.system, /Status notes for markets awaiting results: .*"One outage so far","updated":"[^"]+ ET"/);
   assert.doesNotMatch(marketData, /One outage so far/);
   assert.equal(markets.length, 20);
   assert.deepEqual(markets.find((entry: { question: string }) => entry.question === "Will the trail get covered?")?.condition,
