@@ -45,7 +45,7 @@ function EventHero({ event, now, timing, counts, canCreate, season, standing }: 
             <EventIcon league={league} />{event.kind}</span>
           <span>{season?.label ?? eventTime(event, timing, now)}</span>
         </div>
-        <h1 className="my-2 text-[clamp(32px,8vw,54px)]/[.98] font-black tracking-[-.055em] uppercase italic wrap-anywhere">{event.name}</h1>
+        <h1 className={`my-2 font-black tracking-[-.055em] uppercase italic wrap-anywhere ${league ? "text-[clamp(32px,9.5vw,54px)]/[.98]" : "text-[clamp(32px,8vw,54px)]/[.98]"}`}>{event.name}</h1>
         <div className="mt-3 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 font-mono text-[11px] font-bold wide:text-[13px] [&_.i]:size-4">
           {season ? <><Icon name="calendar" />
             <span title={`${eventDate(event.startsAt, true)} to ${eventDate(event.endsAt, true)}`}>{eventDateRange(event)}</span>
@@ -68,11 +68,11 @@ function EventHero({ event, now, timing, counts, canCreate, season, standing }: 
       <p className="wrap-anywhere"><b className="block text-[10px] tracking-[.13em] text-text uppercase">Fair game</b>{event.description}</p>
     </div>}
     <div className="flex flex-wrap items-center justify-between gap-x-2 px-3 pt-1 pb-3 wide:px-5 wide:py-2">
-      <nav aria-label="Markets by status" className="flex flex-wrap gap-1">
+      <nav aria-label="Markets by status" className={league ? "flex w-full flex-wrap gap-0.5 min-[691px]:w-auto wide:gap-1" : "flex flex-wrap gap-1"}>
         {(Object.keys(sectionLabels) as Section[]).map(key => {
           const [label, , color] = sectionLabels[key];
           const content = <><span className={`size-1.5 rounded-full ${color}`} /><b className="font-mono text-text">{counts[key]}</b>{label}</>;
-          const className = "inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-xs font-bold text-text-2 no-underline";
+          const className = `inline-flex min-h-11 items-center gap-1.5 rounded-md text-xs font-bold text-text-2 no-underline ${league ? "min-w-11 px-1 wide:px-2" : "px-2"}`;
           return counts[key] ? <a key={key} href={`#event-${key}`} className={`${className} hover:bg-surface-2`}>{content}</a>
             : <span key={key} className={className}>{content}</span>;
         })}

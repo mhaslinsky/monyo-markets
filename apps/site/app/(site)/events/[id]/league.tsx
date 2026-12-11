@@ -25,7 +25,7 @@ export function SeasonTrack({ season }: { season: LeaguePage["season"] }) {
 
 export function RankLink({ standing }: { standing: Standing }) {
   const { net, rank } = standing;
-  return <a href="#standings" className="inline-flex min-h-11 min-w-11 items-center gap-1.5 rounded-md px-2 text-xs font-bold text-text-2 no-underline hover:bg-surface-2">
+  return <a href="#standings" className="inline-flex min-h-11 min-w-11 items-center gap-1.5 rounded-md px-1 text-xs font-bold text-text-2 no-underline hover:bg-surface-2 wide:px-2">
     <span className="text-gold [&_svg]:size-3.5"><EventIcon league /></span>
     You're <b className="font-mono text-text">{number.format(rank)}{suffix[ordinal.select(rank)]}</b>
     <strong className={`hidden font-mono wide:inline ${netColor(net)}`}>{signed.format(net)}</strong>
