@@ -920,6 +920,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     const page = body.match(/<main[^>]*event-page[\s\S]*?<\/main>/)?.[0];
     assert.ok(page);
     assert.match(page, /Ends in 2d 0h[\s\S]*Only bets about the party\./);
+    assert.doesNotMatch(page, /Standings|league-season/);
     assert.doesNotMatch(page, /href="\/create\?event=/);
     for (const [label, question] of [["Open markets", "Mr. Brightside"], ["Open parlays", "Mixed event parlay"],
       ["Awaiting result", "Awaiting party result"], ["Settled markets", "Settled party market"]]) {
@@ -932,7 +933,13 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     const ended = await (await navigate(eventPath(past))).text();
     assert.match(ended, /Ended Dec 1, 2026[\s\S]*Settled potluck market/);
     assert.doesNotMatch(ended, /href="\/create\?event=/);
-    assert.match(await (await navigate(eventPath(league))).text(), /league<\/span>[\s\S]*Starts in [\s\S]*Winter league<\/h1>/);
+    const leaguePage = await (await navigate(eventPath(league))).text();
+    checkHtml(eventPath(league), parse(leaguePage));
+    assert.match(leaguePage, /league<\/span>[\s\S]*Preseason[\s\S]*Winter league<\/h1>/);
+    const standings = leaguePage.match(/<section id="standings"[\s\S]*?<\/section>/)?.[0];
+    assert.ok(standings?.includes("No settled bets yet."));
+    assert.doesNotMatch(standings!, /<li\b/);
+    assert.doesNotMatch(leaguePage, /href="#standings"/);
     const missing = await navigate(`/events/${randomUUID()}`);
     assert.equal(missing.status, 404);
     assert.match(await missing.text(), /<h1>Page not found<\/h1>/);

@@ -42,7 +42,7 @@ export type { PlayerDisplay, ResolvePlayer } from "./player-display.ts";
 export { redemptionLines, tradeFeeRows, tradeReceiptLines, tradeTotal } from "./trade-receipt.ts";
 export { findMarket, marketHistory, marketPageEntry, plotWidth, plotY } from "./market-page.ts";
 export { eventDirectory, eventPage, findEvent } from "./event-page.ts";
-export type { EventDirectory, EventTiming } from "./event-page.ts";
+export type { EventDirectory, EventTiming, LeaguePage } from "./event-page.ts";
 export { createModelClient } from "./model-client.ts";
 export type { ModelRequest, ModelResult } from "./model-client.ts";
 export {

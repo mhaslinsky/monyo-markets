@@ -21,7 +21,7 @@ export function eventDate(date: string, withTime = false) {
   return withTime ? `${dateText}, ${time.format(instant)} ET` : dateText;
 }
 
-function eventDateRange(event: EventRecord) {
+export function eventDateRange(event: EventRecord) {
   return shortDate.formatRange(Date.parse(event.startsAt), Date.parse(event.endsAt)).replace(/\s*–\s*/, " to ");
 }
 
