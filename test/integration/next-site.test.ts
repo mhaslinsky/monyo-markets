@@ -1346,6 +1346,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     { status: 200, reply: { kind: "ok", revision, player: null }, message: /No player yet/ },
   ];
   const eventActions: Record<string, unknown>[] = [];
+  const throttledMoves = new Map<string, { requestIds: string[]; remaining: number }>();
   const eventId = "6e258f57-8cb0-46ef-a16d-fdd45a55ed2e";
   let resultDms = false;
   const bot = httpServer(async (request, response) => {
@@ -1358,6 +1359,13 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       assert.match(action.requestId, /^[0-9a-f-]{36}$/);
       const { at, requestId, ...payload } = action;
       assert.ok(Number.isSafeInteger(at));
+      const throttle = throttledMoves.get(action.marketId);
+      if (throttle) {
+        throttle.requestIds.push(requestId);
+        if (throttle.remaining-- > 0) {
+          return response.writeHead(429, { "Retry-After": "0" }).end('{"kind":"refused","text":"Try again shortly."}');
+        }
+      }
       eventActions.push(payload);
       if (action.name === "Refuse") return response.writeHead(422).end('{"kind":"refused","text":"Invalid event fields."}');
       return response.end(JSON.stringify(action.kind === "createEvent"
@@ -1451,7 +1459,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       "The server checks the League radio");
     assert.match(await (await requestRaw(tab, { cookie: memberCookie })).text(), /aria-current="page">Events/);
     assert.equal((await submit({ startsAt: "2027-03-14T02:30" })).status, 303);
-    assert.deepEqual(eventActions, []);
+    assert.equal(eventActions.length, 0);
     const created = await submit();
     assert.deepEqual([created.status, created.headers.get("location")], [303, tab + "&edit=" + eventId + "#event-editor"]);
     await submit({ eventId, updatedAt, name: "Renamed", [`market-${marketId}`]: "none" });
@@ -1471,6 +1479,34 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     assert.match(audit, /Edited event or league[\s\S]*Spring league/);
     assert.match(audit, /Moved market[\s\S]*Event or league[^<]*Spring league/);
     assert.match(audit, /1:30 AM ET[\s\S]*3:30 AM ET/);
+
+    await eventsCase.test("event descriptions fold line breaks before signing", async () => {
+      await submit({ description: " First line  \r\n  Second line " });
+      assert.deepEqual(eventActions.at(-1), { kind: "createEvent", actorId: "UMOD", ...payload, description: "First line Second line" });
+    });
+
+    await eventsCase.test("market batches retry a 429 and report progress when retries run out", async () => {
+      const marketIds = [marketId, randomUUID(), randomUUID()];
+      const markets = Object.fromEntries(marketIds.map(id => [id, { ...market, id }]));
+      const reset = () => writeFileSync(statePath, JSON.stringify({ ...marketSnapshot,
+        admins: ["U123"], moderators: ["UMOD"], events: { [eventId]: event }, markets }));
+      const move = () => submit({ eventId, updatedAt, ...Object.fromEntries(marketIds.map(id => [`market-${id}`, "none"])) });
+      reset();
+      const throttled = { requestIds: [], remaining: 1 };
+      throttledMoves.set(marketIds[1], throttled);
+      await move();
+      assert.equal(throttled.requestIds.length, 2);
+      assert.equal(new Set(throttled.requestIds).size, 1);
+      assert.deepEqual(eventActions.slice(-3).map(action => action.marketId), marketIds);
+      reset();
+      const stopped = { requestIds: [], remaining: Infinity };
+      throttledMoves.set(marketIds[1], stopped);
+      const partial = await move();
+      assert.equal(stopped.requestIds.length, 4);
+      assert.equal(new Set(stopped.requestIds).size, 1);
+      const noticeCookie = moderatorCookie + "; " + partial.headers.getSetCookie()[0].split(";")[0];
+      assert.match(await (await requestRaw(tab, { cookie: noticeCookie })).text(), /1 market move saved\. Try again shortly\./);
+    });
   });
   await context.test("Me hides Phone notifications without a VAPID public key", async () => {
     const page = await (await requestRaw("/me", { cookie: memberCookie })).text();

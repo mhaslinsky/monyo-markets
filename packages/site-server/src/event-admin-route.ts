@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
 import { getEntry, isMarketId } from "@monyo-markets/contract";
 import type { EventRecord, State } from "@monyo-markets/contract";
 import { actionThrottle, redirectAfterActionWrite, signedAction } from "./actions.ts";
@@ -13,6 +14,8 @@ import { signedCookies } from "./site-cookies.ts";
 
 export const EVENT_ADMIN_SUBMIT_PATH = "/admin/events/submit";
 const eventsTab = "/admin?tab=events";
+const maxRateLimitRetries = 3;
+const maxRetrySeconds = 2;
 const editorPath = (eventId: string) => `${eventsTab}&edit=${eventId}#event-editor`;
 const detailsFields = new Set(["csrf", "request", "eventId", "updatedAt", "kind", "name", "description", "startsAt", "endsAt"]);
 const reply = (status: number, headers: AuthResponse["headers"] = {}): AuthResponse => ({ status, headers, body: "" });
@@ -75,7 +78,7 @@ export function createEventAdminRoute(config: Config, read: (force?: boolean) =>
     const requestId = fields.get("request");
     const eventKind = fields.get("kind");
     const name = fields.get("name")?.trim();
-    const description = fields.get("description")?.trim();
+    const description = fields.get("description")?.split(/[\r\n\u2028\u2029]+/).map(line => line.trim()).filter(Boolean).join(" ");
     const start = fields.get("startsAt");
     const end = fields.get("endsAt");
     const originalUpdatedAt = fields.get("updatedAt");
@@ -105,8 +108,27 @@ export function createEventAdminRoute(config: Config, read: (force?: boolean) =>
     if (throttle(viewer.userId)) return redirect("Try again shortly.");
 
     let revision: number | undefined;
+    let movesSaved = 0;
+    const finish = async (notice?: string) => {
+      if (revision === undefined) return redirect(notice ?? "No changes to save.");
+      const result = await redirectAfterActionWrite(revision, read,
+        waiting => flash(notice ? `${notice} ${waiting}.` : waiting), { location });
+      result.headers["Set-Cookie"] ??= flash(notice ?? (eventKind === "league" ? "League saved." : "Event saved."));
+      return result;
+    };
+    const moveNotice = (notice: string) =>
+      `${movesSaved} market ${movesSaved === 1 ? "move" : "moves"} saved. ${notice}`;
     const send = async (action: object, actionRequestId: string, create = false) => {
-      const response = await post({ ...action, actorId: viewer.userId, requestId: actionRequestId }, AbortSignal.timeout(16_000));
+      const payload = { ...action, actorId: viewer.userId, requestId: actionRequestId };
+      const attempt = () => post(payload, AbortSignal.timeout(16_000));
+      let response = await attempt();
+      for (let retries = 0; response.status === 429 && retries < maxRateLimitRetries; retries++) {
+        const retryAfter = response.headers.get("Retry-After") ?? "";
+        const seconds = /^\d+$/.test(retryAfter) ? Math.min(maxRetrySeconds, Number(retryAfter)) : 1;
+        await response.body?.cancel();
+        if (seconds > 0) await delay(seconds * 1000);
+        response = await attempt();
+      }
       const result = await response.json();
       if (!response.ok && result?.kind === "refused" && typeof result.text === "string" && result.text.length <= 256) {
         return result.text;
@@ -127,15 +149,14 @@ export function createEventAdminRoute(config: Config, read: (force?: boolean) =>
       }
       for (const { marketId, eventId } of pending) {
         const refusal = await send({ kind: "setMarketEvent", marketId, eventId }, randomUUID());
-        if (refusal !== undefined) return redirect(refusal);
+        if (refusal !== undefined) return finish(moveNotice(refusal));
+        movesSaved++;
       }
     } catch {
-      return redirect("Save unconfirmed. Review before retrying.");
+      const notice = "Save unconfirmed. Review before retrying.";
+      return finish(movesSaved > 0 ? moveNotice(notice) : notice);
     }
-    if (revision === undefined) return redirect("No changes to save.");
-    const result = await redirectAfterActionWrite(revision, read, flash, { location });
-    result.headers["Set-Cookie"] ??= flash(eventKind === "league" ? "League saved." : "Event saved.");
-    return result;
+    return finish();
   }
 
   return { submit };
