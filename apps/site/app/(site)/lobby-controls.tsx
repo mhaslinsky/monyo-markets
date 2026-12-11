@@ -1,9 +1,18 @@
-import { lobbyFilterPath } from "@monyo-markets/contract/lobby-display";
+import { filters as marketStatuses, lobbyFilterPath } from "@monyo-markets/contract/lobby-display";
 import type { lobbyEventDisplay, lobbyFilters } from "@monyo-markets/contract/lobby-display";
 import { EventIcon, eventPath } from "../event-links.tsx";
 
 type Filters = Pick<ReturnType<typeof lobbyFilters>, "links" | "selected" | "status">;
 type Groups = ReturnType<typeof lobbyEventDisplay>["groups"];
+
+export function StatusRadios({ counts }: { counts: ReturnType<typeof lobbyFilters>["counts"] }) {
+  return <div className="chips" role="radiogroup" aria-label="Filter markets">
+    {marketStatuses.map(([name, label]) => <label key={name} className={name === "soon" ? "chip chip-soon" : "chip"}>
+      <input type="radio" name="market-filter" id={`filter-${name}`} defaultChecked={name === "all"} />
+      {`${label} `}<b>{counts[name]}</b>
+    </label>)}
+  </div>;
+}
 
 export function MarketFilters({ filters, groups }: { filters: Filters; groups: Groups }) {
   const { links, selected, status } = filters;
@@ -38,7 +47,7 @@ export function MarketFilters({ filters, groups }: { filters: Filters; groups: G
         "fixed inset-0 m-auto max-h-[min(420px,70dvh)] w-[min(280px,calc(100vw_-_32px))] overflow-auto rounded-lg border border-line-2 bg-surface p-1.5 text-text shadow-2xl",
         "supports-[top:anchor(bottom)]:inset-auto supports-[top:anchor(bottom)]:m-0 supports-[top:anchor(bottom)]:mt-1",
         "supports-[top:anchor(bottom)]:[top:anchor(bottom)] supports-[top:anchor(bottom)]:[right:anchor(right)]",
-        "[position-anchor:--lobby-event-filter] [position-try-fallbacks:flip-block]",
+        "[position-anchor:--lobby-event-filter] [position-try-fallbacks:flip-block,flip-inline,flip-block_flip-inline]",
       ].join(" ")}>
         <FilterOption href={lobbyFilterPath(status)} active={!selected}>All events</FilterOption>
         {groups.map(({ label, events }) => <section key={label} aria-label={label} className="mt-1 border-t border-line pt-1">

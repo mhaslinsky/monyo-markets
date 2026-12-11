@@ -6,7 +6,7 @@ import { ANNOUNCEMENT_COOKIE, CREATE_PATH, createActionForm, DISMISS_ANNOUNCEMEN
 import { Suspense } from "react";
 import type { ReactNode } from "react";
 import { featuredMarket, marketCard } from "./lobby-cards.tsx";
-import { EventFilterSummary, MarketFilters } from "./lobby-controls.tsx";
+import { EventFilterSummary, MarketFilters, StatusRadios } from "./lobby-controls.tsx";
 import { readSitePage } from "../../site-page-request.ts";
 import { RefreshOnShow } from "../refresh-on-show.tsx";
 import { ShellData } from "../site-frame.tsx";
@@ -19,32 +19,41 @@ import { UpcomingEvents } from "./upcoming-events.tsx";
 export const metadata = { title: "Markets · Monyo Markets" };
 
 const boardEmpty = "board-empty p-4";
+const radioBoardEmpty = [boardEmpty, "group-has-[#filter-all:checked]/lobby:group-has-[.mkt]/board:hidden",
+  "group-has-[#filter-live:checked]/lobby:group-has-[.mkt:not(.is-locked)]/board:hidden",
+  "group-has-[#filter-soon:checked]/lobby:group-has-[.mkt.is-soon]/board:hidden",
+  "group-has-[#filter-locked:checked]/lobby:group-has-[.mkt.is-locked]/board:hidden"].join(" ");
 
-function LobbyContent({ announcement, featured, upcoming, summary, filters, create, children, promos }: {
+function LobbyContent({ announcement, featured, upcoming, summary, filters, radios, create, children, promos }: {
   promos?: PromoSlide[]; announcement?: ReactNode; featured?: ReactNode; upcoming?: ReactNode;
-  summary?: ReactNode; filters?: ReactNode; create?: boolean; children: ReactNode;
+  summary?: ReactNode; filters?: ReactNode; radios?: ReactNode; create?: boolean; children: ReactNode;
 }) {
   const carousel = promos && <PromoCarousel slides={promoSlides(promos)} stretch={Boolean(featured && !upcoming)} />;
   const stage = featured || upcoming || carousel;
   const stageLayout = upcoming ? "wide:grid-cols-[minmax(0,1.82fr)_minmax(0,1fr)]"
     : "wide:max-[1100px]:grid-cols-[minmax(0,1fr)_290px] min-[1100px]:grid-cols-[minmax(0,1fr)_372px]";
+  const createLink = create && <a className={filters ? "btn btn-ghost max-wide:px-3! max-wide:text-xs!" : "btn btn-ghost"} href={CREATE_PATH}>+ Create market</a>;
+  const heading = <div><h1 className="h1" id="lobby-heading">Markets</h1>{summary}</div>;
   return <>
     {announcement}
-    {stage && <section className={`mb-1 grid gap-2.5 [&>.feature]:mb-0 wide:gap-[18px] ${featured ? stageLayout : ""}`}>
+    {(stage || !filters) && <section className={filters
+      ? `mb-1 grid gap-2.5 [&>.feature]:mb-0 wide:gap-[18px] ${featured ? stageLayout : ""}`
+      : `mb-1 block ${featured ? `wide:grid wide:gap-5 ${stageLayout}` : ""}`}>
       {featured}{upcoming ?? carousel}
     </section>}
-    <section className="lobby" aria-labelledby="lobby-heading">
-      <div className={`mb-2.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 wide:mb-3 ${stage ? "mt-5" : "mt-1"}`}>
-        <div><h1 className="h1" id="lobby-heading">Markets</h1>{summary}</div>
-        {create && <a className="btn btn-ghost max-wide:px-3! max-wide:text-xs!" href={CREATE_PATH}>+ Create market</a>}
-      </div>
+    <section className="lobby group/lobby" aria-labelledby="lobby-heading">
+      {filters ? <div className={`mb-2.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 wide:mb-3 ${stage ? "mt-5" : "mt-1"}`}>
+        {heading}{createLink}
+      </div> : <div className="mt-5 mb-3 flex flex-col gap-3 wide:mt-7 wide:mb-3.5 wide:flex-row wide:items-end wide:justify-between">
+        {heading}<div className="flex flex-wrap items-center gap-2">{radios}{createLink}</div>
+      </div>}
       {filters}
-      <div className={["flex flex-col gap-3 not-has-[.mkt]:min-h-[54px] wide:gap-0 wide:overflow-hidden wide:rounded-[18px] wide:border",
+      <div className={["group/board flex flex-col gap-3 not-has-[.mkt]:min-h-[54px] wide:gap-0 wide:overflow-hidden wide:rounded-[18px] wide:border",
         "wide:border-line wide:bg-surface wide:[box-shadow:var(--shadow)] wide:max-[1100px]:[--board-cols:136px_minmax(0,1fr)_260px_136px]",
         "min-[1100px]:[--board-cols:172px_minmax(0,1fr)_320px_164px]"].join(" ")}>
         <div className={["hidden wide:grid wide:grid-cols-(--board-cols) wide:gap-x-[18px] wide:border-b wide:border-line wide:bg-surface-2",
           "wide:py-[11px] wide:pr-5 wide:pl-6 wide:text-[11px] wide:font-black wide:tracking-[.12em] wide:text-text-3 wide:uppercase"].join(" ")}>
-          <span>Status</span><span>Market</span><span>Odds{filters && <TermInfo term="price" />}</span><span className="text-center">Action</span>
+          <span>Status</span><span>Market</span><span>Odds{(filters || radios) && <TermInfo term="price" />}</span><span className="text-center">Action</span>
         </div>
         {children}
       </div>
@@ -58,8 +67,9 @@ async function MarketList({ searchParams }: { searchParams: Promise<LobbyQuery> 
   if ("error" in request) throw request.error;
   const { access, config, state, now, candidates, display, displayPlayer } = request;
   if (!state) return <ShellData display={display} />;
-  const filters = lobbyFilters(state, candidates, await searchParams);
   const { groups, upcoming } = lobbyEventDisplay(display.events, now);
+  const hasEvents = groups.length > 0;
+  const filters = lobbyFilters(state, candidates, hasEvents ? await searchParams : {});
   const viewer = {
     id: access.userId, displayPlayer, workspaceUrl: config.slackWorkspaceUrl, now, canTrade: Boolean(config.action),
     holdings: new Map(positions(state, access.userId, now).map(holding => [holding.marketId, holding])),
@@ -81,15 +91,17 @@ async function MarketList({ searchParams }: { searchParams: Promise<LobbyQuery> 
   return <><ShellData display={display} />
     <LobbyContent promos={filters.selected ? undefined : state.promos ?? []} announcement={banner} featured={featured}
       upcoming={!filters.selected && upcoming.length > 0 ? <UpcomingEvents items={upcoming} /> : undefined}
-      create={Boolean(config.action)} filters={<>
+      create={Boolean(config.action)} radios={!hasEvents && <StatusRadios counts={filters.counts} />} filters={hasEvents && <>
         <MarketFilters filters={filters} groups={groups} />
         {filters.selected && <EventFilterSummary event={filters.selected} status={filters.status} count={shown.length} />}
       </>} summary={<>
-      <p className="sub mt-1! text-[13px]! max-wide:text-[11px]!"><span className="live-dot size-2 rounded-[50%] bg-live [box-shadow:0_0_10px_var(--live)]" />{`${filters.counts.live} live · ${filters.counts.locked} awaiting result`}</p>
+      <p className={hasEvents ? "sub mt-1! text-[13px]! max-wide:text-[11px]!" : "sub"}><span className="live-dot size-2 rounded-[50%] bg-live [box-shadow:0_0_10px_var(--live)]" />{`${filters.counts.live} live · ${filters.counts.locked} awaiting result`}</p>
       {notice && <p className="sub">{notice}</p>}
     </>}>
       {shown.map(({ markup }) => markup)}
-      {shown.length === 0 && <p className={boardEmpty}>{filters.selected || filters.status !== "all" ? "No markets match these filters." : "No markets"}</p>}
+      {hasEvents
+        ? shown.length === 0 && <p className={boardEmpty}>{filters.selected || filters.status !== "all" ? "No markets match these filters." : "No markets"}</p>
+        : <p className={radioBoardEmpty}>No markets</p>}
     </LobbyContent>
   </>;
 }
@@ -97,7 +109,7 @@ async function MarketList({ searchParams }: { searchParams: Promise<LobbyQuery> 
 export default function HomePage({ searchParams }: { searchParams: Promise<LobbyQuery> }) {
   return <PageMain id="lobby-shell">
     <RefreshOnShow />
-    <Suspense fallback={<LobbyContent><p className={boardEmpty}>Loading markets…</p></LobbyContent>}>
+    <Suspense fallback={<LobbyContent><p className={radioBoardEmpty}>Loading markets…</p></LobbyContent>}>
       <MarketList searchParams={searchParams} />
     </Suspense>
   </PageMain>;

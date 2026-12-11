@@ -3,12 +3,6 @@ import { eventDateParts, eventPath, eventsPopoverId } from "../event-links.tsx";
 
 type Upcoming = ReturnType<typeof lobbyEventDisplay>["upcoming"];
 
-const segmentColor = {
-  done: "bg-c10",
-  current: "bg-[linear-gradient(90deg,var(--c10)_70%,var(--surface-3)_70%)]",
-  pending: "bg-surface-3",
-};
-
 export function UpcomingEvents({ items }: { items: Upcoming }) {
   return <aside aria-labelledby="upcoming-events-title" className="flex min-w-0 flex-col overflow-hidden rounded-[18px] border border-line bg-surface [box-shadow:var(--shadow)]">
     <header className="flex flex-wrap items-center justify-between gap-x-2 px-3 wide:min-h-[53px] wide:px-[18px]">
@@ -37,7 +31,10 @@ export function UpcomingEvents({ items }: { items: Upcoming }) {
               <small className="mt-0.5 block text-[11px] text-text-2 wide:text-xs">{summary}</small>
               {season && <span className="mt-1 flex items-center gap-2">
                 <span aria-hidden="true" className="flex h-1.5 min-w-0 flex-1 gap-0.5">
-                  {season.segments.map((segment, index) => <span key={index} className={`flex-1 rounded-xs ${segmentColor[segment]}`} />)}
+                  {season.segments.map(({ value, active }, index) => <progress key={index} max={1} value={value}
+                    className={`h-full min-w-0 flex-1 appearance-none overflow-hidden rounded-xs border-0 bg-surface-3
+                      [&::-webkit-progress-bar]:bg-surface-3 [&::-webkit-progress-value]:bg-c10 [&::-moz-progress-bar]:bg-c10
+                      ${active ? "outline-1 outline-c10/60" : ""}`} />)}
                 </span>
                 <small className="shrink-0 font-mono text-[10px] font-bold text-text-2">{season.label}</small>
               </span>}

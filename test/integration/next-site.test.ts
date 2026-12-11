@@ -823,7 +823,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
           assert.match(payload, new RegExp(`aria-label="Closing soonest"[\\s\\S]*?>Last call<[\\s\\S]*?class="clock" data-close-at="${at(71)}"`));
           assert.deepEqual(live.match(/data-market-art="[^"]+"/g), ['data-market-art="sun"']);
           assert.match(live, /class="market-sleeve [^"]*"[\s\S]*?<svg class="market-art" data-market-art="sun"/);
-          assert.match(live, /<nav aria-label="Filter markets"/);
+          assert.match(live, /role="radiogroup" aria-label="Filter markets"/);
           assert.deepEqual(filterCounts(live), [["all", "9"], ["live", "7"], ["soon", "1"], ["locked", "2"]]);
           assert.match(live, /tabindex="0"><div class="ticker-scroll /);
           const ticker = /<div class="ticker-scroll [^>]*>([\s\S]*?)<\/div>/.exec(live)?.[1] ?? "";
@@ -876,6 +876,14 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     positions: { U123: { shares: { YES: 1234, NO: 0 }, netCredits: -50 }, U789: { shares: { YES: 0, NO: 5678 }, netCredits: -60 } },
     post: { channel: "C123", ts: "10.01" } };
   const marketSnapshot = { ...emptyState(), players: { U123: player, U789: player } };
+  await context.test("lobbies without events keep the original status controls", async lobbyCase => {
+    lobbyCase.after(() => writeFileSync(statePath, JSON.stringify(emptyState())));
+    writeFileSync(statePath, JSON.stringify({ ...marketSnapshot, events: {}, markets: { [marketId]: market } }));
+    const lobby = await (await requestRaw("/", { cookie: memberCookie })).text();
+    assert.match(lobby, /wide:flex-row wide:items-end wide:justify-between"><div><h1[^>]*>Markets<\/h1>[\s\S]*?<div class="chips" role="radiogroup" aria-label="Filter markets"/);
+    assert.match(lobby, /<label class="chip"><input[^>]*id="filter-all"[^>]*>All <b>1<\/b><\/label>/);
+    assert.doesNotMatch(lobby, /lobby-event-picker|upcoming-events-title/);
+  });
   await context.test("events directory, market sections and event chips render in the standalone site", async eventsCase => {
     eventsCase.after(() => writeFileSync(statePath, JSON.stringify(emptyState())));
     const date = (days: number) => new Date(authTime + days * 86_400_000).toISOString();
@@ -887,6 +895,8 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     const upcoming = record("Planning day", 2, 4);
     const past = record("Thanksgiving potluck", -3, 0);
     const league = record("Winter league", 3, 8, "league");
+    const autumn = { ...record("Autumn league", 0, 1, "league"),
+      startsAt: "2026-10-25T13:00:00.000Z", endsAt: "2026-12-06T14:00:00.000Z" };
     const eventPath = (event: EventRecord) => `/events/${event.id}`;
     const entries: Market[] = [
       { ...market, eventId: current.id },
@@ -902,7 +912,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     entries.push({ ...market, id: randomUUID(), eventId: current.id, question: "Party closes soon", closeAt: date(1) });
     entries.push({ ...market, id: randomUUID(), eventId: league.id, question: "League opener" });
     writeFileSync(statePath, JSON.stringify({ ...marketSnapshot,
-      events: Object.fromEntries([past, league, upcoming, current].map(event => [event.id, event])),
+      events: Object.fromEntries([past, league, upcoming, current, autumn].map(event => [event.id, event])),
       markets: Object.fromEntries(entries.map(entry => [entry.id, entry])),
     }));
     const navigate = (path: string) => requestRaw(path, { cookie: memberCookie });
@@ -922,6 +932,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     assert.ok(feature?.includes(`href="${eventPath(current)}"`));
     const panel = lobby.match(/<aside[^>]*aria-labelledby="upcoming-events-title"[\s\S]*?<\/aside>/)?.[0];
     assert.ok(panel);
+    assert.match(panel, /Autumn league[\s\S]*?Week 6 of 6[\s\S]*?Holiday party/);
     assert.match(panel, /Holiday party[\s\S]*Ends in 2d 0h[\s\S]*Planning day[\s\S]*Starts in 2d 0h[\s\S]*Winter league[\s\S]*Preseason/);
     assert.doesNotMatch(panel, /Thanksgiving potluck/);
     assert.match(lobby, /<h3[^>]*>Leagues<\/h3>[\s\S]*?Winter league[\s\S]*?<h3[^>]*>Events<\/h3>[\s\S]*?Holiday party/);

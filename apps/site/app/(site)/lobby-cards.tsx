@@ -113,10 +113,12 @@ const parlayCardStyle = [cardEdge, "isolate before:-z-1 before:w-full before:bg-
 ].join(" ");
 
 const cardStatus = {
-  live: "border-line bg-surface [box-shadow:var(--shadow)] hover:border-line-2 wide:[box-shadow:none]",
+  live: ["border-line bg-surface [box-shadow:var(--shadow)] hover:border-line-2 wide:[box-shadow:none]",
+    "group-has-[#filter-soon:checked]/lobby:hidden group-has-[#filter-locked:checked]/lobby:hidden"].join(" "),
   soon: [throb, "border-soon-line bg-soon-card [box-shadow:var(--shadow),0_0_30px_color-mix(in_srgb,var(--soon-fill)_16%,transparent)]",
-    "wide:border-line wide:[box-shadow:inset_0_0_0_1px_var(--soon-line)]"].join(" "),
-  locked: "animate-locked-stripes border-line bg-locked-card [box-shadow:var(--shadow)] hover:border-line-2 wide:[box-shadow:none]",
+    "wide:border-line wide:[box-shadow:inset_0_0_0_1px_var(--soon-line)] group-has-[#filter-locked:checked]/lobby:hidden"].join(" "),
+  locked: ["animate-locked-stripes border-line bg-locked-card [box-shadow:var(--shadow)] hover:border-line-2 wide:[box-shadow:none]",
+    "group-has-[#filter-live:checked]/lobby:hidden group-has-[#filter-soon:checked]/lobby:hidden"].join(" "),
 };
 
 const card = [
@@ -242,11 +244,11 @@ export function featuredMarket(entry: LobbyMarket, viewer: Viewer) {
   const closeAt = new Date(market.closeAt).toISOString();
   const style = market.legs ? ` ${parlayCardStyle}` : "";
   const event = entry.event;
-  const eventSleeve = event ? "relative isolate -mx-3 -mt-3 min-h-[124px] grid-cols-1! rounded-none! wide:-mx-4 wide:-mt-3.5 wide:min-h-[150px]" : "";
+  const eventSleeve = event ? "-mx-3 -mt-3 min-h-[124px] grid-cols-1! rounded-none! wide:-mx-4 wide:-mt-3.5 wide:min-h-[150px]" : "";
   return <article className={`${feature}${status === "soon" ? ` ${throb}` : ""}${style} ${event ? "wide:pb-3!" : ""}`} aria-label="Closing soonest">
     <div className={`grid items-center gap-2.5 ${event ? "grid-cols-[minmax(0,1fr)_auto]" : "grid-cols-1 min-[601px]:grid-cols-[minmax(0,1fr)_auto]"}`}>
       <div className={`market-sleeve col-span-full ${eventSleeve}`}>
-        <div>
+        <div className={event ? "col-start-1 row-start-1" : undefined}>
           <div className="flex flex-wrap items-center gap-2"><StatusPill status={status} />
             <MarketKindTag market={market} />
             {event ? <EventChip event={event} placement="featured" />
@@ -256,7 +258,7 @@ export function featuredMarket(entry: LobbyMarket, viewer: Viewer) {
             <MarketTitle id={market.id} question={market.question} className="text-inherit no-underline" />
           </h2>
         </div>
-        <svg className={`market-art${event ? " pointer-events-none absolute right-3 top-1/2 -z-1 w-[65px]! -translate-y-1/2 wide:right-7 wide:w-[96px]!" : ""}`} data-market-art={art} viewBox="0 0 100 100" aria-hidden="true" focusable="false"
+        <svg className={`market-art${event ? " pointer-events-none col-start-1 row-start-1 w-[65px]! justify-self-end wide:mr-1 wide:w-[96px]!" : ""}`} data-market-art={art} viewBox="0 0 100 100" aria-hidden="true" focusable="false"
           dangerouslySetInnerHTML={{ __html: drawing }} />
       </div>
       {market.note && <div className="col-span-full"><MarketNoteLine note={market.note} /></div>}

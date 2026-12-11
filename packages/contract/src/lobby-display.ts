@@ -1,12 +1,13 @@
-import { HOUR, remainingParts } from "./countdown.ts";
-import { findEvent } from "./event-page.ts";
+import { remainingParts } from "./countdown.ts";
+import { eventTiming, findEvent } from "./event-page.ts";
 import type { EventDirectory } from "./event-page.ts";
+import { leagueSeason } from "./league-page.ts";
 import { oddsPercent, outcomes, ranked } from "./lobby.ts";
 import type { LobbyMarket } from "./lobby.ts";
 import { isEventEnded } from "./state.ts";
 import type { EventRecord, State } from "./state.ts";
 
-const filters = [
+export const filters = [
   ["all", "All"], ["live", "Live"], ["soon", "Closing soon"], ["locked", "Awaiting result"],
 ] as const;
 
@@ -42,20 +43,6 @@ export function lobbyFilters(state: State, entries: LobbyMarket[], query: LobbyQ
 }
 
 const seasonDate = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", month: "short", day: "numeric" });
-const week = 7 * 24 * HOUR;
-
-function leagueSeason(start: number, end: number, now: number) {
-  const weeks = Math.ceil((end - start) / week);
-  const elapsed = Math.max(0, now - start);
-  const currentWeek = Math.floor(elapsed / week) + 1;
-  const length = Math.min(weeks, 13);
-  const current = Math.floor((currentWeek - 1) * length / weeks);
-  return {
-    label: now < start ? "Preseason" : `Week ${currentWeek} of ${weeks}`,
-    segments: Array.from({ length }, (_segment, index) =>
-      index < current ? "done" : index === current && now >= start ? "current" : "pending"),
-  };
-}
 
 function eventCountdown(start: number, end: number, now: number) {
   const upcoming = now < start;
@@ -80,7 +67,7 @@ export function lobbyEventDisplay(directory: EventDirectory | undefined, now: nu
       const timing = league ? seasonDate.formatRange(start, end).replace(/\s*–\s*/, " to ") : eventCountdown(start, end, now);
       return {
         event, start, league, summary: `${timing} · ${marketCount} ${marketCount === 1 ? "market" : "markets"}`,
-        season: league ? leagueSeason(start, end, now) : undefined,
+        season: league ? leagueSeason(event, eventTiming(event, now), now) : undefined,
       };
     }).sort((left, right) => left.start - right.start);
   return { groups, upcoming };
