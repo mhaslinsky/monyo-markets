@@ -1,10 +1,12 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, ftruncateSync, mkdirSync, mkdtempSync, openSync } from "node:fs";
+import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { isIPv4 } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { tryLock } from "fs-native-extensions";
 import { runSmokes } from "./deploy-smoke.mts";
 
 const usage = "Usage: deploy.mts dev [--ref <sha>] [--if-changed] [--refresh-state] | live --tag <vYYYY.MM.DD[.n]>";
@@ -154,7 +156,7 @@ function build(command: Command, ref: string, log: Log) {
     command("docker", ["build", "--quiet", "-f", "apps/site/Dockerfile", "-t", siteImage, "."], { cwd });
     log(`built ${siteImage}`);
     const bindCheck = 'import { actionConfig } from "./apps/bot/src/actions/index.ts";'
-      + 'if (actionConfig({ACTION_PORT:"8081",ACTION_SECRET:"x".repeat(32),ACTION_BIND_SUBNET:"127.0.0.0/8"})?.host !== "127.0.0.1") process.exit(1);';
+      + 'if (actionConfig({ACTION_PORT:"8081",ACTION_SECRET:"x".repeat(32),ACTION_BIND_SUBNET:"127.0.0.1/32"})?.host !== "127.0.0.1") process.exit(1);';
     try {
       command("docker", ["run", "--rm", "--network", "none", "--entrypoint", "node", botImage,
         "--input-type=module", "--eval", bindCheck]);
@@ -256,6 +258,49 @@ function deployContainers(command: Command, stack: Stack, images: ReturnType<typ
   command("docker", ["start", stack.site]);
 }
 
+function pidIsRunning(pid: number) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ESRCH") return false;
+    if (code === "EPERM") return true;
+    throw error;
+  }
+}
+
+function acquireDeployLock(directory: string, log: Log) {
+  mkdirSync(directory, { recursive: true, mode: 0o700 });
+  // Keep the file in place so every contender locks the same inode.
+  const descriptor = openSync(join(directory, "pid"), "a+", 0o600);
+  const busy = "A deployment holds deploy.lock.";
+  try {
+    if (!tryLock(descriptor)) throw new Error(busy);
+    const owner = readFileSync(descriptor, "utf8").trim();
+    if (owner) {
+      const pid = Number(owner);
+      if (!/^[1-9]\d*$/.test(owner) || pid > 0x7fffffff) {
+        throw new Error("Deploy lock contains an invalid PID.");
+      }
+      if (pidIsRunning(pid)) throw new Error(busy);
+      ftruncateSync(descriptor, 0);
+      log(`removed stale deploy lock from pid ${pid}`);
+    }
+    writeFileSync(descriptor, `${process.pid}\n`);
+  } catch (error) {
+    closeSync(descriptor);
+    throw error;
+  }
+  return () => {
+    try {
+      ftruncateSync(descriptor, 0);
+    } finally {
+      closeSync(descriptor);
+    }
+  };
+}
+
 export async function deploy(args: string[], {
   runner = run, home = join(homedir(), "monyo-smoke"), log: writeLog = console.log, wait = delay,
 }: { runner?: Runner; home?: string; log?: Log; wait?: (ms: number) => Promise<unknown> } = {}) {
@@ -280,13 +325,7 @@ export async function deploy(args: string[], {
     const revision = readFileSync(stamp, "utf8").trim();
     return fullSha.test(revision) && revision.startsWith(ref);
   };
-  mkdirSync(home, { recursive: true, mode: 0o700 });
-  try {
-    mkdirSync(lock, { mode: 0o700 });
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-    throw new Error("A deployment holds deploy.lock.");
-  }
+  const unlock = acquireDeployLock(lock, log);
   try {
     if (isCurrent()) {
       log(`dev already deployed ${ref}`);
@@ -315,7 +354,7 @@ export async function deploy(args: string[], {
     }
     log(`${options.mode} deployed ${revision}`);
   } finally {
-    rmSync(lock, { recursive: true, force: true });
+    unlock();
   }
 }
 

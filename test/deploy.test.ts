@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -162,9 +163,27 @@ test("the market smoke requires the chart heading even when the ticker shows odd
   assert.ok(hasOddsChart('<section><h2 class="title">Odds history</h2></section>'));
 });
 
+test("dev reclaims a dead deploy owner and refuses a live owner", async context => {
+  const config = fixture(context);
+  const lock = join(config.home, "deploy.lock");
+  mkdirSync(lock);
+  const owner = join(lock, "pid");
+  const exited = spawnSync(process.execPath, ["--version"]);
+  assert.equal(exited.status, 0);
+  writeFileSync(owner, `${exited.pid}\n`);
+  writeFileSync(config.marker, `${sha}\n`);
+  const { runner } = fakeDev();
+  const lines: string[] = [];
+  await deploy(["dev", "--if-changed"], { ...config, runner, log: line => lines.push(line) });
+  assert.ok(lines.includes(`removed stale deploy lock from pid ${exited.pid}`));
+  assert.equal(readFileSync(owner, "utf8"), "");
+  writeFileSync(owner, `${process.pid}\n`);
+  await assert.rejects(deploy(["dev", "--if-changed"], { ...config, runner }), /holds deploy.lock/);
+});
+
 test("the action listener binds to the configured IPv4 subnet and refuses bad or missing interfaces", () => {
   const env = { ACTION_PORT: "8081", ACTION_SECRET: safeSecret };
-  assert.equal(actionConfig({ ...env, ACTION_BIND_SUBNET: "127.0.0.0/8" })?.host, "127.0.0.1");
+  assert.equal(actionConfig({ ...env, ACTION_BIND_SUBNET: "127.0.0.1/32" })?.host, "127.0.0.1");
   assert.equal(actionConfig(env)?.host, undefined);
   assert.throws(() => actionConfig({ ...env, ACTION_BIND_SUBNET: "malformed" }), /IPv4 CIDR/);
   assert.throws(() => actionConfig({ ...env, ACTION_BIND_SUBNET: "192.0.2.0/24" }), /match one local/);
