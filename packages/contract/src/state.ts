@@ -23,6 +23,7 @@ type Bankruptcy = {
   delta: number; priorCount: number; priorMonth: string | null; at: string; priorAt?: string; undone?: true;
 };
 type LeagueTrophy = { leagueId: string; leagueName: string; place: 1 | 2 | 3; awardedAt: string };
+type EventBadge = { eventId: string; eventName: string; awardedAt: string };
 export type Player = {
   notesSeen?: number;
   notifications?: { resultDms?: boolean; resultPush?: ResultPushSubscription[] };
@@ -34,6 +35,7 @@ export type Player = {
   owned?: string[];
   equipped?: EquippedItems;
   trophies?: LeagueTrophy[];
+  eventBadges?: EventBadge[];
 };
 type OutcomeCounts = Record<string, number>;
 export type Position = {
@@ -205,6 +207,7 @@ export type State = {
   players: Record<string, Player>;
   markets: Record<string, Market>;
   events?: Record<string, EventRecord>;
+  eventBadgesBackfilled?: true;
   quotes: Record<string, { quote: Quote; shareGap: number | number[] }>;
   interactions: Record<string, { action: string; actorId?: unknown; result?: unknown; digest?: string; announcementFailed?: boolean }>;
   trades: TradeRecord[];
@@ -379,6 +382,8 @@ function isPlayer(value: unknown): boolean {
     && (value.notesSeen === undefined || isInteger(value.notesSeen, 1))
     && (value.trophies === undefined || (Array.isArray(value.trophies) && value.trophies.every(isLeagueTrophy)
       && new Set(value.trophies.map(trophy => trophy.leagueId)).size === value.trophies.length))
+    && (value.eventBadges === undefined || (Array.isArray(value.eventBadges) && value.eventBadges.every(isEventBadge)
+      && new Set(value.eventBadges.map(badge => badge.eventId)).size === value.eventBadges.length))
     && (value.notifications === undefined || (isRecord(value.notifications)
       && (value.notifications.resultDms === undefined || typeof value.notifications.resultDms === "boolean")
       && (value.notifications.resultPush === undefined || (Array.isArray(value.notifications.resultPush)
@@ -394,6 +399,10 @@ function isPlayer(value: unknown): boolean {
 function isLeagueTrophy(value: unknown): value is LeagueTrophy {
   return isRecord(value) && isMarketId(value.leagueId) && isEventName(value.leagueName)
     && (value.place === 1 || value.place === 2 || value.place === 3) && isUtcDate(value.awardedAt);
+}
+
+function isEventBadge(value: unknown): value is EventBadge {
+  return isRecord(value) && isMarketId(value.eventId) && isEventName(value.eventName) && isUtcDate(value.awardedAt);
 }
 
 function isBankruptcy(value: unknown): boolean {
@@ -693,7 +702,7 @@ const stateValidators = {
   quotes: isPendingQuote,
 } satisfies Record<Exclude<keyof State, "schemaVersion" | "trades" | "revision" | "auditLog" | "admins"
   | "flags" | "economy" | "economyLoggedWeek" | "moderators" | "botUserId" | "themeOverride" | "announcement" | "promos" | "dailyMarket" | "interactions"
-  | "events">,
+  | "events" | "eventBadgesBackfilled">,
   (value: unknown, players: unknown) => boolean>;
 
 export function parseState(bytes: Buffer): State {
@@ -709,6 +718,9 @@ export function parseState(bytes: Buffer): State {
   }
   if (Object.hasOwn(state, "events") && (!isRecord(state.events) || !Object.values(state.events).every(isEventRecord))) {
     throw new Error("Invalid state field: events");
+  }
+  if (Object.hasOwn(state, "eventBadgesBackfilled") && state.eventBadgesBackfilled !== true) {
+    throw new Error("Invalid state field: eventBadgesBackfilled");
   }
   const { events, markets } = state as State;
   for (const market of Object.values(markets)) {

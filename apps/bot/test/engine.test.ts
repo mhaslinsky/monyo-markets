@@ -186,7 +186,10 @@ test("creation accepts upcoming events and mixed-event parlay legs, and prefligh
   const second = game.act("OWNER", { ...create, eventId: otherEventId });
   assert.equal(first.eventId, eventId);
   const parlay = { ...create, legs: [{ marketId: first.id, outcome: "YES" }, { marketId: second.id, outcome: "NO" }] };
-  assert.equal(game.act("OWNER", { ...parlay, eventId: otherEventId }).eventId, otherEventId);
+  const combo = game.act("UPARLAY", { ...parlay, eventId: otherEventId });
+  game.trade("UALICE", combo.id, 10);
+  const badges = parseState(readFileSync(game.path)).players.UALICE.eventBadges;
+  assert.deepEqual([combo.eventId, badges?.map(badge => badge.eventId)], [otherEventId, [otherEventId, eventId]]);
   assert.throws(() => game.checkCreate("OWNER", { ...parlay, eventId: first.id }, "unknown"), /Event not found/);
   game.setTime(eventFields.endsAt);
   assert.throws(() => game.checkCreate("OWNER", { ...create, eventId }, "ended"), /Event has ended/);
@@ -297,6 +300,28 @@ test("a corrected parent result claws back a resolved dependent's payout", conte
 const parlayTerms = { kind: "create", question: "Rain and a delayed train?", criteria: "Official reports",
   closeAt: start + day, decideAt: start + 2 * day } as const;
 
+test("event buys earn one permanent badge and old trades backfill once", context => {
+  const game = setup(context);
+  const event = game.act("UADMIN", { kind: "createEvent", ...eventFields });
+  const market = game.act("OWNER", { ...parlayTerms, eventId: event.id });
+  const read = () => parseState(readFileSync(game.path));
+  const expected = [{ eventId: event.id, eventName: event.name, awardedAt: market.createdAt }];
+  game.trade("UALICE", market.id, 10);
+  assert.deepEqual(read().players.UALICE.eventBadges, expected);
+  game.trade("UALICE", market.id, 10);
+  game.voidMarket(market.id);
+  const legacy = read();
+  assert.deepEqual(legacy.players.UALICE.eventBadges, expected);
+  delete legacy.players.UALICE.eventBadges;
+  delete legacy.eventBadgesBackfilled;
+  writeFileSync(game.path, JSON.stringify(legacy));
+  game.restart();
+  const saved = readFileSync(game.path);
+  assert.deepEqual(parseState(saved).players.UALICE.eventBadges, expected);
+  game.restart();
+  assert.deepEqual(readFileSync(game.path), saved);
+});
+
 test("league scores trades by placement time and saves the deadline result once", context => {
   const game = setup(context, { buyFeeBasisPoints: 200, unsettledLimit: 12 }, start - 1);
   const endsAt = start + day;
@@ -338,6 +363,7 @@ test("league scores trades by placement time and saves the deadline result once"
   const settled = settle(market);
   const closed = score(endsAt);
   assert.equal(closed.phase, "closed");
+  assert.equal(state().players.UWIN.eventBadges, undefined);
   assert.deepEqual(new Set(closed.pendingMarketIds), new Set([reopened, onDeadline, late]));
   assert.deepEqual(new Set(closed.countedMarketIds), new Set([market, parlay, conditional, choice]));
   const allNet = [market, parlay, conditional, choice].reduce((total, id) => total + state().markets[id].positions.UWIN.netCredits, 0);

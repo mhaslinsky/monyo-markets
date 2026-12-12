@@ -635,6 +635,36 @@ function quoteTrade(context: ActionContext, input: Trade): Quote {
   return quoted.quote;
 }
 
+function awardEventBadges(state: State, trade: TradeRecord): void {
+  if (trade.trade !== "buy" || !state.events) return;
+  const player = getEntry(state.players, trade.userId);
+  const market = getEntry(state.markets, trade.marketId);
+  if (!player || !market) return;
+
+  const eventIds = [market.eventId];
+  for (const leg of market.legs ?? []) {
+    eventIds.push(getEntry(state.markets, leg.marketId)?.eventId);
+  }
+
+  for (const eventId of eventIds) {
+    if (!eventId || player.eventBadges?.some(badge => badge.eventId === eventId)) continue;
+    const event = getEntry(state.events, eventId);
+    if (!event || event.kind === "league") continue;
+
+    const badge = { eventId, eventName: event.name, awardedAt: trade.at };
+    (player.eventBadges ??= []).push(badge);
+  }
+}
+
+function backfillEventBadges(state: State): boolean {
+  if (state.eventBadgesBackfilled) return false;
+  state.eventBadgesBackfilled = true;
+  if (state.trades.length === 0) return false;
+
+  for (const trade of state.trades) awardEventBadges(state, trade);
+  return true;
+}
+
 function confirmTrade(context: ActionContext, quoteId: string): Results["confirm"] {
   const { state, actorId, player, now } = context;
   const pending = getEntry(state.quotes, quoteId);
@@ -688,6 +718,7 @@ function confirmTrade(context: ActionContext, quoteId: string): Results["confirm
     at: instant(now),
   };
   appendTrade(state, record);
+  awardEventBadges(state, record);
   try {
     context.teamingNotices.push(...checkTeaming(state, record, original.id, position.shares));
   } catch (error) {
@@ -1341,11 +1372,12 @@ export function openEngine(options: EngineOptions) {
   try {
     repricedParlayIds = repriceUntradedParlays(current, options.now());
     const seededCosts = seedPositionCosts(current);
+    const backfillNeedsSave = backfillEventBadges(current);
     if (!current.admins?.length && options.adminIds?.length) {
       const admins = [...new Set(options.adminIds)];
       if (!isAdminIds(admins)) throw new Error("Invalid admin IDs");
       save({ ...current, admins });
-    } else if (seededCosts.history + seededCosts.liquidation > 0 || repricedParlayIds.length > 0) {
+    } else if (seededCosts.history + seededCosts.liquidation > 0 || repricedParlayIds.length > 0 || backfillNeedsSave) {
       save({ ...current });
     }
     if (repricedParlayIds.length > 0) {
