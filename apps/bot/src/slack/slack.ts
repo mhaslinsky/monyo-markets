@@ -63,6 +63,7 @@ export function openSlackMarket(options: EngineOptions, slack: SlackMarketOption
     onTeamingFlag: (notice, question) => handlers.notifyTeamingFlag(notice, question),
     onMarketDependents: (notice) => handlers.notifyMarketDependents(notice),
     onMarketSettlement: (notice) => handlers.notifyMarketSettlement(notice),
+    onPublicTitlesChanged: (actorId, playerId) => handlers.refreshTitlePosts(actorId, playerId),
   });
   const handlers = marketHandlers({ ...slack, engine, recordVerdict: tasteVerdictLog(options.dataDir, options.now, slack.log) });
   return { engine, handlers };
@@ -99,12 +100,14 @@ export function openConfiguredSlackMarket(
 ) {
   const membershipClient = new webApi.WebClient(config.token, membershipOptions);
   const interactionClient = new webApi.WebClient(config.token, { ...membershipOptions, timeout: 5_000 });
+  const titleRefreshClient = new webApi.WebClient(config.token, { ...membershipOptions, timeout: 5_000 });
   const dailyClient = daily && new webApi.WebClient(config.token, dailyClientOptions);
   const userClient = daily && config.userToken
     ? new webApi.WebClient(config.userToken, dailyClientOptions)
     : undefined;
   const { engine, handlers } = openSlackMarket({ dataDir: config.dataDir, adminIds: config.adminIds, now }, {
     ...configuredMarketOptions(config, monotonicNow), client, dailyChat: dailyClient?.chat,
+    titleRefreshChat: titleRefreshClient.chat,
     listUsers: interactionClient.users.list,
     createViews: interactionClient.views,
     membershipClient: membershipClient.conversations,
