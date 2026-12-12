@@ -1,4 +1,4 @@
-import { activeTheme, canViewPlayerProfile, eventDirectory, getEntry, lobbyMarkets, MARKET_BOT_PROFILE, number, playerDisplays, resolvePlayer, view } from "@monyo-markets/contract";
+import { activeTheme, canViewPlayerProfile, eventDirectory, getEntry, lobbyMarkets, MARKET_BOT_PROFILE, number, resolvePlayer, view } from "@monyo-markets/contract";
 import { tickerContents } from "@monyo-markets/contract/lobby-display";
 import { CREATE_PATH, hasAdminAccess, hasStaffAccess, renderMarket, TRADE_COOKIE, tradeForms } from "@monyo-markets/site-server";
 import { headers } from "next/headers";
@@ -32,7 +32,7 @@ export const readSitePage = cache(async () => {
   const stamp = nextStamp();
   const empty = {
     pathname, display: { stamp }, access: undefined, state: undefined, market: undefined, profile: undefined, displayPlayer: undefined,
-    now, config, candidates: undefined, panel: undefined, trade: undefined, showCosmetics: false, missing: false,
+    now, config, candidates: undefined, panel: undefined, trade: undefined, missing: false,
   };
   if (access.refusal || !request || request.closed) return empty;
   const { market, event, profile, leaderboard, results } = request;
@@ -50,7 +50,8 @@ export const readSitePage = cache(async () => {
   const directory = state.botUserId
     ? { ...access.directory, profiles: new Map(access.directory.profiles).set(state.botUserId, MARKET_BOT_PROFILE) }
     : access.directory;
-  const { displayPlayer, showCosmetics } = playerDisplays(state, access.userId, directory);
+  const displayPlayer = (id: string) => resolvePlayer(id, directory.profiles,
+    canViewPlayerProfile(id, state.players, directory.members));
   const summaries = Object.values(state.markets).filter(market => !market.deletedAt)
     .flatMap(market => renderMarket(market.id, logMarket, () => [view(market, now)]) ?? []);
   const candidates = lobbyMarkets(state, now, summaries);
@@ -65,9 +66,8 @@ export const readSitePage = cache(async () => {
     filledBuyPath: panel?.kind === "filled" && panel.quote.trade === "buy" ? pathname ?? undefined : undefined,
     openCount: candidates.filter(({ status }) => status !== "locked").length,
     events: eventDirectory(state, now),
-    wallet: { balance: number.format(getEntry(state.players, access.userId)?.balance ?? 1000),
-      player: resolvePlayer(access.userId, directory.profiles, canViewPlayerProfile(access.userId, state.players, directory.members)) },
+    wallet: { balance: number.format(getEntry(state.players, access.userId)?.balance ?? 1000), player: displayPlayer(access.userId) },
     ticker: { items: items.map(({ id, question, status, prices }) => ({ id, question, status, prices })), repeatCount },
   };
-  return { pathname, display, access: { ...access, directory }, config, state, market, profile, displayPlayer, now, candidates, panel, trade, showCosmetics, missing: false };
+  return { pathname, display, access: { ...access, directory }, config, state, market, profile, displayPlayer, now, candidates, panel, trade, missing: false };
 });

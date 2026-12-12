@@ -11,16 +11,6 @@ const outlines = {
   lock: <><rect x="5" y="11" width="14" height="10" rx="2.5" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></>,
   slack: <path d="M9.5 3.5 7.5 20.5M16.5 3.5l-2 17M4 8.5h16.5M3.5 15.5H20" />,
   excluded: <><circle cx="12" cy="12" r="8.5" /><path d="M6 6l12 12" /></>,
-  eye: <><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="2.7" /></>,
-  tag: <><path d="M3 12 12 3h8v8l-9 10z" /><circle cx="17" cy="6.5" r="1" /></>,
-  palette: <><circle cx="8" cy="8" r="4" /><circle cx="16" cy="8" r="4" /><circle cx="12" cy="15" r="4" /></>,
-  frame: <><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="5.8" /></>,
-  coinFlip: <><ellipse cx="11" cy="10" rx="6" ry="8" transform="rotate(40 11 10)" /><path d="m8 21 2-3m4 3 2-4" /></>,
-  bolt: <path d="m3 17 7-8 3 3 8-9-6 13-4-3-8 8z" />,
-  house: <path d="m2 11 10-8 10 8M5 10v10h14V10m-9 10v-6h4v6" />,
-  bag: <path d="M4 7h16l1 14H3zM8 8V6a4 4 0 0 1 8 0v2" />,
-  check: <path d="m5 12 4 4L19 6" />,
-  wear: <path d="m9 4-5 2-3 5 4 2 2-2v10h10V11l2 2 4-2-3-5-5-2a3 3 0 0 1-6 0Z" />,
 };
 
 export function Icon({ name }: { name: keyof typeof outlines }) {

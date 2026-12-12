@@ -1,5 +1,5 @@
-import { eastern, marketHistory, number, outcomes } from "@monyo-markets/contract";
-import type { Market, MarketView, PlayerDisplay, Position, ResolvePlayer, TradeRecord } from "@monyo-markets/contract";
+import { eastern, number, outcomes } from "@monyo-markets/contract";
+import type { MarketView, PlayerDisplay, Position, ResolvePlayer } from "@monyo-markets/contract";
 import type { ReactNode } from "react";
 import { Player } from "../../player.tsx";
 import { Coin, Icon } from "../../lobby-cards.tsx";
@@ -15,54 +15,6 @@ const list = "mx-0 mb-0 list-none p-0";
 const rule = "flex items-start gap-2.5 text-[14px] text-text-2 [&_.i]:mt-px [&_.i]:size-[18px] [&_.i]:text-text-3";
 const tally = "flex items-center justify-between gap-1.5 rounded-[10px] px-2.5 py-[9px] text-[12px] font-extrabold";
 const tallyValue = "shrink-0 font-mono text-[17px]/[normal] font-extrabold whitespace-nowrap";
-const tradeCell = "border-t border-line py-2 pr-2 wrap-anywhere";
-
-function tradeAge(at: string, now: number) {
-  const minutes = Math.max(0, Math.floor((now - Date.parse(at)) / 60_000));
-  if (minutes < 60) return `${minutes}m`;
-  if (minutes < 1440) return `${Math.floor(minutes / 60)}h`;
-  return `${Math.floor(minutes / 1440)}d`;
-}
-
-export function MarketActivity({ market, positions, trades, now, displayPlayer }: {
-  market: MarketView; positions: Market["positions"]; trades: readonly TradeRecord[]; now: number; displayPlayer: ResolvePlayer;
-}) {
-  const recent = marketHistory(market, trades).records.slice(-5).reverse();
-  const sides = outcomes(market);
-  const holders = Object.entries(positions).flatMap(([userId, position]) => {
-    const shares = sides.map(({ label }) => ({ label, count: position.shares[label] ?? 0 })).filter(({ count }) => count > 0);
-    const total = shares.reduce((sum, { count }) => sum + BigInt(count), 0n);
-    return total > 0n ? [{ userId, total, shares }] : [];
-  }).sort((left, right) => left.total === right.total ? left.userId.localeCompare(right.userId) : left.total > right.total ? -1 : 1).slice(0, 5);
-  return <>
-    {recent.length > 0 && <section id="recent-trades" className={`${card} scroll-mt-32`} aria-labelledby="recent-trades-heading">
-      <h2 id="recent-trades-heading" className={`${cardTitle} mb-3`}>Recent trades</h2>
-      <table className="w-full table-fixed border-collapse text-[12px] wide:text-[13px]" aria-labelledby="recent-trades-heading">
-        <thead className={label}><tr>
-          <th scope="col" className="pb-2 text-left">Player</th>
-          <th scope="col" className="w-[28%] pb-2 text-left">Trade</th>
-          <th scope="col" className="w-[4.25rem] pr-2 pb-2 text-right">Credits</th>
-          <th scope="col" className="w-9 pb-2 text-right">Age</th>
-        </tr></thead>
-        <tbody>{recent.map(({ userId, trade, side, shares, credits, at }, index) =>
-          <tr key={`${at}-${index}`}>
-            <td className={tradeCell}><Player player={displayPlayer(userId)} cosmetics className="min-w-0 font-bold wrap-anywhere" /></td>
-            <td className={`${tradeCell} font-mono`}>{trade === "buy" ? "Buy" : "Sell"} {number.format(shares)} {side}</td>
-            <td className={`${tradeCell} text-right font-mono font-bold`}>{number.format(credits)}</td>
-            <td className="border-t border-line py-2 text-right font-mono text-text-2"><time dateTime={at}>{tradeAge(at, now)}</time></td>
-          </tr>)}</tbody>
-      </table>
-    </section>}
-    {holders.length > 0 && <section className={card} aria-labelledby="market-holders-heading">
-      <h2 id="market-holders-heading" className={`${cardTitle} mb-3`}>Top holders</h2>
-      <ol className={list} role="list">{holders.map(({ userId, shares }) =>
-        <li key={userId} className="grid grid-cols-[minmax(0,1fr)_minmax(5rem,auto)] items-center gap-2 border-t border-line py-2 text-[13px]">
-          <Player player={displayPlayer(userId)} cosmetics className="min-w-0 font-bold wrap-anywhere" />
-          <span className="text-right font-mono wrap-anywhere">{shares.map(({ label, count }) => `${number.format(count)} ${label}`).join(" · ")}</span>
-        </li>)}</ol>
-    </section>}
-  </>;
-}
 
 function outcomeColor(color: string) {
   if (color === "yes") return "yes text-yes";
