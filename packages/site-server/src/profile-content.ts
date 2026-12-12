@@ -235,6 +235,16 @@ function playerCard(state: State, viewer: string, subject: string, displayPlayer
     ${player?.trophies?.length ? html`<ul aria-label="League trophies" class="relative mt-3 flex list-none flex-wrap gap-1.5 p-0">
       ${append(player.trophies.map(({ leagueName, place }) => html`<li class="rounded-full border border-line bg-gold-tint px-2.5 py-1 text-xs font-bold text-gold wrap-anywhere">${leagueName} ${trophyPlaces[place]}</li>`))}
     </ul>` : empty}
+    ${player?.eventBadges?.length ? html`<div class="relative mt-3">
+      <h2 id="${idPrefix}-event-badges" class="mb-1.5 text-xs font-bold text-text-2">Event badges</h2>
+      <ul aria-labelledby="${idPrefix}-event-badges" class="m-0 flex list-none flex-wrap gap-1.5 p-0">
+        ${append(player.eventBadges.map(({ eventName }) => html`
+          <li class="max-w-full rounded-md border border-line bg-surface-2 px-2.5 py-1 text-xs font-bold text-text wrap-anywhere">
+            ${eventName}
+          </li>
+        `))}
+      </ul>
+    </div>` : empty}
     <dl class="${stats} ${own ? "" : "[&>:first-child]:col-span-full"}">
       ${own ? html`
         <div class="${stat} bg-gold-tint [box-shadow:inset_0_0_0_1px_var(--gold-line)]"><dt>Stored balance</dt><dd>${coin}${credits.format(balance)}</dd></div>
