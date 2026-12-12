@@ -1080,15 +1080,18 @@ body:not(.p-markets, .p-profile) > main {
   fill: var(--c);
   opacity: .22;
 }
-.ch-row > :not(svg) {
+.ch-name,
+.ch-stats {
   position: relative;
 }
 .ch-row {
   position: relative;
   overflow: hidden;
   display: flex;
-  align-items: center;
-  gap: 8px;
+  flex-wrap: wrap;
+  align-content: center;
+  align-items: baseline;
+  gap: 2px 8px;
   min-height: 36px;
   padding: 3px 10px;
   border-radius: 9px;
@@ -1103,11 +1106,108 @@ body:not(.p-markets, .p-profile) > main {
   box-shadow: 0 0 8px var(--c);
   flex: none;
 }
+.ch-name {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  font-size: 14px;
+}
+.ch-name .ch-dot {
+  margin-top: calc((1lh - 9px) / 2);
+}
+:is(.choice-name, .ch-label) {
+  min-width: 0;
+  overflow: hidden;
+  overflow-wrap: normal;
+  text-overflow: ellipsis;
+  word-break: normal;
+}
 .ch-label {
   font-weight: 800;
-  font-size: 14px;
-  overflow-wrap: anywhere;
 }
+.ch-stats {
+  display: flex;
+  flex: 1 0 auto;
+  align-items: baseline;
+  gap: 8px;
+  white-space: nowrap;
+}
+.ch-market-link {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+}
+@media (width >= 640px) {
+  .ch-row {
+    flex-wrap: nowrap;
+  }
+  :is(.choice-name, .ch-label) {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+}
+@media (width < 640px) {
+  .ch-row {
+    min-height: 44px;
+  }
+  .ch-stats {
+    flex-grow: 0;
+    margin-left: auto;
+  }
+  .ch-label {
+    overflow-x: auto;
+  }
+}
+
+.parlay-legs {
+  display: grid;
+  gap: 8px;
+  padding: 0;
+  list-style: none;
+}
+.parlay-legs > li {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.parlay-legs > li:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  top: 9px;
+  bottom: -17px;
+  left: 15px;
+  border-left: 1px solid var(--line-2);
+}
+.parlay-leg-outcome {
+  position: relative;
+  flex: none;
+  min-width: 32px;
+  max-width: 45%;
+  padding-inline: 4px;
+  border: 1px solid var(--line-2);
+  border-radius: 4px;
+  background: var(--surface-2);
+  text-align: center;
+  font: 800 10px/1.4 var(--mono);
+}
+.parlay-leg-outcome.yes {
+  border-color: var(--yes-line);
+  background: color-mix(in srgb, var(--yes-tint), var(--surface) 30%);
+  color: var(--yes);
+}
+.parlay-leg-outcome.no {
+  border-color: var(--no-line);
+  background: color-mix(in srgb, var(--no-tint), var(--surface) 30%);
+  color: var(--no);
+}
+
 .ch-fav {
   font-size: 9.5px;
   font-weight: 900;

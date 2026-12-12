@@ -102,7 +102,8 @@ export function MarketStats({ market }: { market: MarketView }) {
       <div className={cardHead}><h2 className={cardTitle}>Shares in play</h2><b>{number.format(total)}</b></div>
       <div className="grid gap-2.5">{counts.map(({ label, color, count }) => {
         const percent = total ? Math.round(100 * count / total) : 0;
-        return <div key={label} className="grid grid-cols-[minmax(48px,1fr)_minmax(0,2fr)_auto_38px] items-center gap-2 text-[13px]"><span>{label}</span>
+        return <div key={label} className="grid grid-cols-[minmax(80px,1fr)_minmax(0,2fr)_auto_38px] items-center gap-2 text-[13px]">
+          <span className="choice-name" title={label}>{label}</span>
           <svg className="h-2.5 w-full overflow-hidden rounded-[99px] bg-surface-3" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true">
             <rect className={`odds-fill ${color}`} width={percent} height="10" />
           </svg>

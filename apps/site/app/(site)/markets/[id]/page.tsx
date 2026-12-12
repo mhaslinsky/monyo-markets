@@ -23,6 +23,8 @@ import { ShellData } from "../../../site-frame.tsx";
 import { EventChip } from "../../../event-links.tsx";
 import { TermInfo } from "../../term-info.tsx";
 import { PageMain } from "../../page-main.tsx";
+import { ChoiceOddsRow } from "../../choice-odds-row.tsx";
+import { ParlayLegOutcome } from "../../parlay-leg-outcome.tsx";
 
 type RouteProps = { params: Promise<{ id: string }>; searchParams: Promise<{ manage?: string }> };
 type MarketProps = { id: string };
@@ -107,12 +109,9 @@ async function MarketOdds({ id }: MarketProps) {
   const final = status === "locked";
   let offset = 0;
   return <div className={`bigodds${final ? " is-final" : ""} mt-4 grid grid-cols-2 gap-2.5 max-wide:bg-odds-glow wide:mt-[22px] wide:gap-3.5`}>
-    {market.choices ? <div className="ch-list">{odds.map(({ label, price, color }, index) => <div className={`ch-row ${color}`} key={label}>
-      <svg className="ch-fill" viewBox="0 0 10000 1" preserveAspectRatio="none" aria-hidden="true"><rect width={price} height="1" /></svg>
-      <span className="ch-dot" /><span className="ch-label">{label}</span>
-      {leaders.length === 1 && label === leaders[0] && <span className="ch-fav">Fav</span>}
-      <b className="ch-px">{oddsPercent(price)}<small>%</small></b><span className="ch-mult">{final ? "final" : payout(price)}</span>{!final && index === 0 && <TermInfo term="payout" />}
-    </div>)}</div> : odds.map(({ label, price, color }) => <div className={`tile tile-${color} tile-lg ${oddsShine}`} key={label}>
+    {market.choices ? <div className="ch-list">{odds.map(({ label, price, color }, index) =>
+      <ChoiceOddsRow key={label} label={label} price={price} color={color} favorite={leaders.length === 1 && label === leaders[0]}
+        final={final} showPayoutInfo={!final && index === 0} />)}</div> : odds.map(({ label, price, color }) => <div className={`tile tile-${color} tile-lg ${oddsShine}`} key={label}>
       <span className="tile-l"><span className="tile-side">{label}</span>
         <span className="tile-mult">{final ? "final" : `pays ${payout(price)}`}{!final && label === "YES" && <TermInfo term="payout" />}</span></span>
       <span className="tile-px">{oddsPercent(price)}<small>%</small></span>
@@ -210,13 +209,14 @@ async function MarketContent({ params, searchParams }: RouteProps) {
       <MarketCondition market={snapshot.stored} markets={snapshot.state.markets} now={snapshot.now} />
       {snapshot.stored.legs && <section className="mt-3 rounded-[10px] bg-surface-2 px-3 py-2.5" aria-label="Parlay legs">
         <p className="m-0 font-bold">Settles from its legs</p>
-        <ul className="m-0 mt-1 grid list-disc gap-1 pl-4 text-sm">
+        <ul className="parlay-legs m-0 mt-1 text-sm" role="list">
           {snapshot.stored.legs.map(leg => {
             const result = linkState(leg, snapshot.state.markets);
             return <li key={leg.marketId}>
-              <Link className="font-bold underline" href={marketPath(encodeURIComponent(leg.marketId))}>
+              <ParlayLegOutcome outcome={leg.outcome} />{" · "}<span className="capitalize">{result === "met" ? "hit" : result}</span>
+              <Link className="min-w-0 font-bold underline" href={marketPath(encodeURIComponent(leg.marketId))}>
                 {getEntry(snapshot.state.markets, leg.marketId)?.question ?? "Linked market"}
-              </Link>{" · "}<strong>{leg.outcome}</strong>{" · "}<span className="capitalize">{result === "met" ? "hit" : result}</span>
+              </Link>
             </li>;
           })}
         </ul>

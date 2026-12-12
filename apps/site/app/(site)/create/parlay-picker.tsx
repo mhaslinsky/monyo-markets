@@ -46,8 +46,8 @@ function MarketRows({ markets, legs, onPick, showEvents }: {
           return <button key={value} type="button" aria-pressed={selected}
             aria-label={`${outcome} for ${market.question}, ${odds}`}
             disabled={legs.length >= 4 && !picked} onClick={() => onPick(market, value)}
-            className={`grid min-h-11 min-w-11 max-w-full cursor-pointer appearance-none content-center rounded-lg border px-1.5 py-0.5 font-mono! text-[10px]/tight! font-extrabold! wrap-anywhere hover:border-hype focus-visible:outline-hype disabled:cursor-default disabled:opacity-50 wide:min-h-8 ${selected ? color : "border-line-2 bg-transparent text-text-2"}`}>
-            <span>{selected && <span aria-hidden="true">✓ </span>}{outcome}</span>
+            className={`grid min-h-11 min-w-11 max-w-full cursor-pointer appearance-none content-center rounded-lg border px-1.5 py-0.5 font-mono! text-[10px]/tight! font-extrabold! hover:border-hype focus-visible:outline-hype disabled:cursor-default disabled:opacity-50 wide:min-h-8 ${selected ? color : "border-line-2 bg-transparent text-text-2"}`}>
+            <span className="choice-name" title={outcome}>{selected && <span aria-hidden="true">✓ </span>}{outcome}</span>
             <span className="font-mono">{odds}</span>
           </button>;
         })}

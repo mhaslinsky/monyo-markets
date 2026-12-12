@@ -44,7 +44,7 @@ function ClosingOdds({ market, odds, winner, featured }: Result & { featured: bo
       return <div key={item.label} className={`${item.color} flex flex-wrap items-center gap-x-[9px] gap-y-1 rounded-[10px] px-3 py-1.5 ${won
         ? `min-h-[50px] bg-res-win opacity-100 ${choiceWinShadow}` : "min-h-[38px] bg-surface-2 opacity-60"}`}>
         {won ? <span className="inline-flex text-win [&_.i]:size-5">{crown}</span> : <span className="ch-dot" />}
-        <span className={`min-w-0 font-extrabold wrap-anywhere ${won ? "text-[16px]" : "text-[14px]"}`}>{item.label}</span>
+        <span className={`choice-name font-extrabold ${won ? "text-[16px]" : "text-[14px]"}`} title={item.label}>{item.label}</span>
         {won && <span className="rounded-[6px] bg-win-fill px-[7px] py-[3px] text-[10px] font-black tracking-[.12em] text-[#2a1d00] uppercase">Winner</span>}
         <span className={`ml-auto font-mono font-extrabold ${won ? "text-[22px]" : "text-[15px] line-through"}`}>{`${oddsPercent(item.price)}%`}</span>
       </div>;
@@ -96,7 +96,7 @@ export function resultCard(result: Result, displayPlayer: ResolvePlayer, feature
       "font-black tracking-[-.01em] text-[#2a1d00] uppercase italic wrap-anywhere [transform:rotate(-2deg)] animate-stamp-slam [&_.i]:size-[22px]",
       "[box-shadow:0_8px_24px_color-mix(in_srgb,var(--win-fill)_35%,transparent)]",
       featured ? "wide:col-start-1 wide:row-start-4 wide:mt-[18px] wide:self-start wide:justify-self-start wide:text-[30px]" : ""].join(" ")}>
-      <Icon name="results" />{`${winner.label} wins`}</div>}
+      <Icon name="results" /><span className="choice-name" title={winner.label}>{`${winner.label} wins`}</span></div>}
     <ClosingOdds {...result} featured={featured} />
     {winner && <p className={`mt-3 flex items-center gap-[7px] text-[13px] text-text-2 [&_.i]:size-[18px] ${featured
       ? "wide:col-start-1 wide:row-start-5 wide:self-center" : ""}`}>
