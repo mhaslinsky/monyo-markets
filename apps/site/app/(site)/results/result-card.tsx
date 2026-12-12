@@ -89,7 +89,7 @@ export function resultCard(result: Result, displayPlayer: ResolvePlayer, feature
       {isMarketId(market.id) ? <Link className="flex min-h-11 items-center text-text no-underline hover:underline" href={`/markets/${market.id}`}>
         {market.question}</Link> : market.question}</h2>
     <div className={`res-by flex flex-wrap items-center gap-2 text-[13px] text-text-2 ${featured ? "wide:col-start-1 wide:row-start-3" : ""}`}>
-      <Player player={displayPlayer(market.creatorId)} cosmetics prefix="by " />
+      <Player player={displayPlayer(market.creatorId)} prefix="by " />
       {market.choices && <span className="chip-kind">Multiple choice</span>}
     </div>
     {winner && <div className={["stamp mt-3.5 mb-3 inline-flex max-w-full items-center gap-2 rounded-[10px] bg-stamp py-1.5 pr-3.5 pl-2.5 text-[21px]",

@@ -13,11 +13,6 @@ export function allowanceGrant(balance: number, amount: number, ceiling: number)
   return Math.min(amount, Math.max(0, ceiling - balance));
 }
 
-export function dueAllowanceGrant(player: Pick<Player, "balance" | "allowancePeriodStart">, periodStart: number,
-  amount = DEFAULT_ALLOWANCE_AMOUNT, ceiling = DEFAULT_ALLOWANCE_CEILING): number | undefined {
-  if (player.allowancePeriodStart < periodStart) return allowanceGrant(player.balance, amount, ceiling);
-}
-
 const easternMonth = new Intl.DateTimeFormat("en-US", {
   timeZone: "America/New_York", year: "numeric", month: "2-digit",
 });

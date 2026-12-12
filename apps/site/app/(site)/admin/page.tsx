@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { AUDIT_REASON_LIMIT, creatorFallbackReason, creditSupply, economyReportKinds, economyWeekMs, economyWeeks, economyWeekStart, getEntry, isAdminId, isKnownAuditEntry, isUnsettled, marketLinks, marketResolutionRefusal, number, openPositionCostMicros, parlayState, roundCostCredits, status } from "@monyo-markets/contract";
 import type { AuditChange, Market, ResolvePlayer, State } from "@monyo-markets/contract";
 import { hasAdminAccess, hasStaffAccess, MANAGE_COOKIE, marketControls, marketPath, recentAdminAudit } from "@monyo-markets/site-server";
@@ -135,14 +134,11 @@ const labels: Record<string, string> = {
   startsAt: "Start time", endsAt: "End time", eventId: "Event or league", kind: "Kind", name: "Name", description: "Description",
   scoreDays: "Days to settle",
   setAdmin: "Changed admin role", setModerator: "Changed moderator role", close: "Closed market",
-  setFeatureFlag: "Changed feature flag", cosmetics: "Cosmetics",
   undoBankruptcy: "Undid bankruptcy", resetPlayer: "Reset player", resolve: "Resolved market", void: "Voided market",
   undoTrades: "Undid trades", settleNow: "Settled as of event time", exclude: "Changed exclusions", closeAt: "Close time", decideAt: "Decision time", excludedIds: "Who can’t bet",
 };
 
-function Economy({ state, now, displayPlayer, csrf, isAdmin }: {
-  state: State; now: number; displayPlayer: ResolvePlayer; csrf?: string; isAdmin: boolean;
-}) {
+function Economy({ state, now, displayPlayer, csrf }: { state: State; now: number; displayPlayer: ResolvePlayer; csrf?: string }) {
   const firstChange = Math.min(...(state.economy ?? []).map(({ at }) => Date.parse(at)));
   const weeks = economyWeeks(state, economyWeekStart(now), 8).filter((week, index) =>
     index === 0 || week.settledParlays > 0 || week.start + economyWeekMs > firstChange);
@@ -161,20 +157,6 @@ function Economy({ state, now, displayPlayer, csrf, isAdmin }: {
   </>;
   return <section id="economy" className={`${card} mb-4 grid scroll-mt-28 gap-3`}>
     <h2 className={heading}>Economy</h2>
-    {csrf && isAdmin && <form method="post" action="/admin/flags/submit" className="grid max-w-sm gap-2">
-      <input type="hidden" name="csrf" value={csrf} />
-      <input type="hidden" name="requestId" value={randomUUID()} />
-      <input type="hidden" name="flag" value="cosmetics" />
-      <label className="grid gap-1 font-bold">Cosmetics
-        <select name="value" className={field} defaultValue={state.featureFlags?.cosmetics ?? "off"}>
-          <option value="off">Off</option>
-          <option value="staff">Staff</option>
-          <option value="everyone">Everyone</option>
-        </select>
-      </label>
-      <Reason />
-      <button className={action}>Save cosmetics</button>
-    </form>}
     <dl className="m-0 flex flex-wrap gap-x-8 gap-y-2">
       <div><dt>Credits in balances</dt><dd className="m-0 font-bold">{number.format(creditSupply(state))}</dd></div>
       <div><dt>Open bets at cost</dt><dd className="m-0 font-bold">{number.format(roundCostCredits(positionValue))}</dd></div>
@@ -303,7 +285,7 @@ async function Console({ searchParams }: { searchParams: ConsoleParams }) {
     {selected === "events" && <AdminEvents events={state.events ?? {}} markets={markets} now={now}
       csrf={controls ? controls.csrf : undefined} requestId={management ? management.requestId() : undefined}
       edit={typeof edit === "string" ? edit : undefined} create={createEvent} />}
-    {selected === "economy" && <Economy state={state} now={now} displayPlayer={displayPlayer} csrf={controls ? controls.csrf : undefined} isAdmin={isAdmin} />}
+    {selected === "economy" && <Economy state={state} now={now} displayPlayer={displayPlayer} csrf={controls ? controls.csrf : undefined} />}
     {selected === "audit" && <section id="audit" className={`${card} scroll-mt-28`}>
         <h2 className={heading}>Latest changes</h2>
         {!audit.length && <p className="m-0 mt-2 text-text-2">No audit entries yet.</p>}

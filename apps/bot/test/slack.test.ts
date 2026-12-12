@@ -43,7 +43,7 @@ function fixture(context: TestContext, members: webApi.WebClient["conversations"
   { askOdds, buyFeeBasisPoints = 0, ...judgeOptions }: Pick<Parameters<typeof tasteJudge>[0], "apiKey" | "fetch">
     & { askOdds?: Parameters<typeof marketOddsCheck>[0]["model"]; buyFeeBasisPoints?: number } = { apiKey: tasteKey, fetch: async () => decision() },
   listUsers: webApi.WebClient["users"]["list"] = async () => ({ ok: true, members: [] }), moderators: string[] = [],
-  onPost?: (post: { channel: string; text?: string }) => void | Promise<void>, shopCatalog?: readonly ShopItem[], siteOrigin?: string,
+  onPost?: (post: { channel: string; text?: string }) => void, shopCatalog?: readonly ShopItem[], siteOrigin?: string,
   sendResultPush?: Parameters<typeof marketHandlers>[0]["sendResultPush"]) {
   const dataDir = mkdtempSync(join(tmpdir(), "monyo-slack-"));
   let clock = 0;
@@ -58,7 +58,7 @@ function fixture(context: TestContext, members: webApi.WebClient["conversations"
   const errors: (ViewErrorsResponseAction | ViewUpdateResponseAction | undefined)[] = [];
   const logs: string[] = [];
   const loggedErrors: unknown[] = [];
-  const failures = { post: false, dm: false, updateTs: "", nextUpdate: false, nextPost: undefined as Error | undefined };
+  const failures = { post: false, dm: false, updateTs: "", nextPost: undefined as Error | undefined };
   const open = () => openSlackMarket(options, {
     listUsers, siteOrigin, sendResultPush,
     schedule, membershipClient: { members }, monotonicNow: () => clock, marketChannel: location.channel,
@@ -73,15 +73,10 @@ function fixture(context: TestContext, members: webApi.WebClient["conversations"
           if (refusal) throw refusal;
           if (failures.post || (failures.dm && post.channel.startsWith("D"))) throw new Error("Slack unavailable");
           ("text" in post && post.text?.startsWith("Remember to block anyone from betting who can change the result of ") ? reminders : posts).push(post);
-          const pending = onPost?.(post);
-          if (pending) await pending;
+          onPost?.(post);
           return { ok: true, ...location };
         },
         update: async (post) => {
-          if (failures.nextUpdate) {
-            failures.nextUpdate = false;
-            throw new Error("Slack update unavailable");
-          }
           if (post.ts === failures.updateTs) throw new Error("Slack update unavailable");
           posts.push(post);
           return { ok: true };
@@ -1574,61 +1569,9 @@ for (const scenario of ["confirmation", "engine refusal", "replay", "another pla
   });
 }
 
-test("Slack edits tracked market titles and retries a failed refresh once", async context => {
-  context.mock.timers.enable({ apis: ["setTimeout"] });
-  const hold = Promise.withResolvers<void>();
-  const { engine, handlers, posts, command, replies, failures } = fixture(context, undefined, undefined, undefined, undefined, [],
-    post => post.text?.startsWith("Fog?") ? hold.promise : undefined);
-  const flag = (value: "everyone" | "staff" | "off") => handlers.siteManage("UADMIN", randomUUID(), "digest",
-    { kind: "setFeatureFlag", flag: "cosmetics", value, reason: "Test visibility" });
-  const title = "title-the-oracle";
-  const equip = (itemId: string | null) => handlers.siteShop("UCREATOR", randomUUID(), "digest", { kind: "equip", slot: "title", itemId });
-  const create = (actorId: string, question: string, excludedIds: string[] = []) => engine.act(actorId,
-    { kind: "create", question, criteria: "Official record", closeAt: now + 60_000, decideAt: now + 120_000, excludedIds }).id;
-  await flag("everyone");
-  handlers.siteShop("UCREATOR", randomUUID(), "a".repeat(64), { kind: "shopBuy", itemId: title, expectedPrice: 500 });
-  equip(title);
-  const snow = create("UPLAYER", "Snow?", ["UCREATOR"]);
-  const fog = create("UCREATOR", "Fog?");
-  const hail = create("UOTHER", "Hail?");
-  create("UCREATOR", "Rain?");
-  await handlers.syncPost("UPLAYER", snow);
-  await handlers.syncPost("UOTHER", hail);
-  await command("leaderboard", "UCREATOR");
-  const publishing = handlers.syncPost("UCREATOR", fog);
-  failures.nextUpdate = true;
-  await flag("staff");
-  hold.resolve();
-  await publishing;
-  await new Promise(setImmediate);
-  assert.deepEqual([failures.nextUpdate, posts.length], [false, 4]);
-  context.mock.timers.runAll();
-  await new Promise(setImmediate);
-  const titled = /<@UCREATOR> \(The Oracle\)/;
-  const edit = (post: typeof posts[number]) => [post.text?.split("\n")[0], "ts" in post && post.ts, titled.test(post.text ?? "")];
-  assert.doesNotMatch(replies.at(-1)?.text ?? "", titled);
-  assert.deepEqual(posts.slice(0, 4).map(edit), [["Snow?", false, false], ["Snow?", location.ts, true], ["Hail?", false, false], ["Fog?", false, false]]);
-  assert.match(JSON.stringify(posts[1].blocks), titled);
-  assert.deepEqual(posts.slice(4).map(edit), ["Snow?", "Fog?", "Hail?"].map(question => [question, location.ts, false]));
-  await flag("off");
-  assert.equal(posts.length, 7);
-  await flag("everyone");
-  await new Promise(setImmediate);
-  assert.deepEqual(posts.slice(7).map(edit), [["Snow?", location.ts, true], ["Fog?", location.ts, true], ["Hail?", location.ts, false]]);
-  equip(title);
-  await new Promise(setImmediate);
-  assert.equal(posts.length, 10);
-  equip(null);
-  await new Promise(setImmediate);
-  assert.deepEqual(posts.slice(10).map(edit), ["Snow?", "Fog?"].map(question => [question, location.ts, false]));
-});
-
 test("signed shop forms return prices and replay one durable purchase", async context => {
   const item = { id: "market-maker", kind: "title", label: "Market Maker", price: 75 } as const;
   const { engine, handlers, options } = fixture(context, undefined, undefined, undefined, undefined, [], undefined, [item]);
-  const setCosmetics = (value: "everyone" | "off") => engine.act("UADMIN",
-    { kind: "setFeatureFlag", flag: "cosmetics", value, reason: "Test shop visibility", source: "site" }, randomUUID());
-  setCosmetics("everyone");
   await handlers.verifyMembership();
   const secret = "test".repeat(8);
   const listener = await startActionListener({ secret, port: 0, host: "127.0.0.1" }, {
@@ -1641,10 +1584,7 @@ test("signed shop forms return prices and replay one durable purchase", async co
   const action = { secret, url: new URL(`http://127.0.0.1:${address.port}/action`) };
   const { createShopRoute, signedAction } = await import("@monyo-markets/site-server");
   const origin = "https://markets.example";
-  const read = () => parseState(readFileSync(join(options.dataDir, "state.json")));
-  const cached = read();
-  const route = createShopRoute({ origin, secret, action }, (force?: boolean) =>
-    ({ value: force ? read() : cached, fallback: false }), () => now);
+  const route = createShopRoute({ origin, secret, action }, () => now);
   const viewer = { userId: "UPLAYER", session: "player-session" };
   const requestId = randomUUID();
   const purchase = { kind: "shopBuy", itemId: item.id, expectedPrice: "75", requestId };
@@ -1667,12 +1607,9 @@ test("signed shop forms return prices and replay one durable purchase", async co
   for (const payload of [{ ...purchase, requestId: randomUUID() }, { kind: "equip", slot: "avatar", itemId: item.id, requestId: randomUUID() }]) {
     assert.equal((await post({ actorId: viewer.userId, ...payload }, AbortSignal.timeout(2000))).status, 400);
   }
-  const state = read();
+  const state = parseState(readFileSync(join(options.dataDir, "state.json")));
   assert.deepEqual(state.economy?.filter(entry => entry.kind === "shop"),
     [{ kind: "shop", itemId: item.id, userId: viewer.userId, amount: -75, at: new Date(now).toISOString() }]);
-  setCosmetics("off");
-  const blocked = await send(purchase);
-  assert.deepEqual([blocked.status, blocked.body], [403, "Shop unavailable."]);
   engine[Symbol.dispose]();
   const reopened = openEngine(options);
   context.after(() => reopened[Symbol.dispose]());

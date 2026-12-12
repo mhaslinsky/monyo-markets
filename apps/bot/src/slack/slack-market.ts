@@ -29,7 +29,7 @@ type HandlerOptions = {
     "act" | "siteTrade" | "auditTaste" | "checkCreate" | "readCreateOutcome" | "recordCreateRefusal" | "readMarket"
     | "sitePlayerAdmin" | "adminIds" | "readPromos" | "moderatorIds" | "themeStatus" | "readBalance" | "readSiteCreate" | "readSiteManage" | "recordSiteAnnouncementFailure"
     | "hasBankruptcyReplay" | "bankruptcyPartners" | "readMarketQuestion" | "readLinkedMarkets" | "hasMarketDependents" | "checkResolve"
-    | "removeExpiredResultPush" | "readLiveEvents" | "readPublicTitle" | "readMarketPostIds"
+    | "removeExpiredResultPush" | "readLiveEvents"
     | "pendingLeaguePodiums" | "claimLeaguePodium" | "finishLeaguePodiumAttempt"
   >;
   judge: ReturnType<typeof tasteJudge>;
@@ -38,7 +38,6 @@ type HandlerOptions = {
   client: Client;
   dailyChat?: Pick<Client["chat"], "postMessage">;
   podiumChat?: Pick<Client["chat"], "postMessage">;
-  titleRefreshChat?: Pick<Client["chat"], "update">;
   createViews: Pick<webApi.WebClient["views"], "update">;
   marketChannel: string;
   siteOrigin?: string;
@@ -72,7 +71,6 @@ type Submission = Omit<Interaction, "channel"> & {
 const message = (error: unknown) => error instanceof Error ? error.message : "Market action failed.";
 const marketPosted = "Market posted.";
 const podiumPlaces = { 1: "1st", 2: "2nd", 3: "3rd" };
-const titleRetryDelayMs = 250;
 const moderatorActions = new Set([
   "market_resolve_choice", "market_resolve_yes", "market_resolve_no", "market_void",
   "market_page_prev", "market_page_next", "market_exclude",
@@ -139,7 +137,7 @@ function createField(error: string): string {
 
 export function marketHandlers(options: HandlerOptions & MembershipSource) {
   const { engine, judge, recordVerdict, client, dailyChat = client.chat, podiumChat = client.chat,
-    titleRefreshChat = client.chat, createViews, marketChannel,
+    createViews, marketChannel,
     siteOrigin, sendResultPush, listUsers, monotonicNow, schedule = setTimeout, log, checkMarketOdds } = options;
   const isAdmin = (actorId: string) => engine.adminIds().includes(actorId);
   const isModerator = (actorId: string) => engine.moderatorIds().includes(actorId);
@@ -153,9 +151,6 @@ export function marketHandlers(options: HandlerOptions & MembershipSource) {
     engine.auditTaste(action, question, reason), recordVerdict);
   const inFlightCreates = new Map<string, string>();
   const postUpdates = new Map<string, Promise<void>>();
-  const pendingTitlePosts = new Map<string, string>();
-  let activeTitlePost: string | undefined;
-  let titleRefreshes: Promise<void> | undefined;
   let podiumDelivery = Promise.resolve();
   let leaguePodiumsRunning = false;
 
@@ -238,9 +233,8 @@ export function marketHandlers(options: HandlerOptions & MembershipSource) {
     return notifyBankruptcy(actorId, player).catch((error: unknown) => log("Bankruptcy DM delivery failed", error));
   }
 
-  async function writeMarketPost(actorId: string, marketId: string, {
-    channel, reportFailure = false, existingOnly = false, titleRefresh = false,
-  }: { channel?: string; reportFailure?: boolean; existingOnly?: boolean; titleRefresh?: boolean } = {},
+  async function writeMarketPost(actorId: string, marketId: string,
+    { channel, reportFailure = false, existingOnly = false }: { channel?: string; reportFailure?: boolean; existingOnly?: boolean } = {},
   ): Promise<boolean> {
     const previous = postUpdates.get(marketId);
     const { promise, resolve } = Promise.withResolvers<void>();
@@ -248,37 +242,28 @@ export function marketHandlers(options: HandlerOptions & MembershipSource) {
     try {
       if (previous) await previous;
       const market = engine.readMarket(marketId, true);
-      if ((existingOnly || titleRefresh || market.deletedAt) && !market.post) return true;
+      if ((existingOnly || market.deletedAt) && !market.post) return true;
       const linkedMarkets = engine.readLinkedMarkets(marketLinks(market));
-      const content = marketPost(market, siteOrigin, canUseCreatorFallback(roles(), market.creatorId), {
-        linkedMarkets, readTitle: engine.readPublicTitle,
-      });
+      const content = marketPost(market, siteOrigin, canUseCreatorFallback(roles(), market.creatorId), { linkedMarkets });
       if (market.post) {
         try {
-          const chat = titleRefresh ? titleRefreshChat : client.chat;
-          const update = await chat.update({ ...market.post, ...content });
+          const update = await client.chat.update({ ...market.post, ...content });
           if (!update.ok) throw new Error("Slack refused the market post update");
         } catch (error) {
-          if (titleRefresh) throw error;
           log("Market post update failed", error);
           return false;
         }
       } else {
-        let posted;
         try {
           const chat = reportFailure ? dailyChat : client.chat;
           const post = await chat.postMessage({ channel: marketChannel, ...content });
           if (!post.channel || !post.ts) throw new Error("Slack did not return a market post reference");
-          posted = engine.act(actorId, { kind: "post", marketId, channel: post.channel, ts: post.ts });
+          engine.act(actorId, { kind: "post", marketId, channel: post.channel, ts: post.ts });
         } catch (error) {
           if (reportFailure) throw error;
           log("Market announcement failed", error);
           if (channel) await ephemeral(actorId, channel, { text: "Market created. Announcement failed." });
           return false;
-        }
-        if (activeTitlePost !== marketId && !pendingTitlePosts.has(marketId) && posted.status !== "voided" &&
-            [posted.creatorId, ...posted.excludedIds].some(userId => engine.readPublicTitle(userId))) {
-          queueTitlePosts(actorId, [marketId]);
         }
       }
       return true;
@@ -290,43 +275,6 @@ export function marketHandlers(options: HandlerOptions & MembershipSource) {
 
   async function syncPost(actorId: string, marketId: string, channel?: string, reportFailure = false): Promise<void> {
     await writeMarketPost(actorId, marketId, { channel, reportFailure });
-  }
-
-  async function refreshTitlePost(actorId: string, marketId: string) {
-    try {
-      await writeMarketPost(actorId, marketId, { titleRefresh: true });
-    } catch (error) {
-      const retryAfterMs = error instanceof webApi.WebAPIRateLimitedError ? error.retryAfter * 1_000 : 0;
-      await new Promise<void>(resolve => setTimeout(resolve, Math.max(titleRetryDelayMs, retryAfterMs)));
-      await writeMarketPost(actorId, marketId, { titleRefresh: true });
-    }
-  }
-
-  function queueTitlePosts(actorId: string, marketIds: readonly string[]) {
-    for (const marketId of marketIds) pendingTitlePosts.set(marketId, actorId);
-    if (!titleRefreshes && pendingTitlePosts.size) {
-      titleRefreshes = Promise.resolve().then(async () => {
-        try {
-          for (const [marketId, refreshActorId] of pendingTitlePosts) {
-            pendingTitlePosts.delete(marketId);
-            activeTitlePost = marketId;
-            try {
-              await refreshTitlePost(refreshActorId, marketId);
-            } catch (error) {
-              log("Market title refresh failed", { marketId, error });
-            }
-          }
-        } finally {
-          activeTitlePost = undefined;
-          titleRefreshes = undefined;
-        }
-      });
-    }
-    return titleRefreshes;
-  }
-
-  function refreshTitlePosts(actorId: string, playerId?: string) {
-    return queueTitlePosts(actorId, engine.readMarketPostIds(postUpdates.keys(), playerId));
   }
 
   async function sendReply(send: () => Promise<unknown>) {
@@ -1008,13 +956,6 @@ export function marketHandlers(options: HandlerOptions & MembershipSource) {
       ({ kind: "updated" as const, announcementFailed, revision: engine.readBalance(actorId).revision });
     if (!("marketId" in action)) {
       try {
-        if (action.kind === "setFeatureFlag") {
-          if (!isAdmin(actorId)) return "Admin access required.";
-          const prior = engine.readSiteManage(actorId, interactionId, digest);
-          if (prior?.conflict) return { conflict: true } as const;
-          if (!prior) engine.act(actorId, { ...action, source: "site" }, interactionId, digest);
-          return updated(false);
-        }
         if (action.kind === "setResultDms" || action.kind === "setResultPush") {
           if (action.kind === "setResultPush" && action.keys && (!sendResultPush || !siteOrigin)) return "Phone notifications unavailable.";
           const prior = engine.readSiteManage(actorId, interactionId, digest);
@@ -1104,7 +1045,7 @@ export function marketHandlers(options: HandlerOptions & MembershipSource) {
     await syncPost(actorId, result.id, undefined, true);
   }
 
-  return { createDailyMarket, command, notifyTradeUndo, notifySettleNowRefund, notifyTeamingFlag, notifyMarketDependents, notifyMarketSettlement, refreshTitlePosts, siteCreate, siteBankrupt, siteShop, siteManage, siteTrade, submitCreate, submitExclude, submitTrade, submitResolve, submitDelete, press, syncPost,
+  return { createDailyMarket, command, notifyTradeUndo, notifySettleNowRefund, notifyTeamingFlag, notifyMarketDependents, notifyMarketSettlement, siteCreate, siteBankrupt, siteShop, siteManage, siteTrade, submitCreate, submitExclude, submitTrade, submitResolve, submitDelete, press, syncPost,
     startLeaguePodiums, stopLeaguePodiums, publishLeaguePodiums, waitForLeaguePodiums: () => podiumDelivery,
     checkMember: membership.checkMember, verifyMembership: membership.verify, isActiveMember: membership.isActiveMember };
 }

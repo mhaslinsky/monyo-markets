@@ -6,7 +6,7 @@ import { BlockList, isIPv4 } from "node:net";
 import { networkInterfaces } from "node:os";
 import { isResolvedSettlement, isResultPushEndpoint, isResultPushKeys } from "@monyo-markets/contract";
 import { isExcludedIds, isMarketId, isMarketLink, isParlayLegs, isScoreDays } from "@monyo-markets/contract";
-import { AUDIT_REASON_LIMIT, isAdminId, isFeatureFlagName, isFeatureFlagValue, isShopItemId, isShopPrice, isShopSlot, isTradeWindow, isUtcDate } from "@monyo-markets/contract";
+import { AUDIT_REASON_LIMIT, isAdminId, isShopItemId, isShopPrice, isShopSlot, isTradeWindow, isUtcDate } from "@monyo-markets/contract";
 import type { Player, ShopAction, ShopPurchase } from "@monyo-markets/contract";
 import type { Action as EngineAction, SiteManage, SiteReply, SiteTrade } from "../engine/index.ts";
 import { UnconfirmedSaveError } from "../storage/index.ts";
@@ -102,7 +102,6 @@ const payloadFields = {
   adjustBalance: ["playerId", "delta", "expectedBalance", "reason"],
   undoBankruptcy: ["playerId", "reason"], resetPlayer: ["playerId", "reason"],
   setAdmin: ["userId", "enabled", "reason"], setModerator: ["userId", "enabled", "reason"],
-  setFeatureFlag: ["flag", "value", "reason"],
   editMarket: ["marketId", "reason", "question", "criteria", "closeAt", "decideAt"],
   undoTrades: ["marketId", "startAt", "endAt", "preview"],
   settleNow: ["marketId", "winner", "eventAt", "preview"],
@@ -144,7 +143,6 @@ function management(action: Action): SiteManage | undefined {
     case "resetPlayer": return { kind: action.kind, playerId: action.playerId, reason: action.reason };
     case "setAdmin":
     case "setModerator": return { kind: action.kind, userId: action.userId, enabled: action.enabled, reason: action.reason };
-    case "setFeatureFlag": return { kind: action.kind, flag: action.flag, value: action.value, reason: action.reason };
     case "editMarket": {
       const { kind, marketId, reason, question, criteria, closeAt, decideAt, excludedIds } = action;
       return { kind, marketId, reason, question, criteria, closeAt, decideAt, ...(excludedIds && { excludedIds }) };
@@ -219,10 +217,9 @@ function validPayload(value: Record<string, unknown>) {
     return true;
   }
   if (value.kind === "adjustBalance" || value.kind === "undoBankruptcy" || value.kind === "resetPlayer" ||
-      value.kind === "setAdmin" || value.kind === "setModerator" || value.kind === "setFeatureFlag") {
+      value.kind === "setAdmin" || value.kind === "setModerator") {
     const { reason } = value;
     if (typeof reason !== "string" || !reason.trim() || reason.length > AUDIT_REASON_LIMIT) return false;
-    if (value.kind === "setFeatureFlag") return isFeatureFlagName(value.flag) && isFeatureFlagValue(value.value);
     if (value.kind === "setAdmin" || value.kind === "setModerator") {
       return isAdminId(value.userId) && value.userId.length <= 32 && typeof value.enabled === "boolean";
     }

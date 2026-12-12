@@ -1,8 +1,6 @@
 export { ADMIN_ACTIONS, AUDIT_LOG_LIMIT, AUDIT_REASON_LIMIT, creatorFallbackReason, deleteMarketPrompt } from "./audit.ts";
 export type { SitePlayerAction } from "./audit.ts";
 export type { AuditChange, AuditEntry, AuditSource, AuditValue, TasteAuditAction } from "./audit.ts";
-export { canSeeCosmetics, isFeatureFlagName, isFeatureFlagValue } from "./feature-flags.ts";
-export type { FeatureFlagName, FeatureFlagValue, SetFeatureFlag } from "./feature-flags.ts";
 export { buyBudget, buyFee, DEFAULT_BUY_FEE_BASIS_POINTS } from "./buy-fee.ts";
 export { isMarketArt, MARKET_ART_IDS } from "./market-art.ts";
 export type { MarketArt } from "./market-art.ts";
@@ -41,7 +39,6 @@ export {
 export type { LobbyMarket, Outcome } from "./lobby.ts";
 export { resolvePlayer } from "./player-display.ts";
 export type { PlayerDisplay, ResolvePlayer } from "./player-display.ts";
-export { playerDisplays } from "./player-display-server.ts";
 export { redemptionLines, tradeFeeRows, tradeReceiptLines, tradeTotal } from "./trade-receipt.ts";
 export { findMarket, marketHistory, marketPageEntry, plotWidth, plotY } from "./market-page.ts";
 export { eventDirectory, eventPage, findEvent } from "./event-page.ts";
@@ -51,7 +48,7 @@ export { createModelClient } from "./model-client.ts";
 export type { ModelRequest, ModelResult } from "./model-client.ts";
 export {
   allowanceGrant, allowancePeriodStart, bankruptcyEligibility, DEFAULT_ALLOWANCE_AMOUNT, DEFAULT_ALLOWANCE_CEILING,
-  DEFAULT_ALLOWANCE_PERIOD, DEFAULT_BANKRUPTCY_RESET, dueAllowanceGrant,
+  DEFAULT_ALLOWANCE_PERIOD, DEFAULT_BANKRUPTCY_RESET,
 } from "./bankruptcy.ts";
 export { isResolvedSettlement } from "./state.ts";
 export { replyObject } from "./model-reply.ts";
