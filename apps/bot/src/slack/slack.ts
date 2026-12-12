@@ -73,6 +73,16 @@ export function openSlackMarket(options: EngineOptions, slack: SlackMarketOption
 const membershipOptions = { rejectRateLimitedCalls: true, retryConfig: { retries: 0 } };
 const dailyClientOptions = { ...membershipOptions, timeout: 15_000 };
 
+const podiumFetch: typeof fetch = async (url, options) => {
+  const response = await fetch(url, options);
+  // Without Retry-After, the Slack client throws an error that drops the HTTP status.
+  if (response.status === 429 && Number.isNaN(Number.parseInt(response.headers.get("retry-after") ?? "", 10))) {
+    await response.body?.cancel().catch(() => {});
+    throw new webApi.WebAPIHTTPError(429, response.statusText, Object.fromEntries(response.headers));
+  }
+  return response;
+};
+
 function configuredMarketOptions(config: ReturnType<typeof slackConfig>, monotonicNow: () => number) {
   return {
     marketChannel: config.marketChannel, siteOrigin: config.siteOrigin, sendResultPush: config.sendResultPush, monotonicNow,
@@ -101,6 +111,7 @@ export function openConfiguredSlackMarket(
 ) {
   const membershipClient = new webApi.WebClient(config.token, membershipOptions);
   const interactionClient = new webApi.WebClient(config.token, { ...membershipOptions, timeout: 5_000 });
+  const podiumClient = new webApi.WebClient(config.token, { ...membershipOptions, timeout: 5_000, fetch: podiumFetch });
   const titleRefreshClient = new webApi.WebClient(config.token, { ...membershipOptions, timeout: 5_000 });
   const dailyClient = daily && new webApi.WebClient(config.token, dailyClientOptions);
   const userClient = daily && config.userToken
@@ -108,7 +119,7 @@ export function openConfiguredSlackMarket(
     : undefined;
   const { engine, handlers } = openSlackMarket({ dataDir: config.dataDir, adminIds: config.adminIds, now }, {
     ...configuredMarketOptions(config, monotonicNow), client, dailyChat: dailyClient?.chat,
-    podiumChat: interactionClient.chat,
+    podiumChat: podiumClient.chat,
     titleRefreshChat: titleRefreshClient.chat,
     listUsers: interactionClient.users.list,
     createViews: interactionClient.views,

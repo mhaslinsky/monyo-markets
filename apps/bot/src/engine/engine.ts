@@ -1465,15 +1465,21 @@ export function openEngine(options: EngineOptions) {
       store.assertAvailable();
       const event = getEntry(current.events ?? {}, id);
       if (!event?.snapshot || event.snapshot.incomplete || !event.podium || event.podium.attemptedAt) return;
+      const now = options.now();
+      if (event.podium.retryAt && now < Date.parse(event.podium.retryAt)) return;
       // Save before sending because Slack can accept a post whose response never reaches us.
-      saveLeaguePodium(event, { ...event.podium, attemptedAt: instant(options.now()) });
+      saveLeaguePodium(event, { leagueName: event.podium.leagueName, attemptedAt: instant(now) });
       return { leagueName: event.podium.leagueName, rows: leaguePodium(event.snapshot) };
     },
-    recordLeaguePodiumPost(id: string, post: NonNullable<Market["post"]>) {
+    finishLeaguePodiumAttempt(id: string, post: NonNullable<Market["post"]> | null, retryAfterSeconds = 0) {
       store.assertAvailable();
       const event = getEntry(current.events ?? {}, id);
       if (!event?.podium?.attemptedAt || event.podium.post) throw new Error("League podium has no pending post receipt.");
-      saveLeaguePodium(event, { ...event.podium, post });
+      const retryAt = new Date(options.now() + retryAfterSeconds * 1000);
+      saveLeaguePodium(event, post ? { ...event.podium, post } : {
+        leagueName: event.podium.leagueName,
+        ...(retryAfterSeconds > 0 && Number.isFinite(retryAt.getTime()) && { retryAt: retryAt.toISOString() }),
+      });
     },
     logEconomyWeek(log: (line: string) => void): void {
       const now = options.now();

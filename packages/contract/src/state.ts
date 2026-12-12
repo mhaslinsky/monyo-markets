@@ -50,7 +50,7 @@ export type LeagueSnapshot = {
   incomplete: boolean;
 };
 type SlackPost = { channel: string; ts: string };
-type LeaguePodium = { leagueName: string; attemptedAt?: string; post?: SlackPost };
+type LeaguePodium = { leagueName: string; attemptedAt?: string; retryAt?: string; post?: SlackPost };
 export type EventRecord = {
   id: string;
   kind: "event" | "league";
@@ -482,8 +482,8 @@ function isSlackPost(value: unknown): value is SlackPost {
 
 function isLeaguePodium(value: unknown): value is LeaguePodium {
   return isRecord(value) && isEventName(value.leagueName)
-    && (value.attemptedAt === undefined ? value.post === undefined
-      : isUtcDate(value.attemptedAt) && (value.post === undefined || isSlackPost(value.post)));
+    && (value.attemptedAt === undefined ? value.post === undefined && (value.retryAt === undefined || isUtcDate(value.retryAt))
+      : isUtcDate(value.attemptedAt) && value.retryAt === undefined && (value.post === undefined || isSlackPost(value.post)));
 }
 
 export function isEventRecord(value: unknown): value is EventRecord {

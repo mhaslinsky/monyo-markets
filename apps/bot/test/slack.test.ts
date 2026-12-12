@@ -58,7 +58,7 @@ function fixture(context: TestContext, members: webApi.WebClient["conversations"
   const errors: (ViewErrorsResponseAction | ViewUpdateResponseAction | undefined)[] = [];
   const logs: string[] = [];
   const loggedErrors: unknown[] = [];
-  const failures = { post: false, dm: false, updateTs: "", nextUpdate: false };
+  const failures = { post: false, dm: false, updateTs: "", nextUpdate: false, nextPost: undefined as Error | undefined };
   const open = () => openSlackMarket(options, {
     listUsers, siteOrigin, sendResultPush,
     schedule, membershipClient: { members }, monotonicNow: () => clock, marketChannel: location.channel,
@@ -68,6 +68,9 @@ function fixture(context: TestContext, members: webApi.WebClient["conversations"
     client: {
       chat: {
         postMessage: async (post) => {
+          const refusal = failures.nextPost;
+          failures.nextPost = undefined;
+          if (refusal) throw refusal;
           if (failures.post || (failures.dm && post.channel.startsWith("D"))) throw new Error("Slack unavailable");
           ("text" in post && post.text?.startsWith("Remember to block anyone from betting who can change the result of ") ? reminders : posts).push(post);
           const pending = onPost?.(post);
@@ -127,11 +130,11 @@ function fixture(context: TestContext, members: webApi.WebClient["conversations"
     advance: (ms: number) => { clock += ms; }, atMinute: (minute: number) => { tradeTime = now + minute * 60_000; } };
 }
 
-for (const lostResponse of [false, true]) test(`a Final league posts one saved podium across restart${lostResponse ? " after a lost Slack response" : ""}`, async context => {
+for (const failure of ["none", "lost response", "rate limit"] as const) test(`a Final league posts one saved podium across restart (${failure})`, async context => {
   let duringPost: ReturnType<typeof parseState> | undefined;
-  const { engine, handlers, options, posts, atMinute, restart } = fixture(context, undefined, undefined, undefined, undefined, [], () => {
+  const { engine, handlers, options, posts, atMinute, restart, failures } = fixture(context, undefined, undefined, undefined, undefined, [], () => {
     duringPost = parseState(readFileSync(join(options.dataDir, "state.json")));
-    if (lostResponse) throw new Error("Slack response lost after accepting the post");
+    if (failure === "lost response") throw new Error("Slack response lost after accepting the post");
   });
   await handlers.startLeaguePodiums();
   const fields = { eventKind: "league", name: "Q1 & 2027", description: "", startsAt: now, endsAt: now + 60_000 } as const;
@@ -142,16 +145,25 @@ for (const lostResponse of [false, true]) test(`a Final league posts one saved p
   engine.act("UPLAYER", { kind: "confirm", quoteId: quote.id });
   engine.act("UCREATOR", { kind: "close", marketId });
   engine.act("UCREATOR", { kind: "resolve", marketId, winner: "YES" });
-  atMinute((leagueDeadline(league) - now) / 60_000);
+  const finalMinute = (leagueDeadline(league) - now) / 60_000;
+  atMinute(finalMinute);
+  if (failure === "rate limit") failures.nextPost = new webApi.WebAPIHTTPError(429, "Too Many Requests", { "retry-after": "60" });
   engine.act("UADMIN", { ...fields, kind: "updateEvent", eventId: league.id, name: "Renamed" });
   await Promise.resolve();
   await handlers.waitForLeaguePodiums();
-  await restart().startLeaguePodiums();
+  if (failure === "rate limit") assert.deepEqual([posts.length, engine.pendingLeaguePodiums()], [0, [league.id]]);
+  const restarted = restart();
+  await restarted.startLeaguePodiums();
+  if (failure === "rate limit") {
+    assert.equal(posts.length, 0);
+    atMinute(finalMinute + 1);
+    await restarted.publishLeaguePodiums();
+  }
   assert.deepEqual(posts.map(({ channel, text }) => ({ channel, text })), [{ channel: location.channel,
     text: `Q1 &amp; 2027 podium\n1st · <@UPLAYER> · +${quote.shares - quote.credits} credits` }]);
   assert.equal(duringPost?.events?.[league.id].snapshot?.rows[0].net, quote.shares - quote.credits);
   const saved = parseState(readFileSync(join(options.dataDir, "state.json")));
-  assert.deepEqual(saved.events?.[league.id].podium?.post, lostResponse ? undefined : location);
+  assert.deepEqual(saved.events?.[league.id].podium?.post, failure === "lost response" ? undefined : location);
 });
 
 for (const delayed of [false, true]) test(`a sell-back alerts reviewers and identifies the partner${delayed ? " after an unrelated sale and a late redemption" : ""}`, async context => {

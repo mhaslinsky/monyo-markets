@@ -30,7 +30,7 @@ type HandlerOptions = {
     | "sitePlayerAdmin" | "adminIds" | "readPromos" | "moderatorIds" | "themeStatus" | "readBalance" | "readSiteCreate" | "readSiteManage" | "recordSiteAnnouncementFailure"
     | "hasBankruptcyReplay" | "bankruptcyPartners" | "readMarketQuestion" | "readLinkedMarkets" | "hasMarketDependents" | "checkResolve"
     | "removeExpiredResultPush" | "readLiveEvents" | "readPublicTitle" | "readMarketPostIds"
-    | "pendingLeaguePodiums" | "claimLeaguePodium" | "recordLeaguePodiumPost"
+    | "pendingLeaguePodiums" | "claimLeaguePodium" | "finishLeaguePodiumAttempt"
   >;
   judge: ReturnType<typeof tasteJudge>;
   checkMarketOdds: ReturnType<typeof marketOddsCheck>;
@@ -185,9 +185,15 @@ export function marketHandlers(options: HandlerOptions & MembershipSource) {
           const text = `${escapeSlack(podium.leagueName)} podium\n${rows.join("\n") || "No ranked players."}`;
           const post = await podiumChat.postMessage({ channel: marketChannel, text, unfurl_links: false, unfurl_media: false });
           if (!post.ok || !post.channel || !post.ts) throw new Error("Slack did not confirm the podium post.");
-          engine.recordLeaguePodiumPost(leagueId, { channel: post.channel, ts: post.ts });
+          engine.finishLeaguePodiumAttempt(leagueId, { channel: post.channel, ts: post.ts });
         } catch (error) {
           log(`League podium delivery failed for ${leagueId}`, error);
+          const retryAfter = error instanceof webApi.WebAPIRateLimitedError ? error.retryAfter
+            : error instanceof webApi.WebAPIHTTPError && error.statusCode === 429 ? Number(error.headers["retry-after"] ?? 0) : undefined;
+          if (retryAfter !== undefined) {
+            engine.finishLeaguePodiumAttempt(leagueId, null, retryAfter);
+            break;
+          }
         }
       }
     }).catch(error => log("League podium queue failed", error));
