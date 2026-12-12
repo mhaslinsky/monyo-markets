@@ -1,9 +1,9 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
-  activeMarketDependents, activeTheme, allowanceGrant, allowancePeriodStart, ANNOUNCEMENT_TEXT_LIMIT, appendEconomy, appendTrade,
+  activeMarketDependents, activeTheme, allowancePeriodStart, ANNOUNCEMENT_TEXT_LIMIT, appendEconomy, appendTrade,
   AUDIT_REASON_LIMIT, bankruptcyEligibility, buyBudget, buyFee, canSeeCosmetics, creatorFallbackReason, creditSupply, DEFAULT_ALLOWANCE_AMOUNT, DEFAULT_ALLOWANCE_CEILING,
-  DEFAULT_ALLOWANCE_PERIOD, DEFAULT_BANKRUPTCY_RESET, DEFAULT_BANKRUPTCY_THRESHOLD, DEFAULT_BUY_FEE_BASIS_POINTS, economyReportKinds, economyWeekMs,
+  DEFAULT_ALLOWANCE_PERIOD, DEFAULT_BANKRUPTCY_RESET, DEFAULT_BANKRUPTCY_THRESHOLD, DEFAULT_BUY_FEE_BASIS_POINTS, dueAllowanceGrant, economyReportKinds, economyWeekMs,
   economyWeekStart, economyWeeks, getEntry, isAdminId, isAdminIds, isAnnouncementText, isChoiceList,
   isEventEnded, isEventRecord, isExcludedIds, isFeatureFlagName, isFeatureFlagValue, isMarketId, leagueDeadline, leagueStandings, LEAGUE_MARKET_REFUSAL,
   isKnownInteractionAction, isMarketArt, isMarketLink, isMarketNoteText, isParlayLegs, isPromoList, isThemeOverride, linkState, MARKET_NOTE_LIMIT, marketLinks,
@@ -297,8 +297,8 @@ function preparePlayer(state: State, actorId: string, now: number, config: Setti
     appendEconomy(state, { at: instant(now), kind: "signup", amount: player.balance, userId: actorId });
     return { player, changed: true };
   }
-  if (existing.allowancePeriodStart < periodStart) {
-    const granted = allowanceGrant(existing.balance, config.allowanceAmount, config.allowanceCeiling);
+  const granted = dueAllowanceGrant(existing, periodStart, config.allowanceAmount, config.allowanceCeiling);
+  if (granted !== undefined) {
     existing.balance = integer(existing.balance + granted, "Balance");
     appendEconomy(state, { at: instant(now), kind: "allowance", amount: granted, userId: actorId });
     existing.allowancePeriodStart = periodStart;
