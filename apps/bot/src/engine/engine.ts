@@ -803,7 +803,8 @@ function applyEventAction(state: State, action: EventAction, audit: AuditDetails
   if (previous) {
     const started = now >= Date.parse(previous.startsAt);
     if (started && event.kind !== previous.kind) throw new Error("Kind is locked after the start.");
-    if (started && (startsAt !== previous.startsAt || action.endsAt < Date.parse(previous.endsAt))) {
+    if (previous.kind === "league" && started
+      && (startsAt !== previous.startsAt || action.endsAt < Date.parse(previous.endsAt))) {
       throw new Error("After the start, only the end can move later.");
     }
     if (previous.kind === "league" && (previous.snapshot || now >= leagueDeadline(previous))
@@ -1247,6 +1248,18 @@ export function openEngine(options: EngineOptions) {
   let botUserId = options.botUserId;
   const store = openStateStore(options.dataDir, options.writeState);
   let current: SiteState = store.state;
+  function stateWithFinalLeagues(now: number): SiteState {
+    let events: State["events"];
+    for (const event of Object.values(current.events ?? {})) {
+      if (event.kind !== "league" || event.snapshot || now < leagueDeadline(event)) continue;
+      const final = { ...event, snapshot: leagueStandings(current, event, now).snapshot };
+      if (!isEventRecord(final)) throw new Error("Invalid final league.");
+      events ??= { ...current.events };
+      putEntry(events, event.id, final);
+    }
+    return events ? { ...current, events } : current;
+  }
+
   function save(next: State, notices: TeamingNotice[] = [], dependents?: MarketDependentsNotice,
     settlements: MarketSettlementNotice[] = []) {
     next.revision = integer((current.revision ?? 0) + 1, "State revision", 1);
@@ -1364,17 +1377,8 @@ export function openEngine(options: EngineOptions) {
     },
     saveFinalLeagues(): void {
       store.assertAvailable();
-      const now = options.now();
-      const events = { ...current.events };
-      let changed = false;
-      for (const event of Object.values(events)) {
-        if (event.kind !== "league" || event.snapshot || now < leagueDeadline(event)) continue;
-        const final = { ...event, snapshot: leagueStandings(current, event, now).snapshot };
-        if (!isEventRecord(final)) throw new Error("Invalid final league.");
-        putEntry(events, event.id, final);
-        changed = true;
-      }
-      if (changed) save({ ...current, events });
+      const state = stateWithFinalLeagues(options.now());
+      if (state !== current) save(state);
     },
     logEconomyWeek(log: (line: string) => void): void {
       const now = options.now();
@@ -1565,7 +1569,8 @@ export function openEngine(options: EngineOptions) {
       const now = options.now();
       const at = instant(now);
       const revision = integer((current.revision ?? 0) + 1, "State revision", 1);
-      let state: SiteState = structuredClone(current);
+      const beforeTrade = stateWithFinalLeagues(now);
+      let state = structuredClone(beforeTrade);
       let reply: SiteReply;
       const teamingNotices: TeamingNotice[] = [];
       try {
@@ -1577,7 +1582,7 @@ export function openEngine(options: EngineOptions) {
       } catch (error) {
         // Engine refusals are plain Errors; a TypeError or a storage error is a defect and stays a 500.
         if (!(error instanceof Error) || Object.getPrototypeOf(error) !== Error.prototype) throw error;
-        state = structuredClone(current);
+        state = structuredClone(beforeTrade);
         reply = { status: 422, body: { kind: "refused", text: error.message.slice(0, 256) } };
       }
       const horizon = now - siteRequestHorizonMs;
@@ -1597,7 +1602,7 @@ export function openEngine(options: EngineOptions) {
         const { marketId, startAt, endAt, preview } = action;
         const now = options.now();
         if (Date.parse(endAt) >= now) throw new Error("Pick a window that has already ended.");
-        const state = structuredClone(current);
+        const state = structuredClone(stateWithFinalLeagues(now));
         const plan = planTradeUndo(state, marketId, action);
         if (preview !== undefined && preview !== plan.preview) throw new Error("Trades or balances changed. Review again.");
         if (plan.conflicts.length) throw new Error(plan.conflicts.join(" "));
@@ -1666,7 +1671,7 @@ export function openEngine(options: EngineOptions) {
 
       const now = options.now();
       const at = instant(now);
-      const state = structuredClone(current);
+      const state = structuredClone(stateWithFinalLeagues(now));
       let changed = false;
       let result: Results[keyof Results];
       const teamingNotices: TeamingNotice[] = [];

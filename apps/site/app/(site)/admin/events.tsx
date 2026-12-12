@@ -27,6 +27,7 @@ function EventEditor({ event, kind, csrf, requestId, markets, events, now }: {
 }) {
   const final = event?.kind === "league" && (Boolean(event.snapshot) || now >= leagueDeadline(event));
   const started = event !== undefined && (final || now >= Date.parse(event.startsAt));
+  const leagueStarted = event?.kind === "league" && started;
   const ordered = event?.kind === "event" ? markets.toSorted((left, right) =>
     Number(right.eventId === event.id) - Number(left.eventId === event.id) || left.question.localeCompare(right.question)) : [];
   return <form id="event-editor" method="post" action={EVENT_ADMIN_SUBMIT_PATH}
@@ -66,12 +67,12 @@ function EventEditor({ event, kind, csrf, requestId, markets, events, now }: {
       <div className="grid min-w-0 gap-2 sm:grid-cols-2">
         <label className={label}>Starts (ET)
           <input type="datetime-local" name="startsAt" className={`${field} text-sm max-wide:px-2`}
-            defaultValue={event && easternDateTime(Date.parse(event.startsAt))} readOnly={started} required />
+            defaultValue={event && easternDateTime(Date.parse(event.startsAt))} readOnly={leagueStarted} required />
         </label>
         <label className={label}>Ends (ET)
           <input type="datetime-local" name="endsAt" className={`${field} text-sm max-wide:px-2`}
             defaultValue={event && easternDateTime(Date.parse(event.endsAt))} readOnly={final}
-            min={started && event ? easternDateTime(Date.parse(event.endsAt)) : undefined} required />
+            min={leagueStarted ? easternDateTime(Date.parse(event.endsAt)) : undefined} required />
         </label>
       </div>
       <label className={`${label} hidden group-has-[#event-kind-league:checked]/editor:grid`}>Days to settle

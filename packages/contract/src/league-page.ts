@@ -43,8 +43,9 @@ export function leagueSeason(event: EventRecord, result: Pick<ReturnType<typeof 
   };
   const weeks = Math.max(1, Math.ceil(elapsed(end)));
   const progress = phase === "live" ? elapsed(now) : phase === "preseason" ? 0 : weeks;
+  const pending = pendingMarketIds.length;
   const label = phase === "live" ? `Week ${Math.floor(progress) + 1} of ${weeks}`
-    : phase === "closed" ? `Closed, ${pendingMarketIds.length} markets to settle`
+    : phase === "closed" ? `Closed, ${pending} ${pending === 1 ? "market" : "markets"} to settle`
     : phase === "final" ? "Final" : "Preseason";
   const segmentCount = Math.min(weeks, 26);
   const weeksPerSegment = weeks / segmentCount;
