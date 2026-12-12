@@ -1550,6 +1550,23 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     const savedEvent = parseState(readFileSync(statePath)).events![event.id];
     assert.deepEqual([eventSave.status, savedEvent.scoreDays], [303, 28]);
     proof.diagnostic(`Slack off, standalone admin POST returned ${eventSave.status}. League ${event.id} saved scoreDays=${savedEvent.scoreDays}.`);
+    await proof.test("Economy saves and audits a cosmetics flag through the offline bot", async cosmetics => {
+      const economy = await (await requestRaw("/admin?tab=economy", { cookie: memberCookie })).text();
+      const form = /<form[^>]*action="\/admin\/flags\/submit"[^>]*>[\s\S]*?<\/form>/.exec(economy)?.[0];
+      assert.ok(form, "Economy cosmetics form");
+      const fields = Object.fromEntries([...form.matchAll(/name="(csrf|requestId|flag)"[^>]*value="([^"]+)"/g)]
+        .map(([, name, value]) => [name, value]));
+      const result = await requestRaw("/admin/flags/submit", {
+        cookie: memberCookie, origin: authOrigin, "content-type": "application/x-www-form-urlencoded",
+      }, "POST", new URLSearchParams({ ...fields, value: "staff", reason: "Staff preview" }).toString());
+      const saved = parseState(readFileSync(statePath));
+      const audit = saved.auditLog?.filter(entry => entry.action === "setFeatureFlag");
+      assert.deepEqual([result.status, result.headers.get("location"), saved.featureFlags?.cosmetics], [303, "/admin?tab=economy", "staff"]);
+      assert.deepEqual(audit?.map(entry => "changes" in entry && [entry.adminId, entry.source, entry.reason, entry.changes]),
+        [["U123", "site", "Staff preview", [{ field: ["cosmetics"], before: "off", after: "staff" }]]]);
+      assert.match(await (await requestRaw("/admin?tab=audit", { cookie: memberCookie })).text(), /Changed feature flag/);
+      cosmetics.diagnostic(`Loopback, Slack off, HTTP ${result.status}, cosmetics=${saved.featureFlags?.cosmetics}, audit=${JSON.stringify(audit)}`);
+    });
     const path = `/markets/${id}`, player = { cookie: nonmemberCookie };
     const page = await (await requestRaw(path, { cookie: memberCookie })).text();
     const request = /name="kind" value="deleteMarket"\/><input type="hidden" name="request" value="([^"]+)"/.exec(page)?.[1];
@@ -1789,13 +1806,18 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     assert.equal((await submit("off")).headers.get("location"), "/me");
     assert.equal(resultDms, false);
   });
-  await context.test("empty shop stays off Me and its signed route requires a session", async () => {
+  await context.test("empty shop stays off Me and its route checks the session and flag", async shopCase => {
+    shopCase.after(() => writeFileSync(statePath, JSON.stringify(emptyState())));
     assert.doesNotMatch(await (await requestRaw("/me", { cookie: memberCookie })).text(), /<button[^>]*>Shop<\/button>/);
     const fields = new URLSearchParams({ csrf: actionCsrf(authSecret).token(memberCookie.slice(SESSION_COOKIE.length + 1)),
       requestId: "6e258f57-8cb0-46ef-a16d-fdd45a55ed2e", kind: "shopBuy", itemId: "retired-title", expectedPrice: "75" });
     const headers = { origin: authOrigin, "content-type": "application/x-www-form-urlencoded" };
     assert.equal((await requestRaw("/me/shop", headers, "POST", fields.toString())).status, 401);
-    const result = await requestRaw("/me/shop", { ...headers, cookie: memberCookie }, "POST", fields.toString());
+    const submit = () => requestRaw("/me/shop", { ...headers, cookie: memberCookie }, "POST", fields.toString());
+    const blocked = await submit();
+    assert.deepEqual([blocked.status, await blocked.text()], [403, "Shop unavailable."]);
+    writeFileSync(statePath, JSON.stringify({ ...emptyState(), featureFlags: { cosmetics: "everyone" } }));
+    const result = await submit();
     assert.equal(result.status, 422);
     assert.equal((await result.json()).text, "Unknown shop item.");
   });
