@@ -1,11 +1,12 @@
-import { activeMarketDependents, AUDIT_REASON_LIMIT, deleteMarketParlayRefusal, deleteMarketPrompt, isAdminId, linkState, MARKET_NOTE_LIMIT, planTradeUndo, tradeUndoTime } from "@monyo-markets/contract";
-import type { Market, ResolvePlayer, State } from "@monyo-markets/contract";
-import { easternDateTime, MANAGE_COOKIE, marketControls, marketPath } from "@monyo-markets/site-server";
+import { activeMarketDependents, AUDIT_REASON_LIMIT, deleteMarketParlayRefusal, deleteMarketPrompt, isAdminId, linkState, MARKET_NOTE_LIMIT, planSettleNow, planTradeUndo, tradeUndoTime } from "@monyo-markets/contract";
+import type { Market, ResolvePlayer, SettleNow, State, TradeWindow } from "@monyo-markets/contract";
+import { easternDateTime, hasStaffAccess, MANAGE_COOKIE, marketControls, marketPath } from "@monyo-markets/site-server";
 import type { protectedSession } from "../../../../auth.ts";
 import { marketManagement } from "../../../../manage.ts";
 import { Player } from "../../player.tsx";
 import { Icon } from "../../lobby-cards.tsx";
 import { ParlayPreview } from "../../parlay-preview.tsx";
+import { EventTimeField } from "./event-time-field.tsx";
 
 type Access = Extract<ReturnType<typeof protectedSession>, { userId: string }>;
 const button = "btn btn-ghost border-0 font-[inherit]";
@@ -14,7 +15,7 @@ const field = "w-full rounded-[10px] border border-line bg-surface p-2 font-[inh
 const summary = "cursor-pointer py-2 text-sm font-bold";
 const sheet = "absolute top-full right-0 z-20 max-w-[calc(100vw-32px)] rounded-[12px] border border-line-2 bg-surface p-3.5 [box-shadow:var(--shadow)]";
 
-function SettlementPreview({ markets, marketId, decision }: {
+function DependentSettlementPreview({ markets, marketId, decision }: {
   markets: State["markets"]; marketId: string; decision: { kind: "resolve"; winner: string } | { kind: "void" | "deleteMarket" };
 }) {
   const settlement: Market["settlement"] = decision.kind === "resolve"
@@ -36,6 +37,27 @@ function SettlementPreview({ markets, marketId, decision }: {
   </>;
 }
 
+function SettlementPreview({ plan, displayPlayer }: { plan: ReturnType<typeof planSettleNow>; displayPlayer: ResolvePlayer }) {
+  return <>
+    <h3 className="m-0 text-sm font-extrabold">Payouts</h3>
+    {plan.payouts.length ? <ul className="m-0 grid max-h-40 gap-1 overflow-y-auto pl-5">
+      {plan.payouts.map(({ userId, credits }) => <li key={userId}><Player player={displayPlayer(userId)} nameOnly /> · {credits} credits</li>)}
+    </ul> : <p className="m-0">No winning shares.</p>}
+    {plan.dependents.length > 0 && <>
+      <h3 className="m-0 text-sm font-extrabold">Linked markets</h3>
+      <ul className="m-0 pl-5">
+        {plan.dependents.map(({ id, question, outcome, settled, lateTrades }) => <li key={id}>
+          <a className="underline" href={marketPath(id)}>{question}</a>
+          {" · "}{outcome === "conditionVoided" || outcome === "voided" && !settled ? "Will be voided"
+            : settled ? "Already settled" : outcome === "pending" ? "Waiting for other legs" : `Will pay ${outcome.toUpperCase()}`}
+          {lateTrades > 0 ? ` · Late trades: ${lateTrades}` : ""}
+        </li>)}
+      </ul>
+    </>}
+    <p className="m-0">Late parlay trades: {plan.lateParlayTrades}{plan.lateParlayTrades > 0 && ". Parlay trades stay in place."}</p>
+  </>;
+}
+
 export function ManageMarket({ access, displayPlayer, market, state, now, initiallyOpen }: {
   access: Access; displayPlayer: ResolvePlayer; market: Market; state: State; now: number; initiallyOpen: boolean;
 }) {
@@ -44,7 +66,7 @@ export function ManageMarket({ access, displayPlayer, market, state, now, initia
   const panel = management.panel(viewer, access.cookies.get(MANAGE_COOKIE));
   const controls = marketControls(state, market, access.userId, now);
   const hasControls = controls.resolve || controls.void || controls.close || controls.exclude
-    || controls.clearCreatorBetLock || controls.undoTrades || controls.setMarketNote || controls.deleteMarket;
+    || controls.clearCreatorBetLock || controls.undoTrades || controls.setMarketNote || controls.deleteMarket || controls.settleNow;
   const action = `${marketPath(market.id)}/manage`;
   const csrf = <input type="hidden" name="csrf" value={management.csrf(access.session)} />;
   const hidden = (kind: string, requestId: string = management.requestId()) => <>
@@ -56,6 +78,10 @@ export function ManageMarket({ access, displayPlayer, market, state, now, initia
     ? deleteMarketParlayRefusal(state.markets, market.id) : undefined;
   const pending = decision && controls[decision.kind] && !deletionRefusal ? panel : undefined;
   const undo = controls.undoTrades && panel?.undo ? panel : undefined;
+  const settle = panel?.settle && (controls.settleNow || controls.resolve && hasStaffAccess(state, access.userId)) ? panel : undefined;
+  const review = settle ?? undo;
+  const reviewPlan = review?.settle ?? review?.undo;
+  const outcomes = (market.choices ?? ["YES", "NO"]).map(choice => <option key={choice} value={choice}>{choice}</option>);
   const { members } = access.directory;
   const people = controls.exclude
     ? [...new Set([...members].filter(isAdminId).concat(market.excludedIds))]
@@ -67,19 +93,19 @@ export function ManageMarket({ access, displayPlayer, market, state, now, initia
   const notice = message && <p role="status" className="m-0 rounded-[10px] bg-no-tint p-3 text-sm font-bold text-no">{message}</p>;
   if (!hasControls) return notice ? <div className="relative"><div className={`${sheet} w-[300px]`}>{notice}</div></div> : null;
 
-  return <details id="manage-market" open={initiallyOpen || Boolean(pending || undo || notice)} className="relative shrink-0 scroll-mt-28">
+  return <details id="manage-market" open={initiallyOpen || Boolean(pending || review || notice)} className="relative shrink-0 scroll-mt-28">
     <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 text-[12px] font-extrabold text-text-2 wide:text-[13px]">
       <Icon name="lock" />Manage market
       <span aria-hidden="true">⌄</span>
     </summary>
-    <div className={`${sheet} ${undo ? "w-[480px]" : "w-[300px]"}`}>
+    <div className={`${sheet} ${review ? "w-[480px]" : "w-[300px]"}`}>
       {notice}
-      {undo?.undo ? <div className="grid gap-2">
-        <UndoReview state={state} marketId={market.id} window={undo.undo} displayPlayer={displayPlayer}>
+      {review && reviewPlan ? <div className="grid gap-2">
+        <UndoReview state={state} marketId={market.id} review={reviewPlan} now={now} displayPlayer={displayPlayer}>
           <form method="post" action={action}>
-            {hidden("undoTrades", undo.requestId)}
-            <input type="hidden" name="confirmation" value={undo.proof} />
-            <button className={danger}>Confirm undo</button>
+            {hidden(settle ? "settleNow" : "undoTrades", review.requestId)}
+            <input type="hidden" name="confirmation" value={review.proof} />
+            <button className={danger}>{settle ? "Confirm settlement" : "Confirm undo"}</button>
           </form>
         </UndoReview>
         <form method="post" action={action}>
@@ -91,7 +117,7 @@ export function ManageMarket({ access, displayPlayer, market, state, now, initia
             : pending.decision.kind === "deleteMarket" ? deleteMarketPrompt : "Void this market?"}
         </p>
         {pending.decision.kind === "void" && <p className="m-0 text-sm text-text-2">All trades will be reversed.</p>}
-        <SettlementPreview markets={state.markets} marketId={market.id} decision={pending.decision} />
+        <DependentSettlementPreview markets={state.markets} marketId={market.id} decision={pending.decision} />
         <div className="flex flex-wrap gap-2">
           <form method="post" action={action}>
             {hidden(pending.decision.kind, pending.requestId)}
@@ -127,10 +153,24 @@ export function ManageMarket({ access, displayPlayer, market, state, now, initia
             <label className="grid w-full gap-1 text-sm">Winner
               <select name="winner" required defaultValue="" className={field}>
                 <option value="" disabled>Select a winner</option>
-                {(market.choices ?? ["YES", "NO"]).map(choice => <option key={choice} value={choice}>{choice}</option>)}
+                {outcomes}
               </select>
             </label>
             <button className={button}>Review resolution</button>
+          </form>
+        </details>}
+        {controls.settleNow && <details open={initiallyOpen}>
+          <summary className={summary}>Settle now</summary>
+          <form method="post" action={action} className="grid justify-items-start gap-2">
+            {hidden("settleNow")}
+            <label className="grid w-full gap-1 text-sm">Winner
+              <select name="winner" required defaultValue="" className={field}>
+                <option value="" disabled>Select a winner</option>
+                {outcomes}
+              </select>
+            </label>
+            <EventTimeField fieldClass={field} buttonClass={button} />
+            <button className={button}>Review settlement</button>
           </form>
         </details>}
         {controls.close && (controls.closeReason ? <details>
@@ -199,16 +239,22 @@ export function ManageMarket({ access, displayPlayer, market, state, now, initia
   </details>;
 }
 
-function UndoReview({ state, marketId, window, displayPlayer, children }: {
-  state: State; marketId: string; window: { startAt: string; endAt: string; preview: string };
+function UndoReview({ state, marketId, review, now, displayPlayer, children }: {
+  state: State; marketId: string; review: (TradeWindow & { preview: string }) | Omit<SettleNow, "kind" | "marketId">; now: number;
   displayPlayer: ResolvePlayer; children: React.ReactNode;
 }) {
   try {
-    const { trades, players, conflicts, preview } = planTradeUndo(state, marketId, window);
-    if (preview !== window.preview) throw new Error("Trades or balances changed. Review again.");
-    return <section className="grid gap-2 text-sm" aria-label="Review trade undo">
-      <h2 className="m-0 text-base font-extrabold">Undo {trades.length} trades?</h2>
-      <p className="m-0">{tradeUndoTime(window.startAt)} to {tradeUndoTime(window.endAt)} ET</p>
+    const settle = "eventAt" in review ? review : undefined;
+    const plan = "eventAt" in review
+      ? { ...planSettleNow(state, marketId, review.winner, review.eventAt, now), kind: "settleNow" as const }
+      : { ...planTradeUndo(state, marketId, review), kind: "undoTrades" as const };
+    const { trades, players, conflicts, preview } = plan;
+    if (preview !== review.preview) throw new Error("Trades or balances changed. Review again.");
+    return <section className="grid gap-2 text-sm" aria-label={settle ? "Review settlement" : "Review trade undo"}>
+      <h2 className="m-0 text-base font-extrabold">{settle ? `Settle with ${settle.winner} as winner?` : `Undo ${trades.length} trades?`}</h2>
+      <p className="m-0">{"eventAt" in review ? `It happened at ${tradeUndoTime(review.eventAt)} ET`
+        : `${tradeUndoTime(review.startAt)} to ${tradeUndoTime(review.endAt)} ET`}</p>
+      {settle && <h3 className="m-0 text-sm font-extrabold">Trades to undo ({trades.length})</h3>}
       <ul className="m-0 grid max-h-52 gap-1 overflow-y-auto pl-5">
         {trades.map((trade, index) => <li key={index}>
           <Player player={displayPlayer(trade.userId)} nameOnly /> · {trade.trade} {trade.shares} {trade.side} · {trade.credits} credits
@@ -216,13 +262,15 @@ function UndoReview({ state, marketId, window, displayPlayer, children }: {
           {trade.redeemed ? ` · ${trade.redeemed} pairs cashed out` : ""} · {tradeUndoTime(trade.at)} ET
         </li>)}
       </ul>
-      <h3 className="m-0 text-sm font-extrabold">Balance changes</h3>
+      {players.size > 0 && <h3 className="m-0 text-sm font-extrabold">Balance changes</h3>}
       <ul className="m-0 grid max-h-40 gap-1 overflow-y-auto pl-5">
-        {Array.from(players, ([id, { delta }]) => <li key={id}><Player player={displayPlayer(id)} nameOnly /> · {delta > 0 ? "+" : ""}{delta} credits</li>)}
+        {Array.from(players, ([id, { delta, balance }]) => <li key={id}><Player player={displayPlayer(id)} nameOnly />
+          {" · "}{delta > 0 ? "+" : ""}{delta} credits{settle ? ` · Balance after undo: ${balance}` : ""}</li>)}
       </ul>
+      {plan.kind === "settleNow" && <SettlementPreview plan={plan} displayPlayer={displayPlayer} />}
       {conflicts.length ? <>
         <ul className="m-0 pl-5 text-no">{conflicts.map(conflict => <li key={conflict}>{conflict}</li>)}</ul>
-        <p className="m-0">Widen the window or adjust the affected accounts.</p>
+        <p className="m-0">{settle ? "Have an admin adjust the account or void the market." : "Widen the window or adjust the affected accounts."}</p>
       </> : children}
     </section>;
   } catch (error) {

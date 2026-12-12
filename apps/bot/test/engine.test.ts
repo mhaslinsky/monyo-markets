@@ -14,7 +14,7 @@ import { settledResults } from "@monyo-markets/contract/results";
 import { parlayOpeningGap } from "@monyo-markets/contract/pricing";
 import { quoteMessage } from "../src/slack/slack-views.ts";
 import type { EngineOptions } from "../src/engine/index.ts";
-import { appendEconomy, bankruptcyEligibility, economyWeeks, emptyState, eventPage, flaggedTradeWindow, isKnownAuditEntry, linkState, marketHistory, parseState, planTradeUndo, resolveFlair } from "@monyo-markets/contract";
+import { appendEconomy, bankruptcyEligibility, economyWeeks, emptyState, eventPage, flaggedTradeWindow, isKnownAuditEntry, linkState, marketHistory, parseState, planSettleNow, planTradeUndo, resolveFlair } from "@monyo-markets/contract";
 import { leagueDeadline, leagueStandings, LEAGUE_MARKET_REFUSAL } from "@monyo-markets/contract";
 import { requestDigest } from "../src/actions/index.ts";
 import { UnconfirmedSaveError } from "../src/storage/index.ts";
@@ -2091,4 +2091,118 @@ test("undo respects a choice market's spread limit and omits zero-credit journal
   const audit = after.auditLog?.[0];
   assert.ok(audit && isKnownAuditEntry(audit));
   assert.equal(audit.changes.find(change => change.field[0] === "players")?.after, 1);
+});
+
+test("settle now reverses late fills before paying and replays from its audit", context => {
+  const refund = context.mock.fn(), settlement = context.mock.fn();
+  let writes = 0;
+  const game = setup(context, { buyFeeBasisPoints: 200, onSettleNowRefund: refund, onMarketSettlement: settlement,
+    writeState: (descriptor, contents) => { writes++; writeFileSync(descriptor, contents); } });
+  const { id: marketId } = game.create();
+  const state = () => parseState(readFileSync(game.path));
+  game.act("UALICE", { kind: "setResultDms", enabled: true });
+  const early = game.trade("UALICE", marketId, 100);
+  const eventAt = new Date(start + 60_000).toISOString();
+  game.setTime(Date.parse(eventAt));
+  const late = game.trade("UBOB", marketId, 50);
+  game.setTime(start + 120_000);
+  const sale = game.trade("UALICE", marketId, 10, "YES", "sell");
+  const before = state();
+  const plan = planSettleNow(before, marketId, "YES", eventAt);
+  assert.deepEqual(plan.trades.map(trade => trade.at), [new Date(start + 120_000).toISOString(), eventAt]);
+  assert.deepEqual(plan.payouts, [{ userId: "UALICE", credits: early.shares }]);
+  const action = { kind: "settleNow", marketId, winner: "YES", eventAt, preview: plan.preview } as const;
+  const requestId = "site:manage:settle";
+  const digest = "a".repeat(64);
+  const writesBefore = writes;
+  const result = game.act("UADMIN", action, requestId, digest);
+  const saved = state();
+  assert.deepEqual([writes, saved.revision, result.status], [writesBefore + 1, before.revision! + 1, "resolved"]);
+  assert.equal(saved.players.UADMIN, undefined);
+  assert.equal(saved.interactions[requestId], undefined);
+  const [first, second, third] = saved.trades;
+  assert.deepEqual(first, before.trades[0]);
+  assert.ok(second.undoId);
+  assert.equal(third.undoId, second.undoId);
+  const positions = saved.markets[marketId].positions;
+  assert.deepEqual([positions.UALICE.shares.YES, positions.UALICE.tradeReversal, positions.UBOB.tradeReversal],
+    [early.shares, -sale.credits, late.credits + late.fee!]);
+  assert.equal(positions.UBOB.netCredits, 0);
+  assert.ok(saved.economy?.some(record => record.userId === "UBOB" && record.fee && record.amount === late.fee));
+  const audit = saved.auditLog?.filter(isKnownAuditEntry).filter(entry => entry.subject === marketId);
+  assert.deepEqual(audit?.map(({ action, requestId, payout }) => [action, requestId, payout]),
+    [["settleNow", `${requestId}:${digest}`, { playersPaid: 1, totalCreditsPaid: String(early.shares) }]]);
+  assert.deepEqual(refund.mock.calls.map(call => call.arguments),
+    [[eventAt, result.question, new Map([["UALICE", -sale.credits], ["UBOB", late.credits + late.fee!]])]]);
+  assert.equal(settlement.mock.calls.length, 1);
+  assert.equal(game.act("UADMIN", action, requestId, digest).status, "resolved");
+  assert.deepEqual(game.readSiteManage("UADMIN", requestId, digest), { announcementFailed: false });
+  assert.throws(() => game.act("UADMIN", action, requestId, "b".repeat(64)), /Interaction ID already used/);
+  assert.equal(writes, writesBefore + 1);
+});
+
+test("settle now previews linked outcomes and skips an empty refund window", context => {
+  const refund = context.mock.fn(), notices = context.mock.fn();
+  const game = setup(context, { onSettleNowRefund: refund, onMarketDependents: notices }, start + 25_000);
+  const { id: marketId } = game.create();
+  const other = game.create();
+  const createParlay = (question: string) => game.act("UPARLAY", { ...parlayTerms, question, decideAt: Date.parse(other.decideAt!),
+    legs: [marketId, other.id].map(id => ({ marketId: id, outcome: "NO" })) });
+  const parlay = createParlay(parlayTerms.question);
+  const conditional = game.create("UOTHER", undefined, { marketId, outcome: "NO" });
+  const eventAt = new Date(start).toISOString();
+  game.trade("UPLAYER", parlay.id, 50, "NO");
+  const deleted = createParlay("Deleted parlay?");
+  const voided = createParlay("Voided parlay?");
+  for (const linked of [deleted, voided]) game.trade("UPLAYER", linked.id, 50, "NO");
+  game.act("UADMIN", { ...adminDetails, kind: "deleteMarket", marketId: deleted.id }, "delete-parlay");
+  game.voidMarket(voided.id);
+  const plan = planSettleNow(parseState(readFileSync(game.path)), marketId, "YES", eventAt);
+  assert.deepEqual(plan.dependents.map(({ id, outcome, lateTrades }) => [id, outcome, lateTrades]).sort(),
+    [[parlay.id, "no", 1], [conditional.id, "conditionVoided", 0], [voided.id, "voided", 0]].sort());
+  assert.deepEqual([plan.trades.length, plan.lateParlayTrades], [0, 1]);
+  const result = game.act("UADMIN", { kind: "settleNow", marketId, winner: "YES", eventAt, preview: plan.preview });
+  const saved = parseState(readFileSync(game.path));
+  assert.equal(saved.trades[0].undoId, undefined);
+  assert.ok(!saved.auditLog?.filter(isKnownAuditEntry).find(entry => entry.subject === marketId)?.changes.some(change => change.field[0] === "undoId"));
+  assert.deepEqual([result.status, saved.markets[parlay.id].settlement?.status, saved.markets[conditional.id].settlement?.status],
+    ["resolved", "resolved", "voided"]);
+  assert.deepEqual(notices.mock.calls.flatMap(call => call.arguments[0].changes).sort((left, right) => left.kind.localeCompare(right.kind)),
+    [{ marketId: conditional.id, kind: "conditionVoided" }, { marketId: parlay.id, kind: "no" },
+      { marketId: deleted.id, kind: "refresh" }, { marketId: voided.id, kind: "refresh" }]);
+  assert.equal(refund.mock.callCount(), 0);
+});
+
+test("settle now refuses stale previews, bad times, removed staff, creator conflicts and spent proceeds", context => {
+  const game = setup(context);
+  const { id: marketId } = game.create("UADMIN");
+  const eventAt = new Date(start + 60_000).toISOString();
+  const early = game.trade("USELLER", marketId, 100);
+  game.setTime(Date.parse(eventAt));
+  game.trade("USELLER", marketId, early.shares, "YES", "sell");
+  const moderator = { ...adminDetails, kind: "setModerator", userId: "UMOD" } as const;
+  game.act("UADMIN", { ...moderator, enabled: true }, "grant");
+  const action = { kind: "settleNow", marketId, winner: "YES", eventAt } as const;
+  const snapshot = () => readFileSync(game.path);
+  const preview = () => planSettleNow(parseState(snapshot()), marketId, action.winner, eventAt).preview;
+  const clean = { ...action, preview: preview() };
+  assert.throws(() => game.act("USELLER", clean), /Admin or moderator/);
+  assert.throws(() => game.act("UMOD", { ...clean, eventAt: new Date(start + 60_001).toISOString() }), /future/);
+  assert.throws(() => game.act("UMOD", { ...clean, eventAt: new Date(start - 1).toISOString() }), /before the market opened/);
+  assert.throws(() => game.act("UMOD", { ...clean, winner: "MAYBE" }), /Select a winner/);
+  game.act("UADMIN", { ...adminDetails, kind: "adjustBalance", playerId: "USELLER", delta: -game.balance("USELLER") }, "spent");
+  assert.throws(() => game.act("UMOD", clean), /Trades or balances changed/);
+  const spent = snapshot();
+  assert.throws(() => game.act("UMOD", { ...action, preview: preview() }), /USELLER would have a balance below zero/);
+  assert.deepEqual(snapshot(), spent);
+  game.trade("UADMIN", marketId, 50);
+  assert.throws(() => game.act("UADMIN", clean), /You bet on this market/);
+  game.act("UADMIN", { ...moderator, enabled: false }, "revoke");
+  assert.throws(() => game.act("UMOD", clean), /Admin or moderator/);
+  game.act("UADMIN", { ...adminDetails, kind: "adjustBalance", playerId: "USELLER", delta: 100 }, "restored");
+  const reviewed = preview();
+  game.setTime(start + day);
+  assert.equal(game.act("UADMIN", { ...action, preview: reviewed }).status, "resolved");
+  const audit = parseState(snapshot()).auditLog?.filter(isKnownAuditEntry)[0];
+  assert.deepEqual([audit?.reason, audit?.creatorConflictFallback], ["No other admin or moderator", undefined]);
 });

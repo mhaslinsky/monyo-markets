@@ -17,7 +17,7 @@ export {
   EVENT_DESCRIPTION_LIMIT, EVENT_NAME_LIMIT, getEntry, isEventEnded, isEventRecord, isScoreDays, TRADE_LIMIT,
   isAdminId, isAdminIds, isAnnouncementId, isAnnouncementText, isChoiceList, isExcludedIds, isMarketLink, isMarketNoteText, isParlayLegs, MARKET_NOTE_LIMIT,
   isKnownAuditEntry, isKnownInteractionAction, isPromoList, isPromoSlide, PROMO_LIMIT, PROMO_TEXT_LIMITS, isValidRedemption, parseState, putEntry, schemaVersion,
-  isValidBuyFee, TEAMING_FLAG_LIMIT,
+  isUtcDate, isValidBuyFee, TEAMING_FLAG_LIMIT,
 } from "./state.ts";
 export type {
   BalanceView, EventRecord, JobDeclaration, LeaderboardRow, Market, MarketLink, MarketNote, MarketStatus, MarketView, Player, Position,
@@ -58,4 +58,6 @@ export { isShopItemId, isShopPrice, isShopSlot, ownedItemLimit, resolveFlair, sh
 export type { ShopAction, ShopBuy, ShopEquip, ShopItem, ShopPurchase } from "./shop.ts";
 
 export { flaggedTradeWindow, isTradeWindow, planTradeUndo, tradeUndoTime } from "./trade-undo.ts";
+export { planSettleNow } from "./settle-now.ts";
+export type { SettleNow } from "./settle-now.ts";
 export type { TradeWindow, UndoTrades } from "./trade-undo.ts";

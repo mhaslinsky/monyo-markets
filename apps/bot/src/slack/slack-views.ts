@@ -239,6 +239,11 @@ export function marketList(
       && activeMarketDependents(markets, market.id).length > 0;
     blocks.push(...marketPost(market, siteOrigin, fallback, { linkedMarkets: marketsById, settleOnSite }).blocks
       .filter(block => block.type === "section"));
+    if (siteOrigin && (admin || moderator) && !conflictedCreator && market.status === "open"
+      && !marketResolutionRefusal(market, "closed", marketsById)) {
+      controls.push({ ...button("Settle now on the site", "market_settle_now_site", market.id),
+        url: `${siteOrigin}/markets/${encodeURIComponent(market.id)}?manage=1#manage-market` });
+    }
     if (market.status === "open" && market.creatorId === actorId && !conflictedCreator) {
       controls.push(button("Close", "market_close", market.id));
     }

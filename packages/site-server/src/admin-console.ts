@@ -10,7 +10,7 @@ export function hasStaffAccess(state: State, userId?: string) {
 }
 
 const moderatorAuditActions = new Set([
-  "close", "resolve", "void", "exclude", "clearCreatorBetLock", "undoTrades", "setMarketNote",
+  "close", "resolve", "void", "exclude", "clearCreatorBetLock", "undoTrades", "settleNow", "setMarketNote",
   "createEvent", "updateEvent", "setMarketEvent",
 ]);
 
