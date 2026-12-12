@@ -26,14 +26,14 @@ function Navigation({ mobile = false, current, openCount, consoleLabel, showEven
   const columns = showShop && consoleLabel ? 5 : showShop || consoleLabel ? 4 : 3;
   return <nav className={mobile
     ? `fixed inset-x-0 bottom-0 z-30 grid ${mobileColumns[columns]} border-t border-line bg-tab-bg pb-[env(safe-area-inset-bottom)] backdrop-blur-[14px] wide:hidden`
-    : "hidden wide:flex min-[1100px]:ml-[30px] wide:gap-[2px] wide:self-stretch"} aria-label="Main">
+    : "hidden wide:flex min-[1180px]:ml-[30px] wide:gap-[2px] wide:self-stretch"} aria-label="Main">
     {visibleTabs.map(([name, label, path]) => {
       const on = name === current;
       const tab = mobile
         ? `relative flex min-h-[62px] flex-col items-center justify-center gap-[3px] text-[12px] font-extrabold tracking-[.02em] no-underline [&_.i]:size-[23px] ${on
           ? `text-text [&_.i]:text-hype before:absolute before:inset-x-[30%] before:-top-px before:h-[3px] before:rounded-b-[3px] before:bg-[linear-gradient(90deg,var(--hype),var(--hype-2))] before:shadow-[0_0_14px_var(--hype)]`
           : "text-text-3"}`
-        : `relative inline-flex items-center gap-2 px-2 min-[1100px]:px-3.5 text-[14.5px] font-extrabold no-underline ${on
+        : `relative inline-flex items-center gap-2 px-2 min-[1180px]:px-3.5 text-[14.5px] font-extrabold no-underline ${on
           ? `text-text after:absolute after:inset-x-[10px] after:-bottom-px after:h-[3px] after:rounded-t-[3px] after:bg-[linear-gradient(90deg,var(--hype),var(--hype-2))] after:shadow-[0_0_12px_var(--hype)]`
           : "text-text-2 hover:text-text"}`;
       if (name === "events") return <button key={name} type="button" popoverTarget={eventsPopoverId}
@@ -127,7 +127,7 @@ export function SiteChrome({ page, current, display, bonyoShades, children }: {
           <span className="grid size-9 place-items-center rounded-[10px] bg-[linear-gradient(135deg,var(--hype),var(--hype-2))] [box-shadow:0_0_0_1px_rgba(255,255,255,.2)_inset,0_6px_18px_rgba(138,92,255,.45)] [transform:skewX(-9deg)]" aria-hidden="true">
             <b className="text-[20px] font-black text-white italic [transform:skewX(9deg)]">M</b>
           </span>
-          <span className="flex flex-col leading-[.9] max-[575px]:hidden">
+          <span className={`flex flex-col leading-[.9] max-[575px]:hidden ${showShop && consoleLabel ? "wide:max-[1050px]:hidden" : ""}`}>
             <span className="text-[21px] max-[521px]:text-[17px] font-black tracking-[-.03em] italic">MONYO</span>
             <em className="mt-1 bg-[linear-gradient(90deg,var(--hype),var(--hype-2))] bg-clip-text text-[9.5px] max-[521px]:text-[8px] font-black tracking-[.36em] text-transparent not-italic">MARKETS</em>
           </span>
