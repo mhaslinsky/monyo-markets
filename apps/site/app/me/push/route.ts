@@ -14,7 +14,7 @@ async function handle(request: Request) {
   const access = signedInSession(headers, config.secret);
   if (!access) return send(401);
   if ((currentSiteRequest()?.method ?? request.method) !== "POST") return send(405, { Allow: "POST" });
-  const unavailable = () => send(503, {}, "Phone notifications could not be saved.");
+  const unavailable = () => send(503, {}, "Device notifications could not be saved.");
   if (!config.action) return unavailable();
 
   const fields = await createActionForm(config, 4096).read({
@@ -41,7 +41,7 @@ async function handle(request: Request) {
   }
   try {
     const response = await signedAction(config.action, Date.now)({ ...action, actorId: access.userId, requestId }, AbortSignal.timeout(2000));
-    if (response.status >= 400 && response.status < 500) return send(response.status, {}, "Phone notifications could not be saved.");
+    if (response.status >= 400 && response.status < 500) return send(response.status, {}, "Device notifications could not be saved.");
     if (!response.ok || (await response.json())?.kind !== "updated") return unavailable();
     return removeAll ? send(303, { Location: "/me" }) : send(204);
   } catch {

@@ -45,7 +45,7 @@ export function PhoneNotifications({ csrf, publicKey, savedDevices }: {
       const subscription = await registration.pushManager.getSubscription();
       const enabled = !!subscription && savedDevices.includes(await endpointHash(subscription.endpoint));
       if (current) setDevice({ registration, subscription, enabled });
-    })().catch(() => { if (current) setMessage("Phone notifications unavailable."); });
+    })().catch(() => { if (current) setMessage("Device notifications unavailable."); });
     return () => { current = false; };
   }, [savedDevices]);
 
@@ -79,7 +79,7 @@ export function PhoneNotifications({ csrf, publicKey, savedDevices }: {
         setDevice({ registration, subscription: null, enabled: false });
       }
     } catch {
-      setMessage("Could not update phone notifications.");
+      setMessage("Could not update device notifications.");
     } finally {
       setPending(false);
     }
@@ -88,7 +88,7 @@ export function PhoneNotifications({ csrf, publicKey, savedDevices }: {
   return <section hidden={!device && !homeScreenRequired && !message} className="mb-4 rounded-xl border border-line bg-surface px-4 py-3">
     <div className="flex items-center justify-between gap-3">
       <div>
-        <p className="text-sm font-bold">Phone notifications</p>
+        <p className="text-sm font-bold">Device notifications</p>
         <p id="phone-notifications-label" className="text-xs text-text-2">
           {homeScreenRequired ? "Add Monyo to your Home Screen first." : "Push to this device when my markets settle"}
         </p>
