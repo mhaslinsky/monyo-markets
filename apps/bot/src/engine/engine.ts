@@ -8,7 +8,7 @@ import {
   isEventEnded, isEventRecord, isExcludedIds, isFeatureFlagName, isFeatureFlagValue, isMarketId, leagueDeadline, leaguePodium, leagueStandings, LEAGUE_MARKET_REFUSAL,
   isKnownInteractionAction, isMarketArt, isMarketLink, isMarketNoteText, isParlayLegs, isPromoList, isThemeOverride, linkState, MARKET_NOTE_LIMIT, marketLinks,
   marketResolutionRefusal, parlayCriteria, parlayState, planSettleNow, planTradeUndo, putEntry, themeOptions,
-  isResultPushEndpoint, isResultPushKeys, isShopItemId, isShopPrice, isShopSlot, ownedItemLimit, resultPushDeviceLimit, shopCatalog,
+  isResultPushEndpoint, isResultPushKeys, isShopItemId, isShopPrice, isShopSlot, ownedItemLimit, resolveFlair, resultPushDeviceLimit, shopCatalog,
 } from "@monyo-markets/contract";
 import type {
   AuditEntry, AuditSource, EconomyRecord, EventRecord, Market, MarketArt, MarketLink, MarketNote, MarketView,
@@ -88,6 +88,7 @@ export type EngineOptions = {
   onMarketDependents?: (notice: MarketDependentsNotice) => void | Promise<void>;
   onMarketSettlement?: (notice: MarketSettlementNotice) => void | Promise<void>;
   onLeagueFinal?: () => Promise<void>;
+  onPublicTitlesChanged?: (actorId: string, playerId?: string) => void | Promise<void>;
 };
 
 type Trade = Pick<Quote, "marketId" | "trade" | "side" | "amount">;
@@ -496,6 +497,10 @@ function equip(player: Player | undefined, catalog: Settings["shopCatalog"], { s
   if (itemId === null) delete player.equipped?.[slot];
   else (player.equipped ??= {})[slot] = itemId;
   return true;
+}
+
+function showsPublicTitles(state: State): boolean {
+  return state.featureFlags?.cosmetics === "everyone";
 }
 
 const creatorConflict = "You bet on this market, so a moderator will decide it.";
@@ -1379,6 +1384,21 @@ export function openEngine(options: EngineOptions) {
     return [...(current.moderators ?? [])];
   }
 
+  function publicTitle(state: State, playerId: string): string | undefined {
+    if (!showsPublicTitles(state)) return undefined;
+    const player = getEntry(state.players, playerId);
+    return player && resolveFlair(player, config.shopCatalog.values()).title?.label;
+  }
+
+  function notifyPublicTitlesChanged(actorId: string, playerId?: string) {
+    const failed = (error: unknown) => console.error("Market title refresh failed", error);
+    try {
+      options.onPublicTitlesChanged?.(actorId, playerId)?.catch(failed);
+    } catch (error) {
+      failed(error);
+    }
+  }
+
   function siteManageAuditIndex(interactionId: string) {
     return current.auditLog?.findIndex(entry => entry.source === "site"
       && (entry.action === "editMarket" || entry.action === "reopenMarket" || entry.action === "clearCreatorBetLock"
@@ -1592,6 +1612,22 @@ export function openEngine(options: EngineOptions) {
       const now = options.now();
       instant(now);
       return structuredClone(view(findMarket(current, marketId, includeDeleted), now, current.trades, Object.values(current.markets)));
+    },
+    readPublicTitle(playerId: string): string | undefined {
+      store.assertAvailable();
+      return publicTitle(current, playerId);
+    },
+    readMarketPostIds(inFlight: Iterable<string>, playerId?: string): string[] {
+      store.assertAvailable();
+      const pending = new Set(inFlight);
+      return Object.values(current.markets).flatMap(market => {
+        if (!market.post && !pending.has(market.id)) return [];
+        if (playerId !== undefined) {
+          if (market.deletedAt || market.settlement?.status === "voided") return [];
+          if (market.creatorId !== playerId && !market.excludedIds.includes(playerId)) return [];
+        }
+        return [market.id];
+      });
     },
     readMarketQuestion(marketId: string): string | undefined {
       store.assertAvailable();
@@ -1862,7 +1898,12 @@ export function openEngine(options: EngineOptions) {
         const dependents = "marketId" in action && dependentChanges.length > 0
           ? { actorId, parentId: action.marketId, changes: dependentChanges }
           : undefined;
+        const visibilityChanged = actionKind === "setFeatureFlag" && showsPublicTitles(current) !== showsPublicTitles(state);
+        const titleChanged = action.kind === "equip" && action.slot === "title" &&
+          publicTitle(current, actorId) !== publicTitle(state, actorId);
         save(state, teamingNotices, dependents, settlementNotices);
+        if (visibilityChanged) notifyPublicTitlesChanged(actorId);
+        if (titleChanged) notifyPublicTitlesChanged(actorId, actorId);
       }
       return structuredClone(result) as Results[TAction["kind"]];
     },
