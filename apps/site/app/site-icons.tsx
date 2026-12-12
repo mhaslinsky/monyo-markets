@@ -18,7 +18,7 @@ const outlines = {
   coinFlip: <><ellipse cx="11" cy="10" rx="6" ry="8" transform="rotate(40 11 10)" /><path d="m8 21 2-3m4 3 2-4" /></>,
   bolt: <path d="m3 17 7-8 3 3 8-9-6 13-4-3-8 8z" />,
   house: <path d="m2 11 10-8 10 8M5 10v10h14V10m-9 10v-6h4v6" />,
-  bag: <path d="M4 7h16l1 14H3zM8 8V6a4 4 0 0 1 8 0v2" />,
+  shop: <path d="M4 7h16l1 14H3zM8 8V6a4 4 0 0 1 8 0v2" />,
   check: <path d="m5 12 4 4L19 6" />,
   wear: <path d="m9 4-5 2-3 5 4 2 2-2v10h10V11l2 2 4-2-3-5-5-2a3 3 0 0 1-6 0Z" />,
 };

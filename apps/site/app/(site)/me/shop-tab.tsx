@@ -17,7 +17,8 @@ type ShopProps = {
   balance: number;
   csrf?: string;
   action: string;
-  children: ReactNode;
+  initialView?: "profile" | "shop";
+  children?: ReactNode;
 };
 
 const slots = ["title", "nameColor", "frame"] as const;
@@ -79,8 +80,8 @@ function withPreview(player: PlayerDisplay, item?: ShopItem): PlayerDisplay {
   return { ...player, flair };
 }
 
-export function ShopTab({ catalog, player, owned, balance, csrf, action, children }: ShopProps) {
-  const [shop, setShop] = useState(false);
+export function ShopTab({ catalog, player, owned, balance, csrf, action, initialView = "profile", children }: ShopProps) {
+  const [shop, setShop] = useState(initialView === "shop");
   const [selectedId, setSelectedId] = useState<string | null>(catalog.find(item => item.id === "color-green")?.id ?? catalog[0]?.id ?? null);
   const [openSlot, setOpenSlot] = useState<Slot | null>(null);
   const [receipt, setReceipt] = useState<ShopPurchase>();
@@ -155,10 +156,10 @@ export function ShopTab({ catalog, player, owned, balance, csrf, action, childre
   return <>
     <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
       {shop && <h1 className="text-[29px]/none font-black tracking-tight uppercase italic min-[960px]:text-[40px]">Profile shop</h1>}
-      <nav aria-label="Me" className={`${shop ? "ml-auto" : ""} inline-flex rounded-[13px] border border-line bg-surface-2 p-1`}>
+      {children && <nav aria-label="Me" className={`${shop ? "ml-auto" : ""} inline-flex rounded-[13px] border border-line bg-surface-2 p-1`}>
         <button className={tabStyle} type="button" aria-pressed={!shop} onClick={() => setShop(false)}>Profile</button>
         <button className={tabStyle} type="button" aria-pressed={shop} onClick={() => setShop(true)}>Shop</button>
-      </nav>
+      </nav>}
     </div>
     {shop ? <>
       <div className={receipt || notice ? "mb-3.5 grid gap-2" : "sr-only"}>
@@ -203,7 +204,7 @@ export function ShopTab({ catalog, player, owned, balance, csrf, action, childre
                 <Icon name="wear" />Equip {selected.label}
               </button> : <button type="button" className={primary} disabled={!csrf || pending || short > 0}
                 onClick={() => submit({ kind: "shopBuy", itemId: selected.id, expectedPrice: selected.price })}>
-                <Icon name={short > 0 ? "lock" : "bag"} />Buy for {credits.format(selected.price)} credits
+                <Icon name={short > 0 ? "lock" : "shop"} />Buy for {credits.format(selected.price)} credits
               </button>}
             </div>
             {!ownsSelected && (short > 0

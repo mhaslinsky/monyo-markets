@@ -27,3 +27,8 @@ test("the admin tab uses the site theme", () => {
   assert.equal(route.tab, "admin");
   assert.ok(route.page.split(" ").includes("p-markets"));
 });
+
+test("the Shop tab matches the shop route", () => {
+  for (const path of ["/shop", "/shop/"]) assert.equal(siteRoute(path).tab, "shop");
+  assert.equal(siteRoute("/me/shop").tab, undefined);
+});

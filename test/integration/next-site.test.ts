@@ -1862,6 +1862,25 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     assert.equal((await submit("off")).headers.get("location"), "/me");
     assert.equal(resultDms, false);
   });
+  await context.test("Shop navigation and page follow cosmetics access", async shopCase => {
+    shopCase.after(() => writeFileSync(statePath, JSON.stringify(emptyState())));
+    const headers = { cookie: memberCookie, accept: "text/html" };
+    const shopLink = /<a[^>]* href="\/shop"[^>]*>/g;
+    const landing = async () => (await requestRaw("/", headers)).text();
+    assert.doesNotMatch(await landing(), shopLink);
+    for (const cookie of ["", memberCookie]) {
+      const denied = await requestRaw("/shop", { ...headers, cookie });
+      assert.equal(denied.status, 404);
+      assert.match(await denied.text(), /<h1>Page not found<\/h1>/);
+    }
+    writeFileSync(statePath, JSON.stringify({ ...emptyState(), featureFlags: { cosmetics: "everyone" } }));
+    assert.equal([...(await landing()).matchAll(shopLink)].length, 2);
+    const allowed = await requestRaw("/shop", headers);
+    assert.equal(allowed.status, 200);
+    const body = await allowed.text();
+    assert.equal([...body.matchAll(shopLink)].filter(([link]) => link.includes('aria-current="page"')).length, 2);
+    assert.match(body, /Profile shop<\/h1>/);
+  });
   await context.test("Me hides Shop with cosmetics off and its route checks the session and flag", async shopCase => {
     shopCase.after(() => writeFileSync(statePath, JSON.stringify(emptyState())));
     assert.doesNotMatch(await (await requestRaw("/me", { cookie: memberCookie })).text(), /<button[^>]*>Shop<\/button>/);

@@ -35,12 +35,12 @@ export const readSitePage = cache(async () => {
     now, config, candidates: undefined, panel: undefined, trade: undefined, showCosmetics: false, missing: false,
   };
   if (access.refusal || !request || request.closed) return empty;
-  const { market, event, profile, leaderboard, results } = request;
+  const { market, event, profile, leaderboard, results, shop } = request;
   let state;
   try {
     const adminPlayer = /^\/admin\/players\/[^/]+$/.test(pathname ?? "") ? readStateRevision() : undefined;
     if (adminPlayer?.fallback || (adminPlayer && !adminPlayer.value.admins?.includes(access.userId))) return empty;
-    state = adminPlayer?.value ?? market?.state ?? event ?? profile?.state ?? leaderboard ?? results
+    state = adminPlayer?.value ?? market?.state ?? event ?? profile?.state ?? leaderboard ?? results ?? shop
       ?? (pathname === "/" || pathname === faqPath || pathname === whatsNewPath || pathname === CREATE_PATH || pathname === "/admin" ? await readState() : undefined);
   } catch (error) {
     return { ...empty, error };
@@ -65,6 +65,7 @@ export const readSitePage = cache(async () => {
     filledBuyPath: panel?.kind === "filled" && panel.quote.trade === "buy" ? pathname ?? undefined : undefined,
     openCount: candidates.filter(({ status }) => status !== "locked").length,
     events: eventDirectory(state, now),
+    showShop: showCosmetics,
     wallet: { balance: number.format(getEntry(state.players, access.userId)?.balance ?? 1000),
       player: resolvePlayer(access.userId, directory.profiles, canViewPlayerProfile(access.userId, state.players, directory.members)) },
     ticker: { items: items.map(({ id, question, status, prices }) => ({ id, question, status, prices })), repeatCount },
