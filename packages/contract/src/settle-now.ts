@@ -43,11 +43,12 @@ export function planSettleNow(state: State, marketId: string, winner: string, ev
     if (!trade.undoId && trade.at >= eventAt) lateByMarket.set(trade.marketId, (lateByMarket.get(trade.marketId) ?? 0) + 1);
   }
   const dependents = Object.keys(state.markets).sort().flatMap<DependentOutcome>(id => {
-    const { legs, condition, question, settlement } = state.markets[id];
+    const { legs, condition, question, settlement, deletedAt } = state.markets[id];
+    if (deletedAt) return [];
     if (legs?.some(leg => leg.marketId === marketId)) {
-      const result = parlayState(legs, projected);
-      const outcome = settlement?.status === "voided" ? "voided" : result;
-      return [{ id, question, outcome, settled: settlement !== null, lateTrades: lateByMarket.get(id) ?? 0 }];
+      const voided = settlement?.status === "voided";
+      const outcome = voided ? "voided" : parlayState(legs, projected);
+      return [{ id, question, outcome, settled: settlement !== null, lateTrades: voided ? 0 : lateByMarket.get(id) ?? 0 }];
     }
     if (condition?.marketId === marketId && settlement?.status !== "voided" && linkState(condition, projected) !== "met") {
       return [{ id, question, outcome: "conditionVoided" as const, settled: settlement !== null, lateTrades: 0 }];

@@ -2088,15 +2088,21 @@ test("settle now previews linked outcomes and skips an empty refund window", con
   const game = setup(context, { onSettleNowRefund: refund, onMarketDependents: notices }, start + 25_000);
   const { id: marketId } = game.create();
   const other = game.create();
-  const parlay = game.act("UPARLAY", { ...parlayTerms, decideAt: Date.parse(other.decideAt!),
+  const createParlay = (question: string) => game.act("UPARLAY", { ...parlayTerms, question, decideAt: Date.parse(other.decideAt!),
     legs: [marketId, other.id].map(id => ({ marketId: id, outcome: "NO" })) });
+  const parlay = createParlay(parlayTerms.question);
   const conditional = game.create("UOTHER", undefined, { marketId, outcome: "NO" });
   const eventAt = new Date(start).toISOString();
   game.trade("UPLAYER", parlay.id, 50, "NO");
+  const deleted = createParlay("Deleted parlay?");
+  const voided = createParlay("Voided parlay?");
+  for (const linked of [deleted, voided]) game.trade("UPLAYER", linked.id, 50, "NO");
+  game.act("UADMIN", { ...adminDetails, kind: "deleteMarket", marketId: deleted.id }, "delete-parlay");
+  game.voidMarket(voided.id);
   const plan = planSettleNow(parseState(readFileSync(game.path)), marketId, "YES", eventAt);
+  assert.deepEqual(plan.dependents.map(({ id, outcome, lateTrades }) => [id, outcome, lateTrades]).sort(),
+    [[parlay.id, "no", 1], [conditional.id, "conditionVoided", 0], [voided.id, "voided", 0]].sort());
   assert.deepEqual([plan.trades.length, plan.lateParlayTrades], [0, 1]);
-  assert.deepEqual(plan.dependents.map(({ id, outcome }) => [id, outcome]).sort(),
-    [[parlay.id, "no"], [conditional.id, "conditionVoided"]].sort());
   const result = game.act("UADMIN", { kind: "settleNow", marketId, winner: "YES", eventAt, preview: plan.preview });
   const saved = parseState(readFileSync(game.path));
   assert.equal(saved.trades[0].undoId, undefined);
@@ -2104,7 +2110,8 @@ test("settle now previews linked outcomes and skips an empty refund window", con
   assert.deepEqual([result.status, saved.markets[parlay.id].settlement?.status, saved.markets[conditional.id].settlement?.status],
     ["resolved", "resolved", "voided"]);
   assert.deepEqual(notices.mock.calls.flatMap(call => call.arguments[0].changes).sort((left, right) => left.kind.localeCompare(right.kind)),
-    [{ marketId: conditional.id, kind: "conditionVoided" }, { marketId: parlay.id, kind: "no" }]);
+    [{ marketId: conditional.id, kind: "conditionVoided" }, { marketId: parlay.id, kind: "no" },
+      { marketId: deleted.id, kind: "refresh" }, { marketId: voided.id, kind: "refresh" }]);
   assert.equal(refund.mock.callCount(), 0);
 });
 

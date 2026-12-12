@@ -119,7 +119,7 @@ function auditValue(fieldName: string, value: AuditChange["before"], displayPlay
   if (fieldName === "excludedIds" && Array.isArray(value)) return value.length
     ? value.map((id, index) => <Fragment key={id}>{index > 0 && ", "}<Player player={displayPlayer(String(id))} nameOnly /></Fragment>)
     : "None";
-  if (["closeAt", "decideAt", "settledAt", "startAt", "endAt", "noteAt", "startsAt", "endsAt"].includes(fieldName) && typeof value === "string" && Number.isFinite(Date.parse(value))) return time(value);
+  if (["closeAt", "decideAt", "settledAt", "startAt", "endAt", "noteAt", "startsAt", "endsAt", "eventAt"].includes(fieldName) && typeof value === "string" && Number.isFinite(Date.parse(value))) return time(value);
   if (["startsAt", "endsAt"].includes(fieldName) && typeof value === "number" && Number.isFinite(new Date(value).getTime())) return time(new Date(value).toISOString());
   if (fieldName === "eventId" && typeof value === "string") return getEntry(state.events ?? {}, value)?.name ?? value;
   if (typeof value === "boolean") return value ? "Yes" : "No";
