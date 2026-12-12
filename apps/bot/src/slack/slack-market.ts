@@ -762,6 +762,13 @@ export function marketHandlers(options: HandlerOptions & MembershipSource) {
     await notifyPlayers(messages, "Trade undo DM failed");
   }
 
+  async function notifySettleNowRefund(eventAt: string, question: string, changes: ReadonlyMap<string, number>) {
+    const intro = `${escapeSlack(question)} was settled as of ${tradeUndoTime(eventAt)} ET. Your trades at or after that time were undone.`;
+    await notifyPlayers(new Map(Array.from(changes, ([userId, delta]) => [
+      userId, `${intro} Trade reversal: ${signed.format(delta)} credits.`,
+    ])), "Settlement refund DM failed");
+  }
+
   async function notifyTeamingFlag(notice: TeamingNotice, question: string) {
     const { flag } = notice;
     const market = `“${escapeSlack(question)}”`;
@@ -925,6 +932,7 @@ export function marketHandlers(options: HandlerOptions & MembershipSource) {
         return error.message;
       }
     }
+    if (action.kind === "settleNow" && !isAdmin(actorId) && !isModerator(actorId)) return "Admin or moderator access required.";
     const prior = engine.readSiteManage(actorId, interactionId, digest);
     if (prior) return prior.conflict ? { conflict: true } as const : updated(prior.announcementFailed);
     try {
@@ -989,6 +997,6 @@ export function marketHandlers(options: HandlerOptions & MembershipSource) {
     await syncPost(actorId, result.id, undefined, true);
   }
 
-  return { createDailyMarket, command, notifyTradeUndo, notifyTeamingFlag, notifyMarketDependents, notifyMarketSettlement, siteCreate, siteBankrupt, siteShop, siteManage, siteTrade, submitCreate, submitExclude, submitTrade, submitResolve, submitDelete, press, syncPost,
+  return { createDailyMarket, command, notifyTradeUndo, notifySettleNowRefund, notifyTeamingFlag, notifyMarketDependents, notifyMarketSettlement, siteCreate, siteBankrupt, siteShop, siteManage, siteTrade, submitCreate, submitExclude, submitTrade, submitResolve, submitDelete, press, syncPost,
     checkMember: membership.checkMember, verifyMembership: membership.verify, isActiveMember: membership.isActiveMember };
 }

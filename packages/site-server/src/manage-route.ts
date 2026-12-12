@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { AUDIT_REASON_LIMIT, canUseCreatorFallback, creatorHasSettlementConflict, deleteMarketParlayRefusal, flaggedTradeWindow, isResolvedSettlement, isExcludedIds, isMarketId, isTradeWindow, isUnsettled, marketResolutionRefusal, planTradeUndo, status } from "@monyo-markets/contract";
-import type { Market, State, TradeWindow } from "@monyo-markets/contract";
+import { AUDIT_REASON_LIMIT, canUseCreatorFallback, creatorHasSettlementConflict, deleteMarketParlayRefusal, flaggedTradeWindow, isResolvedSettlement, isExcludedIds, isMarketId, isTradeWindow, isUnsettled, marketResolutionRefusal, planSettleNow, planTradeUndo, status } from "@monyo-markets/contract";
+import type { Market, SettleNow, State, TradeWindow } from "@monyo-markets/contract";
 import { actionThrottle, redirectAfterActionWrite, signedAction } from "./actions.ts";
 import { hasAdminAccess, hasStaffAccess } from "./admin-console.ts";
 import { easternInstant } from "./create-route.ts";
@@ -53,6 +53,7 @@ export function marketControls(state: State, market: Market, userId: string, now
     void: phase !== "voided" && !mustHandOff && (admin || moderator),
     deleteMarket: admin,
     close: phase === "open" && !mustHandOff && (creator || admin || moderator),
+    settleNow: phase === "open" && !mustHandOff && (admin || moderator) && !marketResolutionRefusal(market, "closed", state.markets),
     exclude: isUnsettled(market) && (creator || admin || moderator),
     setMarketNote: isUnsettled(market) && (creator || admin || moderator),
     editCloseTime: admin && !conflicted,
@@ -146,6 +147,9 @@ export function createManageRoute(config: Config, read: (force?: boolean) => { v
     if (data.kind === "undoTrades" && typeof data.startAt === "string" && typeof data.endAt === "string" && typeof data.preview === "string") {
       return { undo: { startAt: data.startAt, endAt: data.endAt, preview: data.preview }, requestId: data.requestId, proof: value, fromFlag: data.fromFlag === true };
     }
+    if (data.kind === "settleNow" && typeof data.winner === "string" && typeof data.eventAt === "string" && typeof data.preview === "string") {
+      return { settle: { winner: data.winner, eventAt: data.eventAt, preview: data.preview }, requestId: data.requestId, proof: value };
+    }
     if (data.kind === "void") return { decision: { kind: data.kind } as const, requestId: data.requestId, proof: value };
     if (data.kind === "deleteMarket" && typeof data.reason === "string") {
       return { decision: { kind: data.kind, reason: data.reason } as const, requestId: data.requestId, proof: value };
@@ -206,7 +210,35 @@ export function createManageRoute(config: Config, read: (force?: boolean) => { v
       }
       undo = { kind, ...pending.undo } as const;
     }
-    const change = undo ?? (admin ? parseAdminChange(kind, fields) : parseChange(fields));
+    let settle: SettleNow | undefined;
+    if (kind === "settleNow") {
+      const snapshot = read(true);
+      if (snapshot.fallback) return reply(503);
+      if (!hasStaffAccess(snapshot.value, userId)) return adminRefusal();
+      const proof = fields.get("confirmation");
+      if (proof === undefined) {
+        const target = Object.hasOwn(snapshot.value.markets, marketId) && snapshot.value.markets[marketId];
+        const winner = fields.get("winner");
+        const eventTime = easternInstant(fields.get("eventAt") ?? "");
+        if (fields.size !== 5 || !winner || winner.length > 40) return reply(400);
+        if (eventTime === undefined) return redirect({ notice: "Enter a valid event time." });
+        const eventAt = new Date(eventTime).toISOString();
+        const reviewedAt = now();
+        if (!target || !marketControls(snapshot.value, target, userId, reviewedAt).settleNow) {
+          return redirect({ notice: "This market cannot be settled now." });
+        }
+        try {
+          const { preview } = planSettleNow(snapshot.value, marketId, winner, eventAt, reviewedAt);
+          return redirect({ kind, requestId, winner, eventAt, preview });
+        } catch (error) {
+          return redirect({ notice: error instanceof Error ? error.message : "Could not review settlement." });
+        }
+      }
+      const pending = panel(viewer, proof);
+      if (fields.size !== 4 || !pending?.settle || pending.requestId !== requestId) return reply(403);
+      settle = { kind, marketId, ...pending.settle };
+    }
+    const change = undo ?? settle ?? (admin ? parseAdminChange(kind, fields) : parseChange(fields));
     if (!change) return reply(400);
     if (change.kind === "resolve" || change.kind === "void" || change.kind === "deleteMarket") {
       const proof = fields.get("confirmation");

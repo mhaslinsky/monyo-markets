@@ -134,7 +134,7 @@ const labels: Record<string, string> = {
   startsAt: "Start time", endsAt: "End time", eventId: "Event or league", kind: "Kind", name: "Name", description: "Description",
   setAdmin: "Changed admin role", setModerator: "Changed moderator role", close: "Closed market",
   undoBankruptcy: "Undid bankruptcy", resetPlayer: "Reset player", resolve: "Resolved market", void: "Voided market",
-  undoTrades: "Undid trades", exclude: "Changed exclusions", closeAt: "Close time", decideAt: "Decision time", excludedIds: "Who can’t bet",
+  undoTrades: "Undid trades", settleNow: "Settled as of event time", exclude: "Changed exclusions", closeAt: "Close time", decideAt: "Decision time", excludedIds: "Who can’t bet",
 };
 
 function Economy({ state, now, displayPlayer, csrf }: { state: State; now: number; displayPlayer: ResolvePlayer; csrf?: string }) {

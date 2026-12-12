@@ -7,12 +7,12 @@ import {
   economyWeekStart, economyWeeks, getEntry, isAdminId, isAdminIds, isAnnouncementText, isChoiceList,
   isEventEnded, isEventRecord, isExcludedIds, isMarketId,
   isKnownInteractionAction, isMarketArt, isMarketLink, isMarketNoteText, isParlayLegs, isPromoList, isThemeOverride, linkState, MARKET_NOTE_LIMIT, marketLinks,
-  marketResolutionRefusal, parlayCriteria, parlayState, planTradeUndo, putEntry, themeOptions,
+  marketResolutionRefusal, parlayCriteria, parlayState, planSettleNow, planTradeUndo, putEntry, themeOptions,
   isResultPushEndpoint, isResultPushKeys, isShopItemId, isShopPrice, isShopSlot, ownedItemLimit, resultPushDeviceLimit, shopCatalog,
 } from "@monyo-markets/contract";
 import type {
   AuditEntry, AuditSource, EconomyRecord, EventRecord, Market, MarketArt, MarketLink, MarketNote, MarketView,
-  Player, Position, PromoSlide, Quote, ResultPushSubscription, Results, SetResultPush, SitePlayerAction,
+  Player, Position, PromoSlide, Quote, ResultPushSubscription, Results, SetResultPush, SettleNow, SitePlayerAction,
   State, TasteAuditAction, TradeRecord, TradeWindow, UndoTrades,
 } from "@monyo-markets/contract";
 import { appendAudit, auditMarketFields, summarizePayout } from "../admin/index.ts";
@@ -82,6 +82,7 @@ export type EngineOptions = {
   quoteLifetimeMs?: number;
   siteRequestLimit?: number;
   writeState?: StateWriter;
+  onSettleNowRefund?: (eventAt: string, question: string, changes: ReadonlyMap<string, number>) => void | Promise<void>;
   onTradeUndo?: (window: TradeWindow, question: string, changes: ReadonlyMap<string, number>) => void | Promise<void>;
   onTeamingFlag?: (notice: TeamingNotice, question: string) => void | Promise<void>;
   onMarketDependents?: (notice: MarketDependentsNotice) => void | Promise<void>;
@@ -155,11 +156,11 @@ export type Action =
   | EventAction
   | { kind: "bankrupt" | "balance" | "positions" | "markets" | "leaderboard" }
   | ShopAction
-  | UndoTrades
+  | UndoTrades | SettleNow
   | AdminAction;
 
 export type SiteManage = SitePlayerAction | SetResultDms | SetResultPush | EventAction | Extract<Action, { kind: "setMarketNote" }>
-  | (UndoTrades & { preview: string }) | ({ marketId: string } & (
+  | SettleNow | (UndoTrades & { preview: string }) | ({ marketId: string } & (
   { kind: "close"; reason: string } | { kind: "resolve"; winner: string } |
   { kind: "void" } | { kind: "exclude"; excludedIds: string[] } | { kind: "clearCreatorBetLock"; reason: string } |
   { kind: "deleteMarket"; reason: string } |
@@ -1124,9 +1125,30 @@ function recordPost(state: State, action: Extract<Action, { kind: "post" }>, now
   return view(market, now);
 }
 
+function applyTradeUndo(state: State, plan: Omit<ReturnType<typeof planTradeUndo>, "preview">, at: string) {
+  const { market, trades, players } = plan;
+  const marketId = market.id;
+  const undoId = randomUUID();
+  for (const [userId, { position, balance, delta, fee }] of players) {
+    position.costMicros = Object.fromEntries(Object.keys(position.shares).map(side => [side, "0"]));
+    delete position.costShares;
+    putEntry(market.positions, userId, position);
+    state.players[userId].balance = balance;
+    appendEconomy(state, { at, kind: "admin", amount: delta - fee, userId, marketId });
+    if (fee > 0) appendEconomy(state, { at, kind: "buy", amount: fee, fee: true, userId, marketId });
+  }
+  for (const count of Object.values(plan.outstanding)) integer(count, "Outstanding shares", 0);
+  market.outstanding = plan.outstanding;
+  for (const trade of trades) trade.undoId = undoId;
+  markUndoneFlags(state, marketId, trades, undoId);
+  seedPositionCosts({ ...state, markets: { [marketId]: { ...market, positions: Object.fromEntries(
+    Array.from(players, ([userId, change]) => [userId, change.position])) } } });
+  return undoId;
+}
+
 function applyAction(
   context: ActionContext,
-  action: Exclude<Action, AdminAction | EventAction | UndoTrades | SetResultPush | {
+  action: Exclude<Action, AdminAction | EventAction | UndoTrades | SettleNow | SetResultPush | {
     kind: "setTheme" | "setAnnouncement" | "setPromos" | "setMarketNote" | "setResultDms";
   }>,
 ): Results[keyof Results] {
@@ -1284,7 +1306,7 @@ export function openEngine(options: EngineOptions) {
   function siteManageAuditIndex(interactionId: string) {
     return current.auditLog?.findIndex(entry => entry.source === "site"
       && (entry.action === "editMarket" || entry.action === "reopenMarket" || entry.action === "clearCreatorBetLock"
-        || entry.action === "deleteMarket" || entry.action === "undoTrades")
+        || entry.action === "deleteMarket" || entry.action === "undoTrades" || entry.action === "settleNow")
       && entry.requestId?.startsWith(`${interactionId}:`)) ?? -1;
   }
 
@@ -1549,6 +1571,53 @@ export function openEngine(options: EngineOptions) {
     act<TAction extends Action>(actorId: string, action: TAction, interactionId?: string, digest?: string): Results[TAction["kind"]] {
       store.assertAvailable();
       text(actorId, "Acting user ID");
+      if (action.kind === "settleNow") {
+        if (!adminIds().includes(actorId) && !moderatorIds().includes(actorId)) throw new Error("Admin or moderator access required.");
+        const { marketId, winner, eventAt, preview } = action;
+        const now = options.now();
+        const requestId = interactionId && digest !== undefined ? `${interactionId}:${digest}` : interactionId ?? randomUUID();
+        if (interactionId) {
+          const prior = digest === undefined
+            ? current.auditLog?.find(entry => entry.action === "settleNow" && entry.requestId === requestId)
+            : current.auditLog?.[siteManageAuditIndex(interactionId)];
+          if (prior) {
+            if (prior.action !== "settleNow" || prior.adminId !== actorId || prior.subject !== marketId
+              || (prior.requestId !== requestId && prior.requestId !== `${requestId}:failed`)) throw new Error("Interaction ID already used");
+            return structuredClone(view(findMarket(current, marketId, true), now)) as Results[TAction["kind"]];
+          }
+        }
+        const state = structuredClone(current);
+        const market = findMarket(state, marketId);
+        const fallback = checkCreatorConflict(state, market, actorId, true);
+        const plan = planSettleNow(state, marketId, winner, eventAt, now);
+        if (preview !== plan.preview) throw new Error("Trades or balances changed. Review again.");
+        if (plan.conflicts.length) throw new Error(plan.conflicts.join(" "));
+        const fields = { eventAt: null, refundedTrades: 0, refundedPlayers: 0, undoId: null };
+        const before = { ...auditMarketFields(market, true), ...fields };
+        const at = instant(now);
+        const undoId = plan.trades.length ? applyTradeUndo(state, plan, at) : null;
+        const context: MarketChangeContext = { state, now, dependentChanges: [], settlementNotices: [] };
+        if (status(market, now) === "open") closeMarket(context, market);
+        const payout = summarizePayout(market, winner);
+        const result = payMarket(context, market, winner);
+        const details = { adminId: actorId, source: digest === undefined ? "slack" : "site", requestId, at } as const;
+        appendAudit(state, { ...details, subject: marketId, action: action.kind, payout,
+          reason: fallback ? creatorFallbackReason : "Settle as of the event time" }, before,
+        { ...auditMarketFields(market, true), eventAt, refundedTrades: plan.trades.length, refundedPlayers: plan.players.size, undoId });
+        reconcileDependents(context, market, details);
+        const changes = [...new Map(context.dependentChanges.map(change => [change.marketId, change])).values()];
+        save(state, [], changes.length ? { actorId, parentId: marketId, changes } : undefined, context.settlementNotices);
+        if (undoId) {
+          try {
+            const delivery = options.onSettleNowRefund?.(eventAt, market.question,
+              new Map(Array.from(plan.players, ([userId, { delta }]) => [userId, delta])));
+            delivery?.catch(error => console.error("Settlement refund notification failed", error));
+          } catch (error) {
+            console.error("Settlement refund notification failed", error);
+          }
+        }
+        return structuredClone(result) as Results[TAction["kind"]];
+      }
       if (action.kind === "undoTrades") {
         if (!adminIds().includes(actorId) && !moderatorIds().includes(actorId)) throw new Error("Admin or moderator access required.");
         const { marketId, startAt, endAt, preview } = action;
@@ -1560,21 +1629,7 @@ export function openEngine(options: EngineOptions) {
         if (plan.conflicts.length) throw new Error(plan.conflicts.join(" "));
         const { market, trades, players } = plan;
         const at = instant(now);
-        const undoId = randomUUID();
-        for (const [userId, { position, balance, delta, fee }] of players) {
-          position.costMicros = Object.fromEntries(Object.keys(position.shares).map(side => [side, "0"]));
-          delete position.costShares;
-          putEntry(market.positions, userId, position);
-          state.players[userId].balance = balance;
-          appendEconomy(state, { at, kind: "admin", amount: delta - fee, userId, marketId });
-          if (fee > 0) appendEconomy(state, { at, kind: "buy", amount: fee, fee: true, userId, marketId });
-        }
-        for (const count of Object.values(plan.outstanding)) integer(count, "Outstanding shares", 0);
-        market.outstanding = plan.outstanding;
-        for (const trade of trades) trade.undoId = undoId;
-        markUndoneFlags(state, marketId, trades, undoId);
-        seedPositionCosts({ ...state, markets: { [marketId]: { ...market, positions: Object.fromEntries(
-          Array.from(players, ([userId, change]) => [userId, change.position])) } } });
+        const undoId = applyTradeUndo(state, plan, at);
         appendAudit(state, {
           action: action.kind, adminId: actorId, subject: marketId, source: "site", at, reason: "Undo trades in window",
           requestId: interactionId && digest ? `${interactionId}:${digest}` : interactionId ?? undoId,

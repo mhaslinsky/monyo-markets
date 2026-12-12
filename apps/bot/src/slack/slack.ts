@@ -59,6 +59,7 @@ export function openSlackMarket(options: EngineOptions, slack: SlackMarketOption
   const engine = openEngine({
     ...options, isActiveMember: (id) => handlers.isActiveMember(id),
     onTradeUndo: (window, question, changes) => handlers.notifyTradeUndo(window, question, changes),
+    onSettleNowRefund: (eventAt, question, changes) => handlers.notifySettleNowRefund(eventAt, question, changes),
     onTeamingFlag: (notice, question) => handlers.notifyTeamingFlag(notice, question),
     onMarketDependents: (notice) => handlers.notifyMarketDependents(notice),
     onMarketSettlement: (notice) => handlers.notifyMarketSettlement(notice),
@@ -132,6 +133,7 @@ function registerSlackHandlers(app: App, handlers: ReturnType<typeof marketHandl
     actorId: command.user_id, channel: command.channel_id, text: command.text,
     interactionId: command.trigger_id, ack, respond,
   }));
+  app.action<BlockButtonAction>("market_settle_now_site", ({ ack }) => ack());
   app.action<BlockButtonAction>(/^market_(buy|sell|confirm|report|page_prev|page_next|close|void|resolve_yes|resolve_no|resolve_choice|exclude|delete)$/,
     ({ body, action, ack, respond }) => handlers.press({
       actorId: body.user.id, channel: body.channel?.id ?? marketChannel, actionId: action.action_id,
