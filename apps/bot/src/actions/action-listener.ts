@@ -6,7 +6,7 @@ import { BlockList, isIPv4 } from "node:net";
 import { networkInterfaces } from "node:os";
 import { isResolvedSettlement, isResultPushEndpoint, isResultPushKeys } from "@monyo-markets/contract";
 import { isExcludedIds, isMarketId, isMarketLink, isParlayLegs } from "@monyo-markets/contract";
-import { AUDIT_REASON_LIMIT, isAdminId, isShopItemId, isShopPrice, isShopSlot, isTradeWindow } from "@monyo-markets/contract";
+import { AUDIT_REASON_LIMIT, isAdminId, isShopItemId, isShopPrice, isShopSlot, isTradeWindow, isUtcDate } from "@monyo-markets/contract";
 import type { Player, ShopAction, ShopPurchase } from "@monyo-markets/contract";
 import type { Action as EngineAction, SiteManage, SiteReply, SiteTrade } from "../engine/index.ts";
 import { UnconfirmedSaveError } from "../storage/index.ts";
@@ -104,6 +104,7 @@ const payloadFields = {
   setAdmin: ["userId", "enabled", "reason"], setModerator: ["userId", "enabled", "reason"],
   editMarket: ["marketId", "reason", "question", "criteria", "closeAt", "decideAt"],
   undoTrades: ["marketId", "startAt", "endAt", "preview"],
+  settleNow: ["marketId", "winner", "eventAt", "preview"],
   reopenMarket: ["marketId", "reason", "expectedSettlement"],
   deleteMarket: ["marketId", "reason"],
   create: ["question", "criteria", "closeAt", "decideAt", "marketKind", "choices", "excludedIds"],
@@ -118,6 +119,10 @@ function management(action: Action): SiteManage | undefined {
     case "undoTrades": {
       const { kind, marketId, startAt, endAt, preview } = action;
       return { kind, marketId, startAt, endAt, preview };
+    }
+    case "settleNow": {
+      const { kind, marketId, winner, eventAt, preview } = action;
+      return { kind, marketId, winner, eventAt, preview };
     }
     case "deleteMarket":
     case "clearCreatorBetLock":
@@ -176,6 +181,10 @@ function validPayload(value: Record<string, unknown>) {
   if (value.kind === "undoTrades") {
     return typeof value.marketId === "string" && uuid.test(value.marketId) &&
       isTradeWindow(value.startAt, value.endAt) && typeof value.preview === "string" && /^[a-f0-9]{64}$/.test(value.preview);
+  }
+  if (value.kind === "settleNow") {
+    return isMarketId(value.marketId) && typeof value.winner === "string" && value.winner.length <= 40
+      && isUtcDate(value.eventAt) && typeof value.preview === "string" && /^[a-f0-9]{64}$/.test(value.preview);
   }
   if (value.kind === "editMarket" || value.kind === "reopenMarket" || value.kind === "deleteMarket") {
     const { marketId, reason, question, criteria, closeAt, decideAt, excludedIds } = value;

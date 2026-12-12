@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { assertChoiceLimit } from "./pricing.ts";
 import { getEntry, isUtcDate, TRADE_LIMIT } from "./state.ts";
-import type { Position, State, TeamingFlag, TradeRecord } from "./state.ts";
+import type { Market, Position, State, TeamingFlag, TradeRecord } from "./state.ts";
 
 export type TradeWindow = { startAt: string; endAt: string };
 export type UndoTrades = TradeWindow & { kind: "undoTrades"; marketId: string; preview?: string };
@@ -70,12 +70,24 @@ export function planTradeUndo(state: State, marketId: string, { startAt, endAt }
   const market = getEntry(state.markets, marketId);
   if (!market || market.settlement) throw new Error("Only unsettled markets support trade undo.");
   if (!isTradeWindow(startAt, endAt)) throw new Error("Enter a valid trade window.");
+  const trades = tradesToUndo(state, market, startAt, endAt);
+  if (!trades.length) throw new Error("No trades to undo in this window.");
+  const plan = tradeReversal(state, market, trades, endAt);
+  const preview = createHash("sha256").update(JSON.stringify([trades, Array.from(plan.players, ([userId, change]) =>
+    [userId, change.delta, change.balance, change.position.shares, change.position.netCredits])])).digest("hex");
+  return { ...plan, preview };
+}
+
+export function tradesToUndo(state: State, market: Market, startAt: string, endAt?: string) {
   if (state.trades.length >= TRADE_LIMIT && startAt <= state.trades[0].at && market.createdAt <= state.trades[0].at) {
     throw new Error("The window may include trades no longer in history.");
   }
-  const trades = state.trades.filter(trade => trade.marketId === marketId && !trade.undoId && trade.at >= startAt && trade.at <= endAt)
+  return state.trades.filter(trade => trade.marketId === market.id && !trade.undoId && trade.at >= startAt
+    && (endAt === undefined || trade.at <= endAt))
     .reverse().sort((left, right) => right.at.localeCompare(left.at));
-  if (!trades.length) throw new Error("No trades to undo in this window.");
+}
+
+export function tradeReversal(state: State, market: Market, trades: TradeRecord[], endAt?: string) {
   const players = new Map<string, { position: Position; delta: number; fee: number; balance: number; trades: TradeRecord[] }>();
   for (const trade of trades) {
     const { userId, side, credits, redeemed = 0, fee = 0 } = trade;
@@ -94,7 +106,7 @@ export function planTradeUndo(state: State, marketId: string, { startAt, endAt }
   }
   const laterByPlayer = new Map<string, TradeRecord[]>();
   for (const trade of state.trades) {
-    if (trade.marketId !== marketId || trade.undoId || trade.at <= endAt || !players.has(trade.userId)) continue;
+    if (endAt === undefined || trade.marketId !== market.id || trade.undoId || trade.at <= endAt || !players.has(trade.userId)) continue;
     const laterTrades = laterByPlayer.get(trade.userId) ?? [];
     laterTrades.push(trade);
     laterByPlayer.set(trade.userId, laterTrades);
@@ -127,7 +139,5 @@ export function planTradeUndo(state: State, marketId: string, { startAt, endAt }
       conflicts.push("Undo would exceed this choice market's share spread limit.");
     }
   }
-  const preview = createHash("sha256").update(JSON.stringify([trades, Array.from(players, ([userId, change]) =>
-    [userId, change.delta, change.balance, change.position.shares, change.position.netCredits])])).digest("hex");
-  return { market, trades, players, conflicts, preview, outstanding };
+  return { market, trades, players, conflicts, outstanding };
 }

@@ -294,7 +294,8 @@ function historyRow({ market, position, result, date }: Settled) {
     <span class="${historyBadges[result]}">${results[result].label}</span>
     <div><h3 class="block text-[14.5px]/[1.25] font-extrabold wrap-anywhere">${marketTitle(market)}</h3>
       <div class="mt-[3px] block text-[12.5px] text-text-3 wrap-anywhere">${shares.length ? html`${shareList(shares)} · ` : empty}${outcome}
-        ${Number.isFinite(date) ? ` · ${easternDate.format(date)}` : ""}</div></div>
+        ${Number.isFinite(date) ? ` · ${easternDate.format(date)}` : ""}</div>
+      ${position.tradeReversal === undefined ? empty : html`<div class="text-[12.5px] text-text-3">Trade reversal: ${signedCredits.format(position.tradeReversal)} (included in net)</div>`}</div>
     <b class="font-mono text-[19px] font-extrabold ${result === "void" ? "text-text-3" : netClass(position.netCredits)}">${signedCredits.format(position.netCredits)}</b>
   </article>`;
 }

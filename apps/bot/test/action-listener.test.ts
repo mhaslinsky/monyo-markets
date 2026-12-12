@@ -209,6 +209,12 @@ test("HTTP authenticates before decoding and claims each id once", async (contex
   assert.equal(saved.status, 200);
   assert.deepEqual(await saved.json(), { kind: "updated", revision: 4, announcementFailed: false });
   assert.deepEqual(notes, [note]);
+  const settle = { kind: "settleNow", marketId: randomUUID(), winner: "YES", eventAt: new Date(now).toISOString(), preview: "a".repeat(64) };
+  for (const invalid of [{ marketId: "market" }, { winner: "x".repeat(41) }, { eventAt: "2026-12-10T12:00:00-05:00" }, { preview: "g".repeat(64) }]) {
+    assert.equal((await submit({ ...settle, ...invalid })).status, 400);
+  }
+  assert.equal((await submit(settle)).status, 200);
+  assert.deepEqual(notes, [note, settle]);
   const log = context.mock.method(console, "error", () => {});
   listener.emit("error", new Error("fixture listener error"));
   assert.equal(log.mock.callCount(), 1);

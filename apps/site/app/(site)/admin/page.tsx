@@ -119,7 +119,7 @@ function auditValue(fieldName: string, value: AuditChange["before"], displayPlay
   if (fieldName === "excludedIds" && Array.isArray(value)) return value.length
     ? value.map((id, index) => <Fragment key={id}>{index > 0 && ", "}<Player player={displayPlayer(String(id))} nameOnly /></Fragment>)
     : "None";
-  if (["closeAt", "decideAt", "settledAt", "startAt", "endAt", "noteAt", "startsAt", "endsAt"].includes(fieldName) && typeof value === "string" && Number.isFinite(Date.parse(value))) return time(value);
+  if (["closeAt", "decideAt", "settledAt", "startAt", "endAt", "noteAt", "startsAt", "endsAt", "eventAt"].includes(fieldName) && typeof value === "string" && Number.isFinite(Date.parse(value))) return time(value);
   if (["startsAt", "endsAt"].includes(fieldName) && typeof value === "number" && Number.isFinite(new Date(value).getTime())) return time(new Date(value).toISOString());
   if (fieldName === "eventId" && typeof value === "string") return getEntry(state.events ?? {}, value)?.name ?? value;
   if (typeof value === "boolean") return value ? "Yes" : "No";
@@ -134,7 +134,7 @@ const labels: Record<string, string> = {
   startsAt: "Start time", endsAt: "End time", eventId: "Event or league", kind: "Kind", name: "Name", description: "Description",
   setAdmin: "Changed admin role", setModerator: "Changed moderator role", close: "Closed market",
   undoBankruptcy: "Undid bankruptcy", resetPlayer: "Reset player", resolve: "Resolved market", void: "Voided market",
-  undoTrades: "Undid trades", exclude: "Changed exclusions", closeAt: "Close time", decideAt: "Decision time", excludedIds: "Who can’t bet",
+  undoTrades: "Undid trades", settleNow: "Settled as of event time", exclude: "Changed exclusions", closeAt: "Close time", decideAt: "Decision time", excludedIds: "Who can’t bet",
 };
 
 function Economy({ state, now, displayPlayer, csrf }: { state: State; now: number; displayPlayer: ResolvePlayer; csrf?: string }) {

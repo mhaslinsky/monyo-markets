@@ -36,6 +36,7 @@ export type Player = {
 type OutcomeCounts = Record<string, number>;
 export type Position = {
   shares: OutcomeCounts; netCredits: number; costMicros?: Record<string, string>; costShares?: OutcomeCounts;
+  tradeReversal?: number;
 };
 export type MarketLink = { readonly marketId: string; readonly outcome: string };
 export type MarketNote = { text: string; at: string };
@@ -151,6 +152,7 @@ export type Results = {
   reopenMarket: MarketView;
   deleteMarket: MarketView;
   undoTrades: MarketView;
+  settleNow: MarketView;
   undoBankruptcy: Player;
   resetPlayer: Player;
   setAdmin: string[];
@@ -174,7 +176,7 @@ export type Results = {
 };
 
 type InteractionAction = Exclude<keyof Results, "setArt" | "setTheme" | "adjustBalance" | "setAdmin" | "setModerator"
-  | "editMarket" | "reopenMarket" | "deleteMarket" | "clearCreatorBetLock" | "undoTrades" | "undoBankruptcy" | "resetPlayer" | "setAnnouncement" | "setPromos" | "equip"> | "createRefusal" | "sitePlayerAdmin";
+  | "editMarket" | "reopenMarket" | "deleteMarket" | "clearCreatorBetLock" | "undoTrades" | "settleNow" | "undoBankruptcy" | "resetPlayer" | "setAnnouncement" | "setPromos" | "equip"> | "createRefusal" | "sitePlayerAdmin";
 
 type UnrecognizedAuditEntry = Pick<AuditEntry, "adminId" | "subject" | "at" | "source" | "requestId" | "reason">
   & { action: string };
@@ -306,7 +308,7 @@ function isAuditEntry(value: unknown): boolean {
   }
   return isAdminId(adminId) && isText(subject) && isUtcDate(at)
     && ((!requiresReason && requestId === undefined) || isText(requestId))
-    && (!known || payout === undefined || ((action === "resolve" || action === "void" || action === "deleteMarket") && isRecord(payout)
+    && (!known || payout === undefined || ((action === "resolve" || action === "void" || action === "deleteMarket" || action === "settleNow") && isRecord(payout)
       && isInteger(payout.playersPaid, 0) && typeof payout.totalCreditsPaid === "string"
       && /^(0|[1-9][0-9]*)$/.test(payout.totalCreditsPaid)))
     && (value.creatorConflictFallback === undefined || (value.creatorConflictFallback === true
@@ -383,6 +385,7 @@ function isBankruptcy(value: unknown): boolean {
 
 function isPosition(value: unknown, choices: string[] | undefined): value is Record<string, unknown> {
   if (!isRecord(value) || !isShares(value.shares, choices) || !isInteger(value.netCredits)) return false;
+  if (value.tradeReversal !== undefined && !isInteger(value.tradeReversal)) return false;
   const { costMicros, costShares } = value;
   if (costShares !== undefined && !isShares(costShares, choices)) return false;
   const sides = choices ?? ["YES", "NO"];
