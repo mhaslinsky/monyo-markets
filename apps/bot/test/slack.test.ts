@@ -43,7 +43,7 @@ function fixture(context: TestContext, members: webApi.WebClient["conversations"
   { askOdds, buyFeeBasisPoints = 0, ...judgeOptions }: Pick<Parameters<typeof tasteJudge>[0], "apiKey" | "fetch">
     & { askOdds?: Parameters<typeof marketOddsCheck>[0]["model"]; buyFeeBasisPoints?: number } = { apiKey: tasteKey, fetch: async () => decision() },
   listUsers: webApi.WebClient["users"]["list"] = async () => ({ ok: true, members: [] }), moderators: string[] = [],
-  onPost?: (post: { channel: string; text?: string }) => void, shopCatalog?: readonly ShopItem[], siteOrigin?: string,
+  onPost?: (post: { channel: string; text?: string }) => void | Promise<void>, shopCatalog?: readonly ShopItem[], siteOrigin?: string,
   sendResultPush?: Parameters<typeof marketHandlers>[0]["sendResultPush"]) {
   const dataDir = mkdtempSync(join(tmpdir(), "monyo-slack-"));
   let clock = 0;
@@ -70,7 +70,8 @@ function fixture(context: TestContext, members: webApi.WebClient["conversations"
         postMessage: async (post) => {
           if (failures.post || (failures.dm && post.channel.startsWith("D"))) throw new Error("Slack unavailable");
           ("text" in post && post.text?.startsWith("Remember to block anyone from betting who can change the result of ") ? reminders : posts).push(post);
-          onPost?.(post);
+          const pending = onPost?.(post);
+          if (pending) await pending;
           return { ok: true, ...location };
         },
         update: async (post) => {
@@ -1501,6 +1502,43 @@ for (const scenario of ["confirmation", "engine refusal", "replay", "another pla
     ]);
   });
 }
+
+test("Slack edits stored and in-flight posts when public titles change", async context => {
+  const hold = Promise.withResolvers<void>();
+  const { engine, handlers, posts } = fixture(context, undefined, undefined, undefined, undefined, [],
+    post => post.text?.startsWith("Fog?") ? hold.promise : undefined);
+  const flag = (value: "everyone" | "staff" | "off") => handlers.siteManage("UADMIN", randomUUID(), "digest",
+    { kind: "setFeatureFlag", flag: "cosmetics", value, reason: "Test visibility" });
+  const title = "title-the-oracle";
+  const equip = (itemId: string | null) => handlers.siteShop("UCREATOR", randomUUID(), "digest", { kind: "equip", slot: "title", itemId });
+  const create = (actorId: string, question: string, excludedIds: string[] = []) => engine.act(actorId,
+    { kind: "create", question, criteria: "Official record", closeAt: now + 60_000, decideAt: now + 120_000, excludedIds }).id;
+  await flag("everyone");
+  handlers.siteShop("UCREATOR", randomUUID(), "a".repeat(64), { kind: "shopBuy", itemId: title, expectedPrice: 500 });
+  equip(title);
+  const fog = create("UCREATOR", "Fog?");
+  const snow = create("UPLAYER", "Snow?", ["UCREATOR"]);
+  const hail = create("UOTHER", "Hail?");
+  create("UCREATOR", "Rain?");
+  await handlers.syncPost("UPLAYER", snow);
+  await handlers.syncPost("UOTHER", hail);
+  const publishing = handlers.syncPost("UCREATOR", fog);
+  await flag("staff");
+  hold.resolve();
+  await publishing;
+  const titled = /<@UCREATOR> \(The Oracle\)/;
+  const edit = (post: typeof posts[number]) => [post.text?.split("\n")[0], "ts" in post && post.ts, titled.test(post.text ?? "")];
+  assert.deepEqual(posts.slice(3).map(edit), ["Snow?", "Hail?", "Fog?"].map(question => [question, location.ts, false]));
+  assert.ok([posts[0], posts[2]].every(post => titled.test(post.text ?? "") && titled.test(JSON.stringify(post.blocks))));
+  await flag("off");
+  assert.equal(posts.length, 6);
+  await flag("everyone");
+  assert.deepEqual(posts.slice(6).map(edit), [["Fog?", location.ts, true], ["Snow?", location.ts, true], ["Hail?", location.ts, false]]);
+  await equip(title);
+  assert.equal(posts.length, 9);
+  await equip(null);
+  assert.deepEqual(posts.slice(9).map(edit), ["Fog?", "Snow?"].map(question => [question, location.ts, false]));
+});
 
 test("signed shop forms return prices and replay one durable purchase", async context => {
   const item = { id: "market-maker", kind: "title", label: "Market Maker", price: 75 } as const;

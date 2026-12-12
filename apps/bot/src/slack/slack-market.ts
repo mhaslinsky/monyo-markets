@@ -6,7 +6,7 @@ import { assertCanEditExclusions, ShopPriceChanged, ShopRequestConflict } from "
 import { channelMembership } from "../membership/index.ts";
 import { UnconfirmedSaveError } from "../storage/index.ts";
 import { themeOptions } from "@monyo-markets/contract";
-import { createModal, createStatusModal, creditsLine, deleteModal, escapeSlack, excludeModal, marketList, marketPost, noEventOption, quoteMessage, resolveModal, tradeModal } from "./slack-views.ts";
+import { createModal, createStatusModal, creditsLine, deleteModal, escapeSlack, excludeModal, marketList, marketPost, noEventOption, playerMention, quoteMessage, resolveModal, tradeModal } from "./slack-views.ts";
 import type { BalanceView, Player, ResultPushSubscription, ShopAction, TasteAuditAction, TradeWindow } from "@monyo-markets/contract";
 import type { SendResultPush } from "./result-push.ts";
 import { createModeration, creationPaused } from "./create-moderation.ts";
@@ -28,7 +28,7 @@ type HandlerOptions = {
     "act" | "siteTrade" | "auditTaste" | "checkCreate" | "readCreateOutcome" | "recordCreateRefusal" | "readMarket"
     | "sitePlayerAdmin" | "adminIds" | "readPromos" | "moderatorIds" | "themeStatus" | "readBalance" | "readSiteCreate" | "readSiteManage" | "recordSiteAnnouncementFailure"
     | "hasBankruptcyReplay" | "bankruptcyPartners" | "readMarketQuestion" | "readLinkedMarkets" | "hasMarketDependents" | "checkResolve"
-    | "removeExpiredResultPush" | "readLiveEvents"
+    | "removeExpiredResultPush" | "readLiveEvents" | "readPublicTitle" | "readMarketPostIds"
   >;
   judge: ReturnType<typeof tasteJudge>;
   checkMarketOdds: ReturnType<typeof marketOddsCheck>;
@@ -146,11 +146,12 @@ export function marketHandlers(options: HandlerOptions & MembershipSource) {
     engine.auditTaste(action, question, reason), recordVerdict);
   const inFlightCreates = new Map<string, string>();
   const postUpdates = new Map<string, Promise<void>>();
+  const mention = (userId: string) => playerMention(userId, engine.readPublicTitle(userId));
 
   async function announceBankruptcy(actorId: string, count: number) {
     try {
       const post = await client.chat.postMessage({
-        channel: marketChannel, text: `<@${actorId}> reset their balance. Bankruptcy count: ${count}.`,
+        channel: marketChannel, text: `${mention(actorId)} reset their balance. Bankruptcy count: ${count}.`,
       });
       if (!post.ok) throw new Error("Slack refused the bankruptcy announcement");
       return true;
@@ -166,9 +167,9 @@ export function marketHandlers(options: HandlerOptions & MembershipSource) {
     const recipients = new Set([...engine.adminIds(), ...engine.moderatorIds()]);
     const partners = engine.bankruptcyPartners(actorId, reset.at);
     const summary = partners
-      .map(([partnerId, amount]) => `<@${partnerId}> +${number.format(amount)}`)
+      .map(([partnerId, amount]) => `${mention(partnerId)} +${number.format(amount)}`)
       .join(", ");
-    const text = `<@${actorId}> went bankrupt (${number.format(player.balance - reset.delta)} credits left). `
+    const text = `${mention(actorId)} went bankrupt (${number.format(player.balance - reset.delta)} credits left). `
       + (summary ? `Biggest trade partners this week: ${summary}.` : "No trade partners this week.");
     const results = await Promise.allSettled([...recipients].map(async userId => {
       const { ok, channel } = await client.conversations.open({ users: userId });
@@ -196,7 +197,9 @@ export function marketHandlers(options: HandlerOptions & MembershipSource) {
       const market = engine.readMarket(marketId, true);
       if ((existingOnly || market.deletedAt) && !market.post) return true;
       const linkedMarkets = engine.readLinkedMarkets(marketLinks(market));
-      const content = marketPost(market, siteOrigin, canUseCreatorFallback(roles(), market.creatorId), { linkedMarkets });
+      const content = marketPost(market, siteOrigin, canUseCreatorFallback(roles(), market.creatorId), {
+        linkedMarkets, readTitle: engine.readPublicTitle,
+      });
       if (market.post) {
         try {
           const update = await client.chat.update({ ...market.post, ...content });
@@ -227,6 +230,11 @@ export function marketHandlers(options: HandlerOptions & MembershipSource) {
 
   async function syncPost(actorId: string, marketId: string, channel?: string, reportFailure = false): Promise<void> {
     await writeMarketPost(actorId, marketId, { channel, reportFailure });
+  }
+
+  async function refreshTitlePosts(actorId: string, playerId?: string): Promise<void> {
+    const marketIds = engine.readMarketPostIds(postUpdates.keys(), playerId);
+    await Promise.all(marketIds.map(marketId => writeMarketPost(actorId, marketId, { existingOnly: true })));
   }
 
   async function sendReply(send: () => Promise<unknown>) {
@@ -272,7 +280,7 @@ export function marketHandlers(options: HandlerOptions & MembershipSource) {
       }
       case "leaderboard":
         return engine.act(actorId, { kind: "leaderboard" }).map((row) =>
-          `<@${row.userId}> · ${row.equity} credits · Bankruptcies: ${row.bankruptcyCount}${holdingsText(row.choiceHoldings)}`
+          `${mention(row.userId)} · ${row.equity} credits · Bankruptcies: ${row.bankruptcyCount}${holdingsText(row.choiceHoldings)}`
         ).join("\n") || "No players.";
     }
   }
@@ -286,6 +294,7 @@ export function marketHandlers(options: HandlerOptions & MembershipSource) {
       isModerator(actorId),
       siteOrigin,
       roles(),
+      engine.readPublicTitle,
     );
   }
 
@@ -295,7 +304,7 @@ export function marketHandlers(options: HandlerOptions & MembershipSource) {
     if (/^moderator\s+list$/.test(subcommand)) {
       const moderators = engine.moderatorIds();
       return moderators.length
-        ? `Moderators: ${moderators.map((userId) => `<@${userId}>`).join(", ")}`
+        ? `Moderators: ${moderators.map(mention).join(", ")}`
         : "No moderators yet.";
     }
 
@@ -304,8 +313,8 @@ export function marketHandlers(options: HandlerOptions & MembershipSource) {
     if (!change) return usage;
 
     const [, operation, target] = change;
-    const mention = /^<@([^|<>\s]+)(?:\|[^<>]*)?>$/.exec(target);
-    let userId = mention?.[1] ?? target;
+    const userMention = /^<@([^|<>\s]+)(?:\|[^<>]*)?>$/.exec(target);
+    let userId = userMention?.[1] ?? target;
     if (!isAdminId(userId) && target.startsWith("@")) {
       const handle = target.slice(1).trim();
       if (!handle) return usage;
@@ -324,7 +333,7 @@ export function marketHandlers(options: HandlerOptions & MembershipSource) {
       reason: "Slack moderator command",
       source: "slack",
     }, interactionId);
-    return enabled ? `Added <@${userId}> as a moderator.` : `Removed <@${userId}> as a moderator.`;
+    return enabled ? `Added ${mention(userId)} as a moderator.` : `Removed ${mention(userId)} as a moderator.`;
   }
 
   function promoCommand(actorId: string, interactionId: string, subcommand: string): string | Reply {
@@ -750,7 +759,7 @@ export function marketHandlers(options: HandlerOptions & MembershipSource) {
 
   async function report(actorId: string, marketId: string) {
     const market = engine.act(actorId, { kind: "market", marketId });
-    const text = `Market reported by <@${actorId}>: ${escapeSlack(market.question)}\nCreated by <@${market.creatorId}> · ${market.id}`;
+    const text = `Market reported by ${mention(actorId)}: ${escapeSlack(market.question)}\nCreated by ${mention(market.creatorId)} · ${market.id}`;
     return await notifyReviewers(engine.adminIds(), text, "Market report delivery failed") ? "Reported." : "Report delivery incomplete.";
   }
 
@@ -776,11 +785,11 @@ export function marketHandlers(options: HandlerOptions & MembershipSource) {
     if (notice.kind === "flag") {
       const minutes = Math.max(1, Math.ceil((Date.parse(flag.at) - Date.parse(flag.boughtAt)) / 60_000));
       const trades = notice.activity.map(({ userId, trade, shares, side, credits }) =>
-        `<@${userId}> (${trade === "sell" ? "sold " : ""}${shares} ${escapeSlack(side)} for ${credits})`);
-      text = `Possible teaming on ${market}: <@${flag.sellerId}> lost ${flag.loss} buying and selling ${escapeSlack(flag.side)} within ${minutes} minute${minutes === 1 ? "" : "s"}. Traded in between: ${trades.join(", ")}.`;
+        `${mention(userId)} (${trade === "sell" ? "sold " : ""}${shares} ${escapeSlack(side)} for ${credits})`);
+      text = `Possible teaming on ${market}: ${mention(flag.sellerId)} lost ${flag.loss} buying and selling ${escapeSlack(flag.side)} within ${minutes} minute${minutes === 1 ? "" : "s"}. Traded in between: ${trades.join(", ")}.`;
     } else {
       const [{ userId, received, paid }] = flag.counterparties;
-      text = `Teaming update on ${market}: <@${userId}> cashed out ${received} for ${paid} paid.`;
+      text = `Teaming update on ${market}: ${mention(userId)} cashed out ${received} for ${paid} paid.`;
     }
     const recipients = flag.reviewerIds ?? [...engine.adminIds(), ...engine.moderatorIds()];
     await notifyReviewers(recipients, text, "Teaming flag delivery failed");
@@ -1004,6 +1013,6 @@ export function marketHandlers(options: HandlerOptions & MembershipSource) {
     await syncPost(actorId, result.id, undefined, true);
   }
 
-  return { createDailyMarket, command, notifyTradeUndo, notifySettleNowRefund, notifyTeamingFlag, notifyMarketDependents, notifyMarketSettlement, siteCreate, siteBankrupt, siteShop, siteManage, siteTrade, submitCreate, submitExclude, submitTrade, submitResolve, submitDelete, press, syncPost,
+  return { createDailyMarket, command, notifyTradeUndo, notifySettleNowRefund, notifyTeamingFlag, notifyMarketDependents, notifyMarketSettlement, refreshTitlePosts, siteCreate, siteBankrupt, siteShop, siteManage, siteTrade, submitCreate, submitExclude, submitTrade, submitResolve, submitDelete, press, syncPost,
     checkMember: membership.checkMember, verifyMembership: membership.verify, isActiveMember: membership.isActiveMember };
 }

@@ -15,6 +15,10 @@ export function escapeSlack(text: string): string {
   return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
 
+export function playerMention(userId: string, title?: string): string {
+  return `<@${userId}>${title ? ` (${escapeSlack(title)})` : ""}`;
+}
+
 const plain = (text: string) => ({ type: "plain_text" as const, text });
 const percent = (basisPoints: number) => `${basisPoints / 100}%`;
 
@@ -142,9 +146,12 @@ export function deleteModal(marketId: string): types.ModalView {
 }
 
 type LinkedMarkets = Readonly<Record<string, Pick<MarketView, "question" | "settlement">>>;
+type ReadTitle = (userId: string) => string | undefined;
 
 export function marketPost(market: MarketView, siteOrigin?: string, creatorFallback = false,
-  { linkedMarkets = {}, settleOnSite = false }: { linkedMarkets?: LinkedMarkets; settleOnSite?: boolean } = {}) {
+  { linkedMarkets = {}, settleOnSite = false, readTitle }: {
+    linkedMarkets?: LinkedMarkets; settleOnSite?: boolean; readTitle?: ReadTitle;
+  } = {}) {
   if (market.deletedAt) return { text: "Market deleted.", blocks: [], unfurl_links: false, unfurl_media: false };
   const sectionLimit = 3000;
   const boundedText = (text: string, limit: number) =>
@@ -161,7 +168,7 @@ export function marketPost(market: MarketView, siteOrigin?: string, creatorFallb
     : ` · Decided by ${eastern.format(Date.parse(market.decideAt))} ET`;
   let details = voided
     ? (market.settlement?.status === "voided" && market.settlement.voidCause === "condition" ? "\nVoided · Condition not met" : "\nVoided")
-    : `\nCreated by <@${market.creatorId}> · ${status}\n`
+    : `\nCreated by ${playerMention(market.creatorId, readTitle?.(market.creatorId))} · ${status}\n`
       + `${prices} · Betting closes ${eastern.format(Date.parse(market.closeAt))} ET${decidedBy}`;
   if (market.legs) details += "\nSettles from its legs";
   else if (!market.settlement && market.creatorHasBet && !creatorFallback) details += `\n${moderatorDecisionNotice}`;
@@ -188,7 +195,7 @@ export function marketPost(market: MarketView, siteOrigin?: string, creatorFallb
   const blocks: types.KnownBlock[] = sections.map((section) =>
     ({ type: "section", text: { type: "mrkdwn", text: section, verbatim: true } }));
   if (!voided && market.excludedIds.length) {
-    const exclusions = `Can't bet: ${market.excludedIds.map((id) => `<@${escapeSlack(id)}>`).join(", ")}`;
+    const exclusions = `Can't bet: ${market.excludedIds.map(id => playerMention(escapeSlack(id), readTitle?.(id))).join(", ")}`;
     blocks.push({ type: "context", elements: [{ type: "mrkdwn", text: exclusions, verbatim: true }] });
     sections.push(exclusions);
   }
@@ -221,6 +228,7 @@ export function quoteMessage(market: MarketView, quote: Quote, moved = false) {
 
 export function marketList(
   markets: MarketView[], actorId: string, admin: boolean, page: number, moderator = false, siteOrigin?: string, roles: Pick<State, "admins" | "moderators"> = {},
+  readTitle?: ReadTitle,
 ): { text: string; blocks?: types.KnownBlock[] } {
   const pageSize = 15;
   const first = page * pageSize;
@@ -237,7 +245,7 @@ export function marketList(
     const canVoid = (admin || moderator) && !conflictedCreator && market.status !== "voided";
     const settleOnSite = Boolean(siteOrigin) && (canResolve || canVoid)
       && activeMarketDependents(markets, market.id).length > 0;
-    blocks.push(...marketPost(market, siteOrigin, fallback, { linkedMarkets: marketsById, settleOnSite }).blocks
+    blocks.push(...marketPost(market, siteOrigin, fallback, { linkedMarkets: marketsById, settleOnSite, readTitle }).blocks
       .filter(block => block.type === "section"));
     if (siteOrigin && (admin || moderator) && !conflictedCreator && market.status === "open"
       && !marketResolutionRefusal(market, "closed", marketsById)) {

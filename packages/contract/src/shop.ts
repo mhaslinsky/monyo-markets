@@ -46,7 +46,7 @@ export function isShopPrice(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 1;
 }
 
-export function resolveFlair(player: Pick<Player, "owned" | "equipped">, catalog = shopCatalog) {
+export function resolveFlair(player: Pick<Player, "owned" | "equipped">, catalog: Iterable<ShopItem> = shopCatalog) {
   const flair: { [Slot in ShopSlot]?: Extract<ShopItem, { kind: Slot }> } = {};
   for (const item of catalog) {
     if (player.equipped?.[item.kind] !== item.id || !player.owned?.includes(item.id)) continue;
