@@ -1,6 +1,7 @@
 import { canUseCreatorFallback, getEntry, isAdminId, isPromoSlide, LEAGUE_MARKET_REFUSAL, marketLinks, number, parlayCriteria, PROMO_LIMIT, PROMO_TEXT_LIMITS, tradeReceiptLines, tradeTotal, tradeUndoTime } from "@monyo-markets/contract";
 import { signed } from "@monyo-markets/contract/results";
-import type { AckFn, types, ViewErrorsResponseAction, ViewOutput, ViewUpdateResponseAction, webApi } from "@slack/bolt";
+import { webApi } from "@slack/bolt";
+import type { AckFn, types, ViewErrorsResponseAction, ViewOutput, ViewUpdateResponseAction } from "@slack/bolt";
 import type { Action, MarketDependentsNotice, MarketSettlementNotice, MarketView, openEngine, SiteManage, SiteTrade, TeamingNotice } from "../engine/index.ts";
 import { assertCanEditExclusions, ShopPriceChanged, ShopRequestConflict } from "../engine/index.ts";
 import { channelMembership } from "../membership/index.ts";
