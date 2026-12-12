@@ -14,7 +14,7 @@ export { MARKET_BOT_PROFILE, parseProfiles } from "./profiles.ts";
 export type { SiteProfile } from "./profiles.ts";
 export {
   ANNOUNCEMENT_TEXT_LIMIT, appendTrade, canViewPlayerProfile, DEFAULT_BANKRUPTCY_THRESHOLD, emptyState,
-  EVENT_DESCRIPTION_LIMIT, EVENT_NAME_LIMIT, getEntry, isEventEnded, isEventRecord,
+  EVENT_DESCRIPTION_LIMIT, EVENT_NAME_LIMIT, getEntry, isEventEnded, isEventRecord, isScoreDays, TRADE_LIMIT,
   isAdminId, isAdminIds, isAnnouncementId, isAnnouncementText, isChoiceList, isExcludedIds, isMarketLink, isMarketNoteText, isParlayLegs, MARKET_NOTE_LIMIT,
   isKnownAuditEntry, isKnownInteractionAction, isPromoList, isPromoSlide, PROMO_LIMIT, PROMO_TEXT_LIMITS, isValidRedemption, parseState, putEntry, schemaVersion,
   isUtcDate, isValidBuyFee, TEAMING_FLAG_LIMIT,
@@ -43,6 +43,7 @@ export { redemptionLines, tradeFeeRows, tradeReceiptLines, tradeTotal } from "./
 export { findMarket, marketHistory, marketPageEntry, plotWidth, plotY } from "./market-page.ts";
 export { eventDirectory, eventPage, findEvent } from "./event-page.ts";
 export type { EventDirectory, EventTiming, LeaguePage } from "./event-page.ts";
+export { DEFAULT_SCORE_DAYS, leagueDeadline, leagueStandings, LEAGUE_MARKET_REFUSAL } from "./league-page.ts";
 export { createModelClient } from "./model-client.ts";
 export type { ModelRequest, ModelResult } from "./model-client.ts";
 export {

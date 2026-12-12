@@ -4,6 +4,12 @@ import { getEntry, isEventEnded, isMarketId } from "./state.ts";
 import type { EventRecord, State } from "./state.ts";
 
 export type EventTiming = "current" | "upcoming" | "past";
+type DirectoryEntry = {
+  event: Omit<EventRecord, "snapshot">;
+  marketCount: number;
+  season?: ReturnType<typeof leagueSeason>;
+  phase?: ReturnType<typeof leagueStandings>["phase"];
+};
 
 export function eventTiming(event: EventRecord, now: number): EventTiming {
   if (isEventEnded(event, now)) return "past";
@@ -16,7 +22,7 @@ export function findEvent(state: State, id: string | undefined) {
 }
 
 export function eventDirectory(state: State, now: number) {
-  const groups: Record<"leagues" | EventTiming, { event: EventRecord; marketCount: number }[]> = {
+  const groups: Record<"leagues" | EventTiming, DirectoryEntry[]> = {
     leagues: [], current: [], upcoming: [], past: [],
   };
   const counts = new Map<string, number>();
@@ -26,8 +32,13 @@ export function eventDirectory(state: State, now: number) {
   const events = Object.values(state.events ?? {})
     .sort((left, right) => Date.parse(left.startsAt) - Date.parse(right.startsAt));
   for (const event of events) {
-    const group = event.kind === "league" ? "leagues" : eventTiming(event, now);
-    groups[group].push({ event, marketCount: counts.get(event.id) ?? 0 });
+    if (event.kind === "league") {
+      const result = leagueStandings(state, event, now);
+      const { snapshot, ...details } = event;
+      groups.leagues.push({ event: details, marketCount: 0, season: leagueSeason(event, result, now), phase: result.phase });
+    } else {
+      groups[eventTiming(event, now)].push({ event, marketCount: counts.get(event.id) ?? 0 });
+    }
   }
   groups.past.reverse();
   return groups;
@@ -40,6 +51,12 @@ export function eventPage(state: State, event: EventRecord, candidates: readonly
   const open: LobbyMarket[] = [];
   const parlays: LobbyMarket[] = [];
   const awaiting: LobbyMarket[] = [];
+  const timing = eventTiming(event, now);
+  if (event.kind === "league") {
+    const { rows: standings, ...result } = leagueStandings(state, event, now, playerName);
+    const league = { ...result, standings, season: leagueSeason(event, result, now) };
+    return { timing, open, parlays, awaiting, settled: [], league };
+  }
   for (const entry of candidates) {
     const stored = getEntry(state.markets, entry.market.id);
     if (stored?.eventId !== event.id || stored.deletedAt) continue;
@@ -51,9 +68,7 @@ export function eventPage(state: State, event: EventRecord, candidates: readonly
     .filter(market => market.eventId === event.id && market.settlement && !market.deletedAt)
     .sort((left, right) => Date.parse(right.settlement?.settledAt ?? right.closeAt) -
       Date.parse(left.settlement?.settledAt ?? left.closeAt));
-  const timing = eventTiming(event, now);
-  const league = event.kind === "league" ? { season: leagueSeason(event, timing, now), standings: leagueStandings(settled, playerName) } : undefined;
-  return { timing, open, parlays, awaiting, settled, league };
+  return { timing, open, parlays, awaiting, settled, league: undefined };
 }
 
 export type LeaguePage = NonNullable<ReturnType<typeof eventPage>["league"]>;

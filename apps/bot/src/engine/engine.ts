@@ -5,7 +5,7 @@ import {
   AUDIT_REASON_LIMIT, bankruptcyEligibility, buyBudget, buyFee, creatorFallbackReason, creditSupply, DEFAULT_ALLOWANCE_AMOUNT, DEFAULT_ALLOWANCE_CEILING,
   DEFAULT_ALLOWANCE_PERIOD, DEFAULT_BANKRUPTCY_RESET, DEFAULT_BANKRUPTCY_THRESHOLD, DEFAULT_BUY_FEE_BASIS_POINTS, economyReportKinds, economyWeekMs,
   economyWeekStart, economyWeeks, getEntry, isAdminId, isAdminIds, isAnnouncementText, isChoiceList,
-  isEventEnded, isEventRecord, isExcludedIds, isMarketId,
+  isEventEnded, isEventRecord, isExcludedIds, isMarketId, leagueDeadline, leagueStandings, LEAGUE_MARKET_REFUSAL,
   isKnownInteractionAction, isMarketArt, isMarketLink, isMarketNoteText, isParlayLegs, isPromoList, isThemeOverride, linkState, MARKET_NOTE_LIMIT, marketLinks,
   marketResolutionRefusal, parlayCriteria, parlayState, planSettleNow, planTradeUndo, putEntry, themeOptions,
   isResultPushEndpoint, isResultPushKeys, isShopItemId, isShopPrice, isShopSlot, ownedItemLimit, resultPushDeviceLimit, shopCatalog,
@@ -97,6 +97,7 @@ type EventFields = {
   description: string;
   startsAt: number;
   endsAt: number;
+  scoreDays?: number;
 };
 type EventAction =
   | ({ kind: "createEvent" } & EventFields)
@@ -340,6 +341,12 @@ function findEvent(state: State, eventId: string): EventRecord {
   return event;
 }
 
+function findMarketEvent(state: State, eventId: string): EventRecord {
+  const event = findEvent(state, eventId);
+  if (event.kind === "league") throw new Error(LEAGUE_MARKET_REFUSAL);
+  return event;
+}
+
 function validateCreation({ state, actorId, config, now }: Pick<ActionContext, "state" | "actorId" | "config" | "now">, input: Creation) {
   text(input.question, "Question");
   if (!input.legs) text(input.criteria, "Resolution criteria");
@@ -347,7 +354,7 @@ function validateCreation({ state, actorId, config, now }: Pick<ActionContext, "
   if (input.closeAt <= now) throw new Error("Betting must close in the future.");
   const decideAt = decisionInstant(input.decideAt);
   assertDecisionOrder(closeAt, decideAt);
-  if (input.eventId !== undefined && isEventEnded(findEvent(state, input.eventId), now)) {
+  if (input.eventId !== undefined && isEventEnded(findMarketEvent(state, input.eventId), now)) {
     throw new Error("Event has ended.");
   }
   if (input.marketKind !== undefined && input.marketKind !== "binary" && input.marketKind !== "choice") {
@@ -762,6 +769,7 @@ function eventAuditFields(event?: EventRecord) {
     description: event?.description || null,
     startsAt: event?.startsAt ?? null,
     endsAt: event?.endsAt ?? null,
+    scoreDays: event?.scoreDays ?? null,
   };
 }
 
@@ -769,7 +777,7 @@ function applyEventAction(state: State, action: EventAction, audit: AuditDetails
   if (action.kind === "setMarketEvent") {
     const market = findMarket(state, action.marketId);
     const { eventId } = action;
-    if (eventId !== null) findEvent(state, eventId);
+    if (eventId !== null) findMarketEvent(state, eventId);
     const before = { eventId: market.eventId ?? null };
     const after = { eventId };
     if (before.eventId === after.eventId) throw new Error("Market event is unchanged.");
@@ -791,7 +799,29 @@ function applyEventAction(state: State, action: EventAction, audit: AuditDetails
     description: typeof action.description === "string" ? action.description.trim() : action.description,
     startsAt, endsAt, updatedAt: audit.at,
   };
+  if (action.scoreDays !== undefined) event.scoreDays = action.scoreDays;
+  else if (event.kind === "event") delete event.scoreDays;
+  if (previous) {
+    const started = now >= Date.parse(previous.startsAt);
+    if (started && event.kind !== previous.kind) throw new Error("Kind is locked after the start.");
+    if (previous.kind === "league" && started
+      && (startsAt !== previous.startsAt || action.endsAt < Date.parse(previous.endsAt))) {
+      throw new Error("After the start, only the end can move later.");
+    }
+    if (previous.kind === "league" && (previous.snapshot || now >= leagueDeadline(previous))
+      && (startsAt !== previous.startsAt || endsAt !== previous.endsAt || event.scoreDays !== previous.scoreDays || event.kind !== previous.kind)) {
+      throw new Error("Final league dates and kind are locked.");
+    }
+  }
   if (!isEventRecord(event)) throw new Error("Invalid event fields.");
+  if (event.kind === "league" && action.scoreDays !== undefined && action.scoreDays !== previous?.scoreDays && now >= leagueDeadline(event)) {
+    throw new Error("The new scoring deadline must be in the future.");
+  }
+  if (previous?.kind === "event" && event.kind === "league") {
+    const linked = Object.values(state.markets).filter(market => market.eventId === id);
+    if (linked.some(market => !market.deletedAt)) throw new Error("Move attached markets before switching to a league.");
+    for (const market of linked) delete market.eventId;
+  }
   const before = eventAuditFields(previous);
   const after = eventAuditFields(event);
   if (isDeepStrictEqual(before, after)) throw new Error("Event is unchanged.");
@@ -1240,6 +1270,18 @@ export function openEngine(options: EngineOptions) {
   let botUserId = options.botUserId;
   const store = openStateStore(options.dataDir, options.writeState);
   let current: SiteState = store.state;
+  function stateWithFinalLeagues(now: number): SiteState {
+    let events: State["events"];
+    for (const event of Object.values(current.events ?? {})) {
+      if (event.kind !== "league" || event.snapshot || now < leagueDeadline(event)) continue;
+      const final = { ...event, snapshot: leagueStandings(current, event, now).snapshot };
+      if (!isEventRecord(final)) throw new Error("Invalid final league.");
+      events ??= { ...current.events };
+      putEntry(events, event.id, final);
+    }
+    return events ? { ...current, events } : current;
+  }
+
   function save(next: State, notices: TeamingNotice[] = [], dependents?: MarketDependentsNotice,
     settlements: MarketSettlementNotice[] = []) {
     next.revision = integer((current.revision ?? 0) + 1, "State revision", 1);
@@ -1354,6 +1396,11 @@ export function openEngine(options: EngineOptions) {
       if (!isAdminId(id)) throw new Error("Invalid bot user ID");
       if (current.botUserId !== id) save({ ...current, botUserId: id });
       botUserId = id;
+    },
+    saveFinalLeagues(): void {
+      store.assertAvailable();
+      const state = stateWithFinalLeagues(options.now());
+      if (state !== current) save(state);
     },
     logEconomyWeek(log: (line: string) => void): void {
       const now = options.now();
@@ -1501,7 +1548,7 @@ export function openEngine(options: EngineOptions) {
     readLiveEvents(): Pick<EventRecord, "id" | "name" | "kind">[] {
       store.assertAvailable();
       const now = options.now();
-      return Object.values(current.events ?? {}).filter(event => !isEventEnded(event, now))
+      return Object.values(current.events ?? {}).filter(event => event.kind === "event" && !isEventEnded(event, now))
         .map(({ id, name, kind }) => ({ id, name, kind }));
     },
     readLinkedMarkets(links: readonly MarketLink[]): Record<string, Pick<Market, "question" | "settlement">> {
@@ -1544,7 +1591,8 @@ export function openEngine(options: EngineOptions) {
       const now = options.now();
       const at = instant(now);
       const revision = integer((current.revision ?? 0) + 1, "State revision", 1);
-      let state: SiteState = structuredClone(current);
+      const beforeTrade = stateWithFinalLeagues(now);
+      let state = structuredClone(beforeTrade);
       let reply: SiteReply;
       const teamingNotices: TeamingNotice[] = [];
       try {
@@ -1556,7 +1604,7 @@ export function openEngine(options: EngineOptions) {
       } catch (error) {
         // Engine refusals are plain Errors; a TypeError or a storage error is a defect and stays a 500.
         if (!(error instanceof Error) || Object.getPrototypeOf(error) !== Error.prototype) throw error;
-        state = structuredClone(current);
+        state = structuredClone(beforeTrade);
         reply = { status: 422, body: { kind: "refused", text: error.message.slice(0, 256) } };
       }
       const horizon = now - siteRequestHorizonMs;
@@ -1586,7 +1634,7 @@ export function openEngine(options: EngineOptions) {
             return structuredClone(view(findMarket(current, marketId, true), now)) as Results[TAction["kind"]];
           }
         }
-        const state = structuredClone(current);
+        const state = structuredClone(stateWithFinalLeagues(now));
         const market = findMarket(state, marketId);
         const fallback = checkCreatorConflict(state, market, actorId, true);
         const plan = planSettleNow(state, marketId, winner, eventAt, now);
@@ -1623,7 +1671,7 @@ export function openEngine(options: EngineOptions) {
         const { marketId, startAt, endAt, preview } = action;
         const now = options.now();
         if (Date.parse(endAt) >= now) throw new Error("Pick a window that has already ended.");
-        const state = structuredClone(current);
+        const state = structuredClone(stateWithFinalLeagues(now));
         const plan = planTradeUndo(state, marketId, action);
         if (preview !== undefined && preview !== plan.preview) throw new Error("Trades or balances changed. Review again.");
         if (plan.conflicts.length) throw new Error(plan.conflicts.join(" "));
@@ -1678,7 +1726,7 @@ export function openEngine(options: EngineOptions) {
 
       const now = options.now();
       const at = instant(now);
-      const state = structuredClone(current);
+      const state = structuredClone(stateWithFinalLeagues(now));
       let changed = false;
       let result: Results[keyof Results];
       const teamingNotices: TeamingNotice[] = [];

@@ -70,9 +70,8 @@ export function CreateForm({ action, csrf, request, creator, players, draft, mar
     return () => window.removeEventListener("pageshow", reset);
   }, []);
 
-  const chosenEvent = events.find(event => event.id === eventId);
-  const eventGroups = ([["league", "Leagues"], ["event", "Events"]] as const)
-    .map(([kind, label]) => ({ label, entries: events.filter(event => event.kind === kind) }));
+  const eligibleEvents = events.filter(event => event.kind === "event");
+  const chosenEvent = eligibleEvents.find(event => event.id === eventId);
   const conditionOptions: ConditionOption[] = marketOptions.flatMap(({ id, question, event, excludedPlayers, close, decide, choices }) =>
     choices.map(({ value, outcome, price }) => ({ value, label: `${outcome} · ${question}`, question, event, excludedPlayers, close, decide,
       price, link: { marketId: id, outcome } })));
@@ -137,18 +136,16 @@ export function CreateForm({ action, csrf, request, creator, players, draft, mar
       {draft?.notice && <p className="mx-4 mt-4 rounded-[10px] bg-no-tint px-3 py-2.5 font-bold text-no" role="alert">{draft.notice}</p>}
       <section className={section} aria-labelledby="create-details">
         <h2 id="create-details" className={heading}>Market details</h2>
-        <label className={field}>Event or league
+        <label className={field}>Event
           <span className="relative">
             <span className="pointer-events-none absolute inset-y-0 left-3 grid place-items-center text-hype [&_svg]:size-4">
               <CreateEventIcon event={chosenEvent} />
             </span>
-            <select name="eventId" className={`${control} pl-9`} value={eventId}
+            <select name="eventId" className={`${control} pl-9`} value={chosenEvent?.id ?? ""}
               aria-describedby={chosenEvent?.description ? "create-event-description" : undefined}
               onChange={event => setEventId(event.currentTarget.value)}>
               <option value="">No event</option>
-              {eventGroups.filter(group => group.entries.length > 0).map(({ label, entries }) => <optgroup key={label} label={label}>
-                {entries.map(event => <option key={event.id} value={event.id}>{event.name}</option>)}
-              </optgroup>)}
+              {eligibleEvents.map(event => <option key={event.id} value={event.id}>{event.name}</option>)}
             </select>
           </span>
         </label>

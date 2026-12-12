@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
-import { getEntry, isMarketId } from "@monyo-markets/contract";
+import { getEntry, isMarketId, isScoreDays, LEAGUE_MARKET_REFUSAL } from "@monyo-markets/contract";
 import type { EventRecord, State } from "@monyo-markets/contract";
 import { actionThrottle, redirectAfterActionWrite, signedAction } from "./actions.ts";
 import { hasStaffAccess } from "./admin-console.ts";
@@ -17,7 +17,7 @@ const eventsTab = "/admin?tab=events";
 const maxRateLimitRetries = 3;
 const maxRetrySeconds = 2;
 const editorPath = (eventId: string) => `${eventsTab}&edit=${eventId}#event-editor`;
-const detailsFields = new Set(["csrf", "request", "eventId", "updatedAt", "kind", "name", "description", "startsAt", "endsAt"]);
+const detailsFields = new Set(["csrf", "request", "eventId", "updatedAt", "kind", "name", "description", "startsAt", "endsAt", "scoreDays"]);
 const reply = (status: number, headers: AuthResponse["headers"] = {}): AuthResponse => ({ status, headers, body: "" });
 
 type Config = Pick<ReturnType<typeof siteConfig>, "action" | "origin" | "secret">;
@@ -94,12 +94,17 @@ export function createEventAdminRoute(config: Config, read: (force?: boolean) =>
       notice, owner: form.token(viewer.session),
     }, 300, "/admin");
     const redirect = (notice: string) => reply(303, { Location: location, "Set-Cookie": flash(notice) });
+    if ((eventKind === "league" || event?.kind === "league") && moves.length) return redirect(LEAGUE_MARKET_REFUSAL);
+    const scoreInput = eventKind === "league" ? fields.get("scoreDays") : undefined;
+    const scoreDays = scoreInput ? Number(scoreInput) : undefined;
+    if (scoreDays !== undefined && !isScoreDays(scoreDays)) return redirect("Enter 14 to 28 scoring days.");
     const startsAt = eventTime(start, event?.startsAt);
     const endsAt = eventTime(end, event?.endsAt);
     if (startsAt === undefined || endsAt === undefined) return redirect("Enter valid Eastern dates.");
     if (startsAt >= endsAt) return redirect("End must be after start.");
     const changed = !event || event.kind !== eventKind || event.name !== name || event.description !== description ||
-      Date.parse(event.startsAt) !== startsAt || Date.parse(event.endsAt) !== endsAt;
+      Date.parse(event.startsAt) !== startsAt || Date.parse(event.endsAt) !== endsAt ||
+      (scoreDays !== undefined && scoreDays !== event.scoreDays);
     if (changed && event && event.updatedAt !== originalUpdatedAt) return redirect("This event changed. Review it before saving.");
 
     const pending = moves.filter(move => (getEntry(snapshot.value.markets, move.marketId)?.eventId ?? null) !== move.eventId);
@@ -145,7 +150,7 @@ export function createEventAdminRoute(config: Config, read: (force?: boolean) =>
     try {
       if (changed) {
         const action = event ? { kind: "updateEvent", eventId: event.id } : { kind: "createEvent" };
-        const refusal = await send({ ...action, eventKind, name, description, startsAt, endsAt }, requestId, !event);
+        const refusal = await send({ ...action, eventKind, name, description, startsAt, endsAt, scoreDays }, requestId, !event);
         if (refusal !== undefined) return redirect(refusal);
       }
       for (const { marketId, eventId } of pending) {

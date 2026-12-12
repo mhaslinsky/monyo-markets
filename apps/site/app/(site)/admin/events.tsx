@@ -1,4 +1,4 @@
-import { EVENT_DESCRIPTION_LIMIT, EVENT_NAME_LIMIT, getEntry, isEventEnded } from "@monyo-markets/contract";
+import { DEFAULT_SCORE_DAYS, EVENT_DESCRIPTION_LIMIT, EVENT_NAME_LIMIT, getEntry, isEventEnded, leagueDeadline } from "@monyo-markets/contract";
 import type { EventRecord, Market } from "@monyo-markets/contract";
 import { easternDateTime, EVENT_ADMIN_SUBMIT_PATH } from "@monyo-markets/site-server";
 import { Icon } from "../../site-icons.tsx";
@@ -21,11 +21,14 @@ function KindText({ before }: { before: string }) {
   </>;
 }
 
-function EventEditor({ event, kind, csrf, requestId, markets, events }: {
+function EventEditor({ event, kind, csrf, requestId, markets, events, now }: {
   event?: EventRecord; kind: EventRecord["kind"]; csrf: string; requestId: string;
-  markets: Market[]; events: Record<string, EventRecord>;
+  markets: Market[]; events: Record<string, EventRecord>; now: number;
 }) {
-  const ordered = event ? markets.toSorted((left, right) =>
+  const final = event?.kind === "league" && (Boolean(event.snapshot) || now >= leagueDeadline(event));
+  const started = event !== undefined && (final || now >= Date.parse(event.startsAt));
+  const leagueStarted = event?.kind === "league" && started;
+  const ordered = event?.kind === "event" ? markets.toSorted((left, right) =>
     Number(right.eventId === event.id) - Number(left.eventId === event.id) || left.question.localeCompare(right.question)) : [];
   return <form id="event-editor" method="post" action={EVENT_ADMIN_SUBMIT_PATH}
     className={`group/editor ${card} scroll-mt-24`}>
@@ -34,10 +37,11 @@ function EventEditor({ event, kind, csrf, requestId, markets, events }: {
     {event && <>
       <input type="hidden" name="eventId" value={event.id} />
       <input type="hidden" name="updatedAt" value={event.updatedAt} />
+      {started && <input type="hidden" name="kind" value={event.kind} />}
     </>}
     <h2 className={`${heading} border-b border-line px-4 py-3 wide:px-5`}><KindText before={event ? "Edit " : "Create "} /></h2>
     <div className="grid gap-3 p-4 wide:px-5">
-      <fieldset className="m-0 min-w-0 border-0 p-0">
+      <fieldset disabled={started} className="m-0 min-w-0 border-0 p-0">
         <legend className="mb-1 text-sm font-bold text-text-2">Kind</legend>
         <div className="grid grid-cols-2 gap-2">
           {(["event", "league"] as const).map(option => <label key={option}
@@ -63,16 +67,21 @@ function EventEditor({ event, kind, csrf, requestId, markets, events }: {
       <div className="grid min-w-0 gap-2 sm:grid-cols-2">
         <label className={label}>Starts (ET)
           <input type="datetime-local" name="startsAt" className={`${field} text-sm max-wide:px-2`}
-            defaultValue={event && easternDateTime(Date.parse(event.startsAt))} required />
+            defaultValue={event && easternDateTime(Date.parse(event.startsAt))} readOnly={leagueStarted} required />
         </label>
         <label className={label}>Ends (ET)
           <input type="datetime-local" name="endsAt" className={`${field} text-sm max-wide:px-2`}
-            defaultValue={event && easternDateTime(Date.parse(event.endsAt))} required />
+            defaultValue={event && easternDateTime(Date.parse(event.endsAt))} readOnly={final}
+            min={leagueStarted ? easternDateTime(Date.parse(event.endsAt)) : undefined} required />
         </label>
       </div>
+      <label className={`${label} hidden group-has-[#event-kind-league:checked]/editor:grid`}>Days to settle
+        <input type="number" name="scoreDays" className={field} min={14} max={28} step={1}
+          defaultValue={event?.scoreDays} placeholder={String(DEFAULT_SCORE_DAYS)} readOnly={final} />
+      </label>
     </div>
-    {event && <fieldset className="m-0 min-w-0 border-0 p-0 px-4 pb-4 wide:px-5">
-      <legend className="mb-1 text-sm font-bold text-text-2"><KindText before="Move markets into or out of this " /></legend>
+    {event?.kind === "event" && <fieldset className="m-0 min-w-0 border-0 p-0 px-4 pb-4 wide:px-5 group-has-[#event-kind-league:checked]/editor:hidden">
+      <legend className="mb-1 text-sm font-bold text-text-2">Move markets into or out of this event</legend>
       {ordered.length ? <div className="max-h-64 divide-y divide-line overflow-y-auto rounded-lg border border-line">
         {ordered.map(market => {
           const member = market.eventId === event.id;
@@ -121,7 +130,9 @@ export function AdminEvents({ events, markets, now, csrf, requestId, edit, creat
             </span>
             <span className="grid min-w-0 flex-1 gap-0.5 wrap-anywhere">
               <strong>{event.name}</strong>
-              <span className="text-xs text-text-2"><span className="capitalize">{event.kind}</span>{` · ${count} ${count === 1 ? "market" : "markets"} · ${isEventEnded(event, now) ? "Ended" : now < start.getTime() ? "Upcoming" : "Active"}`}</span>
+              <span className="text-xs text-text-2"><span className="capitalize">{event.kind}</span>
+                {event.kind === "event" && ` · ${count} ${count === 1 ? "market" : "markets"}`}
+                {` · ${isEventEnded(event, now) ? "Ended" : now < start.getTime() ? "Upcoming" : "Active"}`}</span>
               <span className="text-xs text-text-2">
                 <time dateTime={event.startsAt}>{eastern.format(start)} ET</time>{" to "}
                 <time dateTime={event.endsAt}>{eastern.format(end)} ET</time>
@@ -139,6 +150,6 @@ export function AdminEvents({ events, markets, now, csrf, requestId, edit, creat
       </ul> : <p className="m-0 px-4 pb-4 text-sm text-text-2">No events or leagues yet.</p>}
     </section>
     {csrf && requestId && (selected || creating) && <EventEditor event={selected} kind={selected?.kind ?? (create === "league" ? "league" : "event")}
-      csrf={csrf} requestId={requestId} markets={markets} events={events} />}
+      csrf={csrf} requestId={requestId} markets={markets} events={events} now={now} />}
   </div>;
 }

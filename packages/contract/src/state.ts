@@ -40,6 +40,11 @@ export type Position = {
 };
 export type MarketLink = { readonly marketId: string; readonly outcome: string };
 export type MarketNote = { text: string; at: string };
+export type LeagueSnapshot = {
+  rows: { userId: string; net: number; settledBets: number }[];
+  markets: { id: string; winner: string; settledAt?: string }[];
+  incomplete: boolean;
+};
 export type EventRecord = {
   id: string;
   kind: "event" | "league";
@@ -50,6 +55,8 @@ export type EventRecord = {
   createdBy: string;
   createdAt: string;
   updatedAt: string;
+  scoreDays?: number;
+  snapshot?: LeagueSnapshot;
 };
 export type Market = {
   kind?: "binary" | "choice";
@@ -437,11 +444,25 @@ function isEventResult(value: unknown): value is { id: string } {
   return isRecord(value) && isMarketId(value.id);
 }
 
+export function isScoreDays(value: unknown): value is number {
+  return isInteger(value, 14) && value <= 28;
+}
+
+function isLeagueSnapshot(value: unknown): value is LeagueSnapshot {
+  return isRecord(value) && typeof value.incomplete === "boolean"
+    && Array.isArray(value.rows) && Array.from(value.rows).every(row => isRecord(row)
+      && isText(row.userId) && isInteger(row.net) && isInteger(row.settledBets, 1))
+    && Array.isArray(value.markets) && Array.from(value.markets).every(market => isRecord(market)
+      && isMarketId(market.id) && isText(market.winner) && (market.settledAt === undefined || isUtcDate(market.settledAt)));
+}
+
 export function isEventRecord(value: unknown): value is EventRecord {
   if (!isRecord(value)) return false;
   const { id, kind, name, description, startsAt, endsAt, createdBy, createdAt, updatedAt } = value;
   return isMarketId(id)
     && (kind === "event" || kind === "league")
+    && (value.scoreDays === undefined || (kind === "league" && isScoreDays(value.scoreDays)))
+    && (value.snapshot === undefined || (kind === "league" && isLeagueSnapshot(value.snapshot)))
     && isSingleLine(name) && name.length > 0 && Array.from(name).length <= EVENT_NAME_LIMIT
     && isSingleLine(description) && Array.from(description).length <= EVENT_DESCRIPTION_LIMIT
     && isAdminId(createdBy) && isUtcDate(createdAt) && isUtcDate(updatedAt)
@@ -661,6 +682,10 @@ export function parseState(bytes: Buffer): State {
   }
   if (Object.hasOwn(state, "events") && (!isRecord(state.events) || !Object.values(state.events).every(isEventRecord))) {
     throw new Error("Invalid state field: events");
+  }
+  const { events, markets } = state as State;
+  for (const market of Object.values(markets)) {
+    if (events && market.eventId && getEntry(events, market.eventId)?.kind === "league") delete market.eventId;
   }
   validateInteractions(state.interactions);
   if (Object.hasOwn(state, "admins") && !isAdminIds(state.admins)) {

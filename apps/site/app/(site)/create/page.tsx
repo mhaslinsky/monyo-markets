@@ -21,7 +21,7 @@ async function MarketForm({ searchParams }: { searchParams: CreateQuery }) {
   // A direct create link starts a new form even while a refused draft is still recoverable.
   const freshEntry = query.event !== undefined || query.parlay !== undefined;
   const draft = freshEntry ? undefined : creation.readDraft(access.session, access.cookies.get(CREATE_COOKIE));
-  const events = Object.values(state.events ?? {}).filter(event => !isEventEnded(event, now))
+  const events = Object.values(state.events ?? {}).filter(event => event.kind === "event" && !isEventEnded(event, now))
     .sort((left, right) => left.name.localeCompare(right.name))
     .map(({ id, kind, name, description }) => ({ id, kind, name, description }));
   const requestedEvent = draft ? draft.values.eventId : query.event;

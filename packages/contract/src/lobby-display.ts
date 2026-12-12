@@ -1,7 +1,6 @@
 import { remainingParts } from "./countdown.ts";
-import { eventTiming, findEvent } from "./event-page.ts";
+import { findEvent } from "./event-page.ts";
 import type { EventDirectory } from "./event-page.ts";
-import { leagueSeason } from "./league-page.ts";
 import { oddsPercent, outcomes, ranked } from "./lobby.ts";
 import type { LobbyMarket } from "./lobby.ts";
 import { isEventEnded } from "./state.ts";
@@ -28,7 +27,8 @@ function matchesStatus(entry: LobbyMarket, status: LobbyStatus) {
 }
 
 export function lobbyFilters(state: State, entries: LobbyMarket[], query: LobbyQuery) {
-  const selected = typeof query.event === "string" ? findEvent(state, query.event) : undefined;
+  const event = typeof query.event === "string" ? findEvent(state, query.event) : undefined;
+  const selected = event?.kind === "event" ? event : undefined;
   const candidates = selected ? entries.filter(entry => entry.event?.id === selected.id) : entries;
   const status = filters.find(([name]) => name === query.status)?.[0] ?? "all";
   const counts = { all: candidates.length, live: 0, soon: 0, locked: 0 };
@@ -57,17 +57,16 @@ export function lobbyEventDisplay(directory: EventDirectory | undefined, now: nu
   const group = (label: string, items: { event: EventRecord }[]) => ({
     label, events: items.map(({ event }) => event),
   });
-  const groups = [group("Leagues", leagues), group("Events", [...events, ...(directory?.past ?? [])])]
+  const groups = [group("Events", [...events, ...(directory?.past ?? [])])]
     .filter(({ events }) => events.length > 0);
-  const upcoming = [...events, ...leagues].filter(({ event }) => !isEventEnded(event, now))
-    .map(({ event, marketCount }) => {
+  const upcoming = [...events, ...leagues].filter(({ event, phase }) => phase !== undefined ? phase !== "final" : !isEventEnded(event, now))
+    .map(({ event, marketCount, season }) => {
       const start = Date.parse(event.startsAt);
       const end = Date.parse(event.endsAt);
       const league = event.kind === "league";
       const timing = league ? seasonDate.formatRange(start, end).replace(/\s*–\s*/, " to ") : eventCountdown(start, end, now);
       return {
-        event, start, league, summary: `${timing} · ${marketCount} ${marketCount === 1 ? "market" : "markets"}`,
-        season: league ? leagueSeason(event, eventTiming(event, now), now) : undefined,
+        event, start, league, season, summary: league ? timing : `${timing} · ${marketCount} ${marketCount === 1 ? "market" : "markets"}`,
       };
     }).sort((left, right) => left.start - right.start);
   return { groups, upcoming };
