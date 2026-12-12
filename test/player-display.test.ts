@@ -2,9 +2,8 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { emptyState, resolvePlayer } from "@monyo-markets/contract";
+import { emptyState, playerDisplays, resolvePlayer } from "@monyo-markets/contract";
 import type { State } from "@monyo-markets/contract";
-import { playerDisplays } from "@monyo-markets/contract/player-display";
 
 test("player details use the directory photo and profile link", () => {
   const image = "https://secure.gravatar.com/avatar/monyo";

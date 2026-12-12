@@ -41,6 +41,7 @@ export {
 export type { LobbyMarket, Outcome } from "./lobby.ts";
 export { resolvePlayer } from "./player-display.ts";
 export type { PlayerDisplay, ResolvePlayer } from "./player-display.ts";
+export { playerDisplays } from "./player-display-server.ts";
 export { redemptionLines, tradeFeeRows, tradeReceiptLines, tradeTotal } from "./trade-receipt.ts";
 export { findMarket, marketHistory, marketPageEntry, plotWidth, plotY } from "./market-page.ts";
 export { eventDirectory, eventPage, findEvent } from "./event-page.ts";

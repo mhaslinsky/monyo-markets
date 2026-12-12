@@ -1,10 +1,7 @@
-import { canSeeCosmetics } from "./feature-flags.ts";
 import { MARKET_BOT_PROFILE } from "./profiles.ts";
 import type { SiteProfile } from "./profiles.ts";
 import { isAdminId } from "./player-id.ts";
-import { resolveFlair } from "./shop.ts";
-import { canViewPlayerProfile, getEntry } from "./state.ts";
-import type { State } from "./state.ts";
+import type { resolveFlair } from "./shop.ts";
 
 export const adminPlayerPath = (playerId: string) => `/admin/players/${encodeURIComponent(playerId)}`;
 
@@ -28,21 +25,6 @@ export function resolvePlayer(id: string, profiles: ReadonlyMap<string, SiteProf
 
 export type PlayerDisplay = ReturnType<typeof resolvePlayer> & { flair?: ReturnType<typeof resolveFlair> };
 export type ResolvePlayer = (id: string) => PlayerDisplay;
-
-export function playerDisplays(state: State, viewerId: string, { profiles, members }: {
-  profiles: ReadonlyMap<string, SiteProfile>; members: ReadonlySet<string>;
-}) {
-  const showCosmetics = canSeeCosmetics(state, viewerId);
-  const displayPlayer: ResolvePlayer = id => {
-    const display = resolvePlayer(id, profiles, canViewPlayerProfile(id, state.players, members));
-    if (!showCosmetics || !members.has(id) || !display.profilePath) return display;
-    const player = getEntry(state.players, id);
-    if (!player) return display;
-    const flair = resolveFlair(player);
-    return flair.title || flair.nameColor || flair.frame ? { ...display, flair } : display;
-  };
-  return { displayPlayer, showCosmetics };
-}
 
 export function playerNameClass(flair: PlayerDisplay["flair"]) {
   return flair?.nameColor && `player-name-color ink-${flair.nameColor.color}`;

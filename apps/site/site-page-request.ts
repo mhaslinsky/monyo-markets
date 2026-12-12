@@ -1,6 +1,5 @@
-import { activeTheme, canViewPlayerProfile, eventDirectory, getEntry, lobbyMarkets, MARKET_BOT_PROFILE, number, view } from "@monyo-markets/contract";
+import { activeTheme, canViewPlayerProfile, eventDirectory, getEntry, lobbyMarkets, MARKET_BOT_PROFILE, number, playerDisplays, resolvePlayer, view } from "@monyo-markets/contract";
 import { tickerContents } from "@monyo-markets/contract/lobby-display";
-import { playerDisplays, resolvePlayer } from "@monyo-markets/contract/player-display";
 import { CREATE_PATH, hasAdminAccess, hasStaffAccess, renderMarket, TRADE_COOKIE, tradeForms } from "@monyo-markets/site-server";
 import { headers } from "next/headers";
 import { connection } from "next/server.js";
