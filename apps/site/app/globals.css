@@ -1148,9 +1148,12 @@ body:not(.p-markets, .p-profile) > main {
     flex-grow: 1;
   }
 }
-@media (width < 640px) {
+@media (width < 960px) {
   .ch-row {
     min-height: 44px;
+  }
+  .ch-row:has(.ch-payout-info) {
+    flex-wrap: wrap;
   }
   .ch-payout-info {
     display: flex;
