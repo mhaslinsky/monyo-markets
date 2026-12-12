@@ -49,6 +49,8 @@ export type LeagueSnapshot = {
   markets: { id: string; winner: string; settledAt?: string }[];
   incomplete: boolean;
 };
+type SlackPost = { channel: string; ts: string };
+type LeaguePodium = { leagueName: string; attemptedAt?: string; post?: SlackPost };
 export type EventRecord = {
   id: string;
   kind: "event" | "league";
@@ -61,6 +63,7 @@ export type EventRecord = {
   updatedAt: string;
   scoreDays?: number;
   snapshot?: LeagueSnapshot;
+  podium?: LeaguePodium;
 };
 export type Market = {
   kind?: "binary" | "choice";
@@ -89,7 +92,7 @@ export type Market = {
   deletionReason?: string;
   liquidity: number;
   outstanding: OutcomeCounts;
-  post?: { channel: string; ts: string };
+  post?: SlackPost;
   positions: Record<string, Position>;
 };
 export type MarketView = Omit<Market, "positions" | "earlyClosed" | "lastReopenedSettlementAt"> & {
@@ -473,6 +476,16 @@ function isLeagueSnapshot(value: unknown): value is LeagueSnapshot {
       && isMarketId(market.id) && isText(market.winner) && (market.settledAt === undefined || isUtcDate(market.settledAt)));
 }
 
+function isSlackPost(value: unknown): value is SlackPost {
+  return isRecord(value) && isText(value.channel) && isText(value.ts);
+}
+
+function isLeaguePodium(value: unknown): value is LeaguePodium {
+  return isRecord(value) && isEventName(value.leagueName)
+    && (value.attemptedAt === undefined ? value.post === undefined
+      : isUtcDate(value.attemptedAt) && (value.post === undefined || isSlackPost(value.post)));
+}
+
 export function isEventRecord(value: unknown): value is EventRecord {
   if (!isRecord(value)) return false;
   const { id, kind, name, description, startsAt, endsAt, createdBy, createdAt, updatedAt } = value;
@@ -480,6 +493,7 @@ export function isEventRecord(value: unknown): value is EventRecord {
     && (kind === "event" || kind === "league")
     && (value.scoreDays === undefined || (kind === "league" && isScoreDays(value.scoreDays)))
     && (value.snapshot === undefined || (kind === "league" && isLeagueSnapshot(value.snapshot)))
+    && (value.podium === undefined || (value.snapshot !== undefined && isLeaguePodium(value.podium)))
     && isEventName(name)
     && isSingleLine(description) && Array.from(description).length <= EVENT_DESCRIPTION_LIMIT
     && isAdminId(createdBy) && isUtcDate(createdAt) && isUtcDate(updatedAt)
@@ -513,7 +527,7 @@ function isMarketFields(value: unknown): value is Record<string, unknown> & { ch
     && (value.deletedAt === undefined ? value.deletedBy === undefined && value.deletionReason === undefined
       : isUtcDate(value.deletedAt) && isText(value.deletedBy) && isRecord(value.settlement) && value.settlement.status === "voided"
         && (value.deletionReason === undefined || (isText(value.deletionReason) && value.deletionReason.length <= AUDIT_REASON_LIMIT)))
-    && (value.post === undefined || (isRecord(value.post) && isText(value.post.channel) && isText(value.post.ts)))
+    && (value.post === undefined || isSlackPost(value.post))
     && isSettlement(value.settlement, labels, Object.hasOwn(value, "condition"));
 }
 

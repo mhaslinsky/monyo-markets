@@ -63,6 +63,7 @@ export function openSlackMarket(options: EngineOptions, slack: SlackMarketOption
     onTeamingFlag: (notice, question) => handlers.notifyTeamingFlag(notice, question),
     onMarketDependents: (notice) => handlers.notifyMarketDependents(notice),
     onMarketSettlement: (notice) => handlers.notifyMarketSettlement(notice),
+    onLeagueFinal: "localMember" in slack ? undefined : () => handlers.publishLeaguePodiums(),
   });
   const handlers = marketHandlers({ ...slack, engine, recordVerdict: tasteVerdictLog(options.dataDir, options.now, slack.log) });
   return { engine, handlers };
@@ -105,6 +106,7 @@ export function openConfiguredSlackMarket(
     : undefined;
   const { engine, handlers } = openSlackMarket({ dataDir: config.dataDir, adminIds: config.adminIds, now }, {
     ...configuredMarketOptions(config, monotonicNow), client, dailyChat: dailyClient?.chat,
+    podiumChat: interactionClient.chat,
     listUsers: interactionClient.users.list,
     createViews: interactionClient.views,
     membershipClient: membershipClient.conversations,
@@ -190,7 +192,7 @@ export async function startSlack(env = process.env, now = Date.now, monotonicNow
     try {
       clearInterval(economyTimer);
       directory?.stop();
-      await Promise.all([dailyStartup?.stop(), listener?.[Symbol.asyncDispose](), app?.stop()]);
+      await Promise.all([dailyStartup?.stop(), listener?.[Symbol.asyncDispose](), app?.stop(), handlers.waitForLeaguePodiums()]);
     } catch (error) {
       console.error("Slack shutdown failed", error);
       process.exitCode = 1;
@@ -249,6 +251,7 @@ export async function startSlack(env = process.env, now = Date.now, monotonicNow
     });
     await directory.initial;
     await app?.start();
+    await handlers.publishLeaguePodiums();
     if (engine.repricedParlayIds.length) {
       await handlers.notifyMarketDependents({
         actorId: config.adminIds[0],
@@ -265,6 +268,7 @@ export async function startSlack(env = process.env, now = Date.now, monotonicNow
     economyTick();
     economyTimer = setInterval(() => {
       finalizeLeagues();
+      void handlers.publishLeaguePodiums();
       economyTick();
     }, 60_000);
     if (app) economyTimer.unref();

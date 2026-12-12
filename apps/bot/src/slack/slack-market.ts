@@ -28,13 +28,14 @@ type HandlerOptions = {
     "act" | "siteTrade" | "auditTaste" | "checkCreate" | "readCreateOutcome" | "recordCreateRefusal" | "readMarket"
     | "sitePlayerAdmin" | "adminIds" | "readPromos" | "moderatorIds" | "themeStatus" | "readBalance" | "readSiteCreate" | "readSiteManage" | "recordSiteAnnouncementFailure"
     | "hasBankruptcyReplay" | "bankruptcyPartners" | "readMarketQuestion" | "readLinkedMarkets" | "hasMarketDependents" | "checkResolve"
-    | "removeExpiredResultPush" | "readLiveEvents"
+    | "removeExpiredResultPush" | "readLiveEvents" | "pendingLeaguePodiums" | "claimLeaguePodium" | "recordLeaguePodiumPost"
   >;
   judge: ReturnType<typeof tasteJudge>;
   checkMarketOdds: ReturnType<typeof marketOddsCheck>;
   recordVerdict: ReturnType<typeof tasteVerdictLog>;
   client: Client;
   dailyChat?: Pick<Client["chat"], "postMessage">;
+  podiumChat?: Pick<Client["chat"], "postMessage">;
   createViews: Pick<webApi.WebClient["views"], "update">;
   marketChannel: string;
   siteOrigin?: string;
@@ -67,6 +68,7 @@ type Submission = Omit<Interaction, "channel"> & {
 
 const message = (error: unknown) => error instanceof Error ? error.message : "Market action failed.";
 const marketPosted = "Market posted.";
+const podiumPlaces = { 1: "1st", 2: "2nd", 3: "3rd" };
 const moderatorActions = new Set([
   "market_resolve_choice", "market_resolve_yes", "market_resolve_no", "market_void",
   "market_page_prev", "market_page_next", "market_exclude",
@@ -132,7 +134,7 @@ function createField(error: string): string {
 }
 
 export function marketHandlers(options: HandlerOptions & MembershipSource) {
-  const { engine, judge, recordVerdict, client, dailyChat = client.chat, createViews, marketChannel,
+  const { engine, judge, recordVerdict, client, dailyChat = client.chat, podiumChat = client.chat, createViews, marketChannel,
     siteOrigin, sendResultPush, listUsers, monotonicNow, schedule = setTimeout, log, checkMarketOdds } = options;
   const isAdmin = (actorId: string) => engine.adminIds().includes(actorId);
   const isModerator = (actorId: string) => engine.moderatorIds().includes(actorId);
@@ -146,6 +148,30 @@ export function marketHandlers(options: HandlerOptions & MembershipSource) {
     engine.auditTaste(action, question, reason), recordVerdict);
   const inFlightCreates = new Map<string, string>();
   const postUpdates = new Map<string, Promise<void>>();
+  let podiumDelivery = Promise.resolve();
+
+  function publishLeaguePodiums() {
+    if ("localMember" in options) return podiumDelivery;
+    podiumDelivery = podiumDelivery.then(async () => {
+      for (const leagueId of engine.pendingLeaguePodiums()) {
+        try {
+          const podium = engine.claimLeaguePodium(leagueId);
+          if (!podium) continue;
+          const rows = podium.rows.map(({ userId, net, place }) => {
+            const name = isAdminId(userId) ? `<@${userId}>` : escapeSlack(userId);
+            return `${podiumPlaces[place]} · ${name} · ${signed.format(net)} credits`;
+          });
+          const text = `${escapeSlack(podium.leagueName)} podium\n${rows.join("\n") || "No ranked players."}`;
+          const post = await podiumChat.postMessage({ channel: marketChannel, text, unfurl_links: false, unfurl_media: false });
+          if (!post.ok || !post.channel || !post.ts) throw new Error("Slack did not confirm the podium post.");
+          engine.recordLeaguePodiumPost(leagueId, { channel: post.channel, ts: post.ts });
+        } catch (error) {
+          log(`League podium delivery failed for ${leagueId}`, error);
+        }
+      }
+    }).catch(error => log("League podium queue failed", error));
+    return podiumDelivery;
+  }
 
   async function announceBankruptcy(actorId: string, count: number) {
     try {
@@ -1005,5 +1031,6 @@ export function marketHandlers(options: HandlerOptions & MembershipSource) {
   }
 
   return { createDailyMarket, command, notifyTradeUndo, notifySettleNowRefund, notifyTeamingFlag, notifyMarketDependents, notifyMarketSettlement, siteCreate, siteBankrupt, siteShop, siteManage, siteTrade, submitCreate, submitExclude, submitTrade, submitResolve, submitDelete, press, syncPost,
+    publishLeaguePodiums, waitForLeaguePodiums: () => podiumDelivery,
     checkMember: membership.checkMember, verifyMembership: membership.verify, isActiveMember: membership.isActiveMember };
 }

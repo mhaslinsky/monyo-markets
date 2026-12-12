@@ -18,7 +18,7 @@ import { signedAction } from "@monyo-markets/site-server";
 import { marketHandlers } from "../src/slack/index.ts";
 import { marketList, marketPost } from "../src/slack/index.ts";
 import { openSlackMarket, slackConfig, startSlack } from "../src/slack/index.ts";
-import { emptyState, isKnownAuditEntry, parlayCriteria, parseState } from "@monyo-markets/contract";
+import { emptyState, isKnownAuditEntry, leagueDeadline, parlayCriteria, parseState } from "@monyo-markets/contract";
 import type { ModelRequest, ModelResult, ShopItem } from "@monyo-markets/contract";
 import { marketOddsCheck } from "../src/slack/market-odds.ts";
 import { tasteJudge } from "../src/slack/taste-judge.ts";
@@ -59,7 +59,7 @@ function fixture(context: TestContext, members: webApi.WebClient["conversations"
   const logs: string[] = [];
   const loggedErrors: unknown[] = [];
   const failures = { post: false, dm: false, updateTs: "" };
-  const { engine, handlers } = openSlackMarket(options, {
+  const open = () => openSlackMarket(options, {
     listUsers, siteOrigin, sendResultPush,
     schedule, membershipClient: { members }, monotonicNow: () => clock, marketChannel: location.channel,
     log: (message, error) => { logs.push(message); loggedErrors.push(error); },
@@ -85,6 +85,7 @@ function fixture(context: TestContext, members: webApi.WebClient["conversations"
     },
     createViews: { update: async (update) => { updates.push(update); return { ok: true }; } },
   });
+  let { engine, handlers } = open();
   context.after(() => { engine[Symbol.dispose](); rmSync(dataDir, { recursive: true, force: true }); });
   let nextId = 0;
   const ack = context.mock.fn(noop);
@@ -117,8 +118,35 @@ function fixture(context: TestContext, members: webApi.WebClient["conversations"
     handlers.press({ ...interaction(actorId), ...(interactionId ? { interactionId } : {}), actionId, value, respond });
   const command = (text: string, actorId = "UPLAYER") => handlers.command({ ...interaction(actorId), text, respond });
   return { ack, create, quote, confirmValue, press, command, posts, reminders, replies, views, errors, handlers, submission, engine, options, logs, loggedErrors, failures, updates,
+    restart: () => { engine[Symbol.dispose](); ({ engine, handlers } = open()); return handlers; },
     advance: (ms: number) => { clock += ms; }, atMinute: (minute: number) => { tradeTime = now + minute * 60_000; } };
 }
+
+for (const lostResponse of [false, true]) test(`a Final league posts one saved podium across restart${lostResponse ? " after a lost Slack response" : ""}`, async context => {
+  let duringPost: ReturnType<typeof parseState> | undefined;
+  const { engine, handlers, options, posts, atMinute, restart } = fixture(context, undefined, undefined, undefined, undefined, [], () => {
+    duringPost = parseState(readFileSync(join(options.dataDir, "state.json")));
+    if (lostResponse) throw new Error("Slack response lost after accepting the post");
+  });
+  const fields = { eventKind: "league", name: "Q1 & 2027", description: "", startsAt: now, endsAt: now + 60_000 } as const;
+  const league = engine.act("UADMIN", { kind: "createEvent", ...fields });
+  const { id: marketId } = engine.act("UCREATOR", { kind: "create", question: "Will it rain?", criteria: "Official weather report",
+    closeAt: now + 60_000, decideAt: now + 120_000 });
+  const quote = engine.act("UPLAYER", { kind: "quote", marketId, side: "YES", amount: 100, trade: "buy" });
+  engine.act("UPLAYER", { kind: "confirm", quoteId: quote.id });
+  engine.act("UCREATOR", { kind: "close", marketId });
+  engine.act("UCREATOR", { kind: "resolve", marketId, winner: "YES" });
+  atMinute((leagueDeadline(league) - now) / 60_000);
+  engine.act("UADMIN", { ...fields, kind: "updateEvent", eventId: league.id, name: "Renamed" });
+  await Promise.resolve();
+  await handlers.waitForLeaguePodiums();
+  await restart().publishLeaguePodiums();
+  assert.deepEqual(posts.map(({ channel, text }) => ({ channel, text })), [{ channel: location.channel,
+    text: `Q1 &amp; 2027 podium\n1st · <@UPLAYER> · +${quote.shares - quote.credits} credits` }]);
+  assert.equal(duringPost?.events?.[league.id].snapshot?.rows[0].net, quote.shares - quote.credits);
+  const saved = parseState(readFileSync(join(options.dataDir, "state.json")));
+  assert.deepEqual(saved.events?.[league.id].podium?.post, lostResponse ? undefined : location);
+});
 
 for (const delayed of [false, true]) test(`a sell-back alerts reviewers and identifies the partner${delayed ? " after an unrelated sale and a late redemption" : ""}`, async context => {
   const delivered = Promise.withResolvers<void>();

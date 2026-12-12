@@ -9,6 +9,7 @@ import { App, webApi } from "@slack/bolt";
 import { createDirectoryMembership, signedAction } from "@monyo-markets/site-server";
 import { startActionListener } from "../src/actions/index.ts";
 import { openOfflineSlackMarket, slackConfig, startSlack } from "../src/slack/slack.ts";
+import { emptyState, parseState } from "@monyo-markets/contract";
 
 function offlineEnv(context: TestContext) {
   const dataDir = mkdtempSync(join(tmpdir(), "monyo-slack-off-"));
@@ -23,7 +24,13 @@ test("Slack off starts without tokens and skips Socket Mode and the daily job", 
   const api = context.mock.method(webApi.WebClient.prototype, "apiCall", unexpected);
   const socket = context.mock.method(App.prototype, "init", unexpected);
   context.mock.method(process, "exit", () => undefined as never);
-  await startSlack({ ...env, DAILY_MARKET: "on" });
+  const leagueId = randomUUID(), startsAt = "2026-10-01T04:00:00.000Z", endsAt = "2026-10-31T04:00:00.000Z";
+  const path = join(env.DATA_DIR, "state.json");
+  writeFileSync(path, JSON.stringify({ ...emptyState(), events: { [leagueId]: { id: leagueId, kind: "league", name: "October",
+    description: "", startsAt, endsAt, createdAt: startsAt, updatedAt: startsAt, createdBy: "UADMIN" } } }));
+  await startSlack({ ...env, DAILY_MARKET: "on" }, () => Date.parse("2026-12-03T15:00:00Z"));
+  const league = parseState(readFileSync(path)).events![leagueId];
+  assert.deepEqual([league.snapshot?.rows, league.podium], [[], undefined]);
   const stop = process.listeners("SIGTERM").at(-1);
   assert.ok(stop);
   process.off("SIGTERM", stop);

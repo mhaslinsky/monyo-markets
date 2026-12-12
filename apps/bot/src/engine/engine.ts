@@ -87,6 +87,7 @@ export type EngineOptions = {
   onTeamingFlag?: (notice: TeamingNotice, question: string) => void | Promise<void>;
   onMarketDependents?: (notice: MarketDependentsNotice) => void | Promise<void>;
   onMarketSettlement?: (notice: MarketSettlementNotice) => void | Promise<void>;
+  onLeagueFinal?: () => Promise<void>;
 };
 
 type Trade = Pick<Quote, "marketId" | "trade" | "side" | "amount">;
@@ -1285,7 +1286,8 @@ export function openEngine(options: EngineOptions) {
     let players = current.players;
     for (const event of Object.values(current.events ?? {})) {
       if (event.kind !== "league" || event.snapshot || now < leagueDeadline(event)) continue;
-      const final = { ...event, snapshot: leagueStandings(current, event, now).snapshot };
+      const final = { ...event, snapshot: leagueStandings(current, event, now).snapshot,
+        ...(options.onLeagueFinal && { podium: { leagueName: event.name } }) };
       if (!isEventRecord(final)) throw new Error("Invalid final league.");
       events ??= { ...current.events };
       putEntry(events, event.id, final);
@@ -1302,9 +1304,14 @@ export function openEngine(options: EngineOptions) {
 
   function save(next: State, notices: TeamingNotice[] = [], dependents?: MarketDependentsNotice,
     settlements: MarketSettlementNotice[] = []) {
+    const previousEvents = current.events;
     next.revision = integer((current.revision ?? 0) + 1, "State revision", 1);
     store.save(next);
     current = next;
+    if (options.onLeagueFinal && next.events !== previousEvents && Object.values(next.events ?? {}).some(event =>
+      event.podium && !getEntry(previousEvents ?? {}, event.id)?.podium)) {
+      void Promise.resolve().then(options.onLeagueFinal).catch(error => console.error("League podium delivery failed", error));
+    }
     for (const settlement of settlements) {
       try {
         const delivery = options.onMarketSettlement?.(settlement);
@@ -1330,6 +1337,14 @@ export function openEngine(options: EngineOptions) {
         console.error("Teaming notification failed", error);
       }
     }
+  }
+
+  function saveLeaguePodium(event: EventRecord, podium: NonNullable<EventRecord["podium"]>) {
+    const updated = { ...event, podium };
+    if (!isEventRecord(updated)) throw new Error("Invalid league podium.");
+    const events = { ...current.events };
+    putEntry(events, event.id, updated);
+    save({ ...current, events });
   }
   let repricedParlayIds: readonly string[];
   try {
@@ -1419,6 +1434,24 @@ export function openEngine(options: EngineOptions) {
       store.assertAvailable();
       const state = stateWithFinalLeagues(options.now());
       if (state !== current) save(state);
+    },
+    pendingLeaguePodiums(): string[] {
+      store.assertAvailable();
+      return Object.values(current.events ?? {}).flatMap(event => event.podium && !event.podium.attemptedAt ? [event.id] : []);
+    },
+    claimLeaguePodium(id: string) {
+      store.assertAvailable();
+      const event = getEntry(current.events ?? {}, id);
+      if (!event?.snapshot || !event.podium || event.podium.attemptedAt) return;
+      // Save before sending because Slack can accept a post whose response never reaches us.
+      saveLeaguePodium(event, { ...event.podium, attemptedAt: instant(options.now()) });
+      return { leagueName: event.podium.leagueName, rows: leaguePodium(event.snapshot) };
+    },
+    recordLeaguePodiumPost(id: string, post: NonNullable<Market["post"]>) {
+      store.assertAvailable();
+      const event = getEntry(current.events ?? {}, id);
+      if (!event?.podium?.attemptedAt || event.podium.post) throw new Error("League podium has no pending post receipt.");
+      saveLeaguePodium(event, { ...event.podium, post });
     },
     logEconomyWeek(log: (line: string) => void): void {
       const now = options.now();
