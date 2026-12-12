@@ -581,7 +581,7 @@ test("shop buys and equips are refused with cosmetics off or limited to staff", 
 test("shop spend counts across month end and purchased cosmetics survive both resets", context => {
   const purchaseAt = Date.parse("2026-04-30T23:00:00-04:00");
   const item = { id: "market-maker", kind: "title", label: "Market Maker", price: 975 } as const;
-  const frame = { id: "gold-ring", kind: "frame", label: "Gold Ring", price: 50 } as const;
+  const frame = { id: "gold-ring", kind: "frame", frame: "gold", label: "Gold Ring", price: 50 } as const;
   const catalog = [item, frame];
   const game = setup(context, { shopCatalog: catalog, allowanceAmount: 0 }, purchaseAt);
   game.act("UADMIN", { kind: "setFeatureFlag", flag: "cosmetics", value: "everyone", reason: "Open shop", source: "site" }, "open-shop");

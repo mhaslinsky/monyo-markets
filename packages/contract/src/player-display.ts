@@ -1,6 +1,10 @@
+import { canSeeCosmetics } from "./feature-flags.ts";
 import { MARKET_BOT_PROFILE } from "./profiles.ts";
 import type { SiteProfile } from "./profiles.ts";
 import { isAdminId } from "./player-id.ts";
+import { resolveFlair } from "./shop.ts";
+import { canViewPlayerProfile, getEntry } from "./state.ts";
+import type { State } from "./state.ts";
 
 export const adminPlayerPath = (playerId: string) => `/admin/players/${encodeURIComponent(playerId)}`;
 
@@ -22,8 +26,32 @@ export function resolvePlayer(id: string, profiles: ReadonlyMap<string, SiteProf
   };
 }
 
-export type PlayerDisplay = ReturnType<typeof resolvePlayer>;
+export type PlayerDisplay = ReturnType<typeof resolvePlayer> & { flair?: ReturnType<typeof resolveFlair> };
 export type ResolvePlayer = (id: string) => PlayerDisplay;
+
+export function playerDisplays(state: State, viewerId: string, { profiles, members }: {
+  profiles: ReadonlyMap<string, SiteProfile>; members: ReadonlySet<string>;
+}) {
+  const showCosmetics = canSeeCosmetics(state, viewerId);
+  const displayPlayer: ResolvePlayer = id => {
+    const currentMember = members.has(id);
+    const display = resolvePlayer(id, profiles,
+      (!showCosmetics || currentMember) && canViewPlayerProfile(id, state.players, members));
+    const player = showCosmetics && currentMember ? getEntry(state.players, id) : undefined;
+    if (!player || !display.profilePath) return display;
+    const flair = resolveFlair(player);
+    return flair.title || flair.nameColor || flair.frame ? { ...display, flair } : display;
+  };
+  return { displayPlayer, showCosmetics };
+}
+
+export function playerNameClass(flair: PlayerDisplay["flair"]) {
+  return flair?.nameColor && `player-name-color ink-${flair.nameColor.color}`;
+}
+
+export function playerFrameClass(flair: PlayerDisplay["flair"]) {
+  return flair?.frame && `player-frame frame-${flair.frame.frame}`;
+}
 
 export const playerLinkClass = "no-underline hover:underline";
 export const playerWithAvatarClass = "inline-flex min-w-0 items-center gap-2 wrap-anywhere";

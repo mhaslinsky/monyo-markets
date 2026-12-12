@@ -10,7 +10,7 @@ import { cache, Suspense } from "react";
 import { Player } from "../../player.tsx";
 import { Icon, livePill, MarketKindTag, oddsShine } from "../../lobby-cards.tsx";
 import { LobbyCountdown } from "../../lobby-countdown.tsx";
-import { MarketRules, MarketStats, PositionCard } from "./market-cards.tsx";
+import { MarketActivity, MarketRules, MarketStats, PositionCard } from "./market-cards.tsx";
 import { ManageMarket } from "./market-manage.tsx";
 import { MarketNoteLine } from "../../market-note.tsx";
 import { Flame } from "./market-flame.tsx";
@@ -30,7 +30,7 @@ type RouteProps = { params: Promise<{ id: string }>; searchParams: Promise<{ man
 type MarketProps = { id: string };
 
 const readMarketRender = cache(async (id: string) => {
-  const { access, market, config, now, display, displayPlayer, missing, trade, panel } = await readSitePage();
+  const { access, market, config, now, display, displayPlayer, missing, trade, panel, showCosmetics } = await readSitePage();
   if (missing) throw new Error("Missing market snapshot checked by proxy");
   if (!access) return { display };
   if (market?.stored.id !== id) throw new Error("Missing market snapshot checked by proxy");
@@ -39,7 +39,7 @@ const readMarketRender = cache(async (id: string) => {
   return {
     display, access, displayPlayer, state, stored, now, entry, manage: Boolean(config.action), workspaceUrl: config.slackWorkspaceUrl,
     announcementNotice: createAnnouncementNotice(config.secret, () => now, access.cookies.get(CREATE_NOTICE_COOKIE), access.session, id),
-    trade, panel, open: entry.status !== "locked",
+    trade, panel, showCosmetics, open: entry.status !== "locked",
   };
 });
 
@@ -206,9 +206,9 @@ async function MarketContent({ params, searchParams }: RouteProps) {
       {market.note && <MarketNoteLine note={market.note} />}
       <div className="mt-3.5 flex flex-wrap items-center gap-x-4 gap-y-3 wide:justify-between">
         <div className="mk-creator inline-flex min-h-12 items-center gap-2.5 rounded-[14px] border border-line bg-surface py-1.5 pr-2.5 pl-1.5">
-          <Player player={creator} avatarOnly />
+          <Player player={creator} avatarOnly cosmetics />
           <span><small className="block text-[11px] font-extrabold tracking-[.08em] text-text-2 uppercase">Created by</small>
-            <b className="block text-[14.5px]"><Player player={creator} nameOnly /></b></span>
+            <b className="block text-[14.5px]"><Player player={creator} nameOnly cosmetics /></b></span>
         </div>
         <Countdown entry={entry} />
       </div>
@@ -242,6 +242,8 @@ async function MarketContent({ params, searchParams }: RouteProps) {
       <div className={`${stack} max-wide:hidden`}><MarketStats market={market} /></div>
     </aside>
     <div className={`${stack} wide:col-1 wide:row-3`}>
+      {snapshot.showCosmetics && !market.deletedAt && <MarketActivity market={market} positions={snapshot.stored.positions}
+        trades={snapshot.state.trades} now={snapshot.now} displayPlayer={displayPlayer} />}
       <MarketRules market={market} creator={creator} displayPlayer={displayPlayer} />
       <Suspense fallback={null}><OddsHistory id={id} /></Suspense>
       <div className={`${stack} wide:hidden`}><MarketStats market={market} /></div>

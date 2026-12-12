@@ -29,7 +29,7 @@ const chip = "inline-flex min-h-6 max-w-full items-center gap-[5px] rounded-[99p
 
 function creator(market: MarketView, viewer: Viewer, compact = false) {
   const shares = holdingLabel(viewer.holdings.get(market.id));
-  return <><Player player={viewer.displayPlayer(market.creatorId)} prefix={compact ? undefined : "by "} linkClassName="relative z-2" />
+  return <><Player player={viewer.displayPlayer(market.creatorId)} cosmetics prefix={compact ? undefined : "by "} linkClassName="relative z-2" />
     {market.choices && <span className="chip-kind">Multiple choice</span>}
     {market.legs && <span className="text-[12px] font-bold text-text-2">{`${market.legs.length} legs`}</span>}
     {market.creatorId === viewer.id && <span className={`${chip} px-[9px] text-hype [box-shadow:inset_0_0_0_1px_color-mix(in_srgb,var(--hype)_55%,transparent)]`}>Your market</span>}

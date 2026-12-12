@@ -120,6 +120,25 @@ function fixture(context: TestContext, members: webApi.WebClient["conversations"
     advance: (ms: number) => { clock += ms; }, atMinute: (minute: number) => { tradeTime = now + minute * 60_000; } };
 }
 
+test("Slack appends equipped titles only in Everyone mode", async context => {
+  const { engine, command, replies, posts, create, handlers } = fixture(context);
+  const market = await create();
+  const flag = (value: "off" | "staff" | "everyone") =>
+    engine.act("UADMIN", { kind: "setFeatureFlag", flag: "cosmetics", value, reason: "Check Slack title", source: "site" }, randomUUID());
+  flag("everyone");
+  const buy = { kind: "shopBuy", itemId: "title-sharp", expectedPrice: 200 } as const;
+  engine.act("UCREATOR", buy, `site:shopBuy:${randomUUID()}`, requestDigest("UCREATOR", buy));
+  engine.act("UCREATOR", { kind: "equip", slot: "title", itemId: "title-sharp" }, randomUUID());
+  for (const mode of ["everyone", "staff", "off"] as const) {
+    if (mode !== "everyone") flag(mode);
+    await command("leaderboard");
+    await handlers.syncPost("UCREATOR", market.id);
+    const name = mode === "everyone" ? "<@UCREATOR> (Sharp)" : "<@UCREATOR>";
+    assert.ok(replies.at(-1)?.text?.includes(`${name} ·`));
+    assert.ok(posts.at(-1)?.text?.includes(`Created by ${name} ·`));
+  }
+});
+
 for (const delayed of [false, true]) test(`a sell-back alerts reviewers and identifies the partner${delayed ? " after an unrelated sale and a late redemption" : ""}`, async context => {
   const delivered = Promise.withResolvers<void>();
   const { engine, press, posts, options, atMinute, handlers } = fixture(context, undefined, undefined, undefined, undefined,

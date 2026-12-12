@@ -3,7 +3,7 @@ import {
   DEFAULT_BANKRUPTCY_RESET, DEFAULT_BANKRUPTCY_THRESHOLD, DEFAULT_BUY_FEE_BASIS_POINTS, getEntry, isMarketId, leaderboard, lobbyMarkets, relativeTime, view,
 } from "@monyo-markets/contract";
 import type { LeaderboardRow, LobbyMarket, MarketView, PlayerDisplay, ResolvePlayer, State } from "@monyo-markets/contract";
-import { playerLinkClass, playerWithAvatarClass } from "@monyo-markets/contract/player-display";
+import { playerFrameClass, playerLinkClass, playerNameClass, playerWithAvatarClass } from "@monyo-markets/contract/player-display";
 import { credits, equityGap, holdings, results, settledPositions } from "@monyo-markets/contract/profile-view";
 import type { Holding, Settled } from "@monyo-markets/contract/profile-view";
 import { BANKRUPTCY_PATH } from "./bankruptcy-route.ts";
@@ -69,16 +69,22 @@ function statusPill(status: LobbyMarket["status"]) {
   return html`<span class="pill pill-live"><span class="dot"></span>Live</span>`;
 }
 
-function playerDisplay(player: PlayerDisplay, { avatarOnly, nameOnly, noLink, ring }: {
-  avatarOnly?: boolean; nameOnly?: boolean; noLink?: boolean; ring?: boolean;
+function playerDisplay(player: PlayerDisplay, { avatarOnly, nameOnly, noLink, ring, cosmetics }: {
+  avatarOnly?: boolean; nameOnly?: boolean; noLink?: boolean; ring?: boolean; cosmetics?: boolean;
 } = {}) {
   const { image, initials, classes, alt } = player.avatar;
-  const avatarClass = ring ? `${classes} av-ring` : classes;
-  const avatar = image
-    ? html`<img class="${avatarClass}" src="${image}" alt="${avatarOnly ? alt : ""}" referrerpolicy="no-referrer">`
-    : html`<span class="${avatarClass}" aria-hidden="true">${initials}</span>`;
+  const flair = cosmetics ? player.flair : undefined;
+  const frame = playerFrameClass(flair);
+  const ink = playerNameClass(flair);
+  const avatarClass = [classes, ring && "av-ring", frame].filter(Boolean).join(" ");
+  let avatar = html`<span class="${avatarClass}" aria-hidden="true">${initials}</span>`;
+  if (image) {
+    const photo = html`<img${frame ? html`` : html` class="${avatarClass}"`} src="${image}" alt="${avatarOnly ? alt : ""}" referrerpolicy="no-referrer">`;
+    avatar = frame ? html`<span class="${avatarClass}">${photo}</span>` : photo;
+  }
   if (avatarOnly) return avatar;
-  const content = nameOnly ? html`${player.name}` : html`${avatar}<span>${player.name}</span>`;
+  const name = ink ? html`<span class="${ink}">${player.name}</span>` : html`${player.name}`;
+  const content = nameOnly ? name : html`${avatar}<span>${name}</span>`;
   const layout = nameOnly ? "" : ` ${playerWithAvatarClass}`;
   return !noLink && player.profilePath
     ? html`<a class="${playerLinkClass}${layout}" href="${player.profilePath}">${content}</a>`
@@ -220,10 +226,10 @@ function playerCard(state: State, viewer: string, subject: string, displayPlayer
   const rank = row ? `Rank ${rankIndex + 1} of ${board?.length}` : board ? "Unranked" : "Rank unavailable";
   const bankruptcies = player?.bankruptcyCount ?? 0;
   return html`<section class="${playerCardClass}">
-    <div class="relative flex items-center gap-4"><span class="pcard-av relative flex-none">${playerDisplay(display, { avatarOnly: true, ring: own })}
+    <div class="relative flex items-center gap-4"><span class="pcard-av relative flex-none">${playerDisplay(display, { avatarOnly: true, ring: own, cosmetics: true })}
       ${row ? html`<b class="${rankBadge}">#${rankIndex + 1}</b>` : empty}</span>
       <div>${own ? html`<span class="pill bg-gold-fill text-[#231700]">You</span>` : empty}
-        <h1 class="pcard-name mt-1.5 text-[24px]/[1.05] font-black tracking-[-.02em] italic wrap-anywhere">${playerDisplay(display, { nameOnly: true, noLink: true })}</h1>
+        <h1 class="pcard-name mt-1.5 text-[24px]/[1.05] font-black tracking-[-.02em] italic wrap-anywhere">${playerDisplay(display, { nameOnly: true, noLink: true, cosmetics: true })}</h1>${display.flair?.title ? html`<span class="player-title">${display.flair.title.label}</span>` : empty}
         <p class="mt-1 text-[13px] text-text-2">${rank}${gap}</p></div>
     </div>
     <dl class="${stats} ${own ? "" : "[&>:first-child]:col-span-full"}">

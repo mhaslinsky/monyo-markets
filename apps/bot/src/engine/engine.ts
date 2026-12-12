@@ -8,7 +8,7 @@ import {
   isEventEnded, isEventRecord, isExcludedIds, isFeatureFlagName, isFeatureFlagValue, isMarketId, leagueDeadline, leagueStandings, LEAGUE_MARKET_REFUSAL,
   isKnownInteractionAction, isMarketArt, isMarketLink, isMarketNoteText, isParlayLegs, isPromoList, isThemeOverride, linkState, MARKET_NOTE_LIMIT, marketLinks,
   marketResolutionRefusal, parlayCriteria, parlayState, planSettleNow, planTradeUndo, putEntry, themeOptions,
-  isResultPushEndpoint, isResultPushKeys, isShopItemId, isShopPrice, isShopSlot, ownedItemLimit, resultPushDeviceLimit, shopCatalog,
+  isResultPushEndpoint, isResultPushKeys, isShopItemId, isShopPrice, isShopSlot, ownedItemLimit, resolveFlair, resultPushDeviceLimit, shopCatalog,
 } from "@monyo-markets/contract";
 import type {
   AuditEntry, AuditSource, EconomyRecord, EventRecord, Market, MarketArt, MarketLink, MarketNote, MarketView,
@@ -1379,6 +1379,12 @@ export function openEngine(options: EngineOptions) {
     adminIds,
     moderatorIds,
     repricedParlayIds,
+    readSlackTitle(userId: string) {
+      store.assertAvailable();
+      if (current.featureFlags?.cosmetics !== "everyone") return undefined;
+      const player = getEntry(current.players, userId);
+      return player && resolveFlair(player, config.shopCatalog.values()).title?.label;
+    },
     removeExpiredResultPush(userId: string, expired: ResultPushSubscription) {
       store.assertAvailable();
       const subscriptions = getEntry(current.players, userId)?.notifications?.resultPush;

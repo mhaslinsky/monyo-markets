@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { resolvePlayer } from "@monyo-markets/contract";
+import { emptyState, resolvePlayer } from "@monyo-markets/contract";
+import type { State } from "@monyo-markets/contract";
+import { playerDisplays } from "@monyo-markets/contract/player-display";
 
 test("player details use the directory photo and profile link", () => {
   const image = "https://secure.gravatar.com/avatar/monyo";
@@ -15,6 +17,31 @@ test("a missing directory profile uses a neutral name and initials", () => {
   const player = resolvePlayer("U456", new Map(), false);
   assert.deepEqual([player.name, player.firstName, player.avatar.initials, player.profilePath],
     ["Unknown player", "Unknown player", "UP", null]);
+});
+
+test("viewer access and current membership control equipped flair", () => {
+  const subject = {
+    balance: 1000, allowancePeriodStart: 0, bankruptcyCount: 0, bankruptcyMonth: null,
+    owned: ["title-sharp", "color-blue", "frame-silver"],
+    equipped: { title: "title-sharp", nameColor: "color-blue", frame: "frame-silver" },
+  };
+  const state: State = { ...emptyState(), players: { U123: subject }, moderators: ["UMOD"] };
+  const directory = { profiles: new Map([["U123", { name: "Priya Shah", image: null }]]), members: new Set(["U123", "U456"]) };
+  const display = (viewerId = "U456") => playerDisplays(state, viewerId, directory).displayPlayer("U123");
+  for (const featureFlags of [undefined, { cosmetics: "off" }, { cosmetics: "staff" }] as const) {
+    state.featureFlags = featureFlags;
+    assert.equal(Object.hasOwn(display(), "flair"), false);
+  }
+  assert.equal(display("UMOD").flair?.title?.label, "Sharp");
+  state.featureFlags = { cosmetics: "everyone" };
+  const { flair } = display();
+  assert.deepEqual([flair?.title?.label, flair?.nameColor?.color, flair?.frame?.frame], ["Sharp", "blue", "silver"]);
+  subject.equipped.title = "title-the-oracle";
+  subject.equipped.frame = "frame-unknown";
+  subject.owned.push("frame-unknown");
+  assert.deepEqual(Object.keys(display().flair ?? {}), ["nameColor"]);
+  directory.members.delete("U123");
+  assert.deepEqual([display().flair, display().profilePath], [undefined, null]);
 });
 
 test("site renderers resolve player profiles through the shared helper", () => {
