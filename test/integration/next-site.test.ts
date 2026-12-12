@@ -1048,9 +1048,12 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     truncated.trades = [...Array(TRADE_LIMIT - truncated.trades.length).fill(truncated.trades[0]), ...truncated.trades];
     engine[Symbol.dispose]();
     writeFileSync(join(dataDir, "state.json"), JSON.stringify(truncated));
-    engine = openEngine(options);
+    engine = openEngine({ ...options, onLeagueFinal: async () => {} });
     now += 23 * 86_400_000;
     engine.saveFinalLeagues();
+    const savedFinal = parseState(readFileSync(join(dataDir, "state.json")));
+    assert.deepEqual([savedFinal.events?.[league.id].snapshot?.incomplete, savedFinal.players.U123.trophies, savedFinal.events?.[league.id].podium],
+      [true, undefined, undefined]);
     engine.act("UOWNER", { kind: "deleteMarket", marketId: countedId, reason: "Remove scratch market", source: "site" }, randomUUID());
     writeFileSync(statePath, readFileSync(join(dataDir, "state.json")));
     const final = await standingsPage();

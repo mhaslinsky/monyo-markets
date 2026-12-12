@@ -1286,8 +1286,9 @@ export function openEngine(options: EngineOptions) {
     let players = current.players;
     for (const event of Object.values(current.events ?? {})) {
       if (event.kind !== "league" || event.snapshot || now < leagueDeadline(event)) continue;
-      const final = { ...event, snapshot: leagueStandings(current, event, now).snapshot,
-        ...(options.onLeagueFinal && { podium: { leagueName: event.name } }) };
+      const { snapshot } = leagueStandings(current, event, now);
+      const final = { ...event, snapshot,
+        ...(options.onLeagueFinal && !snapshot.incomplete && { podium: { leagueName: event.name } }) };
       if (!isEventRecord(final)) throw new Error("Invalid final league.");
       events ??= { ...current.events };
       putEntry(events, event.id, final);
@@ -1437,12 +1438,13 @@ export function openEngine(options: EngineOptions) {
     },
     pendingLeaguePodiums(): string[] {
       store.assertAvailable();
-      return Object.values(current.events ?? {}).flatMap(event => event.podium && !event.podium.attemptedAt ? [event.id] : []);
+      return Object.values(current.events ?? {}).flatMap(event =>
+        event.podium && !event.podium.attemptedAt && !event.snapshot?.incomplete ? [event.id] : []);
     },
     claimLeaguePodium(id: string) {
       store.assertAvailable();
       const event = getEntry(current.events ?? {}, id);
-      if (!event?.snapshot || !event.podium || event.podium.attemptedAt) return;
+      if (!event?.snapshot || event.snapshot.incomplete || !event.podium || event.podium.attemptedAt) return;
       // Save before sending because Slack can accept a post whose response never reaches us.
       saveLeaguePodium(event, { ...event.podium, attemptedAt: instant(options.now()) });
       return { leagueName: event.podium.leagueName, rows: leaguePodium(event.snapshot) };

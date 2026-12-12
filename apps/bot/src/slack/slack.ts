@@ -176,6 +176,7 @@ export async function startSlack(env = process.env, now = Date.now, monotonicNow
   async function stop() {
     if (stopping) return;
     stopping = true;
+    const podiums = handlers.stopLeaguePodiums();
     function disposeAndExit(code?: number) {
       try {
         engine[Symbol.dispose]();
@@ -192,13 +193,15 @@ export async function startSlack(env = process.env, now = Date.now, monotonicNow
     try {
       clearInterval(economyTimer);
       directory?.stop();
-      await Promise.all([dailyStartup?.stop(), listener?.[Symbol.asyncDispose](), app?.stop(), handlers.waitForLeaguePodiums()]);
+      await Promise.all([dailyStartup?.stop(), listener?.[Symbol.asyncDispose](), app?.stop()]);
     } catch (error) {
       console.error("Slack shutdown failed", error);
       process.exitCode = 1;
     } finally {
-      clearTimeout(fallback);
-      disposeAndExit();
+      try { await podiums; } finally {
+        clearTimeout(fallback);
+        disposeAndExit();
+      }
     }
   }
   const finalizeLeagues = () => {
@@ -251,7 +254,6 @@ export async function startSlack(env = process.env, now = Date.now, monotonicNow
     });
     await directory.initial;
     await app?.start();
-    await handlers.publishLeaguePodiums();
     if (engine.repricedParlayIds.length) {
       await handlers.notifyMarketDependents({
         actorId: config.adminIds[0],
@@ -266,6 +268,7 @@ export async function startSlack(env = process.env, now = Date.now, monotonicNow
       }
     };
     economyTick();
+    if (app) await handlers.startLeaguePodiums();
     economyTimer = setInterval(() => {
       finalizeLeagues();
       void handlers.publishLeaguePodiums();
@@ -277,7 +280,12 @@ export async function startSlack(env = process.env, now = Date.now, monotonicNow
     process.on("SIGTERM", stop);
   } catch (error) {
     directory?.stop();
-    try { await listener?.[Symbol.asyncDispose](); } finally { engine[Symbol.dispose](); }
+    const podiums = handlers.stopLeaguePodiums();
+    try {
+      await listener?.[Symbol.asyncDispose]();
+    } finally {
+      try { await podiums; } finally { engine[Symbol.dispose](); }
+    }
     throw error;
   }
 }

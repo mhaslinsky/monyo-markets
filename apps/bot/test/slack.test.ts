@@ -128,6 +128,7 @@ for (const lostResponse of [false, true]) test(`a Final league posts one saved p
     duringPost = parseState(readFileSync(join(options.dataDir, "state.json")));
     if (lostResponse) throw new Error("Slack response lost after accepting the post");
   });
+  await handlers.startLeaguePodiums();
   const fields = { eventKind: "league", name: "Q1 & 2027", description: "", startsAt: now, endsAt: now + 60_000 } as const;
   const league = engine.act("UADMIN", { kind: "createEvent", ...fields });
   const { id: marketId } = engine.act("UCREATOR", { kind: "create", question: "Will it rain?", criteria: "Official weather report",
@@ -140,7 +141,7 @@ for (const lostResponse of [false, true]) test(`a Final league posts one saved p
   engine.act("UADMIN", { ...fields, kind: "updateEvent", eventId: league.id, name: "Renamed" });
   await Promise.resolve();
   await handlers.waitForLeaguePodiums();
-  await restart().publishLeaguePodiums();
+  await restart().startLeaguePodiums();
   assert.deepEqual(posts.map(({ channel, text }) => ({ channel, text })), [{ channel: location.channel,
     text: `Q1 &amp; 2027 podium\n1st · <@UPLAYER> · +${quote.shares - quote.credits} credits` }]);
   assert.equal(duringPost?.events?.[league.id].snapshot?.rows[0].net, quote.shares - quote.credits);
@@ -940,6 +941,32 @@ for (const membershipFailure of [false, true]) test(`${membershipFailure ? "Slac
   context.mock.method(App.prototype, "start", async () => { throw new Error("Socket Mode started"); });
   const env = startupEnv(mkdtempSync(join(options.dataDir, "startup-")));
   await assert.rejects(startSlack(env), membershipFailure ? /Slack channel membership initialization failed: missing_scope.*groups:read.*channels:read.*reinstall.*invite the bot/ : /Slack initialization failed: invalid_auth/);
+});
+
+test("a league due at startup posts once after Socket Mode starts", async context => {
+  const { engine, options, atMinute } = fixture(context);
+  const league = engine.act("UADMIN", { kind: "createEvent", eventKind: "league", name: "December", description: "", startsAt: now, endsAt: now + 60_000 });
+  engine[Symbol.dispose]();
+  atMinute((leagueDeadline(league) - now) / 60_000);
+  const saved = () => parseState(readFileSync(join(options.dataDir, "state.json"))).events![league.id];
+  const api = context.mock.method(webApi.WebClient.prototype, "apiCall", async () => ({ ok: true, ...location, members: channelMembers }));
+  const posts = () => api.mock.calls.filter(({ arguments: [method] }) => method === "chat.postMessage").length;
+  context.mock.method(App.prototype, "init", noop);
+  context.mock.method(App.prototype, "stop", noop);
+  context.mock.method(process, "exit", () => undefined as never);
+  const startSocket = context.mock.method(App.prototype, "start", async () => {
+    assert.deepEqual([posts(), saved().podium?.attemptedAt], [0, undefined]);
+  });
+  startSocket.mock.mockImplementationOnce(async () => { throw new Error("Socket Mode failed"); });
+  const env = startupEnv(options.dataDir);
+  await assert.rejects(startSlack(env, options.now), /Socket Mode failed/);
+  assert.deepEqual([saved().snapshot?.incomplete, saved().podium?.attemptedAt, posts()], [false, undefined, 0]);
+  await startSlack(env, options.now);
+  const shutdown = process.listeners("SIGTERM").at(-1);
+  assert.ok(shutdown);
+  for (const signal of ["SIGTERM", "SIGINT"] as const) process.off(signal, shutdown);
+  await Reflect.apply(shutdown, undefined, []);
+  assert.deepEqual([posts(), saved().podium?.post], [1, location]);
 });
 
 test("Bolt starts despite an occupied action port and a failed daily identity lookup", async (context) => {

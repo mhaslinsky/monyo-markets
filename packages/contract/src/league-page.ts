@@ -107,6 +107,7 @@ function rankLeagueRows(snapshot: LeagueSnapshot, playerName: (id: string) => st
 }
 
 export function leaguePodium(snapshot: LeagueSnapshot) {
+  if (snapshot.incomplete) return [];
   return rankLeagueRows(snapshot, id => id).flatMap(({ userId, net, rank }) =>
     rank === 1 || rank === 2 || rank === 3 ? [{ userId, net, place: rank } as const] : []);
 }

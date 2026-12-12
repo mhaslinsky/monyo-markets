@@ -149,11 +149,24 @@ export function marketHandlers(options: HandlerOptions & MembershipSource) {
   const inFlightCreates = new Map<string, string>();
   const postUpdates = new Map<string, Promise<void>>();
   let podiumDelivery = Promise.resolve();
+  let leaguePodiumsRunning = false;
+
+  function startLeaguePodiums() {
+    leaguePodiumsRunning = !("localMember" in options);
+    return publishLeaguePodiums();
+  }
+
+  function stopLeaguePodiums() {
+    leaguePodiumsRunning = false;
+    return podiumDelivery;
+  }
 
   function publishLeaguePodiums() {
-    if ("localMember" in options) return podiumDelivery;
+    if (!leaguePodiumsRunning) return podiumDelivery;
     podiumDelivery = podiumDelivery.then(async () => {
+      if (!leaguePodiumsRunning) return;
       for (const leagueId of engine.pendingLeaguePodiums()) {
+        if (!leaguePodiumsRunning) break;
         try {
           const podium = engine.claimLeaguePodium(leagueId);
           if (!podium) continue;
@@ -1031,6 +1044,6 @@ export function marketHandlers(options: HandlerOptions & MembershipSource) {
   }
 
   return { createDailyMarket, command, notifyTradeUndo, notifySettleNowRefund, notifyTeamingFlag, notifyMarketDependents, notifyMarketSettlement, siteCreate, siteBankrupt, siteShop, siteManage, siteTrade, submitCreate, submitExclude, submitTrade, submitResolve, submitDelete, press, syncPost,
-    publishLeaguePodiums, waitForLeaguePodiums: () => podiumDelivery,
+    startLeaguePodiums, stopLeaguePodiums, publishLeaguePodiums, waitForLeaguePodiums: () => podiumDelivery,
     checkMember: membership.checkMember, verifyMembership: membership.verify, isActiveMember: membership.isActiveMember };
 }
