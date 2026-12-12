@@ -1526,9 +1526,11 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   const actionSecret = "fixture action secret".repeat(2);
   await context.test("standalone admin and Shop actions reach the offline bot listener", async proof => {
     const allowanceBuyer = "U789";
+    const ownedTitle = "title-the-oracle";
     writeDirectory("C123", authTime, ["U123", "U456", allowanceBuyer]);
     writeFileSync(statePath, JSON.stringify({ ...emptyState(), moderators: [allowanceBuyer],
-      players: { [allowanceBuyer]: { balance: 150, allowancePeriodStart: authTime - 7 * 86_400_000,
+      players: { U123: { balance: 1000, allowancePeriodStart: authTime, bankruptcyCount: 0, bankruptcyMonth: null,
+        owned: [ownedTitle], equipped: { title: ownedTitle } }, [allowanceBuyer]: { balance: 150, allowancePeriodStart: authTime - 7 * 86_400_000,
         bankruptcyCount: 0, bankruptcyMonth: null } } }));
     const { engine, handlers } = openOfflineSlackMarket(slackConfig({
       DATA_DIR: home, SLACK_MODE: "off", MARKET_CHANNEL_ID: "C123", ADMIN_USER_IDS: "U123",
@@ -1604,9 +1606,10 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     for (const route of ["/", "/results", `/events/${event.id}`, "/me", "/players/U456", "/create"])
       assert.doesNotMatch(await (await requestRaw(route, player)).text(), /Scratch deletion market/, route);
     proof.diagnostic(`Loopback listener, Slack off: U123 ${before[0]} to 1000, U456 ${before[1]} to 1000. Player GET ${path} returned ${missing.status} Market not found.`);
-    await proof.test("Me shows the eligible Shop and buys, equips and unequips through its route", async () => {
+    await proof.test("Shop sells frames and keeps previously purchased titles equipped and usable", async () => {
       const me = await (await requestRaw("/me", { cookie: memberCookie })).text();
       assert.match(me, /<button[^>]*>Shop<\/button>/);
+      assert.match(await (await requestRaw("/shop", { cookie: memberCookie })).text(), />The Oracle</);
       const csrf = actionCsrf(authSecret).token(memberCookie.slice(SESSION_COOKIE.length + 1));
       const shop = (fields: Record<string, string>) => requestRaw("/me/shop", {
         cookie: memberCookie, origin: authOrigin, "content-type": "application/x-www-form-urlencoded",
@@ -1614,34 +1617,37 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       const saved = () => parseState(readFileSync(statePath)).players.U123;
       const buy = (itemId: string, expectedPrice: string) => shop({ kind: "shopBuy", itemId, expectedPrice });
       const equip = (itemId: string) => shop({ kind: "equip", slot: "title", itemId });
-      const purchased = await buy("title-the-oracle", "500");
+      const retired = await buy("title-sharp", "200");
+      assert.equal(retired.status, 422);
+      assert.equal((await retired.json()).text, "Unknown shop item.");
+      const purchased = await buy("frame-neon", "500");
       assert.equal(purchased.status, 200);
-      assert.deepEqual(await purchased.json(), { kind: "purchased", itemId: "title-the-oracle", price: 500, balance: 500 });
-      assert.deepEqual([saved().owned, saved().balance, saved().equipped], [["title-the-oracle"], 500, undefined]);
-      assert.equal((await equip("title-the-oracle")).status, 200);
-      assert.equal(saved().equipped?.title, "title-the-oracle");
+      assert.deepEqual(await purchased.json(), { kind: "purchased", itemId: "frame-neon", price: 500, balance: 500 });
+      assert.deepEqual([saved().owned, saved().balance, saved().equipped?.title], [[ownedTitle, "frame-neon"], 500, ownedTitle]);
       assert.equal((await equip("")).status, 200);
       assert.equal(saved().equipped?.title, undefined);
+      assert.equal((await equip(ownedTitle)).status, 200);
+      assert.equal(saved().equipped?.title, ownedTitle);
       const unaffordable = await buy("frame-gold", "800");
       assert.equal(unaffordable.status, 422);
       assert.equal((await unaffordable.json()).text, "Insufficient credits.");
-      assert.deepEqual([saved().owned, saved().balance], [["title-the-oracle"], 500]);
+      assert.deepEqual([saved().owned, saved().balance], [[ownedTitle, "frame-neon"], 500]);
     });
-    await proof.test("Shop counts the due allowance before quoting a 200-credit title", async () => {
+    await proof.test("Shop counts the due allowance before quoting a 200-credit frame", async () => {
       const cookie = signer.sign(SESSION_COOKIE, { userId: allowanceBuyer }, 43_200).split(";")[0];
       const headers = { cookie, RSC: "1" };
       const initial = await requestRaw("/me", headers);
       const location = initial.headers.get("location");
       const me = initial.status === 307 && location ? await requestRaw(location, headers) : initial;
       assert.equal(me.status, 200);
-      const quote = /"action":"\/me\/shop"[^\n]*"title-sharp","kind":"title","label":"Sharp","price":(\d+)[^\n]*"balance":(\d+)/.exec(await me.text());
-      assert.ok(quote, "Shop payload includes the Sharp price and spendable balance");
+      const quote = /"action":"\/me\/shop"[^\n]*"frame-bronze","kind":"frame","frame":"bronze","label":"Bronze frame","price":(\d+)[^\n]*"balance":(\d+)/.exec(await me.text());
+      assert.ok(quote, "Shop payload includes the Bronze frame price and spendable balance");
       const [, price, balance] = quote;
       assert.equal(parseState(readFileSync(statePath)).players[allowanceBuyer].balance, 150);
       const csrf = actionCsrf(authSecret).token(cookie.slice(SESSION_COOKIE.length + 1));
       const purchase = await requestRaw("/me/shop", { cookie, origin: authOrigin,
         "content-type": "application/x-www-form-urlencoded" }, "POST", new URLSearchParams({
-        csrf, requestId: randomUUID(), kind: "shopBuy", itemId: "title-sharp", expectedPrice: price,
+        csrf, requestId: randomUUID(), kind: "shopBuy", itemId: "frame-bronze", expectedPrice: price,
       }).toString());
       assert.equal(purchase.status, 200);
       assert.equal((await purchase.json()).balance, 50);
@@ -1880,6 +1886,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     const body = await allowed.text();
     assert.equal([...body.matchAll(shopLink)].filter(([link]) => link.includes('aria-current="page"')).length, 2);
     assert.match(body, /Profile shop<\/h1>/);
+    assert.doesNotMatch(body, /shop-catalog-title|Browse titles/);
   });
   await context.test("Me hides Shop with cosmetics off and its route checks the session and flag", async shopCase => {
     shopCase.after(() => writeFileSync(statePath, JSON.stringify(emptyState())));

@@ -8,7 +8,7 @@ import {
   isEventEnded, isEventRecord, isExcludedIds, isFeatureFlagName, isFeatureFlagValue, isMarketId, leagueDeadline, leaguePodium, leagueStandings, LEAGUE_MARKET_REFUSAL,
   isKnownInteractionAction, isMarketArt, isMarketLink, isMarketNoteText, isParlayLegs, isPromoList, isThemeOverride, linkState, MARKET_NOTE_LIMIT, marketLinks,
   marketResolutionRefusal, parlayCriteria, parlayState, planSettleNow, planTradeUndo, putEntry, themeOptions,
-  isResultPushEndpoint, isResultPushKeys, isShopItemId, isShopPrice, isShopSlot, ownedItemLimit, resolveFlair, resultPushDeviceLimit, shopCatalog,
+  isResultPushEndpoint, isResultPushKeys, isShopItemId, isShopPrice, isShopSlot, ownedItemLimit, resolveFlair, resultPushDeviceLimit, retiredTitles, shopCatalog,
 } from "@monyo-markets/contract";
 import type {
   AuditEntry, AuditSource, EconomyRecord, EventRecord, Market, MarketArt, MarketLink, MarketNote, MarketView,
@@ -257,6 +257,7 @@ function settings(options: EngineOptions) {
     liquidity,
     buyFeeBasisPoints,
     shopCatalog: items,
+    equipmentCatalog: new Map([...retiredTitles.map(item => [item.id, item] as const), ...items]),
     unsettledLimit: integer(options.unsettledLimit ?? 5, "Unsettled limit", 0),
     weeklyCreationLimit: integer(options.weeklyCreationLimit ?? 10, "Weekly creation limit", 0),
     allowanceAmount: integer(options.allowanceAmount ?? DEFAULT_ALLOWANCE_AMOUNT, "Allowance", 0),
@@ -488,7 +489,7 @@ function shopBuy(context: ActionContext, { itemId, expectedPrice }: ShopBuy): Sh
   return { itemId, price: item.price, balance: player.balance };
 }
 
-function equip(player: Player | undefined, catalog: Settings["shopCatalog"], { slot, itemId }: ShopEquip): boolean {
+function equip(player: Player | undefined, catalog: Settings["equipmentCatalog"], { slot, itemId }: ShopEquip): boolean {
   if (!isShopSlot(slot)) throw new Error("Unknown cosmetic slot.");
   if (itemId !== null && (!player?.owned?.includes(itemId) || catalog.get(itemId)?.kind !== slot)) {
     throw new Error("Choose an owned item for this slot.");
@@ -1419,7 +1420,7 @@ export function openEngine(options: EngineOptions) {
   function publicTitle(state: State, playerId: string): string | undefined {
     if (!showsPublicTitles(state)) return undefined;
     const player = getEntry(state.players, playerId);
-    return player && resolveFlair(player, config.shopCatalog.values()).title?.label;
+    return player && resolveFlair(player, config.equipmentCatalog.values()).title?.label;
   }
 
   function notifyPublicTitlesChanged(actorId: string, playerId?: string) {
@@ -1920,7 +1921,7 @@ export function openEngine(options: EngineOptions) {
         else if (action.kind === "post") result = recordPost(state, action, now);
         else throw new Error("Unsupported bot action");
       } else if (action.kind === "equip") {
-        changed = equip(getEntry(state.players, actorId), config.shopCatalog, action);
+        changed = equip(getEntry(state.players, actorId), config.equipmentCatalog, action);
         result = null;
       } else {
         const prepared = preparePlayer(state, actorId, now, config);

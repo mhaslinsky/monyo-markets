@@ -3,15 +3,17 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import type { ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import type { ShopAction, ShopItem, ShopPurchase } from "@monyo-markets/contract";
+import type { retiredTitles, shopCatalog, ShopAction, ShopItem, ShopPurchase } from "@monyo-markets/contract";
 import { playerFrameClass, playerNameClass } from "@monyo-markets/contract/player-display";
 import type { PlayerDisplay } from "@monyo-markets/contract/player-display";
 import { Coin, Icon } from "../../site-icons.tsx";
 import { Player, PlayerTitle } from "../player.tsx";
 
 type Slot = ShopItem["kind"];
+type CatalogItem = typeof shopCatalog[number];
 type ShopProps = {
-  catalog: readonly ShopItem[];
+  catalog: typeof shopCatalog;
+  ownedTitles: typeof retiredTitles;
   player: PlayerDisplay;
   owned: readonly string[];
   balance: number;
@@ -22,19 +24,12 @@ type ShopProps = {
 };
 
 const slots = ["title", "nameColor", "frame"] as const;
-const groups = ["nameColor", "frame", "title"] as const;
+const groups = ["nameColor", "frame"] as const;
 const labels = {
-  title: { slot: "Title", group: "Titles", icon: "tag" },
+  title: { slot: "Title", icon: "tag" },
   nameColor: { slot: "Name color", group: "Name colors", icon: "palette" },
   frame: { slot: "Frame", group: "Avatar frames", icon: "frame" },
 } as const;
-const tickets: Record<string, { icon: "coinFlip" | "bolt" | "house" | "leaderboard" | "eye"; ink: string }> = {
-  "title-coin-flipper": { icon: "coinFlip", ink: "ink-purple" },
-  "title-sharp": { icon: "bolt", ink: "ink-red" },
-  "title-house-money": { icon: "house", ink: "ink-green" },
-  "title-market-maker": { icon: "leaderboard", ink: "ink-blue" },
-  "title-the-oracle": { icon: "eye", ink: "ink-gold" },
-};
 
 const credits = new Intl.NumberFormat("en-US");
 const focus = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-hype";
@@ -47,7 +42,7 @@ function Price({ value }: { value: number }) {
   return <span className="inline-flex items-center gap-1 font-mono font-extrabold"><Coin />{credits.format(value)}</span>;
 }
 
-function Sample({ item, initials }: { item: ShopItem; initials: string }) {
+function Sample({ item, initials }: { item: CatalogItem; initials: string }) {
   const sample = "grid h-11 place-items-center border-b border-line min-[960px]:h-[62px]";
   const stripes = "bg-[repeating-linear-gradient(135deg,transparent_0_9px,color-mix(in_srgb,currentColor_9%,transparent)_9px_10px)]";
   if (item.kind === "nameColor") {
@@ -56,31 +51,22 @@ function Sample({ item, initials }: { item: ShopItem; initials: string }) {
       <span className="absolute inset-x-0 bottom-0 h-1 bg-[linear-gradient(to_right,currentColor_0_32%,color-mix(in_srgb,currentColor_65%,transparent)_32%_68%,color-mix(in_srgb,currentColor_35%,transparent)_68%)]" />
     </span>;
   }
-  if (item.kind === "frame") {
-    return <span aria-hidden="true" className={`${sample} ${stripes} bg-surface-2 text-text-3`}>
-      <span className={`av bg-surface-3! text-text-2! [--av-size:35px]! min-[960px]:[--av-size:42px]! ${playerFrameClass({ frame: item })}`}>{initials}</span>
-    </span>;
-  }
-  const ticket = tickets[item.id];
-  return <span aria-hidden="true" className={`${sample} player-name-color bg-[color-mix(in_srgb,currentColor_8%,var(--surface))] ${ticket?.ink ?? "ink-purple"}`}>
-    <span className="grid h-7 w-12 -rotate-8 place-items-center rounded-sm border border-current bg-surface shadow-[2px_2px_0_color-mix(in_srgb,currentColor_35%,transparent)] before:absolute before:inset-x-1 before:inset-y-0.5 before:border-0 before:border-x before:border-dashed before:border-current before:opacity-45">
-      <Icon name={ticket?.icon ?? "tag"} />
-    </span>
+  return <span aria-hidden="true" className={`${sample} ${stripes} bg-surface-2 text-text-3`}>
+    <span className={`av bg-surface-3! text-text-2! [--av-size:35px]! min-[960px]:[--av-size:42px]! ${playerFrameClass({ frame: item })}`}>{initials}</span>
   </span>;
 }
 
-function withPreview(player: PlayerDisplay, item?: ShopItem): PlayerDisplay {
+function withPreview(player: PlayerDisplay, item?: CatalogItem): PlayerDisplay {
   if (!item) return player;
   const flair = { ...player.flair };
   switch (item.kind) {
-    case "title": flair.title = item; break;
     case "nameColor": flair.nameColor = item; break;
     case "frame": flair.frame = item; break;
   }
   return { ...player, flair };
 }
 
-export function ShopTab({ catalog, player, owned, balance, csrf, action, initialView = "profile", children }: ShopProps) {
+export function ShopTab({ catalog, player, owned, ownedTitles, balance, csrf, action, initialView = "profile", children }: ShopProps) {
   const [shop, setShop] = useState(initialView === "shop");
   const [selectedId, setSelectedId] = useState<string | null>(catalog.find(item => item.id === "color-green")?.id ?? catalog[0]?.id ?? null);
   const [openSlot, setOpenSlot] = useState<Slot | null>(null);
@@ -105,7 +91,7 @@ export function ShopTab({ catalog, player, owned, balance, csrf, action, initial
     }
   }, [receipt]);
 
-  function select(item: ShopItem) {
+  function select(item: CatalogItem) {
     setSelectedId(item.id);
     setReceipt(undefined);
     setNotice("");
@@ -249,7 +235,7 @@ export function ShopTab({ catalog, player, owned, balance, csrf, action, initial
           </div>
           {slots.map(kind => {
             const equipped = player.flair?.[kind];
-            const choices = catalog.filter(item => item.kind === kind && owned.includes(item.id));
+            const choices = kind === "title" ? ownedTitles : catalog.filter(item => item.kind === kind && owned.includes(item.id));
             const expanded = openSlot === kind && choices.length > 0;
             return <div key={kind} className="border-t border-line py-2">
               <div className="flex items-center gap-2.5">
@@ -259,7 +245,7 @@ export function ShopTab({ catalog, player, owned, balance, csrf, action, initial
                 {choices.length > 0 ? <button type="button" aria-expanded={expanded} aria-label={`Change ${labels[kind].slot.toLowerCase()}`}
                   className={`inline-flex min-h-9 cursor-pointer appearance-none items-center gap-1 border-0 bg-transparent p-0 text-xs font-bold text-text-2 ${focus}`}
                   onClick={() => setOpenSlot(expanded ? null : kind)}>Change <Icon name="chevronDown" /></button>
-                  : <a href={`#shop-catalog-${kind}`} aria-label={`Browse ${labels[kind].group.toLowerCase()}`}
+                  : kind !== "title" && <a href={`#shop-catalog-${kind}`} aria-label={`Browse ${labels[kind].group.toLowerCase()}`}
                     className={`py-2 text-xs font-bold text-text-2 no-underline ${focus}`}>Browse</a>}
               </div>
               {expanded && <div className="mt-2 flex flex-wrap gap-1.5">

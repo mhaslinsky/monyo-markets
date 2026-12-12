@@ -596,10 +596,10 @@ test("parlay creation validates legs and dates, including choice outcomes, and k
 });
 
 test("shop buys and equips are refused with cosmetics off or limited to staff", context => {
-  const item = { id: "market-maker", kind: "title", label: "Market Maker", price: 75 } as const;
+  const item = { id: "blue-name", kind: "nameColor", color: "blue", label: "Blue name", price: 75 } as const;
   const game = setup(context, { shopCatalog: [item] });
   const buy = { kind: "shopBuy", itemId: item.id, expectedPrice: item.price } as const;
-  const equip = { kind: "equip", slot: "title", itemId: null } as const;
+  const equip = { kind: "equip", slot: "nameColor", itemId: null } as const;
   for (const value of ["staff", "off"] as const) {
     game.act("UADMIN", { kind: "setFeatureFlag", flag: "cosmetics", value, reason: "Test visibility", source: "site" }, value);
     const before = readFileSync(game.path);
@@ -611,7 +611,7 @@ test("shop buys and equips are refused with cosmetics off or limited to staff", 
 
 test("shop spend counts across month end and purchased cosmetics survive both resets", context => {
   const purchaseAt = Date.parse("2026-04-30T23:00:00-04:00");
-  const item = { id: "market-maker", kind: "title", label: "Market Maker", price: 975 } as const;
+  const item = { id: "blue-name", kind: "nameColor", color: "blue", label: "Blue name", price: 975 } as const;
   const frame = { id: "gold-ring", kind: "frame", frame: "gold", label: "Gold Ring", price: 50 } as const;
   const catalog = [item, frame];
   const game = setup(context, { shopCatalog: catalog, allowanceAmount: 0 }, purchaseAt);
@@ -620,7 +620,7 @@ test("shop spend counts across month end and purchased cosmetics survive both re
     const action = { kind: "shopBuy", itemId, expectedPrice } as const;
     return game.act("UALICE", action, `site:shopBuy:${itemId}-request`, requestDigest("UALICE", action));
   };
-  const equip = (itemId: string | null, slot: "title" | "frame" = "title") =>
+  const equip = (itemId: string | null, slot: "nameColor" | "frame" = "nameColor") =>
     game.act("UALICE", { kind: "equip", slot, itemId }, "equip-request");
   assert.throws(() => equip(item.id), /owned item/);
   assert.deepEqual(buy(item.id, item.price), { itemId: item.id, price: 975, balance: 25 });
@@ -640,7 +640,7 @@ test("shop spend counts across month end and purchased cosmetics survive both re
   const reset = game.act("UADMIN", { kind: "resetPlayer", playerId: "UALICE", source: "slack", reason: "Reset account" }, "reset-request");
   for (const player of [bankrupt, reset]) {
     assert.deepEqual(player.owned, [item.id]);
-    assert.deepEqual(resolveFlair(player, catalog), { title: item });
+    assert.deepEqual(resolveFlair(player, catalog), { nameColor: item });
   }
   assert.equal(parseState(readFileSync(game.path)).interactions["equip-request"], undefined);
 });
