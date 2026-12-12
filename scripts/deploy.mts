@@ -9,15 +9,16 @@ import { setTimeout as delay } from "node:timers/promises";
 import { tryLock } from "fs-native-extensions";
 import { runSmokes } from "./deploy-smoke.mts";
 
-const usage = "Usage: deploy.mts dev [--ref <sha>] [--if-changed] [--refresh-state] | live --tag <vYYYY.MM.DD[.n]>";
+const usage = "Usage: deploy.mts dev [--branch <name>] [--ref <sha>] [--if-changed] [--refresh-state] | live --tag <vYYYY.MM.DD[.n]>";
 const fullSha = /^[a-f0-9]{40}$/;
+const branchName = /^(?!-)[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*$/;
 const liveOrigin = "https://monyo-markets.haslinsky.net";
 const liveContainers = ["monyo-smoke", "monyo-next", "monyo-cloudflared"];
 const alpine = "alpine";
 const actionPort = "8081";
 const redact = (line: string) => line.replace(/x(app|oxb|oxp)-[\w-]+/g, "x$1-REDACTED");
 
-type Options = { mode: "dev"; ref?: string; ifChanged: boolean; refreshState: boolean } | { mode: "live"; tag: string };
+type Options = { mode: "dev"; ref?: string; branch?: string; ifChanged: boolean; refreshState: boolean } | { mode: "live"; tag: string };
 type Program = "git" | "docker" | "curl";
 export type Runner = (program: Program, args: string[], options?: {
   cwd?: string;
@@ -50,6 +51,12 @@ export function parseArgs([mode, ...flags]: string[]): Options {
         const ref = flags.shift();
         if (!ref || !/^[a-f0-9]{7,40}$/.test(ref)) throw new Error("--ref requires a commit SHA.");
         options.ref = ref;
+        break;
+      }
+      case "--branch": {
+        const branch = flags.shift();
+        if (!branch || !branchName.test(branch)) throw new Error("--branch requires a plain branch name.");
+        options.branch = branch;
         break;
       }
       case "--if-changed": options.ifChanged = true; break;
@@ -123,7 +130,7 @@ function validateEnv(stack: Stack, log: Log) {
 
 function remoteRevision(command: Command, options: Options) {
   if (options.mode === "dev" && options.ref) return options.ref;
-  const ref = options.mode === "dev" ? "refs/heads/main" : `refs/tags/${options.tag}`;
+  const ref = options.mode === "dev" ? `refs/heads/${options.branch ?? "main"}` : `refs/tags/${options.tag}`;
   const lines = command("git", options.mode === "dev"
     ? ["ls-remote", "--heads", "origin", ref]
     : ["ls-remote", "--tags", "origin", ref, `${ref}^{}`]);
@@ -133,7 +140,7 @@ function remoteRevision(command: Command, options: Options) {
   }));
   const direct = refs.get(ref);
   if (!direct || !fullSha.test(direct)) {
-    throw new Error(options.mode === "dev" ? "origin/main was not found." : `Release tag ${options.tag} was not found on origin.`);
+    throw new Error(options.mode === "dev" ? `origin/${options.branch ?? "main"} was not found.` : `Release tag ${options.tag} was not found on origin.`);
   }
   const sha = refs.get(`${ref}^{}`) ?? direct;
   if (!fullSha.test(sha)) throw new Error("Invalid revision returned by origin.");
