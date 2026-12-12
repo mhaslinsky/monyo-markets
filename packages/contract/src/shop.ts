@@ -15,12 +15,15 @@ export type ShopEquip = { kind: "equip"; slot: ShopSlot; itemId: string | null }
 export type ShopAction = ShopBuy | ShopEquip;
 export type ShopPurchase = { itemId: string; price: number; balance: number };
 
-export const shopCatalog: readonly ShopItem[] = [
+export const retiredTitles: readonly Extract<ShopItem, { kind: "title" }>[] = [
   { id: "title-coin-flipper", kind: "title", label: "Coin Flipper", price: 100 },
   { id: "title-sharp", kind: "title", label: "Sharp", price: 200 },
   { id: "title-house-money", kind: "title", label: "House Money", price: 250 },
   { id: "title-market-maker", kind: "title", label: "Market Maker", price: 300 },
   { id: "title-the-oracle", kind: "title", label: "The Oracle", price: 500 },
+];
+
+export const shopCatalog: readonly Exclude<ShopItem, { kind: "title" }>[] = [
   { id: "color-red", kind: "nameColor", color: "red", label: "Red name", price: 250 },
   { id: "color-green", kind: "nameColor", color: "green", label: "Green name", price: 250 },
   { id: "color-blue", kind: "nameColor", color: "blue", label: "Blue name", price: 250 },
@@ -31,6 +34,7 @@ export const shopCatalog: readonly ShopItem[] = [
   { id: "frame-neon", kind: "frame", frame: "neon", label: "Neon frame", price: 500 },
   { id: "frame-gold", kind: "frame", frame: "gold", label: "Gold frame", price: 800 },
 ];
+const equipmentCatalog = [...shopCatalog, ...retiredTitles];
 export const ownedItemLimit = 500;
 export const shopSpendWindowMs = 30 * 86_400_000;
 
@@ -46,7 +50,7 @@ export function isShopPrice(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 1;
 }
 
-export function resolveFlair(player: Pick<Player, "owned" | "equipped">, catalog: Iterable<ShopItem> = shopCatalog) {
+export function resolveFlair(player: Pick<Player, "owned" | "equipped">, catalog: Iterable<ShopItem> = equipmentCatalog) {
   const flair: { [Slot in ShopSlot]?: Extract<ShopItem, { kind: Slot }> } = {};
   for (const item of catalog) {
     if (player.equipped?.[item.kind] !== item.id || !player.owned?.includes(item.id)) continue;

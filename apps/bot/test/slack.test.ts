@@ -19,7 +19,7 @@ import { marketHandlers } from "../src/slack/index.ts";
 import { marketList, marketPost } from "../src/slack/index.ts";
 import { openSlackMarket, slackConfig, startSlack } from "../src/slack/index.ts";
 import { emptyState, isKnownAuditEntry, leagueDeadline, parlayCriteria, parseState } from "@monyo-markets/contract";
-import type { ModelRequest, ModelResult, ShopItem } from "@monyo-markets/contract";
+import type { ModelRequest, ModelResult, ShopItem, State } from "@monyo-markets/contract";
 import { marketOddsCheck } from "../src/slack/market-odds.ts";
 import { tasteJudge } from "../src/slack/taste-judge.ts";
 import { appendAudit } from "../src/admin/index.ts";
@@ -44,12 +44,12 @@ function fixture(context: TestContext, members: webApi.WebClient["conversations"
     & { askOdds?: Parameters<typeof marketOddsCheck>[0]["model"]; buyFeeBasisPoints?: number } = { apiKey: tasteKey, fetch: async () => decision() },
   listUsers: webApi.WebClient["users"]["list"] = async () => ({ ok: true, members: [] }), moderators: string[] = [],
   onPost?: (post: { channel: string; text?: string }) => void | Promise<void>, shopCatalog?: readonly ShopItem[], siteOrigin?: string,
-  sendResultPush?: Parameters<typeof marketHandlers>[0]["sendResultPush"]) {
+  sendResultPush?: Parameters<typeof marketHandlers>[0]["sendResultPush"], players: State["players"] = {}) {
   const dataDir = mkdtempSync(join(tmpdir(), "monyo-slack-"));
   let clock = 0;
   let tradeTime = now;
   const options = { dataDir, now: () => tradeTime, adminIds: ["UENV"], bankruptcyThreshold: 1001, botUserId: "UBOT", liquidity: 100, buyFeeBasisPoints, shopCatalog };
-  writeFileSync(join(dataDir, "state.json"), JSON.stringify({ ...emptyState(), admins: ["UADMIN"], moderators }));
+  writeFileSync(join(dataDir, "state.json"), JSON.stringify({ ...emptyState(), admins: ["UADMIN"], moderators, players }));
   const posts: { text?: string; blocks?: (types.Block | types.KnownBlock)[]; channel: string }[] = [];
   const reminders: typeof posts = [];
   const replies: { text?: string; blocks?: (types.Block | types.KnownBlock)[]; response_type?: string }[] = [];
@@ -1577,17 +1577,17 @@ for (const scenario of ["confirmation", "engine refusal", "replay", "another pla
 test("Slack edits tracked market titles and retries a failed refresh once", async context => {
   context.mock.timers.enable({ apis: ["setTimeout"] });
   const hold = Promise.withResolvers<void>();
+  const title = "title-the-oracle";
   const { engine, handlers, posts, command, replies, failures } = fixture(context, undefined, undefined, undefined, undefined, [],
-    post => post.text?.startsWith("Fog?") ? hold.promise : undefined);
+    post => post.text?.startsWith("Fog?") ? hold.promise : undefined, undefined, undefined, undefined,
+    { UCREATOR: { balance: 500, allowancePeriodStart: now, bankruptcyCount: 0, bankruptcyMonth: null,
+      owned: [title], equipped: { title } } });
   const flag = (value: "everyone" | "staff" | "off") => handlers.siteManage("UADMIN", randomUUID(), "digest",
     { kind: "setFeatureFlag", flag: "cosmetics", value, reason: "Test visibility" });
-  const title = "title-the-oracle";
   const equip = (itemId: string | null) => handlers.siteShop("UCREATOR", randomUUID(), "digest", { kind: "equip", slot: "title", itemId });
   const create = (actorId: string, question: string, excludedIds: string[] = []) => engine.act(actorId,
     { kind: "create", question, criteria: "Official record", closeAt: now + 60_000, decideAt: now + 120_000, excludedIds }).id;
   await flag("everyone");
-  handlers.siteShop("UCREATOR", randomUUID(), "a".repeat(64), { kind: "shopBuy", itemId: title, expectedPrice: 500 });
-  equip(title);
   const snow = create("UPLAYER", "Snow?", ["UCREATOR"]);
   const fog = create("UCREATOR", "Fog?");
   const hail = create("UOTHER", "Hail?");
@@ -1624,7 +1624,7 @@ test("Slack edits tracked market titles and retries a failed refresh once", asyn
 });
 
 test("signed shop forms return prices and replay one durable purchase", async context => {
-  const item = { id: "market-maker", kind: "title", label: "Market Maker", price: 75 } as const;
+  const item = { id: "blue-name", kind: "nameColor", color: "blue", label: "Blue name", price: 75 } as const;
   const { engine, handlers, options } = fixture(context, undefined, undefined, undefined, undefined, [], undefined, [item]);
   const setCosmetics = (value: "everyone" | "off") => engine.act("UADMIN",
     { kind: "setFeatureFlag", flag: "cosmetics", value, reason: "Test shop visibility", source: "site" }, randomUUID());
@@ -1662,7 +1662,7 @@ test("signed shop forms return prices and replay one durable purchase", async co
   assert.deepEqual(await send(purchase), first);
   assert.equal((await send({ ...purchase, expectedPrice: "70" })).status, 409);
   assert.match((await send({ ...purchase, requestId: randomUUID() })).body, /already own/);
-  assert.equal((await send({ kind: "equip", slot: "title", itemId: item.id, requestId: randomUUID() })).status, 200);
+  assert.equal((await send({ kind: "equip", slot: "nameColor", itemId: item.id, requestId: randomUUID() })).status, 200);
   const post = signedAction(action, () => now);
   for (const payload of [{ ...purchase, requestId: randomUUID() }, { kind: "equip", slot: "avatar", itemId: item.id, requestId: randomUUID() }]) {
     assert.equal((await post({ actorId: viewer.userId, ...payload }, AbortSignal.timeout(2000))).status, 400);
