@@ -954,7 +954,7 @@ export function marketHandlers(options: HandlerOptions & MembershipSource) {
       return error.message;
     }
     if (action.kind === "setMarketNote" || action.kind === "setMarketEvent") return updated(false);
-    const announcementFailed = !await writeMarketPost(actorId, action.marketId);
+    const announcementFailed = !await writeMarketPost(actorId, action.marketId, { existingOnly: action.kind === "settleNow" });
     if (announcementFailed) engine.recordSiteAnnouncementFailure(interactionId);
     return updated(announcementFailed);
   }
