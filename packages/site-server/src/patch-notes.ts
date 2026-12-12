@@ -2,6 +2,16 @@ export type PatchNote = { id: number; date: string; lines: string[] };
 
 export const patchNotes: readonly [PatchNote, ...PatchNote[]] = [
   {
+    id: 2026121201,
+    date: "2026-12-12",
+    lines: [
+      "Markets now group into events. Open Events to see every bet on the holiday party or Q1 planning.",
+      "Q1 2027 is the first league: from Jan 4 to Mar 31, players rank by profit on bets placed in the season.",
+      "Turn on Phone notifications on your Me page to get a push when your market settles. On iPhone, add Monyo to your Home Screen first.",
+      "If a market settles after the result was already known, bets placed after that moment are refunded.",
+    ],
+  },
+  {
     id: 2026121108,
     date: "2026-12-11",
     lines: ["Turn on Result DMs on your Me page and Bonyo will DM you when a market you bet on settles."],
