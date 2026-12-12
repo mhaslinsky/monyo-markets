@@ -13,6 +13,7 @@ export type ShellDisplay = {
   theme?: Pick<SiteTheme, "name" | "decoration">;
   viewerId?: string;
   consoleLabel?: "Admin" | "Moderator";
+  showShop?: boolean;
   bonyoChat?: boolean;
   filledBuyPath?: string;
 };

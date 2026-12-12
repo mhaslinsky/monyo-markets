@@ -1,15 +1,14 @@
 import { createHash, randomUUID } from "node:crypto";
-import { allowancePeriodStart, canSeeCosmetics, DEFAULT_ALLOWANCE_PERIOD, dueAllowanceGrant, getEntry, isPushPublicKey, shopCatalog } from "@monyo-markets/contract";
-import { htmlString, renderProfileContent, startingBalance } from "@monyo-markets/site-server/profile-content";
-import { actionCsrf, BANKRUPTCY_COOKIE, SHOP_PATH } from "@monyo-markets/site-server";
+import { canSeeCosmetics, getEntry, isPushPublicKey } from "@monyo-markets/contract";
+import { htmlString, renderProfileContent } from "@monyo-markets/site-server/profile-content";
+import { actionCsrf, BANKRUPTCY_COOKIE } from "@monyo-markets/site-server";
 import { bankruptcyRoute } from "../../../bankruptcy.ts";
-import { shopRoute } from "../../../shop.ts";
 import { cache, Suspense } from "react";
 import { readSitePage } from "../../../site-page-request.ts";
 import { RefreshOnShow } from "../../refresh-on-show.tsx";
 import { ShellData } from "../../site-frame.tsx";
 import { PageMain } from "../page-main.tsx";
-import { ShopTab } from "../me/shop-tab.tsx";
+import { ShopView } from "../me/shop-view.tsx";
 import { PhoneNotifications } from "../me/phone-notifications.tsx";
 import { ProfileLinks } from "./profile-links.tsx";
 
@@ -43,9 +42,6 @@ async function ProfileIsland({ ownRoute }: { ownRoute: boolean }) {
     ownRoute ? "me" : `player-${subject}`, undefined, bankruptcy);
   const player = getEntry(state.players, viewer);
   const showShop = ownRoute && viewer === subject && access && canSeeCosmetics(state, viewer);
-  const purchaseBalance = player
-    ? player.balance + (dueAllowanceGrant(player, allowancePeriodStart(now, DEFAULT_ALLOWANCE_PERIOD)) ?? 0)
-    : startingBalance;
   const showSettings = ownRoute && viewer === subject && access && config?.action;
   const resultDms = player?.notifications?.resultDms === true;
   const profileLinks = <>
@@ -74,10 +70,10 @@ async function ProfileIsland({ ownRoute }: { ownRoute: boolean }) {
   </>;
   return <>
     <ShellData display={display} />
-    {showShop ? <ShopTab action={SHOP_PATH} csrf={config?.action ? shopRoute().csrf(access.session) : undefined}
-      catalog={shopCatalog} player={displayPlayer(viewer)} balance={purchaseBalance} owned={player?.owned ?? []}>
+    {showShop ? <ShopView session={config?.action ? access.session : undefined}
+      player={displayPlayer(viewer)} account={player} now={now}>
       {profileLinks}
-    </ShopTab> : profileLinks}
+    </ShopView> : profileLinks}
   </>;
 }
 

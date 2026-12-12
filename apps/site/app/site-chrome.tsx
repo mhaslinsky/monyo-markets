@@ -7,33 +7,37 @@ import { EventIcon, EventsDirectory, eventsPopoverId } from "./event-links.tsx";
 import { Coin, Flame, Icon } from "./site-icons.tsx";
 import { Player } from "./(site)/player.tsx";
 import type { ShellDisplay, TickerDisplay } from "./site-display.ts";
+import { shopPath } from "./site-route.ts";
 
 const tabs = [
   ["markets", "Markets", "/"], ["results", "Results", "/results"],
-  ["leaderboard", "Leaderboard", "/leaderboard"],
+  ["leaderboard", "Leaderboard", "/leaderboard"], ["shop", "Shop", shopPath],
 ] as const;
 export type SiteTab = (typeof tabs)[number][0] | "events" | "me" | "faq" | "admin";
 const desktopTabs = [tabs[0], ["events", "Events", ""], ...tabs.slice(1), ["faq", "FAQ", "/faq"]] as const;
 
-function Navigation({ mobile = false, current, openCount, consoleLabel, showEvents }: {
-  mobile?: boolean; current?: SiteTab; openCount: number; consoleLabel?: ShellDisplay["consoleLabel"]; showEvents?: boolean;
+const mobileColumns = { 3: "grid-cols-3", 4: "grid-cols-4", 5: "grid-cols-5" } as const;
+
+function Navigation({ mobile = false, current, openCount, consoleLabel, showEvents, showShop }: {
+  mobile?: boolean; current?: SiteTab; openCount: number; consoleLabel?: ShellDisplay["consoleLabel"]; showEvents?: boolean; showShop?: boolean;
 }) {
-  const baseTabs = mobile ? tabs : desktopTabs;
+  const baseTabs = (mobile ? tabs : desktopTabs).filter(([name]) => (name !== "shop" || showShop) && (name !== "events" || showEvents));
   const visibleTabs = consoleLabel ? [...baseTabs, ["admin", consoleLabel, "/admin"] as const] : baseTabs;
+  const columns = showShop && consoleLabel ? 5 : showShop || consoleLabel ? 4 : 3;
   return <nav className={mobile
-    ? `fixed inset-x-0 bottom-0 z-30 grid ${consoleLabel ? "grid-cols-4" : "grid-cols-3"} border-t border-line bg-tab-bg pb-[env(safe-area-inset-bottom)] backdrop-blur-[14px] wide:hidden`
-    : "hidden wide:ml-[30px] wide:flex wide:gap-[2px] wide:self-stretch"} aria-label="Main">
+    ? `fixed inset-x-0 bottom-0 z-30 grid ${mobileColumns[columns]} border-t border-line bg-tab-bg pb-[env(safe-area-inset-bottom)] backdrop-blur-[14px] wide:hidden`
+    : "hidden wide:flex min-[1180px]:ml-[30px] wide:gap-[2px] wide:self-stretch"} aria-label="Main">
     {visibleTabs.map(([name, label, path]) => {
       const on = name === current;
       const tab = mobile
         ? `relative flex min-h-[62px] flex-col items-center justify-center gap-[3px] text-[12px] font-extrabold tracking-[.02em] no-underline [&_.i]:size-[23px] ${on
           ? `text-text [&_.i]:text-hype before:absolute before:inset-x-[30%] before:-top-px before:h-[3px] before:rounded-b-[3px] before:bg-[linear-gradient(90deg,var(--hype),var(--hype-2))] before:shadow-[0_0_14px_var(--hype)]`
           : "text-text-3"}`
-        : `relative inline-flex items-center gap-2 px-3.5 text-[14.5px] font-extrabold no-underline ${on
+        : `relative inline-flex items-center gap-2 px-2 min-[1180px]:px-3.5 text-[14.5px] font-extrabold no-underline ${on
           ? `text-text after:absolute after:inset-x-[10px] after:-bottom-px after:h-[3px] after:rounded-t-[3px] after:bg-[linear-gradient(90deg,var(--hype),var(--hype-2))] after:shadow-[0_0_12px_var(--hype)]`
           : "text-text-2 hover:text-text"}`;
-      if (name === "events") return showEvents ? <button key={name} type="button" popoverTarget={eventsPopoverId}
-        className={`${tab} cursor-pointer border-0 bg-transparent`} {...(on ? { "aria-current": "page" as const } : {})}>{label}</button> : null;
+      if (name === "events") return <button key={name} type="button" popoverTarget={eventsPopoverId}
+        className={`${tab} cursor-pointer border-0 bg-transparent`} {...(on ? { "aria-current": "page" as const } : {})}>{label}</button>;
       return <Link key={name} href={path} className={tab} {...(on ? { "aria-current": "page" as const } : {})}>
         {mobile && name !== "faq" && <Icon name={name} />}<span>{label}</span>
         {name === "markets" && openCount > 0 && <b className={mobile
@@ -110,7 +114,7 @@ const phoneControl = "grid size-11 shrink-0 place-items-center rounded-full bord
 export function SiteChrome({ page, current, display, bonyoShades, children }: {
   page: string; current?: SiteTab; display?: ShellDisplay; bonyoShades?: boolean; children?: ReactNode;
 }) {
-  const { theme, openCount = 0, events, wallet, ticker, viewerId, consoleLabel, bonyoChat } = display ?? {};
+  const { theme, openCount = 0, events, wallet, ticker, viewerId, consoleLabel, showShop, bonyoChat } = display ?? {};
   const snow = theme?.decoration === "snow" || theme?.decoration === "light-snow";
   const mascot = <Bonyo shades={bonyoShades} className={`bonyo-perch absolute! ${bonyoChat ? "right-0" : "right-[var(--bonyo-right)]"} top-px isolate max-[390px]:top-[14px] before:absolute before:inset-x-[-22%] before:bottom-[-8px] before:-z-10 before:h-[62%] before:rounded-full before:bg-[radial-gradient(closest-side,color-mix(in_srgb,var(--hype)_24%,transparent),transparent)]`} />;
   return <div className={`${page} isolate m-0 min-h-screen bg-page-glow font-sans text-[15px]/[1.45] text-text`} {...(theme ? { "data-theme": theme.name } : {})}>
@@ -123,12 +127,12 @@ export function SiteChrome({ page, current, display, bonyoShades, children }: {
           <span className="grid size-9 place-items-center rounded-[10px] bg-[linear-gradient(135deg,var(--hype),var(--hype-2))] [box-shadow:0_0_0_1px_rgba(255,255,255,.2)_inset,0_6px_18px_rgba(138,92,255,.45)] [transform:skewX(-9deg)]" aria-hidden="true">
             <b className="text-[20px] font-black text-white italic [transform:skewX(9deg)]">M</b>
           </span>
-          <span className="flex flex-col leading-[.9] max-[575px]:hidden">
+          <span className={`flex flex-col leading-[.9] max-[575px]:hidden ${showShop && consoleLabel ? "wide:max-[1050px]:hidden" : ""}`}>
             <span className="text-[21px] max-[521px]:text-[17px] font-black tracking-[-.03em] italic">MONYO</span>
             <em className="mt-1 bg-[linear-gradient(90deg,var(--hype),var(--hype-2))] bg-clip-text text-[9.5px] max-[521px]:text-[8px] font-black tracking-[.36em] text-transparent not-italic">MARKETS</em>
           </span>
         </Link>
-        <Navigation current={current} openCount={openCount} consoleLabel={consoleLabel} showEvents={Boolean(events)} />
+        <Navigation current={current} openCount={openCount} consoleLabel={consoleLabel} showEvents={Boolean(events)} showShop={showShop} />
         {events && <button type="button" aria-label="Events" popoverTarget={eventsPopoverId}
           {...(current === "events" ? { "aria-current": "page" as const } : {})}
           className={`${phoneControl} ml-auto cursor-pointer border-solid ${current === "events" ? "border-hype text-hype" : "border-line text-text-2"}`}>
@@ -153,6 +157,6 @@ export function SiteChrome({ page, current, display, bonyoShades, children }: {
     </header>
     {events && <EventsDirectory groups={events} />}
     {children}
-    <Navigation mobile current={current} openCount={openCount} consoleLabel={consoleLabel} />
+    <Navigation mobile current={current} openCount={openCount} consoleLabel={consoleLabel} showShop={showShop} />
   </div>;
 }

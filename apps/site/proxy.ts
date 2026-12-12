@@ -4,7 +4,7 @@ import {
 } from "@monyo-markets/site-server";
 import { hasAdminAccess, hasStaffAccess } from "@monyo-markets/site-server";
 import type { AuthResponse } from "@monyo-markets/site-server";
-import { canViewPlayerProfile, findEvent, findMarket } from "@monyo-markets/contract";
+import { canSeeCosmetics, canViewPlayerProfile, findEvent, findMarket } from "@monyo-markets/contract";
 import { NextResponse } from "next/server.js";
 import type { NextRequest } from "next/server.js";
 import { authResponse, isBackgroundRequest, navigationRefusal, protectedRefusal, protectedSession, signedInSession } from "./auth.ts";
@@ -17,7 +17,7 @@ import { notificationsOptOutPage } from "./result-dms.ts";
 import { decodeLocalPath, trailingSlashLocationHeader, trailingSlashRoute } from "./trailing-slash.ts";
 
 import { appIcons, manifestPath, offlinePath, registrationPath, touchIconPath, workerPath } from "./pwa.ts";
-import { eventRoute, notFoundHome, notFoundTitle } from "./app/site-route.ts";
+import { eventRoute, notFoundHome, notFoundTitle, shopPath } from "./app/site-route.ts";
 
 const publicPaths = new Set([
   // Browsers can request tab icons before sign-in.
@@ -96,7 +96,21 @@ export function proxy(request: NextRequest) {
   if ((marketRequest || pathname !== "/healthz") && incoming.get("host")?.toLowerCase() !== config.host.toLowerCase()) return reject(400);
   if (incoming.has("expect")) return reject(417, { Connection: "close" });
 
-  if (profilePath && siteRequest && legacyPath !== undefined) {
+  const sendSiteNotFound = () => {
+    headers.set("Content-Type", "text/html; charset=utf-8");
+    return new NextResponse(siteNotFound, { status: 404, headers });
+  };
+  if (routePath === shopPath) {
+    const access = protectedSession(incoming, config);
+    if (access.refusal) return sendSiteNotFound();
+    if (!siteRequest) return reject(500);
+    if (siteRequest.closed) return reject(204);
+    if (!redirecting) {
+      const state = readStateSnapshot();
+      if (!canSeeCosmetics(state, access.userId)) return sendSiteNotFound();
+      siteRequest.shop = state;
+    }
+  } else if (profilePath && siteRequest && legacyPath !== undefined) {
     const access = protectedSession(incoming, config);
     if (access.refusal) {
       if (config.action && legacyPath === "/me" && siteRequest.method === "GET" && !isBackgroundRequest(incoming)) {
@@ -150,10 +164,7 @@ export function proxy(request: NextRequest) {
     if (!siteRequest) return reject(500);
     if (siteRequest.closed) return reject(204);
     const state = readStateSnapshot();
-    if (!findEvent(state, decoded?.slice("/events/".length))) {
-      headers.set("Content-Type", "text/html; charset=utf-8");
-      return new NextResponse(siteNotFound, { status: 404, headers });
-    }
+    if (!findEvent(state, decoded?.slice("/events/".length))) return sendSiteNotFound();
     siteRequest.event = state;
   } else if (leaderboardRequest || resultsRequest) {
     if (!siteRequest) return reject(500);
