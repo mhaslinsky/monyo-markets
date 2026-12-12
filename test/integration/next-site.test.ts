@@ -1312,7 +1312,8 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       createdAt: day(-10), closeAt: day(2), earlyClosed: false, settlement, liquidity: 100, outstanding: { YES: 75, NO: 10 }, positions,
     });
     const player = (balance: number) => ({ balance, allowancePeriodStart: 0, bankruptcyCount: 0, bankruptcyMonth: null });
-    const snapshot = { ...emptyState(), themeOverride: "valentines", players: { U123: player(962), U789: player(1200), U555: player(1000) },
+    const trophies = [{ leagueId: randomUUID(), leagueName: "Q1 & 2027", place: 1, awardedAt: day(-1) }];
+    const snapshot = { ...emptyState(), themeOverride: "valentines", players: { U123: { ...player(962), trophies }, U789: player(1200), U555: player(1000) },
       markets: {
         won: market("First settlement", { U123: position(75, 0, 34) }, { status: "resolved", winner: "YES", settledAt: day(-1) }),
         lost: market("Second settlement", { U123: position(10, 10, -9) }, { status: "resolved", winner: "YES" }),
@@ -1359,6 +1360,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     }
     const own = await get("/me");
     const publicProfile = await get("/players/U123", otherCookie);
+    for (const profile of [own, publicProfile]) assert.match(profile, /Q1 &amp; 2027 champion<\/li>/);
     for (const pattern of [/\+25 settled/, /1W · 1L · 1 void/, /Open positions/, /75 YES/, /Bust line 50/,
       /<dt>Stored balance<\/dt><dd><svg[^]*?<\/svg>962<\/dd>/, /<dt>Net if won<\/dt><dd class="text-yes">\+34<\/dd>/]) assert.match(own, pattern);
     for (const pattern of [/behind you/, /First settlement/, /Open question/]) assert.match(publicProfile, pattern);

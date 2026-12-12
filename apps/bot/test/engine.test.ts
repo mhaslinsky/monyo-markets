@@ -394,6 +394,33 @@ test("league scores trades by placement time and saves the deadline result once"
     eventKind: "league", startsAt: start, endsAt: endsAt + day }), /Final league dates/);
 });
 
+test("Final awards tied trophies in the snapshot save and keeps them after a reopen", context => {
+  const game = setup(context);
+  const league = game.act("UADMIN", { kind: "createEvent", ...eventFields, eventKind: "league", startsAt: start });
+  const entries = [["UCHAMPA", 100, "YES"], ["UCHAMPB", 100, "YES"], ["UTHIRD", 50, "YES"], ["UFOURTH", 50, "NO"]] as const;
+  const markets = entries.map(([playerId, amount, side]) => {
+    const { id } = game.create(`UOWNER${playerId}`);
+    game.trade(playerId, id, amount, side);
+    game.act(`UOWNER${playerId}`, { kind: "close", marketId: id });
+    return { id, settlement: game.act(`UOWNER${playerId}`, { kind: "resolve", marketId: id, winner: "YES" }).settlement };
+  });
+  const state = () => parseState(readFileSync(game.path));
+  const trophies = () => entries.map(([id]) => state().players[id].trophies);
+  assert.deepEqual(trophies(), [undefined, undefined, undefined, undefined]);
+  const deadline = leagueDeadline(league);
+  const revision = state().revision!;
+  game.setTime(deadline);
+  game.saveFinalLeagues();
+  const expected = [1, 1, 3].map(place => [{ leagueId: league.id, leagueName: league.name, place, awardedAt: new Date(deadline).toISOString() }]);
+  assert.deepEqual(trophies(), [...expected, undefined]);
+  assert.equal(state().revision, revision + 1);
+  assert.equal(state().events![league.id].snapshot?.rows.length, 4);
+  game.act("UADMIN", { ...adminDetails, kind: "reopenMarket", marketId: markets[0].id, expectedSettlement: markets[0].settlement }, "reopen");
+  game.restart();
+  game.saveFinalLeagues();
+  assert.deepEqual(trophies(), [...expected, undefined]);
+});
+
 test("league weeks follow Eastern time across daylight saving", () => {
   const league = { ...eventFields, id: "spring", kind: "league" as const, createdBy: "UADMIN",
     startsAt: "2027-03-07T15:00:00.000Z", endsAt: "2027-03-21T14:00:00.000Z",

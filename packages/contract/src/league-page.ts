@@ -95,6 +95,22 @@ function tradeScore(trade: TradeRecord, winner: string) {
   return safeSum(cash, winningShares);
 }
 
+function rankLeagueRows(snapshot: LeagueSnapshot, playerName: (id: string) => string) {
+  const rows = snapshot.rows.map(row => ({ ...row, name: playerName(row.userId) })).sort((left, right) => left.net !== right.net
+    ? left.net > right.net ? -1 : 1
+    : playerNames.compare(left.name, right.name) || left.userId.localeCompare(right.userId, "en-US"));
+  let rank = 0;
+  return rows.map((row, index) => {
+    if (row.net !== rows[index - 1]?.net) rank = index + 1;
+    return { ...row, rank };
+  });
+}
+
+export function leaguePodium(snapshot: LeagueSnapshot) {
+  return rankLeagueRows(snapshot, id => id).flatMap(({ userId, net, rank }) =>
+    rank === 1 || rank === 2 || rank === 3 ? [{ userId, net, place: rank } as const] : []);
+}
+
 export function leagueStandings(state: Pick<State, "trades" | "markets">, event: EventRecord, now: number,
   playerName: (id: string) => string = id => id) {
   const start = Date.parse(event.startsAt);
@@ -133,15 +149,9 @@ export function leagueStandings(state: Pick<State, "trades" | "markets">, event:
       incomplete: state.trades.length >= TRADE_LIMIT && oldest >= start,
     };
   }
-  const rows = snapshot.rows.map(row => ({ ...row, name: playerName(row.userId) })).sort((left, right) => left.net !== right.net
-    ? left.net > right.net ? -1 : 1
-    : playerNames.compare(left.name, right.name) || left.userId.localeCompare(right.userId, "en-US"));
+  const rows = rankLeagueRows(snapshot, playerName);
   const maxMagnitude = Math.max(rows[0]?.net ?? 0, -(rows.at(-1)?.net ?? 0));
-  let rank = 0;
-  const standings = rows.map((row, index) => {
-    if (row.net !== rows[index - 1]?.net) rank = index + 1;
-    return { ...row, rank, bar: maxMagnitude ? Math.abs(row.net) / maxMagnitude : 0 };
-  });
+  const standings = rows.map(row => ({ ...row, bar: maxMagnitude ? Math.abs(row.net) / maxMagnitude : 0 }));
   return { rows: standings, countedMarketIds: snapshot.markets.map(market => market.id),
     pendingMarketIds: [...pending], phase, incomplete: snapshot.incomplete, snapshot };
 }

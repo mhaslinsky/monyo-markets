@@ -46,7 +46,7 @@ export { redemptionLines, tradeFeeRows, tradeReceiptLines, tradeTotal } from "./
 export { findMarket, marketHistory, marketPageEntry, plotWidth, plotY } from "./market-page.ts";
 export { eventDirectory, eventPage, findEvent } from "./event-page.ts";
 export type { EventDirectory, EventTiming, LeaguePage } from "./event-page.ts";
-export { DEFAULT_SCORE_DAYS, leagueDeadline, leagueStandings, LEAGUE_MARKET_REFUSAL } from "./league-page.ts";
+export { DEFAULT_SCORE_DAYS, leagueDeadline, leaguePodium, leagueStandings, LEAGUE_MARKET_REFUSAL } from "./league-page.ts";
 export { createModelClient } from "./model-client.ts";
 export type { ModelRequest, ModelResult } from "./model-client.ts";
 export {

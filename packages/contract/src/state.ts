@@ -24,6 +24,7 @@ export type MarketStatus = "open" | "closed" | "resolved" | "voided";
 type Bankruptcy = {
   delta: number; priorCount: number; priorMonth: string | null; at: string; priorAt?: string; undone?: true;
 };
+type LeagueTrophy = { leagueId: string; leagueName: string; place: 1 | 2 | 3; awardedAt: string };
 export type Player = {
   notesSeen?: number;
   notifications?: { resultDms?: boolean; resultPush?: ResultPushSubscription[] };
@@ -34,6 +35,7 @@ export type Player = {
   lastBankruptcy?: Bankruptcy;
   owned?: string[];
   equipped?: EquippedItems;
+  trophies?: LeagueTrophy[];
 };
 type OutcomeCounts = Record<string, number>;
 export type Position = {
@@ -376,6 +378,8 @@ function isPlayer(value: unknown): boolean {
     && isInteger(value.bankruptcyCount, 0) && (value.bankruptcyMonth === null || isText(value.bankruptcyMonth))
     && (value.lastBankruptcy === undefined || isBankruptcy(value.lastBankruptcy))
     && (value.notesSeen === undefined || isInteger(value.notesSeen, 1))
+    && (value.trophies === undefined || (Array.isArray(value.trophies) && value.trophies.every(isLeagueTrophy)
+      && new Set(value.trophies.map(trophy => trophy.leagueId)).size === value.trophies.length))
     && (value.notifications === undefined || (isRecord(value.notifications)
       && (value.notifications.resultDms === undefined || typeof value.notifications.resultDms === "boolean")
       && (value.notifications.resultPush === undefined || (Array.isArray(value.notifications.resultPush)
@@ -386,6 +390,11 @@ function isPlayer(value: unknown): boolean {
       && value.owned.every(isShopItemId) && new Set(value.owned).size === value.owned.length))
     && (value.equipped === undefined || (isRecord(value.equipped)
       && Object.entries(value.equipped).every(([slot, id]) => isShopSlot(slot) && isShopItemId(id))));
+}
+
+function isLeagueTrophy(value: unknown): value is LeagueTrophy {
+  return isRecord(value) && isMarketId(value.leagueId) && isEventName(value.leagueName)
+    && (value.place === 1 || value.place === 2 || value.place === 3) && isUtcDate(value.awardedAt);
 }
 
 function isBankruptcy(value: unknown): boolean {
@@ -452,6 +461,10 @@ export function isScoreDays(value: unknown): value is number {
   return isInteger(value, 14) && value <= 28;
 }
 
+function isEventName(value: unknown): value is string {
+  return isSingleLine(value) && value.length > 0 && Array.from(value).length <= EVENT_NAME_LIMIT;
+}
+
 function isLeagueSnapshot(value: unknown): value is LeagueSnapshot {
   return isRecord(value) && typeof value.incomplete === "boolean"
     && Array.isArray(value.rows) && Array.from(value.rows).every(row => isRecord(row)
@@ -467,7 +480,7 @@ export function isEventRecord(value: unknown): value is EventRecord {
     && (kind === "event" || kind === "league")
     && (value.scoreDays === undefined || (kind === "league" && isScoreDays(value.scoreDays)))
     && (value.snapshot === undefined || (kind === "league" && isLeagueSnapshot(value.snapshot)))
-    && isSingleLine(name) && name.length > 0 && Array.from(name).length <= EVENT_NAME_LIMIT
+    && isEventName(name)
     && isSingleLine(description) && Array.from(description).length <= EVENT_DESCRIPTION_LIMIT
     && isAdminId(createdBy) && isUtcDate(createdAt) && isUtcDate(updatedAt)
     && isUtcDate(startsAt) && isUtcDate(endsAt) && !isEventEnded({ endsAt }, Date.parse(startsAt));

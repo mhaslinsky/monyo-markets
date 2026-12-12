@@ -5,7 +5,7 @@ import {
   AUDIT_REASON_LIMIT, bankruptcyEligibility, buyBudget, buyFee, canSeeCosmetics, creatorFallbackReason, creditSupply, DEFAULT_ALLOWANCE_AMOUNT, DEFAULT_ALLOWANCE_CEILING,
   DEFAULT_ALLOWANCE_PERIOD, DEFAULT_BANKRUPTCY_RESET, DEFAULT_BANKRUPTCY_THRESHOLD, DEFAULT_BUY_FEE_BASIS_POINTS, dueAllowanceGrant, economyReportKinds, economyWeekMs,
   economyWeekStart, economyWeeks, getEntry, isAdminId, isAdminIds, isAnnouncementText, isChoiceList,
-  isEventEnded, isEventRecord, isExcludedIds, isFeatureFlagName, isFeatureFlagValue, isMarketId, leagueDeadline, leagueStandings, LEAGUE_MARKET_REFUSAL,
+  isEventEnded, isEventRecord, isExcludedIds, isFeatureFlagName, isFeatureFlagValue, isMarketId, leagueDeadline, leaguePodium, leagueStandings, LEAGUE_MARKET_REFUSAL,
   isKnownInteractionAction, isMarketArt, isMarketLink, isMarketNoteText, isParlayLegs, isPromoList, isThemeOverride, linkState, MARKET_NOTE_LIMIT, marketLinks,
   marketResolutionRefusal, parlayCriteria, parlayState, planSettleNow, planTradeUndo, putEntry, themeOptions,
   isResultPushEndpoint, isResultPushKeys, isShopItemId, isShopPrice, isShopSlot, ownedItemLimit, resultPushDeviceLimit, shopCatalog,
@@ -1282,14 +1282,22 @@ export function openEngine(options: EngineOptions) {
   let current: SiteState = store.state;
   function stateWithFinalLeagues(now: number): SiteState {
     let events: State["events"];
+    let players = current.players;
     for (const event of Object.values(current.events ?? {})) {
       if (event.kind !== "league" || event.snapshot || now < leagueDeadline(event)) continue;
       const final = { ...event, snapshot: leagueStandings(current, event, now).snapshot };
       if (!isEventRecord(final)) throw new Error("Invalid final league.");
       events ??= { ...current.events };
       putEntry(events, event.id, final);
+      for (const { userId, place } of leaguePodium(final.snapshot)) {
+        const player = getEntry(players, userId);
+        if (!player) throw new Error(`Missing league player: ${userId}`);
+        const trophy = { leagueId: event.id, leagueName: event.name, place, awardedAt: instant(now) };
+        if (players === current.players) players = { ...players };
+        putEntry(players, userId, { ...player, trophies: [...(player.trophies ?? []), trophy] });
+      }
     }
-    return events ? { ...current, events } : current;
+    return events ? { ...current, events, players } : current;
   }
 
   function save(next: State, notices: TeamingNotice[] = [], dependents?: MarketDependentsNotice,
