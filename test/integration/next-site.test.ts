@@ -241,6 +241,15 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     assert.equal(await dispatchFetch({ ...navigation, method: "POST" }), undefined);
   });
 
+  await context.test("the worker install sends same-origin cookies so an access gate lets the offline page through", async () => {
+    let installRequest: Request | undefined;
+    network = async request => { installRequest = request as Request; throw new Error("network stopped"); };
+    let install: Promise<unknown> | undefined;
+    handlers.get("install")?.({ waitUntil: (task: Promise<unknown>) => { install = task; } });
+    await assert.rejects(install ?? Promise.resolve(), /network stopped/);
+    assert.equal(installRequest?.credentials, "same-origin");
+  });
+
   await context.test("the worker serves the public offline page on navigation failure", async () => {
     network = async () => { throw new TypeError("Network unavailable"); };
     const offline = await requestRaw("/offline.html");

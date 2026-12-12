@@ -39,7 +39,7 @@ function serveOffline(worker: WorkerScope, path: string) {
   worker.addEventListener("install", event => {
     event.waitUntil((async () => {
       const response = await fetch(new Request(offlineUrl, {
-        cache: "reload", credentials: "omit", redirect: "error",
+        cache: "reload", credentials: "same-origin", redirect: "error",
       }));
       if (!response.ok || !response.headers.get("content-type")?.startsWith("text/html")) {
         throw new Error("Offline page unavailable");
