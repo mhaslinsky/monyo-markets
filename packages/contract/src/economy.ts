@@ -65,8 +65,8 @@ export function economyWeeks(state: State, latest: number, count: number) {
     week[field] += BigInt(amount);
     week.byKind.set(reportKind, totals);
   }
-  for (const { legs, positions, settlement } of Object.values(state.markets)) {
-    if (!legs || !settlement?.settledAt) continue;
+  for (const { deletedAt, legs, positions, settlement } of Object.values(state.markets)) {
+    if (deletedAt || !legs || !settlement?.settledAt) continue;
     const week = weeks[(latest - economyWeekStart(Date.parse(settlement.settledAt))) / economyWeekMs];
     if (!week) continue;
     week.settledParlays++;

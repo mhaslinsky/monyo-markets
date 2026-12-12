@@ -344,8 +344,8 @@ for (const origin of ["https://markets.example.com", undefined]) test(`Slack voi
   const { blocks } = game.replies.at(-1) ?? {};
   if (origin) assert.match(JSON.stringify(blocks), /Settle on the site/);
   const controls = blocks?.find(block => block.type === "actions") as types.ActionsBlock;
-  assert.deepEqual(controls.elements.map(element => element.action_id), origin ? ["market_exclude"]
-    : ["market_resolve_yes", "market_resolve_no", "market_exclude", "market_void"]);
+  assert.deepEqual(controls.elements.map(element => element.action_id), origin ? ["market_exclude", "market_delete"]
+    : ["market_resolve_yes", "market_resolve_no", "market_exclude", "market_void", "market_delete"]);
   game.failures.updateTs = "1.001";
   await game.press("UADMIN", "market_resolve_no", parent.id);
   if (origin) await game.handlers.siteManage("UADMIN", randomUUID(), "digest", { kind: "resolve", marketId: parent.id, winner: "NO" });
@@ -864,8 +864,8 @@ test("Slack lists settlement controls for a creator who traded only when they ar
   const market = { ...await fixture(context).create(), creatorHasBet: true, status: "closed" } as const;
   const controls = (moderators: string[]) => marketList([market], "UCREATOR", true, 0, false, undefined, { admins: ["UCREATOR"], moderators })
     .blocks?.flatMap(block => block.type === "actions" ? block.elements.map(element => element.action_id) : []);
-  assert.deepEqual(controls(["UOTHER"]), ["market_exclude"]);
-  assert.deepEqual(controls([]), ["market_resolve_yes", "market_resolve_no", "market_exclude", "market_void"]);
+  assert.deepEqual(controls(["UOTHER"]), ["market_exclude", "market_delete"]);
+  assert.deepEqual(controls([]), ["market_resolve_yes", "market_resolve_no", "market_exclude", "market_void", "market_delete"]);
 });
 
 test("middle list page uses distinct navigation IDs", async (context) => {
@@ -1262,7 +1262,7 @@ test("run-once reports helper failures to its caller", (context) => {
 for (const [actorId, allowed] of [
   ["UCREATOR", ["close", "exclude", "resolve"]],
   ["UOTHER", ["close", "exclude", "resolve", "void"]],
-  ["UADMIN", ["close", "exclude", "resolve", "void", "editMarket", "reopenMarket"]],
+  ["UADMIN", ["close", "exclude", "resolve", "void", "editMarket", "reopenMarket", "deleteMarket"]],
   ["UPLAYER", []],
 ] as const) test(`signed site management respects the permissions of ${actorId}`, async context => {
   const { engine, handlers, posts, command, replies } = fixture(context,
@@ -1301,9 +1301,10 @@ for (const [actorId, allowed] of [
     { kind: "editMarket", payload: { reason: "Correction", question: "Corrected question?", criteria: "New criteria",
       closeAt: now + 90_000, decideAt: now + 180_000, excludedIds: ["UPLAYER"] }, refusal: "Admin access required" },
     { kind: "reopenMarket", payload: { reason: "Correction" }, refusal: "Admin access required" },
+    { kind: "deleteMarket", payload: { reason: "Test market" }, refusal: "Admin access required" },
   ] as const) {
     actionTime += 1000;
-    const creator = scenario.kind === "reopenMarket" ? "UADMIN" : "UCREATOR";
+    const creator = scenario.kind === "reopenMarket" || scenario.kind === "deleteMarket" ? "UADMIN" : "UCREATOR";
     const { id: marketId } = engine.act(creator, {
       kind: "create", question: `Will ${scenario.kind} work?`, criteria: "Official record", closeAt: now + 60_000, decideAt: now + 120_000,
     });

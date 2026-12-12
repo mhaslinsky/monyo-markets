@@ -1,4 +1,4 @@
-export { ADMIN_ACTIONS, AUDIT_LOG_LIMIT, AUDIT_REASON_LIMIT, creatorFallbackReason } from "./audit.ts";
+export { ADMIN_ACTIONS, AUDIT_LOG_LIMIT, AUDIT_REASON_LIMIT, creatorFallbackReason, deleteMarketPrompt } from "./audit.ts";
 export type { SitePlayerAction } from "./audit.ts";
 export type { AuditChange, AuditEntry, AuditSource, AuditValue, TasteAuditAction } from "./audit.ts";
 export { buyBudget, buyFee, DEFAULT_BUY_FEE_BASIS_POINTS } from "./buy-fee.ts";
@@ -28,7 +28,7 @@ export type { SiteTheme } from "./themes.ts";
 export { isPushPublicKey, isResultPushEndpoint, isResultPushKeys, resultPushDeviceLimit } from "./result-push.ts";
 export type { ResultPushKeys, ResultPushSubscription, SetResultPush } from "./result-push.ts";
 export {
-  activeMarketDependents, canUseCreatorFallback, choiceHoldings, creatorHasSettlementConflict, hasTraded, isUnsettled,
+  activeMarketDependents, canUseCreatorFallback, choiceHoldings, creatorHasSettlementConflict, deleteMarketParlayRefusal, hasTraded, isUnsettled,
   leaderboard, linkState, marketLinks, marketResolutionRefusal, markets, moderatorDecisionNotice, parlayCriteria, parlayState,
   playerEquity, positions, status, view,
 } from "./views.ts";

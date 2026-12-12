@@ -6,7 +6,7 @@ import { assertCanEditExclusions, ShopPriceChanged, ShopRequestConflict } from "
 import { channelMembership } from "../membership/index.ts";
 import { UnconfirmedSaveError } from "../storage/index.ts";
 import { themeOptions } from "@monyo-markets/contract";
-import { createModal, createStatusModal, creditsLine, escapeSlack, excludeModal, marketList, marketPost, noEventOption, quoteMessage, resolveModal, tradeModal } from "./slack-views.ts";
+import { createModal, createStatusModal, creditsLine, deleteModal, escapeSlack, excludeModal, marketList, marketPost, noEventOption, quoteMessage, resolveModal, tradeModal } from "./slack-views.ts";
 import type { BalanceView, Player, ResultPushSubscription, ShopAction, TasteAuditAction, TradeWindow } from "@monyo-markets/contract";
 import type { SendResultPush } from "./result-push.ts";
 import { createModeration, creationPaused } from "./create-moderation.ts";
@@ -193,8 +193,8 @@ export function marketHandlers(options: HandlerOptions & MembershipSource) {
     postUpdates.set(marketId, promise);
     try {
       if (previous) await previous;
-      const market = engine.readMarket(marketId);
-      if (existingOnly && !market.post) return true;
+      const market = engine.readMarket(marketId, true);
+      if ((existingOnly || market.deletedAt) && !market.post) return true;
       const linkedMarkets = engine.readLinkedMarkets(marketLinks(market));
       const content = marketPost(market, siteOrigin, canUseCreatorFallback(roles(), market.creatorId), { linkedMarkets });
       if (market.post) {
@@ -629,6 +629,20 @@ export function marketHandlers(options: HandlerOptions & MembershipSource) {
     await syncPost(actorId, marketId);
   }
 
+  async function submitDelete({ actorId, interactionId, view, ack }: Submission) {
+    if (!await admitted(actorId, reply => fieldError(ack, "reason", reply.text))) return;
+    const marketId = view.private_metadata;
+    const reason = view.state.values.reason?.value?.value ?? "";
+    try {
+      engine.act(actorId, { kind: "deleteMarket", marketId, reason, source: "slack" }, interactionId);
+    } catch (error) {
+      await fieldError(ack, "reason", message(error));
+      return;
+    }
+    await ack();
+    await syncPost(actorId, marketId);
+  }
+
   function assertSlackSettlement(marketId: string) {
     if (siteOrigin && engine.hasMarketDependents(marketId)) {
       throw new Error("Settle this market on the site.");
@@ -662,7 +676,8 @@ export function marketHandlers(options: HandlerOptions & MembershipSource) {
     const count = changes.filter(change => change.kind === "conditionVoided").length;
     if (!count) return;
     const summary = count === 1 ? "1 market voided" : `${count} markets voided`;
-    const link = siteOrigin && parentId ? ` · <${siteOrigin}/markets/${encodeURIComponent(parentId)}|View condition market>` : "";
+    const link = siteOrigin && parentId && engine.readMarketQuestion(parentId)
+      ? ` · <${siteOrigin}/markets/${encodeURIComponent(parentId)}|View condition market>` : "";
     await announce(`Condition not met · ${summary}${link}`);
   }
 
@@ -681,7 +696,7 @@ export function marketHandlers(options: HandlerOptions & MembershipSource) {
 
   async function notifyMarketSettlement(notice: MarketSettlementNotice) {
     const { question } = notice;
-    const url = siteOrigin && `${siteOrigin}/markets/${encodeURIComponent(notice.marketId)}`;
+    const url = siteOrigin && engine.readMarketQuestion(notice.marketId) && `${siteOrigin}/markets/${encodeURIComponent(notice.marketId)}`;
     const link = url ? `\n<${url}|View market>` : "";
     const messages = new Map<string, string>();
     const pushes: { userId: string; subscription: ResultPushSubscription; body: string }[] = [];
@@ -770,10 +785,15 @@ export function marketHandlers(options: HandlerOptions & MembershipSource) {
     const reply = (content: Reply) => respond({ response_type: "ephemeral", replace_original: false, ...content });
     await ack();
     try {
-      const opensForm = ["market_buy", "market_sell", "market_exclude", "market_resolve_choice"].includes(actionId);
+      const opensForm = ["market_buy", "market_sell", "market_exclude", "market_resolve_choice", "market_delete"].includes(actionId);
       const moderatorAction = moderatorActions.has(actionId) && isModerator(actorId);
       if (!moderatorAction && !await admitted(actorId, reply, opensForm)) return;
       switch (actionId) {
+        case "market_delete":
+          if (!isAdmin(actorId)) throw new Error("Admin access required");
+          engine.readMarket(value);
+          await client.views.open({ trigger_id: triggerId, view: deleteModal(value) });
+          return;
         case "market_exclude": {
           const market = engine.readMarket(value);
           assertCanEditExclusions(actorId, isAdmin(actorId) || isModerator(actorId), market);
@@ -912,7 +932,7 @@ export function marketHandlers(options: HandlerOptions & MembershipSource) {
       if (action.kind === "editMarket") {
         engine.act(actorId, { ...action, closeAt: action.closeAt ?? undefined,
           decideAt: action.decideAt ?? undefined, source: "site" }, interactionId, digest);
-      } else if (action.kind === "reopenMarket" || action.kind === "clearCreatorBetLock") {
+      } else if (action.kind === "reopenMarket" || action.kind === "clearCreatorBetLock" || action.kind === "deleteMarket") {
         engine.act(actorId, { ...action, source: "site" }, interactionId, digest);
       } else if (action.kind !== "close") {
         engine.act(actorId, action, interactionId, digest);
@@ -938,7 +958,7 @@ export function marketHandlers(options: HandlerOptions & MembershipSource) {
     const prior = engine.readSiteCreate(actorId, interactionId, digest);
     if (prior) {
       if (prior.conflict) return { conflict: true } as const;
-      return created(prior.result.id, prior.announcementFailed ?? !engine.readMarket(prior.result.id).post);
+      return created(prior.result.id, prior.announcementFailed ?? !engine.readMarket(prior.result.id, true).post);
     }
     if (inFlightCreates.has(actorId)) return "Still checking your last market.";
     inFlightCreates.set(actorId, interactionId);
@@ -969,6 +989,6 @@ export function marketHandlers(options: HandlerOptions & MembershipSource) {
     await syncPost(actorId, result.id, undefined, true);
   }
 
-  return { createDailyMarket, command, notifyTradeUndo, notifyTeamingFlag, notifyMarketDependents, notifyMarketSettlement, siteCreate, siteBankrupt, siteShop, siteManage, siteTrade, submitCreate, submitExclude, submitTrade, submitResolve, press, syncPost,
+  return { createDailyMarket, command, notifyTradeUndo, notifyTeamingFlag, notifyMarketDependents, notifyMarketSettlement, siteCreate, siteBankrupt, siteShop, siteManage, siteTrade, submitCreate, submitExclude, submitTrade, submitResolve, submitDelete, press, syncPost,
     checkMember: membership.checkMember, verifyMembership: membership.verify, isActiveMember: membership.isActiveMember };
 }

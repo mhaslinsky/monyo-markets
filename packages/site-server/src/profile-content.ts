@@ -308,6 +308,7 @@ export function renderProfileContent(state: State, viewer: string, subject: stri
   const own = viewer === subject;
   const byMarket = new Map<MarketView, Holding>();
   const summaries = Object.values(state.markets).flatMap((market) => {
+    if (market.deletedAt) return [];
     try {
       const summary = view(market, now);
       if (own || market.settlement) {
