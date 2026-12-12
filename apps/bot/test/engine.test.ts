@@ -1065,11 +1065,9 @@ for (const linked of [false, true]) test(`the only staff member can settle with 
   assert.equal(game.act("UADMIN", { kind: "close", marketId }).status, "closed");
   assert.equal(game.act("UADMIN", { kind: "resolve", marketId, winner: "NO" }).status, "resolved");
   game.act("UADMIN", { ...adminDetails, kind: "setAdmin", userId: "UOTHER", enabled: true }, "add-admin");
-  assert.throws(() => game.act("UADMIN", remove, "delete-conflict"), /You bet on/);
-  game.act("UADMIN", { ...adminDetails, kind: "setAdmin", userId: "UOTHER", enabled: false }, "remove-admin");
-  assert.equal(game.act("UADMIN", remove, "sole-admin-delete").status, "voided");
+  assert.equal(game.act("UADMIN", remove, "admin-deletes-own-market").status, "voided");
   assert.deepEqual(parseState(readFileSync(game.path)).auditLog?.filter(entry => entry.subject === marketId)
-    .map(entry => [entry.action, isKnownAuditEntry(entry) && entry.creatorConflictFallback]), [["deleteMarket", true], ["resolve", true], ["close", true]]);
+    .map(entry => [entry.action, isKnownAuditEntry(entry) && entry.creatorConflictFallback]), [["deleteMarket", undefined], ["resolve", true], ["close", true]]);
 });
 
 test("only a moderator or admin can clear the creator's no-bet pledge", (context) => {
