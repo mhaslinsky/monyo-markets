@@ -172,7 +172,7 @@ function eventMarketCard(entry: LobbyMarket, viewer: Viewer, layout: EventCardLa
     </article>;
   }
   const columns = market.choices
-    ? "grid-cols-[minmax(0,1fr)] min-[640px]:grid-cols-[minmax(0,1fr)_minmax(288px,31%)]"
+    ? "event-choice-market"
     : "grid-cols-[minmax(0,1fr)_minmax(112px,31%)]";
   return <article key={market.id} className={`event-market relative grid ${columns} items-center gap-2 px-3 py-2 wide:px-4`}>
     <div className="min-w-0">

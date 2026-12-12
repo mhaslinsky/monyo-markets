@@ -1861,7 +1861,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     const hit: Market = { ...second, settlement: { status: "resolved", winner: "Train" } };
     save(closed, hit);
     const marketHtml = await page(`/markets/${parlayId}`);
-    assert.match(marketHtml, /Settles from its legs[\s\S]*?NO<\/strong> · <span[^>]*>pending[\s\S]*?Train<\/strong> · <span[^>]*>hit/);
+    assert.match(marketHtml, /Settles from its legs[\s\S]*?NO<\/strong><span class="min-w-0"><a[^>]*>[^<]+<\/a> · <span[^>]*>pending[\s\S]*?Train<\/strong><span class="min-w-0"><a[^>]*>How will the shipment arrive\?<\/a> · <span[^>]*>hit/);
     assert.doesNotMatch(marketHtml, /calls it YES or NO/);
     const preview = await submit(`${marketPath}/manage`, { request: randomUUID(), kind: "resolve", winner: "NO" });
     assert.equal(preview.status, 303);

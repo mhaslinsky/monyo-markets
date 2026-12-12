@@ -119,7 +119,7 @@ export default async function EventRoute({ params }: Props) {
     legQuestion: (id: string) => getEntry(state.markets, id)?.question,
     legStatus: league ? (leg: MarketLink) => linkState(leg, state.markets) : undefined,
   };
-  const rows = "divide-y divide-line overflow-hidden rounded-[14px] border border-line bg-surface";
+  const rows = "event-market-rows divide-y divide-line overflow-hidden rounded-[14px] border border-line bg-surface";
   return <PageMain className="event-page">
     <RefreshOnShow />
     <ShellData display={display} />

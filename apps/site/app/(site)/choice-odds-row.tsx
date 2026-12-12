@@ -13,7 +13,7 @@ export function ChoiceOddsRow({ label, price, color, favorite, final, marketHref
       {favorite && <span className="ch-fav">Fav</span>}
       <b className="ch-px">{oddsPercent(price)}<small>%</small></b>
       <span className="ch-mult">{final ? "final" : payout(price)}</span>
-      {showPayoutInfo && <TermInfo term="payout" />}
+      {showPayoutInfo && <TermInfo term="payout" className="ch-payout-info" />}
     </span>
     {marketHref && <Link className="ch-market-link" href={marketHref} title={label} aria-hidden="true" tabIndex={-1} />}
   </div>;

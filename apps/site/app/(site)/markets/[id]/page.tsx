@@ -65,7 +65,9 @@ function Countdown({ entry }: { entry: LobbyMarket }) {
 }
 
 function MarketStatus({ market, status }: LobbyMarket) {
-  if (market.settlement?.status === "resolved") return <span className="pill pill-locked">{market.settlement.winner} won</span>;
+  if (market.settlement?.status === "resolved") return <span className="pill pill-locked h-auto! min-h-6 max-w-full py-1 whitespace-normal!">
+    <span className="choice-name">{market.settlement.winner} won</span>
+  </span>;
   if (market.settlement?.status === "voided") return <span className="pill pill-locked">Voided</span>;
   if (status === "locked") return <span className="pill pill-locked"><Icon name="lock" />Awaiting result</span>;
   if (status === "soon") return <span className="pill pill-soon"><Flame />Closing soon</span>;
@@ -213,10 +215,12 @@ async function MarketContent({ params, searchParams }: RouteProps) {
           {snapshot.stored.legs.map(leg => {
             const result = linkState(leg, snapshot.state.markets);
             return <li key={leg.marketId}>
-              <ParlayLegOutcome outcome={leg.outcome} />{" · "}<span className="capitalize">{result === "met" ? "hit" : result}</span>
-              <Link className="min-w-0 font-bold underline" href={marketPath(encodeURIComponent(leg.marketId))}>
-                {getEntry(snapshot.state.markets, leg.marketId)?.question ?? "Linked market"}
-              </Link>
+              <ParlayLegOutcome outcome={leg.outcome} />
+              <span className="min-w-0">
+                <Link className="font-bold underline" href={marketPath(encodeURIComponent(leg.marketId))}>
+                  {getEntry(snapshot.state.markets, leg.marketId)?.question ?? "Linked market"}
+                </Link>{" · "}<span className="capitalize">{result === "met" ? "hit" : result}</span>
+              </span>
             </li>;
           })}
         </ul>

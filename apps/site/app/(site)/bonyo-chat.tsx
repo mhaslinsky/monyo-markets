@@ -45,7 +45,7 @@ function BetCard({ card, disabled, decide, dismiss }: {
     <p className="mt-1 font-semibold">{card.question}</p>
     {card.condition && <p className="mt-1 text-sm">Only if{" "}
       <a className="font-bold underline" href={`/markets/${encodeURIComponent(card.condition.marketId)}`} onClick={dismiss}>
-        {card.condition.question ?? "the linked market"}</a> resolves <strong className="wrap-normal">{card.condition.outcome}</strong>
+        {card.condition.question ?? "the linked market"}</a> resolves <strong className="choice-name">{card.condition.outcome}</strong>
     </p>}
     {card.legs && <ul className="parlay-legs m-0 mt-1 text-sm" role="list">
       {card.legs.map(leg => <li key={leg.marketId}>
