@@ -20,6 +20,8 @@ import { pickMarketArt } from "@monyo-markets/contract/card-art";
 import { SITE_SCRIPT } from "@monyo-markets/contract/site-countdown";
 import { actionCsrf, faq, legacySiteHeaders, parseCookies, patchNotes, PROBE_COOKIE, SESSION_COOKIE, siteConfig, signedCookies, STATE_COOKIE, tradeForms } from "@monyo-markets/site-server";
 import { openEngine } from "../../apps/bot/src/engine/index.ts";
+import { startActionListener } from "../../apps/bot/src/actions/index.ts";
+import { openOfflineSlackMarket, slackConfig } from "../../apps/bot/src/slack/slack.ts";
 import { bonyoBuyQuips, pickBonyoBuyQuip } from "../../apps/site/app/(site)/markets/[id]/bonyo-buy-quips.ts";
 import { checkLeaderboard } from "../fixtures/next-leaderboard.ts";
 import { authNonce, authOrigin, authSecret, authTime, slack } from "../fixtures/slack-auth.ts";
@@ -1494,6 +1496,56 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   });
 
   const actionSecret = "fixture action secret".repeat(2);
+  await context.test("admin deletion through the standalone site and offline bot listener hides and refunds the market", async proof => {
+    writeDirectory("C123", authTime, ["U123", "U456"]);
+    writeFileSync(statePath, JSON.stringify(emptyState()));
+    const { engine, handlers } = openOfflineSlackMarket(slackConfig({
+      DATA_DIR: home, SLACK_MODE: "off", MARKET_CHANNEL_ID: "C123", ADMIN_USER_IDS: "U123",
+    }), () => authTime, () => 0);
+    const event = engine.act("U123", { kind: "createEvent", eventKind: "league", name: "Deletion league", description: "",
+      startsAt: authTime - 60_000, endsAt: authTime + 120_000 });
+    const { id } = engine.act("U123", { kind: "create", question: "Scratch deletion market?", criteria: "Check the record",
+      closeAt: authTime + 60_000, decideAt: authTime + 120_000, eventId: event.id });
+    for (const [actor, side, amount] of [["U123", "YES", 50], ["U456", "NO", 100]] as const) {
+      const quote = engine.act(actor, { kind: "quote", marketId: id, trade: "buy", side, amount });
+      assert.equal(engine.act(actor, { kind: "confirm", quoteId: quote.id }).kind, "filled");
+    }
+    const balances = () => ["U123", "U456"].map(actor => engine.readBalance(actor).player?.balance);
+    const before = balances();
+    const listener = await startActionListener({ secret: actionSecret, host, port: 0 }, {
+      now: () => authTime, startedAt: authTime - 5000, checkMember: handlers.checkMember, readBalance: engine.readBalance,
+      trade: handlers.siteTrade, manage: handlers.siteManage,
+    });
+    proof.after(() => listener[Symbol.asyncDispose]());
+    proof.after((await startServer({ ACTION_PORT: String((listener.address() as typeof address).port),
+      ACTION_HOST: host, ACTION_SECRET: actionSecret })).stop);
+    proof.after(() => { engine[Symbol.dispose](); writeDirectory(); writeFileSync(statePath, JSON.stringify(emptyState())); });
+    const path = `/markets/${id}`, player = { cookie: nonmemberCookie };
+    const page = await (await requestRaw(path, { cookie: memberCookie })).text();
+    const request = /name="kind" value="deleteMarket"\/><input type="hidden" name="request" value="([^"]+)"/.exec(page)?.[1];
+    assert.ok(request, "admin Delete form");
+    const fields = { kind: "deleteMarket", request, reason: "Remove scratch market",
+      csrf: actionCsrf(authSecret).token(memberCookie.slice(SESSION_COOKIE.length + 1)) };
+    const submit = (values: Record<string, string>) => requestRaw(`${path}/manage`, {
+      cookie: memberCookie, origin: authOrigin, "content-type": "application/x-www-form-urlencoded",
+    }, "POST", new URLSearchParams(values).toString());
+    const preview = await submit(fields);
+    const review = await (await requestRaw(path, { cookie: `${memberCookie}; ${preview.headers.getSetCookie()[0].split(";")[0]}` })).text();
+    assert.match(review, /Delete this market\? Bets are refunded and it disappears for players\./);
+    const confirmation = /name="confirmation" value="([^"]+)"/.exec(review)?.[1];
+    assert.ok(confirmation);
+    assert.equal((await submit({ ...fields, confirmation, reason: "Changed reason" })).status, 403);
+    assert.deepEqual(balances(), before);
+    assert.equal((await submit({ ...fields, confirmation })).status, 303);
+    assert.deepEqual(balances(), [1000, 1000]);
+    const missing = await requestRaw(path, player);
+    assert.deepEqual([missing.status, /Market not found/.test(await missing.text())], [404, true]);
+    assert.match(await (await requestRaw(path, { cookie: memberCookie })).text(), /Deleted by .*Remove scratch market/);
+    for (const route of ["/", "/results", `/events/${event.id}`, "/me", "/players/U456", "/create"])
+      assert.doesNotMatch(await (await requestRaw(route, player)).text(), /Scratch deletion market/, route);
+    proof.diagnostic(`Loopback listener, Slack off: U123 ${before[0]} to 1000, U456 ${before[1]} to 1000. Player GET ${path} returned ${missing.status} Market not found.`);
+  });
+
   const key = hkdfSync("sha256", actionSecret, "", "monyo action channel v1", 32);
   let calls = 0;
   const trades: Record<string, unknown>[] = [];

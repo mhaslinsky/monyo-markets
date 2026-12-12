@@ -37,7 +37,8 @@ function marketMoves(fields: Map<string, string>, state: State, event?: EventRec
     if (detailsFields.has(field)) continue;
     if (!event) return;
     const marketId = field.slice(7);
-    if (!isMarketId(marketId) || !getEntry(state.markets, marketId)) return;
+    const market = isMarketId(marketId) ? getEntry(state.markets, marketId) : undefined;
+    if (!market || market.deletedAt) return;
     if (field.startsWith("member-") && value === "on") original.add(marketId);
     else if (field.startsWith("market-") && (value === "none" || isMarketId(value))) {
       checked.set(marketId, value === "none" ? null : value);

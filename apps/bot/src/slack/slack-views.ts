@@ -1,4 +1,4 @@
-import { activeMarketDependents, canUseCreatorFallback, getEntry, linkState, marketResolutionRefusal, moderatorDecisionNotice, tradeReceiptLines, tradeTotal } from "@monyo-markets/contract";
+import { activeMarketDependents, AUDIT_REASON_LIMIT, canUseCreatorFallback, deleteMarketPrompt, getEntry, linkState, marketResolutionRefusal, moderatorDecisionNotice, tradeReceiptLines, tradeTotal } from "@monyo-markets/contract";
 import type { EventRecord, State } from "@monyo-markets/contract";
 import type { types, ViewOutput } from "@slack/bolt";
 import type { MarketView, Quote } from "../engine/index.ts";
@@ -135,10 +135,18 @@ export function resolveModal(marketId: string, choices: string[]): types.ModalVi
   ]), private_metadata: marketId };
 }
 
+export function deleteModal(marketId: string): types.ModalView {
+  return { ...modal("market_delete", "Delete market", "Delete", [
+    { type: "section", text: plain(deleteMarketPrompt) },
+    input("reason", "Reason", textInput(AUDIT_REASON_LIMIT)),
+  ]), private_metadata: marketId };
+}
+
 type LinkedMarkets = Readonly<Record<string, Pick<MarketView, "question" | "settlement">>>;
 
 export function marketPost(market: MarketView, siteOrigin?: string, creatorFallback = false,
   { linkedMarkets = {}, settleOnSite = false }: { linkedMarkets?: LinkedMarkets; settleOnSite?: boolean } = {}) {
+  if (market.deletedAt) return { text: "Market deleted.", blocks: [], unfurl_links: false, unfurl_media: false };
   const sectionLimit = 3000;
   const boundedText = (text: string, limit: number) =>
     escapeSlack(text).slice(0, limit).replace(/&[^;]*$|[\uD800-\uDBFF]$/g, "");
@@ -159,7 +167,8 @@ export function marketPost(market: MarketView, siteOrigin?: string, creatorFallb
   if (market.legs) details += "\nSettles from its legs";
   else if (!market.settlement && market.creatorHasBet && !creatorFallback) details += `\n${moderatorDecisionNotice}`;
   const linkedQuestion = (marketId: string) => {
-    const question = getEntry(linkedMarkets, marketId)?.question ?? marketId;
+    const question = getEntry(linkedMarkets, marketId)?.question;
+    if (!question) return "Linked market unavailable";
     const title = boundedText(question.replace(/[|\r\n]/g, " "), 160);
     return siteOrigin ? `<${siteOrigin}/markets/${encodeURIComponent(marketId)}|${title}>` : title;
   };
@@ -247,6 +256,7 @@ export function marketList(
     if (canVoid && !settleOnSite) {
       controls.push(button("Void", "market_void", market.id));
     }
+    if (admin) controls.push(button("Delete", "market_delete", market.id));
     if (controls.length) blocks.push({ type: "actions", elements: controls });
   }
   const navigation = [];

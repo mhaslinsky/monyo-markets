@@ -14,7 +14,7 @@ import { settledResults } from "@monyo-markets/contract/results";
 import { parlayOpeningGap } from "@monyo-markets/contract/pricing";
 import { quoteMessage } from "../src/slack/slack-views.ts";
 import type { EngineOptions } from "../src/engine/index.ts";
-import { appendEconomy, bankruptcyEligibility, emptyState, eventPage, flaggedTradeWindow, isKnownAuditEntry, linkState, marketHistory, parseState, planTradeUndo, resolveFlair } from "@monyo-markets/contract";
+import { appendEconomy, bankruptcyEligibility, economyWeeks, emptyState, eventPage, flaggedTradeWindow, isKnownAuditEntry, linkState, marketHistory, parseState, planTradeUndo, resolveFlair } from "@monyo-markets/contract";
 import { requestDigest } from "../src/actions/index.ts";
 import { UnconfirmedSaveError } from "../src/storage/index.ts";
 import type { MarketLink, State } from "@monyo-markets/contract";
@@ -89,6 +89,34 @@ test("buy fees round up, fit the balance at quote and confirm, and refresh a cha
 });
 
 const eventFields = { eventKind: "event", name: "Finals", description: "", startsAt: start + day, endsAt: start + 2 * day } as const;
+
+test("delete refunds like void and retains the market, trades, and one deletion audit", context => {
+  const game = setup(context, { weeklyCreationLimit: 6 });
+  const state = () => parseState(readFileSync(game.path));
+  for (const phase of ["open", "resolved", "voided"]) {
+    const marketId = game.create().id;
+    const controlId = game.create().id;
+    assert.equal(state().markets[marketId].deletedAt, undefined);
+    for (const id of [marketId, controlId]) {
+      game.trade(id === marketId ? "UALICE" : "UBOB", id, 100);
+      if (phase === "resolved") { game.close(id); game.resolve(id); }
+      if (phase === "voided") game.voidMarket(id);
+    }
+    if (phase === "resolved") game.act("UADMIN", { ...adminDetails, kind: "reopenMarket", marketId: controlId,
+      expectedSettlement: game.market(controlId).settlement }, "reopen-control");
+    if (phase !== "voided") game.voidMarket(controlId);
+    const action = { ...adminDetails, kind: "deleteMarket", marketId } as const;
+    game.act("UADMIN", action, "delete");
+    assert.equal(game.balance("UALICE"), game.balance("UBOB"));
+    assert.throws(() => game.act("UADMIN", action, "delete-again"), /already deleted/);
+    const saved = state();
+    assert.deepEqual([saved.markets[marketId].deletedAt, saved.markets[marketId].deletedBy], [new Date(start).toISOString(), "UADMIN"]);
+    assert.equal(saved.trades.filter(trade => trade.marketId === marketId).length, 1);
+    const audit = saved.auditLog?.filter(isKnownAuditEntry).filter(entry => entry.action === "deleteMarket" && entry.subject === marketId);
+    assert.deepEqual(audit?.map(({ reason, payout }) => [reason, payout]),
+      [[action.reason.trim(), { playersPaid: phase === "voided" ? 0 : 1, totalCreditsPaid: phase === "voided" ? "0" : "100" }]]);
+  }
+});
 
 test("state loads optional events and keeps only well-formed market event IDs", context => {
   const game = setup(context);
@@ -319,6 +347,8 @@ for (const { outcomes, derived, winner } of [
   const parlay = game.act("UPARLAY", { ...parlayTerms, legs });
   const shares = game.trade("UALICE", parlay.id, 100, winner ?? "YES").shares;
   const state = () => parseState(readFileSync(game.path));
+  assert.throws(() => game.act("UADMIN", { ...adminDetails, kind: "deleteMarket", marketId: first.id }, "delete-leg"),
+    { message: `Unsettled parlay: "${parlay.question}"` });
   assert.equal(parlayState(legs, state().markets), "pending");
   for (const [index, leg] of legs.entries()) {
     const outcome = outcomes[index];
@@ -334,6 +364,12 @@ for (const { outcomes, derived, winner } of [
     ? { status: "resolved", winner, settledAt: parlay.createdAt }
     : { status: "voided", settledAt: parlay.createdAt });
   assert.equal(state().auditLog?.filter(entry => entry.subject === parlay.id).length, 1);
+  if (!winner) {
+    const [before] = economyWeeks(state(), start, 1);
+    game.act("UADMIN", { ...adminDetails, kind: "deleteMarket", marketId: parlay.id }, "delete-voided-parlay");
+    assert.equal(before.settledParlays, 1);
+    assert.deepEqual(economyWeeks(state(), start, 1), [{ ...before, settledParlays: 0 }]);
+  }
   if (derived[0] !== "pending" || !winner) return;
   assert.equal(settledResults(state(), "UALICE", start, assert.fail).results.find(result => result.market.id === parlay.id)?.badge, "upset");
   assert.throws(() => game.act("UADMIN", { ...adminDetails, kind: "reopenMarket", marketId: parlay.id,
@@ -1014,11 +1050,12 @@ test("a creator who bought hands off closing and resolution even after selling",
 });
 
 for (const linked of [false, true]) test(`the only staff member can settle with an audit note after trading on ${linked ? "a linked market" : "their own market"}`, context => {
-  const game = setup(context);
+  const game = setup(context, { isActiveMember: id => id === "UOTHER" });
   game.act("UADMIN", { ...adminDetails, kind: "setModerator", userId: "UADMIN", enabled: true }, "same-staff");
   const { id: marketId } = game.create("UADMIN");
   const tradedId = linked ? game.create("UPLAYER", undefined, { marketId, outcome: "NO" }).id : marketId;
   const { shares } = game.trade("UADMIN", tradedId, 40);
+  const remove = { ...adminDetails, kind: "deleteMarket", marketId } as const;
   if (linked) {
     game.trade("UADMIN", tradedId, shares, "YES", "sell");
     game.act("UADMIN", { ...adminDetails, kind: "setModerator", userId: "UMOD", enabled: true }, "grant");
@@ -1027,9 +1064,12 @@ for (const linked of [false, true]) test(`the only staff member can settle with 
   }
   assert.equal(game.act("UADMIN", { kind: "close", marketId }).status, "closed");
   assert.equal(game.act("UADMIN", { kind: "resolve", marketId, winner: "NO" }).status, "resolved");
-  assert.equal(game.voidMarket(marketId).status, "voided");
+  game.act("UADMIN", { ...adminDetails, kind: "setAdmin", userId: "UOTHER", enabled: true }, "add-admin");
+  assert.throws(() => game.act("UADMIN", remove, "delete-conflict"), /You bet on/);
+  game.act("UADMIN", { ...adminDetails, kind: "setAdmin", userId: "UOTHER", enabled: false }, "remove-admin");
+  assert.equal(game.act("UADMIN", remove, "sole-admin-delete").status, "voided");
   assert.deepEqual(parseState(readFileSync(game.path)).auditLog?.filter(entry => entry.subject === marketId)
-    .map(entry => [entry.action, isKnownAuditEntry(entry) && entry.creatorConflictFallback]), [["void", true], ["resolve", true], ["close", true]]);
+    .map(entry => [entry.action, isKnownAuditEntry(entry) && entry.creatorConflictFallback]), [["deleteMarket", true], ["resolve", true], ["close", true]]);
 });
 
 test("only a moderator or admin can clear the creator's no-bet pledge", (context) => {

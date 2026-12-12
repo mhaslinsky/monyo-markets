@@ -72,6 +72,9 @@ export type Market = {
   earlyClosed: boolean;
   settlement: ({ status: "resolved"; winner: string } | { status: "voided"; voidCause?: "condition" }) & { settledAt?: string } | null;
   lastReopenedSettlementAt?: string;
+  deletedAt?: string;
+  deletedBy?: string;
+  deletionReason?: string;
   liquidity: number;
   outstanding: OutcomeCounts;
   post?: { channel: string; ts: string };
@@ -146,6 +149,7 @@ export type Results = {
   adjustBalance: Player;
   editMarket: MarketView;
   reopenMarket: MarketView;
+  deleteMarket: MarketView;
   undoTrades: MarketView;
   undoBankruptcy: Player;
   resetPlayer: Player;
@@ -170,7 +174,7 @@ export type Results = {
 };
 
 type InteractionAction = Exclude<keyof Results, "setArt" | "setTheme" | "adjustBalance" | "setAdmin" | "setModerator"
-  | "editMarket" | "reopenMarket" | "clearCreatorBetLock" | "undoTrades" | "undoBankruptcy" | "resetPlayer" | "setAnnouncement" | "setPromos" | "equip"> | "createRefusal" | "sitePlayerAdmin";
+  | "editMarket" | "reopenMarket" | "deleteMarket" | "clearCreatorBetLock" | "undoTrades" | "undoBankruptcy" | "resetPlayer" | "setAnnouncement" | "setPromos" | "equip"> | "createRefusal" | "sitePlayerAdmin";
 
 type UnrecognizedAuditEntry = Pick<AuditEntry, "adminId" | "subject" | "at" | "source" | "requestId" | "reason">
   & { action: string };
@@ -302,11 +306,11 @@ function isAuditEntry(value: unknown): boolean {
   }
   return isAdminId(adminId) && isText(subject) && isUtcDate(at)
     && ((!requiresReason && requestId === undefined) || isText(requestId))
-    && (!known || payout === undefined || ((action === "resolve" || action === "void") && isRecord(payout)
+    && (!known || payout === undefined || ((action === "resolve" || action === "void" || action === "deleteMarket") && isRecord(payout)
       && isInteger(payout.playersPaid, 0) && typeof payout.totalCreditsPaid === "string"
       && /^(0|[1-9][0-9]*)$/.test(payout.totalCreditsPaid)))
     && (value.creatorConflictFallback === undefined || (value.creatorConflictFallback === true
-      && (action === "close" || action === "resolve" || action === "void")))
+      && (action === "close" || action === "resolve" || action === "void" || action === "deleteMarket")))
     && (!known || bankruptPlayers === undefined || (action === "reopenMarket"
       && Array.isArray(bankruptPlayers) && bankruptPlayers.every(isText)))
     && (!known || settlementTimeNotRecorded === undefined
@@ -465,6 +469,9 @@ function isMarketFields(value: unknown): value is Record<string, unknown> & { ch
     && (value.jobDeclaration === "not-about-a-job" || value.jobDeclaration === "about-my-own-job")
     && isUtcDate(value.createdAt) && isUtcDate(value.closeAt) && isInteger(value.liquidity, 1) && isShares(value.outstanding, labels)
     && (value.decideAt === undefined || isUtcDate(value.decideAt))
+    && (value.deletedAt === undefined ? value.deletedBy === undefined && value.deletionReason === undefined
+      : isUtcDate(value.deletedAt) && isText(value.deletedBy) && isRecord(value.settlement) && value.settlement.status === "voided"
+        && (value.deletionReason === undefined || (isText(value.deletionReason) && value.deletionReason.length <= AUDIT_REASON_LIMIT)))
     && (value.post === undefined || (isRecord(value.post) && isText(value.post.channel) && isText(value.post.ts)))
     && isSettlement(value.settlement, labels, Object.hasOwn(value, "condition"));
 }

@@ -1,4 +1,4 @@
-import { eventPage, findEvent, getEntry, linkState, positions, remainingParts } from "@monyo-markets/contract";
+import { eventPage, findEvent, findMarket, linkState, positions, remainingParts } from "@monyo-markets/contract";
 import type { EventRecord, EventTiming, LeaguePage, MarketLink } from "@monyo-markets/contract";
 import Link from "next/link.js";
 import { notFound } from "next/navigation.js";
@@ -116,7 +116,7 @@ export default async function EventRoute({ params }: Props) {
     holdings: new Map(positions(state, access.userId, now).map(holding => [holding.marketId, holding])),
   };
   const eventLayout = {
-    legQuestion: (id: string) => getEntry(state.markets, id)?.question,
+    legQuestion: (id: string) => findMarket(state, id)?.question,
     legStatus: league ? (leg: MarketLink) => linkState(leg, state.markets) : undefined,
   };
   const rows = "event-market-rows divide-y divide-line overflow-hidden rounded-[14px] border border-line bg-surface";

@@ -128,7 +128,7 @@ function auditValue(fieldName: string, value: AuditChange["before"], displayPlay
 
 const labels: Record<string, string> = {
   clearCreatorBetLock: "Cleared creator pledge", creatorWontBet: "Creator pledge",
-  editMarket: "Edited market", reopenMarket: "Reopened market", adjustBalance: "Adjusted balance",
+  editMarket: "Edited market", reopenMarket: "Reopened market", deleteMarket: "Deleted market", adjustBalance: "Adjusted balance",
   setMarketNote: "Updated status note", note: "Status note", noteAt: "Note time",
   createEvent: "Created event or league", updateEvent: "Edited event or league", setMarketEvent: "Moved market",
   startsAt: "Start time", endsAt: "End time", eventId: "Event or league", kind: "Kind", name: "Name", description: "Description",
@@ -141,7 +141,8 @@ function Economy({ state, now, displayPlayer, csrf }: { state: State; now: numbe
   const firstChange = Math.min(...(state.economy ?? []).map(({ at }) => Date.parse(at)));
   const weeks = economyWeeks(state, economyWeekStart(now), 8).filter((week, index) =>
     index === 0 || week.settledParlays > 0 || week.start + economyWeekMs > firstChange);
-  const flags = state.flags?.slice(-10).reverse() ?? [];
+  const flags = state.flags?.filter(flag => !getEntry(state.markets, flag.marketId)?.deletedAt)
+    .slice(-10).reverse() ?? [];
   let positionValue = 0n;
   for (const market of Object.values(state.markets).filter(isUnsettled)) {
     for (const position of Object.values(market.positions)) {
@@ -239,7 +240,8 @@ async function Console({ searchParams }: { searchParams: ConsoleParams }) {
       .sort((left, right) => displayPlayer(left).name.localeCompare(displayPlayer(right).name))
     : [];
   const matches = players.filter(id => `${displayPlayer(id).name} ${id}`.toLowerCase().includes(query.toLowerCase()));
-  const markets = Object.values(state.markets).sort((left, right) => right.createdAt.localeCompare(left.createdAt));
+  const markets = Object.values(state.markets).filter(market => !market.deletedAt)
+    .sort((left, right) => right.createdAt.localeCompare(left.createdAt));
   const automaticDependents = selected === "markets" && isAdmin ? Map.groupBy(markets.flatMap(market => {
     const links = marketLinks(market);
     const settlement = market.settlement;

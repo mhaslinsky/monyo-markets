@@ -78,6 +78,7 @@ function MarketCondition({ market, markets, now }: { market: Market; markets: St
   const { condition, settlement } = market;
   if (!condition) return null;
   const parent = getEntry(markets, condition.marketId);
+  if (parent?.deletedAt) return <p className="mt-3 text-sm text-text-2">Condition market deleted.</p>;
   let note;
   if (settlement?.status === "voided") {
     if (settlement.voidCause === "condition") note = "Condition not met";
@@ -133,7 +134,7 @@ async function SlackAction({ id }: MarketProps) {
   const snapshot = await readMarketRender(id);
   const forms = snapshot?.trade ? tradeForms(snapshot.trade, () => snapshot.now) : undefined;
   const { panel } = snapshot;
-  const link = snapshot.entry && marketSlackLink(snapshot.entry, snapshot.access.userId, snapshot.workspaceUrl);
+  const link = snapshot.entry && !snapshot.entry.market.deletedAt && marketSlackLink(snapshot.entry, snapshot.access.userId, snapshot.workspaceUrl);
   if (snapshot?.trade && forms && snapshot.open) {
     const { access: { session, userId }, state, entry, now, trade: secret } = snapshot;
     const quote = panel?.kind === "quote" ? panel.quote : undefined;
@@ -190,6 +191,9 @@ async function MarketContent({ params, searchParams }: RouteProps) {
         initiallyOpen={(await searchParams).manage === "1"} />}
     </div>
     <section className={hero}>
+      {market.deletedBy && <p className="mb-3 rounded-[10px] bg-no-tint px-3 py-2.5 font-bold text-no" role="status">
+        Deleted by <Player player={displayPlayer(market.deletedBy)} nameOnly />{market.deletionReason && `: ${market.deletionReason}`}
+      </p>}
       {snapshot.announcementNotice && <p className="mb-3 rounded-[10px] bg-no-tint px-3 py-2.5 font-bold text-no" role="status">
         {snapshot.announcementNotice}
       </p>}
@@ -213,12 +217,14 @@ async function MarketContent({ params, searchParams }: RouteProps) {
         <p className="m-0 font-bold">Settles from its legs</p>
         <ul className="parlay-legs m-0 mt-1 text-sm" role="list">
           {snapshot.stored.legs.map(leg => {
+            const linked = getEntry(snapshot.state.markets, leg.marketId);
+            if (linked?.deletedAt) return <li key={leg.marketId}>Linked market deleted</li>;
             const result = linkState(leg, snapshot.state.markets);
             return <li key={leg.marketId}>
               <ParlayLegOutcome outcome={leg.outcome} />
               <span className="min-w-0">
                 <Link className="font-bold underline" href={marketPath(encodeURIComponent(leg.marketId))}>
-                  {getEntry(snapshot.state.markets, leg.marketId)?.question ?? "Linked market"}
+                  {linked?.question ?? "Linked market"}
                 </Link>{" · "}<span className="capitalize">{result === "met" ? "hit" : result}</span>
               </span>
             </li>;

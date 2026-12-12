@@ -105,6 +105,7 @@ const payloadFields = {
   editMarket: ["marketId", "reason", "question", "criteria", "closeAt", "decideAt"],
   undoTrades: ["marketId", "startAt", "endAt", "preview"],
   reopenMarket: ["marketId", "reason", "expectedSettlement"],
+  deleteMarket: ["marketId", "reason"],
   create: ["question", "criteria", "closeAt", "decideAt", "marketKind", "choices", "excludedIds"],
 } as const;
 
@@ -118,6 +119,7 @@ function management(action: Action): SiteManage | undefined {
       const { kind, marketId, startAt, endAt, preview } = action;
       return { kind, marketId, startAt, endAt, preview };
     }
+    case "deleteMarket":
     case "clearCreatorBetLock":
     case "close": return { kind: action.kind, marketId: action.marketId, reason: action.reason };
     case "setMarketNote": return { kind: action.kind, marketId: action.marketId, text: action.text };
@@ -175,10 +177,11 @@ function validPayload(value: Record<string, unknown>) {
     return typeof value.marketId === "string" && uuid.test(value.marketId) &&
       isTradeWindow(value.startAt, value.endAt) && typeof value.preview === "string" && /^[a-f0-9]{64}$/.test(value.preview);
   }
-  if (value.kind === "editMarket" || value.kind === "reopenMarket") {
+  if (value.kind === "editMarket" || value.kind === "reopenMarket" || value.kind === "deleteMarket") {
     const { marketId, reason, question, criteria, closeAt, decideAt, excludedIds } = value;
     if (typeof marketId !== "string" || !uuid.test(marketId) || typeof reason !== "string" ||
         !reason.trim() || reason.trim().length > AUDIT_REASON_LIMIT) return false;
+    if (value.kind === "deleteMarket") return true;
     if (value.kind === "reopenMarket") return isResolvedSettlement(value.expectedSettlement);
     return typeof question === "string" && typeof criteria === "string" &&
       (closeAt === null || Number.isSafeInteger(closeAt)) && (decideAt === null || Number.isSafeInteger(decideAt)) &&

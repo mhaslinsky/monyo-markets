@@ -37,7 +37,8 @@ export function lobbyMarkets(state: State, now: number, summaries = markets(stat
     if (time === undefined) continue;
     latestTrade.set(trade.marketId, Math.max(time, latestTrade.get(trade.marketId) ?? -Infinity));
   }
-  return summaries.filter((market) => market.settlement === null).map((market): LobbyMarket => {
+  const open = summaries.filter(market => market.settlement === null && !market.deletedAt);
+  return open.map((market): LobbyMarket => {
     const remaining = Date.parse(market.closeAt) - now;
     const event = findEvent(state, market.eventId);
     return {

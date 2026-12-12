@@ -76,7 +76,7 @@ type Standing = { userId: string; name: string; net: bigint; settledBets: number
 export function leagueStandings(markets: Market[], playerName: (id: string) => string) {
   const players = new Map<string, Standing>();
   for (const market of markets) {
-    if (market.settlement?.status !== "resolved") continue;
+    if (market.deletedAt || market.settlement?.status !== "resolved") continue;
     for (const [userId, position] of Object.entries(market.positions)) {
       const net = settledNetCredits(position);
       if (net === 0 && Object.values(position.shares).every(shares => shares === 0)) continue;

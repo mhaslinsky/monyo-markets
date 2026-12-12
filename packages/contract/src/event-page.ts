@@ -21,7 +21,7 @@ export function eventDirectory(state: State, now: number) {
   };
   const counts = new Map<string, number>();
   for (const market of Object.values(state.markets)) {
-    if (market.eventId) counts.set(market.eventId, (counts.get(market.eventId) ?? 0) + 1);
+    if (market.eventId && !market.deletedAt) counts.set(market.eventId, (counts.get(market.eventId) ?? 0) + 1);
   }
   const events = Object.values(state.events ?? {})
     .sort((left, right) => Date.parse(left.startsAt) - Date.parse(right.startsAt));
@@ -41,13 +41,14 @@ export function eventPage(state: State, event: EventRecord, candidates: readonly
   const parlays: LobbyMarket[] = [];
   const awaiting: LobbyMarket[] = [];
   for (const entry of candidates) {
-    if (getEntry(state.markets, entry.market.id)?.eventId !== event.id) continue;
+    const stored = getEntry(state.markets, entry.market.id);
+    if (stored?.eventId !== event.id || stored.deletedAt) continue;
     if (entry.status === "locked") awaiting.push(entry);
     else if (entry.market.legs) parlays.push(entry);
     else open.push(entry);
   }
   const settled = Object.values(state.markets)
-    .filter(market => market.eventId === event.id && market.settlement)
+    .filter(market => market.eventId === event.id && market.settlement && !market.deletedAt)
     .sort((left, right) => Date.parse(right.settlement?.settledAt ?? right.closeAt) -
       Date.parse(left.settlement?.settledAt ?? left.closeAt));
   const timing = eventTiming(event, now);

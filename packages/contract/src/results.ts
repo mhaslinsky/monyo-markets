@@ -70,6 +70,7 @@ export function settledResults(state: State, viewer: string, now: number, logErr
   const results: Result[] = [];
   let dropped = 0;
   for (const [id, raw] of Object.entries(state.markets)) {
+    if (raw.deletedAt) continue;
     try {
       if (typeof raw.question !== "string" || typeof raw.id !== "string" ||
           (raw.choices !== undefined && !isChoiceList(raw.choices))) {

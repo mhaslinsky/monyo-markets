@@ -2,7 +2,7 @@ import {
   CALLBACK_PATH, callbackFailure, getSession, html, page, requestUrl, START_PATH,
   playerAdminRefusal,
 } from "@monyo-markets/site-server";
-import { hasStaffAccess } from "@monyo-markets/site-server";
+import { hasAdminAccess, hasStaffAccess } from "@monyo-markets/site-server";
 import type { AuthResponse } from "@monyo-markets/site-server";
 import { canViewPlayerProfile, findEvent, findMarket } from "@monyo-markets/contract";
 import { NextResponse } from "next/server.js";
@@ -139,7 +139,8 @@ export function proxy(request: NextRequest) {
     if (!siteRequest) throw new Error("Missing site request context");
     if (siteRequest.closed) return reject(204);
     const state = readStateSnapshot();
-    const stored = findMarket(state, legacyPath.slice(marketPathPrefix.length));
+    const stored = findMarket(state, legacyPath.slice(marketPathPrefix.length),
+      hasAdminAccess(state, signedInSession(incoming, config.secret)?.userId));
     if (!stored) {
       headers.set("Content-Type", "text/html; charset=utf-8");
       return new NextResponse(marketNotFound, { status: 404, headers });
