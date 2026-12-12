@@ -22,7 +22,7 @@ export function UpcomingEvents({ items }: { items: Upcoming }) {
               border font-mono leading-none wide:h-[46px] wide:w-[45px] wide:rounded-lg ${league
               ? "border-c10/30 bg-c10/10 text-c10" : "border-hype/30 bg-hype/10 text-hype"}`}>
               <small className="text-[8px] font-extrabold tracking-wider uppercase wide:text-[9px]">{month}</small>
-              <b className="text-base wide:text-xl">{day}</b>
+              <b className="text-base leading-none wide:text-xl wide:leading-none">{day}</b>
             </span>
             <span className="min-w-0 flex-1">
               <strong className="flex flex-wrap items-center gap-x-1.5 text-sm/[1.15] font-extrabold wrap-anywhere wide:text-base">{event.name}

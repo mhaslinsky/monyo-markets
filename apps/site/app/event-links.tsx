@@ -74,7 +74,7 @@ export function EventsDirectory({ groups }: { groups: EventDirectory }) {
             className="flex min-h-11 items-center gap-3 rounded-lg px-1 py-1.5 text-text no-underline hover:bg-surface-2">
             <span aria-hidden="true" className={`grid h-[46px] w-[45px] shrink-0 content-center justify-items-center gap-0.5 rounded-lg border font-mono leading-none ${league
               ? "border-line bg-surface-2 text-c10" : "border-line-2 bg-surface-2 text-hype"}`}>
-              {league ? <EventIcon league /> : <><small className="text-[9px] font-extrabold uppercase">{month}</small><b className="text-xl">{day}</b></>}
+              {league ? <EventIcon league /> : <><small className="text-[9px] font-extrabold uppercase">{month}</small><b className="text-xl leading-none">{day}</b></>}
             </span>
             <span className="min-w-0 grow wrap-anywhere"><strong className="block text-[15px] font-extrabold">{event.name}</strong>
               <small className="block text-[11px] text-text-2">{eventDateRange(event)} · {season?.label ?? `${marketCount} ${marketCount === 1 ? "market" : "markets"}`}</small>
