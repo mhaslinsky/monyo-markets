@@ -5,7 +5,7 @@ import {
   AUDIT_REASON_LIMIT, bankruptcyEligibility, buyBudget, buyFee, canSeeCosmetics, creatorFallbackReason, creditSupply, DEFAULT_ALLOWANCE_AMOUNT, DEFAULT_ALLOWANCE_CEILING,
   DEFAULT_ALLOWANCE_PERIOD, DEFAULT_BANKRUPTCY_RESET, DEFAULT_BANKRUPTCY_THRESHOLD, DEFAULT_BUY_FEE_BASIS_POINTS, dueAllowanceGrant, economyReportKinds, economyWeekMs,
   economyWeekStart, economyWeeks, getEntry, isAdminId, isAdminIds, isAnnouncementText, isChoiceList,
-  isEventEnded, isEventRecord, isExcludedIds, isFeatureFlagName, isFeatureFlagValue, isMarketId, leagueDeadline, leagueStandings, LEAGUE_MARKET_REFUSAL,
+  isEventEnded, isEventRecord, isExcludedIds, isFeatureFlagName, isFeatureFlagValue, isMarketId, leagueDeadline, leaguePodium, leagueStandings, LEAGUE_MARKET_REFUSAL,
   isKnownInteractionAction, isMarketArt, isMarketLink, isMarketNoteText, isParlayLegs, isPromoList, isThemeOverride, linkState, MARKET_NOTE_LIMIT, marketLinks,
   marketResolutionRefusal, parlayCriteria, parlayState, planSettleNow, planTradeUndo, putEntry, themeOptions,
   isResultPushEndpoint, isResultPushKeys, isShopItemId, isShopPrice, isShopSlot, ownedItemLimit, resolveFlair, resultPushDeviceLimit, shopCatalog,
@@ -87,6 +87,7 @@ export type EngineOptions = {
   onTeamingFlag?: (notice: TeamingNotice, question: string) => void | Promise<void>;
   onMarketDependents?: (notice: MarketDependentsNotice) => void | Promise<void>;
   onMarketSettlement?: (notice: MarketSettlementNotice) => void | Promise<void>;
+  onLeagueFinal?: () => Promise<void>;
   onPublicTitlesChanged?: (actorId: string, playerId?: string) => void | Promise<void>;
 };
 
@@ -1287,21 +1288,36 @@ export function openEngine(options: EngineOptions) {
   let current: SiteState = store.state;
   function stateWithFinalLeagues(now: number): SiteState {
     let events: State["events"];
+    let players = current.players;
     for (const event of Object.values(current.events ?? {})) {
       if (event.kind !== "league" || event.snapshot || now < leagueDeadline(event)) continue;
-      const final = { ...event, snapshot: leagueStandings(current, event, now).snapshot };
+      const { snapshot } = leagueStandings(current, event, now);
+      const final = { ...event, snapshot,
+        ...(options.onLeagueFinal && !snapshot.incomplete && { podium: { leagueName: event.name } }) };
       if (!isEventRecord(final)) throw new Error("Invalid final league.");
       events ??= { ...current.events };
       putEntry(events, event.id, final);
+      for (const { userId, place } of leaguePodium(final.snapshot)) {
+        const player = getEntry(players, userId);
+        if (!player) throw new Error(`Missing league player: ${userId}`);
+        const trophy = { leagueId: event.id, leagueName: event.name, place, awardedAt: instant(now) };
+        if (players === current.players) players = { ...players };
+        putEntry(players, userId, { ...player, trophies: [...(player.trophies ?? []), trophy] });
+      }
     }
-    return events ? { ...current, events } : current;
+    return events ? { ...current, events, players } : current;
   }
 
   function save(next: State, notices: TeamingNotice[] = [], dependents?: MarketDependentsNotice,
     settlements: MarketSettlementNotice[] = []) {
+    const previousEvents = current.events;
     next.revision = integer((current.revision ?? 0) + 1, "State revision", 1);
     store.save(next);
     current = next;
+    if (options.onLeagueFinal && next.events !== previousEvents && Object.values(next.events ?? {}).some(event =>
+      event.podium && !getEntry(previousEvents ?? {}, event.id)?.podium)) {
+      void Promise.resolve().then(options.onLeagueFinal).catch(error => console.error("League podium delivery failed", error));
+    }
     for (const settlement of settlements) {
       try {
         const delivery = options.onMarketSettlement?.(settlement);
@@ -1327,6 +1343,14 @@ export function openEngine(options: EngineOptions) {
         console.error("Teaming notification failed", error);
       }
     }
+  }
+
+  function saveLeaguePodium(event: EventRecord, podium: NonNullable<EventRecord["podium"]>) {
+    const updated = { ...event, podium };
+    if (!isEventRecord(updated)) throw new Error("Invalid league podium.");
+    const events = { ...current.events };
+    putEntry(events, event.id, updated);
+    save({ ...current, events });
   }
   let repricedParlayIds: readonly string[];
   try {
@@ -1431,6 +1455,31 @@ export function openEngine(options: EngineOptions) {
       store.assertAvailable();
       const state = stateWithFinalLeagues(options.now());
       if (state !== current) save(state);
+    },
+    pendingLeaguePodiums(): string[] {
+      store.assertAvailable();
+      return Object.values(current.events ?? {}).flatMap(event =>
+        event.podium && !event.podium.attemptedAt && !event.snapshot?.incomplete ? [event.id] : []);
+    },
+    claimLeaguePodium(id: string) {
+      store.assertAvailable();
+      const event = getEntry(current.events ?? {}, id);
+      if (!event?.snapshot || event.snapshot.incomplete || !event.podium || event.podium.attemptedAt) return;
+      const now = options.now();
+      if (event.podium.retryAt && now < Date.parse(event.podium.retryAt)) return;
+      // Save before sending because Slack can accept a post whose response never reaches us.
+      saveLeaguePodium(event, { leagueName: event.podium.leagueName, attemptedAt: instant(now) });
+      return { leagueName: event.podium.leagueName, rows: leaguePodium(event.snapshot) };
+    },
+    finishLeaguePodiumAttempt(id: string, post: NonNullable<Market["post"]> | null, retryAfterSeconds = 0) {
+      store.assertAvailable();
+      const event = getEntry(current.events ?? {}, id);
+      if (!event?.podium?.attemptedAt || event.podium.post) throw new Error("League podium has no pending post receipt.");
+      const retryAt = new Date(options.now() + retryAfterSeconds * 1000);
+      saveLeaguePodium(event, post ? { ...event.podium, post } : {
+        leagueName: event.podium.leagueName,
+        ...(retryAfterSeconds > 0 && Number.isFinite(retryAt.getTime()) && { retryAt: retryAt.toISOString() }),
+      });
     },
     logEconomyWeek(log: (line: string) => void): void {
       const now = options.now();

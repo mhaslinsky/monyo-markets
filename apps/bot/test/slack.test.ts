@@ -18,7 +18,7 @@ import { signedAction } from "@monyo-markets/site-server";
 import { marketHandlers } from "../src/slack/index.ts";
 import { marketList, marketPost } from "../src/slack/index.ts";
 import { openSlackMarket, slackConfig, startSlack } from "../src/slack/index.ts";
-import { emptyState, isKnownAuditEntry, parlayCriteria, parseState } from "@monyo-markets/contract";
+import { emptyState, isKnownAuditEntry, leagueDeadline, parlayCriteria, parseState } from "@monyo-markets/contract";
 import type { ModelRequest, ModelResult, ShopItem } from "@monyo-markets/contract";
 import { marketOddsCheck } from "../src/slack/market-odds.ts";
 import { tasteJudge } from "../src/slack/taste-judge.ts";
@@ -58,8 +58,8 @@ function fixture(context: TestContext, members: webApi.WebClient["conversations"
   const errors: (ViewErrorsResponseAction | ViewUpdateResponseAction | undefined)[] = [];
   const logs: string[] = [];
   const loggedErrors: unknown[] = [];
-  const failures = { post: false, dm: false, updateTs: "", nextUpdate: false };
-  const { engine, handlers } = openSlackMarket(options, {
+  const failures = { post: false, dm: false, updateTs: "", nextUpdate: false, nextPost: undefined as Error | undefined };
+  const open = () => openSlackMarket(options, {
     listUsers, siteOrigin, sendResultPush,
     schedule, membershipClient: { members }, monotonicNow: () => clock, marketChannel: location.channel,
     log: (message, error) => { logs.push(message); loggedErrors.push(error); },
@@ -68,6 +68,9 @@ function fixture(context: TestContext, members: webApi.WebClient["conversations"
     client: {
       chat: {
         postMessage: async (post) => {
+          const refusal = failures.nextPost;
+          failures.nextPost = undefined;
+          if (refusal) throw refusal;
           if (failures.post || (failures.dm && post.channel.startsWith("D"))) throw new Error("Slack unavailable");
           ("text" in post && post.text?.startsWith("Remember to block anyone from betting who can change the result of ") ? reminders : posts).push(post);
           const pending = onPost?.(post);
@@ -90,6 +93,7 @@ function fixture(context: TestContext, members: webApi.WebClient["conversations"
     },
     createViews: { update: async (update) => { updates.push(update); return { ok: true }; } },
   });
+  let { engine, handlers } = open();
   context.after(() => { engine[Symbol.dispose](); rmSync(dataDir, { recursive: true, force: true }); });
   let nextId = 0;
   const ack = context.mock.fn(noop);
@@ -122,8 +126,45 @@ function fixture(context: TestContext, members: webApi.WebClient["conversations"
     handlers.press({ ...interaction(actorId), ...(interactionId ? { interactionId } : {}), actionId, value, respond });
   const command = (text: string, actorId = "UPLAYER") => handlers.command({ ...interaction(actorId), text, respond });
   return { ack, create, quote, confirmValue, press, command, posts, reminders, replies, views, errors, handlers, submission, engine, options, logs, loggedErrors, failures, updates,
+    restart: () => { engine[Symbol.dispose](); ({ engine, handlers } = open()); return handlers; },
     advance: (ms: number) => { clock += ms; }, atMinute: (minute: number) => { tradeTime = now + minute * 60_000; } };
 }
+
+for (const failure of ["none", "lost response", "rate limit"] as const) test(`a Final league posts one saved podium across restart (${failure})`, async context => {
+  let duringPost: ReturnType<typeof parseState> | undefined;
+  const { engine, handlers, options, posts, atMinute, restart, failures } = fixture(context, undefined, undefined, undefined, undefined, [], () => {
+    duringPost = parseState(readFileSync(join(options.dataDir, "state.json")));
+    if (failure === "lost response") throw new Error("Slack response lost after accepting the post");
+  });
+  await handlers.startLeaguePodiums();
+  const fields = { eventKind: "league", name: "Q1 & 2027", description: "", startsAt: now, endsAt: now + 60_000 } as const;
+  const league = engine.act("UADMIN", { kind: "createEvent", ...fields });
+  const { id: marketId } = engine.act("UCREATOR", { kind: "create", question: "Will it rain?", criteria: "Official weather report",
+    closeAt: now + 60_000, decideAt: now + 120_000 });
+  const quote = engine.act("UPLAYER", { kind: "quote", marketId, side: "YES", amount: 100, trade: "buy" });
+  engine.act("UPLAYER", { kind: "confirm", quoteId: quote.id });
+  engine.act("UCREATOR", { kind: "close", marketId });
+  engine.act("UCREATOR", { kind: "resolve", marketId, winner: "YES" });
+  const finalMinute = (leagueDeadline(league) - now) / 60_000;
+  atMinute(finalMinute);
+  if (failure === "rate limit") failures.nextPost = new webApi.WebAPIHTTPError(429, "Too Many Requests", { "retry-after": "60" });
+  engine.act("UADMIN", { ...fields, kind: "updateEvent", eventId: league.id, name: "Renamed" });
+  await Promise.resolve();
+  await handlers.waitForLeaguePodiums();
+  if (failure === "rate limit") assert.deepEqual([posts.length, engine.pendingLeaguePodiums()], [0, [league.id]]);
+  const restarted = restart();
+  await restarted.startLeaguePodiums();
+  if (failure === "rate limit") {
+    assert.equal(posts.length, 0);
+    atMinute(finalMinute + 1);
+    await restarted.publishLeaguePodiums();
+  }
+  assert.deepEqual(posts.map(({ channel, text }) => ({ channel, text })), [{ channel: location.channel,
+    text: `Q1 &amp; 2027 podium\n1st · <@UPLAYER> · +${quote.shares - quote.credits} credits` }]);
+  assert.equal(duringPost?.events?.[league.id].snapshot?.rows[0].net, quote.shares - quote.credits);
+  const saved = parseState(readFileSync(join(options.dataDir, "state.json")));
+  assert.deepEqual(saved.events?.[league.id].podium?.post, failure === "lost response" ? undefined : location);
+});
 
 for (const delayed of [false, true]) test(`a sell-back alerts reviewers and identifies the partner${delayed ? " after an unrelated sale and a late redemption" : ""}`, async context => {
   const delivered = Promise.withResolvers<void>();
@@ -917,6 +958,32 @@ for (const membershipFailure of [false, true]) test(`${membershipFailure ? "Slac
   context.mock.method(App.prototype, "start", async () => { throw new Error("Socket Mode started"); });
   const env = startupEnv(mkdtempSync(join(options.dataDir, "startup-")));
   await assert.rejects(startSlack(env), membershipFailure ? /Slack channel membership initialization failed: missing_scope.*groups:read.*channels:read.*reinstall.*invite the bot/ : /Slack initialization failed: invalid_auth/);
+});
+
+test("a league due at startup posts once after Socket Mode starts", async context => {
+  const { engine, options, atMinute } = fixture(context);
+  const league = engine.act("UADMIN", { kind: "createEvent", eventKind: "league", name: "December", description: "", startsAt: now, endsAt: now + 60_000 });
+  engine[Symbol.dispose]();
+  atMinute((leagueDeadline(league) - now) / 60_000);
+  const saved = () => parseState(readFileSync(join(options.dataDir, "state.json"))).events![league.id];
+  const api = context.mock.method(webApi.WebClient.prototype, "apiCall", async () => ({ ok: true, ...location, members: channelMembers }));
+  const posts = () => api.mock.calls.filter(({ arguments: [method] }) => method === "chat.postMessage").length;
+  context.mock.method(App.prototype, "init", noop);
+  context.mock.method(App.prototype, "stop", noop);
+  context.mock.method(process, "exit", () => undefined as never);
+  const startSocket = context.mock.method(App.prototype, "start", async () => {
+    assert.deepEqual([posts(), saved().podium?.attemptedAt], [0, undefined]);
+  });
+  startSocket.mock.mockImplementationOnce(async () => { throw new Error("Socket Mode failed"); });
+  const env = startupEnv(options.dataDir);
+  await assert.rejects(startSlack(env, options.now), /Socket Mode failed/);
+  assert.deepEqual([saved().snapshot?.incomplete, saved().podium?.attemptedAt, posts()], [false, undefined, 0]);
+  await startSlack(env, options.now);
+  const shutdown = process.listeners("SIGTERM").at(-1);
+  assert.ok(shutdown);
+  for (const signal of ["SIGTERM", "SIGINT"] as const) process.off(signal, shutdown);
+  await Reflect.apply(shutdown, undefined, []);
+  assert.deepEqual([posts(), saved().podium?.post], [1, location]);
 });
 
 test("Bolt starts despite an occupied action port and a failed daily identity lookup", async (context) => {

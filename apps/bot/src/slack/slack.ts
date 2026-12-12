@@ -63,6 +63,7 @@ export function openSlackMarket(options: EngineOptions, slack: SlackMarketOption
     onTeamingFlag: (notice, question) => handlers.notifyTeamingFlag(notice, question),
     onMarketDependents: (notice) => handlers.notifyMarketDependents(notice),
     onMarketSettlement: (notice) => handlers.notifyMarketSettlement(notice),
+    onLeagueFinal: "localMember" in slack ? undefined : () => handlers.publishLeaguePodiums(),
     onPublicTitlesChanged: (actorId, playerId) => handlers.refreshTitlePosts(actorId, playerId),
   });
   const handlers = marketHandlers({ ...slack, engine, recordVerdict: tasteVerdictLog(options.dataDir, options.now, slack.log) });
@@ -71,6 +72,16 @@ export function openSlackMarket(options: EngineOptions, slack: SlackMarketOption
 
 const membershipOptions = { rejectRateLimitedCalls: true, retryConfig: { retries: 0 } };
 const dailyClientOptions = { ...membershipOptions, timeout: 15_000 };
+
+const podiumFetch: typeof fetch = async (url, options) => {
+  const response = await fetch(url, options);
+  // Without Retry-After, the Slack client throws an error that drops the HTTP status.
+  if (response.status === 429 && Number.isNaN(Number.parseInt(response.headers.get("retry-after") ?? "", 10))) {
+    await response.body?.cancel().catch(() => {});
+    throw new webApi.WebAPIHTTPError(429, response.statusText, Object.fromEntries(response.headers));
+  }
+  return response;
+};
 
 function configuredMarketOptions(config: ReturnType<typeof slackConfig>, monotonicNow: () => number) {
   return {
@@ -100,6 +111,7 @@ export function openConfiguredSlackMarket(
 ) {
   const membershipClient = new webApi.WebClient(config.token, membershipOptions);
   const interactionClient = new webApi.WebClient(config.token, { ...membershipOptions, timeout: 5_000 });
+  const podiumClient = new webApi.WebClient(config.token, { ...membershipOptions, timeout: 5_000, fetch: podiumFetch });
   const titleRefreshClient = new webApi.WebClient(config.token, { ...membershipOptions, timeout: 5_000 });
   const dailyClient = daily && new webApi.WebClient(config.token, dailyClientOptions);
   const userClient = daily && config.userToken
@@ -107,6 +119,7 @@ export function openConfiguredSlackMarket(
     : undefined;
   const { engine, handlers } = openSlackMarket({ dataDir: config.dataDir, adminIds: config.adminIds, now }, {
     ...configuredMarketOptions(config, monotonicNow), client, dailyChat: dailyClient?.chat,
+    podiumChat: podiumClient.chat,
     titleRefreshChat: titleRefreshClient.chat,
     listUsers: interactionClient.users.list,
     createViews: interactionClient.views,
@@ -177,6 +190,7 @@ export async function startSlack(env = process.env, now = Date.now, monotonicNow
   async function stop() {
     if (stopping) return;
     stopping = true;
+    const podiums = handlers.stopLeaguePodiums();
     function disposeAndExit(code?: number) {
       try {
         engine[Symbol.dispose]();
@@ -198,8 +212,10 @@ export async function startSlack(env = process.env, now = Date.now, monotonicNow
       console.error("Slack shutdown failed", error);
       process.exitCode = 1;
     } finally {
-      clearTimeout(fallback);
-      disposeAndExit();
+      try { await podiums; } finally {
+        clearTimeout(fallback);
+        disposeAndExit();
+      }
     }
   }
   const finalizeLeagues = () => {
@@ -266,8 +282,10 @@ export async function startSlack(env = process.env, now = Date.now, monotonicNow
       }
     };
     economyTick();
+    if (app) await handlers.startLeaguePodiums();
     economyTimer = setInterval(() => {
       finalizeLeagues();
+      void handlers.publishLeaguePodiums();
       economyTick();
     }, 60_000);
     if (app) economyTimer.unref();
@@ -276,7 +294,12 @@ export async function startSlack(env = process.env, now = Date.now, monotonicNow
     process.on("SIGTERM", stop);
   } catch (error) {
     directory?.stop();
-    try { await listener?.[Symbol.asyncDispose](); } finally { engine[Symbol.dispose](); }
+    const podiums = handlers.stopLeaguePodiums();
+    try {
+      await listener?.[Symbol.asyncDispose]();
+    } finally {
+      try { await podiums; } finally { engine[Symbol.dispose](); }
+    }
     throw error;
   }
 }

@@ -107,6 +107,7 @@ const netClass = (net: number | bigint) => net > 0 ? "text-yes" : net < 0 ? "tex
 const muted = "text-[12px] text-text-2";
 const label = "text-[10.5px] font-black tracking-[.12em] text-text-3 uppercase";
 const choiceDot = "before:mr-[5px] before:inline-block before:size-2 before:rounded-[50%] before:bg-(--c) before:align-[1px] before:content-['']";
+const trophyPlaces = { 1: "champion", 2: "2nd", 3: "3rd" };
 const formDot = "grid size-7 place-items-center rounded-[8px] text-[13px] font-black";
 const formColors: Record<keyof typeof results, string> = {
   won: `${formDot} bg-yes-fill text-[#03130b]`, lost: `${formDot} bg-no-tint text-no`,
@@ -231,6 +232,9 @@ function playerCard(state: State, viewer: string, subject: string, displayPlayer
         <h1 class="pcard-name mt-1.5 text-[24px]/[1.05] font-black tracking-[-.02em] italic wrap-anywhere">${playerDisplay(display, { nameOnly: true, noLink: true, cosmetics: true })}</h1>${display.flair?.title ? html`<span class="player-title">${display.flair.title.label}</span>` : empty}
         <p class="mt-1 text-[13px] text-text-2">${rank}${gap}</p></div>
     </div>
+    ${player?.trophies?.length ? html`<ul aria-label="League trophies" class="relative mt-3 flex list-none flex-wrap gap-1.5 p-0">
+      ${append(player.trophies.map(({ leagueName, place }) => html`<li class="rounded-full border border-line bg-gold-tint px-2.5 py-1 text-xs font-bold text-gold wrap-anywhere">${leagueName} ${trophyPlaces[place]}</li>`))}
+    </ul>` : empty}
     <dl class="${stats} ${own ? "" : "[&>:first-child]:col-span-full"}">
       ${own ? html`
         <div class="${stat} bg-gold-tint [box-shadow:inset_0_0_0_1px_var(--gold-line)]"><dt>Stored balance</dt><dd>${coin}${credits.format(balance)}</dd></div>

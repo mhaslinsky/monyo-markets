@@ -380,15 +380,20 @@ test("league scores trades by placement time and saves the deadline result once"
   const final = score(deadline + 1);
   assert.deepEqual(new Set(final.countedMarketIds), new Set([market, parlay, conditional, choice, onDeadline]));
   assert.equal(state().events![league.id].snapshot, undefined);
+  const trophies = () => ["UWIN", "UTIEA", "UTIEB", "UTAIL"].map(id => state().players[id].trophies);
+  assert.deepEqual(trophies(), [undefined, undefined, undefined, undefined]);
   const revision = state().revision!;
   reopen(market, settled);
   assert.deepEqual([state().revision, state().events![league.id].snapshot], [revision + 1, final.snapshot]);
+  const expected = [1, 3, 3].map(place => [{ leagueId: league.id, leagueName: league.name, place, awardedAt: new Date(deadline + 1).toISOString() }]);
+  assert.deepEqual(trophies(), [...expected, undefined]);
   const saved = readFileSync(game.path);
   game.saveFinalLeagues();
   assert.deepEqual(readFileSync(game.path), saved);
   settle(late);
   assert.ok(!leagueStandings(state(), league, deadline + 1).countedMarketIds.includes(late));
   game.restart();
+  assert.deepEqual(trophies(), [...expected, undefined]);
   assert.deepEqual(score(deadline + 1), final);
   assert.throws(() => game.act("UADMIN", { kind: "updateEvent", eventId: league.id, ...eventFields,
     eventKind: "league", startsAt: start, endsAt: endsAt + day }), /Final league dates/);
