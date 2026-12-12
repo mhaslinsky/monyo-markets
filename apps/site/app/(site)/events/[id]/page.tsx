@@ -119,7 +119,7 @@ export default async function EventRoute({ params }: Props) {
     legQuestion: (id: string) => findMarket(state, id)?.question,
     legStatus: league ? (leg: MarketLink) => linkState(leg, state.markets) : undefined,
   };
-  const rows = "divide-y divide-line overflow-hidden rounded-[14px] border border-line bg-surface";
+  const rows = "event-market-rows divide-y divide-line overflow-hidden rounded-[14px] border border-line bg-surface";
   return <PageMain className="event-page">
     <RefreshOnShow />
     <ShellData display={display} />
@@ -150,7 +150,7 @@ export default async function EventRoute({ params }: Props) {
           </section>}
           {settled.length > 0 && <section id="event-settled" aria-label="Settled markets" className="min-w-0">
             <GroupTitle count={settled.length}>{sectionLabels.settled[1]}</GroupTitle>
-            <ul className="divide-y divide-line rounded-[14px] border border-line bg-surface">
+            <ul className="m-0 list-none divide-y divide-line rounded-[14px] border border-line bg-surface p-0" role="list">
               {settled.map(market => <li key={market.id} className="event-market flex items-center justify-between gap-3 px-4 py-2">
                 <div className="min-w-0">
                   <Link href={`/markets/${encodeURIComponent(market.id)}`}
@@ -160,9 +160,10 @@ export default async function EventRoute({ params }: Props) {
                     {market.settlement?.settledAt && <span className="font-mono text-[10px] font-bold">Settled {eventDate(market.settlement.settledAt)}</span>}
                   </div>
                 </div>
-                <strong className={`max-w-[42%] rounded-md px-2 py-1 text-right text-xs wrap-anywhere ${market.settlement?.status === "resolved"
+                <strong className={`min-w-0 max-w-[42%] rounded-md px-2 py-1 text-right text-xs ${market.settlement?.status === "resolved"
                   ? "bg-yes-tint text-yes" : "bg-surface-2 text-text-2"}`}>
-                  {market.settlement?.status === "resolved" ? `${market.settlement.winner} won` : "Voided"}
+                  {market.settlement?.status === "resolved"
+                    ? <span className="choice-name" title={market.settlement.winner}>{`${market.settlement.winner} won`}</span> : "Voided"}
                 </strong>
               </li>)}
             </ul>

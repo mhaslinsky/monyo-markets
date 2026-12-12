@@ -6,6 +6,7 @@ import type { CreateDraft } from "@monyo-markets/site-server";
 import { eventPath } from "../../event-links.tsx";
 import { Icon } from "../../site-icons.tsx";
 import { Player } from "../player.tsx";
+import { ParlayLegOutcome } from "../parlay-leg-outcome.tsx";
 import { Fragment, useEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import { CreateEventChip, CreateEventIcon, ParlayPicker } from "./parlay-picker.tsx";
@@ -297,8 +298,8 @@ export function CreateForm({ action, csrf, request, creator, players, draft, mar
             {chosenEvent && <CreateEventChip event={chosenEvent} />}
           </div>
           {!parlay && <div className="flex flex-wrap gap-2">
-            {labels.map((label, index) => <span key={index} className={`rounded-[8px] px-3 py-1.5 font-bold wrap-anywhere ${multiple ? "bg-hype/10 text-hype" :
-              index === 0 ? "bg-yes-tint text-yes" : "bg-no-tint text-no"}`}>{label}</span>)}
+            {labels.map((label, index) => <span key={index} className={`max-w-full rounded-[8px] px-3 py-1.5 font-bold ${multiple ? "bg-hype/10 text-hype" :
+              index === 0 ? "bg-yes-tint text-yes" : "bg-no-tint text-no"}`}><span className="choice-name" title={label}>{label}</span></span>)}
           </div>}
           {openingPrice !== undefined && <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3" role="status">
             <span className="text-[11px] font-extrabold tracking-widest text-text-2 uppercase">Opening odds</span>
@@ -307,8 +308,8 @@ export function CreateForm({ action, csrf, request, creator, players, draft, mar
           </div>}
           {parlay && selectedLegs.length > 0 && <div className="border-t border-line pt-3">
             <p className="text-[11px] font-extrabold tracking-widest text-text-2 uppercase">Selected legs</p>
-            <ul className="m-0 mt-2 grid list-none gap-2 p-0">{selectedLegs.map(option => <li key={option.value} className="flex items-start gap-3 text-sm font-bold">
-              <span className={`rounded px-1.5 py-0.5 font-mono text-[10px] ${option.link.outcome === "NO" ? "bg-no-tint text-no" : "bg-yes-tint text-yes"}`}>{option.link.outcome}</span>
+            <ul className="parlay-legs m-0 mt-2 text-sm font-bold" role="list">{selectedLegs.map(option => <li key={option.value}>
+              <ParlayLegOutcome outcome={option.link.outcome} />
               <div className="grid min-w-0 justify-items-start gap-1 wrap-anywhere">
                 {option.question}
                 {option.event && option.event.id !== eventId && <CreateEventChip event={option.event} />}

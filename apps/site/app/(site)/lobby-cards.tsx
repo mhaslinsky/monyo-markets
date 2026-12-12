@@ -10,6 +10,8 @@ import Link from "next/link.js";
 import { LobbyCountdown } from "./lobby-countdown.tsx";
 import { MarketNoteLine } from "./market-note.tsx";
 import { EventChip } from "../event-links.tsx";
+import { ChoiceOddsRow } from "./choice-odds-row.tsx";
+import { ParlayLegOutcome } from "./parlay-leg-outcome.tsx";
 
 import { Coin, Flame, Icon } from "../site-icons.tsx";
 export { Coin, Flame, Icon } from "../site-icons.tsx";
@@ -70,12 +72,8 @@ function marketOdds({ market, status }: LobbyMarket, large = false) {
   let offset = 0;
   return <>
     {market.choices ? <div className="ch-list">{shown.map(({ label, price, color }) =>
-      <div className={`ch-row ${color}`} key={label}>
-        <svg className="ch-fill" viewBox="0 0 10000 1" preserveAspectRatio="none" aria-hidden="true"><rect width={price} height="1" /></svg>
-        <span className="ch-dot" /><span className="ch-label">{label}</span>
-        {label === favorite && <span className="ch-fav">Fav</span>}
-        <b className="ch-px">{oddsPercent(price)}<small>%</small></b><span className="ch-mult">{final ? "final" : payout(price)}</span>
-      </div>)}
+      <ChoiceOddsRow key={label} label={label} price={price} color={color} favorite={label === favorite} final={final}
+        marketHref={isMarketId(market.id) ? `/markets/${market.id}` : undefined} />)}
       {odds.length > shown.length && <span className="pl-1 text-[12px] font-bold text-text-3">{`+${odds.length - shown.length} more choices`}</span>}
     </div> : odds.map(({ label, price, color }) =>
       <div className={`tile tile-${color}${large ? " tile-lg" : ""} ${oddsShine}`} key={label}>
@@ -156,15 +154,14 @@ function eventMarketCard(entry: LobbyMarket, viewer: Viewer, layout: EventCardLa
           dangerouslySetInnerHTML={{ __html: drawing }} />
       </header>
       <div className="px-3 pt-2 pb-3">
-        <ul className="mb-2 grid gap-1.5">
+        <ul className="parlay-legs m-0 mb-2 text-xs font-bold wrap-anywhere" role="list">
           {market.legs.map(leg => {
             const legStatus = layout.legStatus?.(leg);
-            return <li key={leg.marketId} className="flex items-baseline gap-2 text-xs font-bold wrap-anywhere">
-              <strong className={`min-w-8 shrink-0 rounded border px-1 text-center font-mono text-[9px] ${leg.outcome === "NO"
-                ? "border-no-line bg-no-tint text-no" : leg.outcome === "YES" ? "border-yes-line bg-yes-tint text-yes" : "border-line bg-surface-2 text-text-2"}`}>{leg.outcome}</strong>
-              {legStatus ? <span>{layout.legQuestion(leg.marketId) ?? "Linked market"}
-                <small className={`ml-2 font-mono text-[9px] tracking-wider uppercase ${legLabels[legStatus][1]}`}>{legLabels[legStatus][0]}</small>
-              </span> : layout.legQuestion(leg.marketId) ?? "Linked market"}
+            return <li key={leg.marketId}>
+              <ParlayLegOutcome outcome={leg.outcome} />
+              <span>{layout.legQuestion(leg.marketId) ?? "Linked market"}
+                {legStatus && <small className={`ml-2 font-mono text-[9px] tracking-wider uppercase ${legLabels[legStatus][1]}`}>{legLabels[legStatus][0]}</small>}
+              </span>
             </li>;
           })}
         </ul>
@@ -174,7 +171,10 @@ function eventMarketCard(entry: LobbyMarket, viewer: Viewer, layout: EventCardLa
       </div>
     </article>;
   }
-  return <article key={market.id} className="event-market relative grid grid-cols-[minmax(0,1fr)_minmax(112px,31%)] items-center gap-2 px-3 py-2 wide:px-4">
+  const columns = market.choices
+    ? "event-choice-market"
+    : "grid-cols-[minmax(0,1fr)_minmax(112px,31%)]";
+  return <article key={market.id} className={`event-market relative grid ${columns} items-center gap-2 px-3 py-2 wide:px-4`}>
     <div className="min-w-0">
       <h3 className="text-[15px]/[1.2] font-extrabold tracking-tight wrap-anywhere wide:text-base">{title}</h3>
       <div className="flex flex-wrap items-center gap-x-2 text-xs text-text-2 [&_.i]:size-3">
@@ -196,8 +196,10 @@ export function marketCard(entry: LobbyMarket, viewer: Viewer, mostActive: boole
   const excluded = market.excludedIds;
   const style = market.legs ? parlayCardStyle : `${cardEdge} before:w-1 before:bg-(--edge)`;
   const eventRow = entry.event ? [
-    "max-wide:grid-cols-[minmax(0,1fr)_auto] max-wide:gap-x-2 max-wide:pt-2.5! max-wide:pb-2!",
-    "max-wide:[grid-template-areas:'status_status'_'q_q'_'by_by'_'x_x'_'odds_foot']",
+    "max-wide:gap-x-2 max-wide:pt-2.5! max-wide:pb-2!",
+    market.choices
+      ? "min-[640px]:max-wide:grid-cols-[minmax(0,1fr)_auto] min-[640px]:max-wide:[grid-template-areas:'status_status'_'q_q'_'by_by'_'x_x'_'odds_foot']"
+      : "max-wide:grid-cols-[minmax(0,1fr)_auto] max-wide:[grid-template-areas:'status_status'_'q_q'_'by_by'_'x_x'_'odds_foot']",
     "max-wide:[&_.pill]:px-2! max-wide:[&_.pill]:text-[9px]!",
   ].join(" ") : "";
   const compactTime = Boolean(entry.event) && status !== "locked" && !entry.earlyClosed;
@@ -266,7 +268,8 @@ export function featuredMarket(entry: LobbyMarket, viewer: Viewer) {
       <LobbyCountdown key={closeAt} closeAt={closeAt} remaining={remaining} label={relativeTime(entry)} compact={Boolean(event)}
         date={`${eastern.format(Date.parse(market.closeAt))} ET`} />
     </div>
-    <div className={`feature-grid mt-3 grid gap-2.5 wide:grid-cols-[minmax(0,1fr)_auto] wide:gap-4 ${event ? "mt-2! grid-cols-[minmax(0,1fr)_auto] items-center" : ""}`}>
+    <div className={`feature-grid mt-3 grid gap-2.5 wide:grid-cols-[minmax(0,1fr)_auto] wide:gap-4 ${event ? `mt-2! items-center ${market.choices
+      ? "min-[640px]:grid-cols-[minmax(0,1fr)_auto]" : "grid-cols-[minmax(0,1fr)_auto]"}` : ""}`}>
       <div className={`grid grid-cols-2 gap-2.5 ${event ? `${compactOdds} gap-y-1` : ""}`}>{marketOdds(entry, true)}</div>
       {betButton(entry, viewer, event ? "btn-xl min-h-11! px-4! text-sm! tracking-normal! normal-case!" : "btn-xl")}
     </div>

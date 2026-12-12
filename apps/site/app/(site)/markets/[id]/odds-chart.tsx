@@ -50,7 +50,9 @@ export function OddsChart({ market, trades }: { market: MarketView; trades: read
       <div aria-hidden="true">{guides.map(([percent, top]) =>
         <span key={percent} className={`absolute left-[7px] font-mono text-[11px]/[normal] font-normal text-text-2 [transform:translateY(-100%)] ${top}`}>{percent}</span>)}</div>
       {records.length ? <ul className="m-0 flex list-none flex-wrap gap-x-3.5 gap-y-1.5 px-2 pt-1 pb-2">{series.map(({ color, label }) =>
-        <li key={label} className={`flex items-center gap-[5px] text-[12px] ${traceColor(color)}`}><span className="size-2 rounded-[50%] bg-(--c)" />{label}</li>)}</ul> : <>
+        <li key={label} className={`flex min-w-0 items-center gap-[5px] text-[12px] ${traceColor(color)}`}>
+          <span className="size-2 shrink-0 rounded-[50%] bg-(--c)" /><span className="choice-name" title={label}>{label}</span>
+        </li>)}</ul> : <>
         <svg className="pointer-events-none absolute top-0 right-2" viewBox="0 0 112 184" width="112" height="100%"
           preserveAspectRatio="none" aria-hidden="true">
           <rect className="fill-surface stroke-line" x="3" y={labelTop} width="106" height="21" rx="6" />

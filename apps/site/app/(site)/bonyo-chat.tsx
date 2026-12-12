@@ -5,6 +5,7 @@ import type { FormEvent, ReactNode } from "react";
 import { redemptionLines, tradeFeeRows } from "../../../../packages/contract/src/trade-receipt.ts";
 import { bonyoBodyLimit, bonyoFallback, bonyoHistoryLimit, bonyoMessageLimit } from "../../../../packages/site-server/src/bonyo-chat-shared.ts";
 import type { BonyoBetCard, BonyoTurn } from "../../../../packages/site-server/src/bonyo-chat-shared.ts";
+import { ParlayLegOutcome } from "./parlay-leg-outcome.tsx";
 
 const button = "min-h-11 min-w-11 rounded-lg px-3 font-bold focus-visible:outline-2 focus-visible:outline-hype";
 const greeting = "Hey, bud. What's growing on?";
@@ -44,22 +45,23 @@ function BetCard({ card, disabled, decide, dismiss }: {
     <p className="mt-1 font-semibold">{card.question}</p>
     {card.condition && <p className="mt-1 text-sm">Only if{" "}
       <a className="font-bold underline" href={`/markets/${encodeURIComponent(card.condition.marketId)}`} onClick={dismiss}>
-        {card.condition.question ?? "the linked market"}</a> resolves <strong>{card.condition.outcome}</strong>
+        {card.condition.question ?? "the linked market"}</a> resolves <strong className="choice-name">{card.condition.outcome}</strong>
     </p>}
-    {card.legs && <ul className="mt-1 list-disc pl-4 text-sm">
+    {card.legs && <ul className="parlay-legs m-0 mt-1 text-sm" role="list">
       {card.legs.map(leg => <li key={leg.marketId}>
-        <a className="font-bold underline" href={`/markets/${encodeURIComponent(leg.marketId)}`} onClick={dismiss}>
+        <ParlayLegOutcome outcome={leg.outcome} />
+        <span><a className="font-bold underline" href={`/markets/${encodeURIComponent(leg.marketId)}`} onClick={dismiss}>
           {leg.question ?? "Linked market"}
-        </a>{" · "}<strong>{leg.outcome}</strong>{" · "}<span className="capitalize">{leg.status === "met" ? "hit" : leg.status}</span>
+        </a>{" · "}<span className="capitalize">{leg.status === "met" ? "hit" : leg.status}</span></span>
       </li>)}
     </ul>}
-    <dl className="my-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-      <dt>Side</dt><dd>{card.side}</dd>
+    <dl className="my-2 grid grid-cols-[fit-content(50%)_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
+      <dt>Side</dt><dd className="choice-name" title={card.side}>{card.side}</dd>
       <dt>Amount</dt><dd>{credits(card.amount)}</dd>
       <dt>Price per share</dt><dd>{credits(card.credits / card.shares, price)}</dd>
       {card.fee ? tradeFeeRows(card).map(([label, value]) => <Fragment key={label}><dt>{label}</dt><dd>{value}</dd></Fragment>)
         : <><dt>Cost</dt><dd>{credits(card.credits)}</dd></>}
-      <dt>Pays if {card.side} wins</dt><dd>{credits(Math.max(0, card.shares - (card.redeemed ?? 0)))}</dd>
+      <dt className="choice-name" title={card.side}>Pays if {card.side} wins</dt><dd>{credits(Math.max(0, card.shares - (card.redeemed ?? 0)))}</dd>
       {card.kind === "filled" && <><dt>Balance</dt><dd>{credits(card.balance)}</dd></>}
     </dl>
     {redemptionLines(card).map(line => <p key={line} className="mb-1 text-sm">{line}</p>)}
