@@ -41,7 +41,7 @@ test("viewer access and current membership control equipped flair", () => {
   subject.owned.push("frame-unknown");
   assert.deepEqual(Object.keys(display().flair ?? {}), ["nameColor"]);
   directory.members.delete("U123");
-  assert.deepEqual([display().flair, display().profilePath], [undefined, "/players/U123"]);
+  assert.equal(display().flair, undefined);
 });
 
 test("site renderers resolve player profiles through the shared helper", () => {

@@ -8,7 +8,7 @@ import {
   isEventEnded, isEventRecord, isExcludedIds, isFeatureFlagName, isFeatureFlagValue, isMarketId, leagueDeadline, leagueStandings, LEAGUE_MARKET_REFUSAL,
   isKnownInteractionAction, isMarketArt, isMarketLink, isMarketNoteText, isParlayLegs, isPromoList, isThemeOverride, linkState, MARKET_NOTE_LIMIT, marketLinks,
   marketResolutionRefusal, parlayCriteria, parlayState, planSettleNow, planTradeUndo, putEntry, themeOptions,
-  isResultPushEndpoint, isResultPushKeys, isShopItemId, isShopPrice, isShopSlot, ownedItemLimit, resolveFlair, resultPushDeviceLimit, shopCatalog,
+  isResultPushEndpoint, isResultPushKeys, isShopItemId, isShopPrice, isShopSlot, ownedItemLimit, resultPushDeviceLimit, shopCatalog,
 } from "@monyo-markets/contract";
 import type {
   AuditEntry, AuditSource, EconomyRecord, EventRecord, Market, MarketArt, MarketLink, MarketNote, MarketView,
@@ -87,7 +87,6 @@ export type EngineOptions = {
   onTeamingFlag?: (notice: TeamingNotice, question: string) => void | Promise<void>;
   onMarketDependents?: (notice: MarketDependentsNotice) => void | Promise<void>;
   onMarketSettlement?: (notice: MarketSettlementNotice) => void | Promise<void>;
-  onSlackTitlesChanged?: (actorId: string, marketIds: string[]) => Promise<void>;
 };
 
 type Trade = Pick<Quote, "marketId" | "trade" | "side" | "amount">;
@@ -1380,12 +1379,6 @@ export function openEngine(options: EngineOptions) {
     adminIds,
     moderatorIds,
     repricedParlayIds,
-    readSlackTitle(userId: string) {
-      store.assertAvailable();
-      if (current.featureFlags?.cosmetics !== "everyone") return undefined;
-      const player = getEntry(current.players, userId);
-      return player && resolveFlair(player, config.shopCatalog.values()).title?.label;
-    },
     removeExpiredResultPush(userId: string, expired: ResultPushSubscription) {
       store.assertAvailable();
       const subscriptions = getEntry(current.players, userId)?.notifications?.resultPush;
@@ -1826,17 +1819,7 @@ export function openEngine(options: EngineOptions) {
         const dependents = "marketId" in action && dependentChanges.length > 0
           ? { actorId, parentId: action.marketId, changes: dependentChanges }
           : undefined;
-        const slackTitlesChanged = actionKind === "setFeatureFlag"
-          && (current.featureFlags?.cosmetics === "everyone") !== (state.featureFlags?.cosmetics === "everyone");
         save(state, teamingNotices, dependents, settlementNotices);
-        if (slackTitlesChanged && options.onSlackTitlesChanged) {
-          const marketIds = Object.values(state.markets).filter(market => market.post).map(market => market.id);
-          try {
-            options.onSlackTitlesChanged(actorId, marketIds).catch(error => console.error("Slack post refresh failed", error));
-          } catch (error) {
-            console.error("Slack post refresh failed", error);
-          }
-        }
       }
       return structuredClone(result) as Results[TAction["kind"]];
     },

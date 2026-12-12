@@ -3,7 +3,7 @@ import type { ResolvePlayer } from "@monyo-markets/contract";
 import { closingOdds, settlementDate, signed } from "@monyo-markets/contract/results";
 import type { Result, ViewerResult } from "@monyo-markets/contract/results";
 import Link from "next/link.js";
-import { MarketPlayer } from "../player.tsx";
+import { Player } from "../player.tsx";
 import { Coin, Icon } from "../lobby-cards.tsx";
 
 const check = <svg className="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true"><path d="M5 12.5 9.5 17 19 7.5" /></svg>;
@@ -89,7 +89,7 @@ export function resultCard(result: Result, displayPlayer: ResolvePlayer, feature
       {isMarketId(market.id) ? <Link className="flex min-h-11 items-center text-text no-underline hover:underline" href={`/markets/${market.id}`}>
         {market.question}</Link> : market.question}</h2>
     <div className={`res-by flex flex-wrap items-center gap-2 text-[13px] text-text-2 ${featured ? "wide:col-start-1 wide:row-start-3" : ""}`}>
-      <MarketPlayer player={displayPlayer(market.creatorId)} prefix="by " />
+      <Player player={displayPlayer(market.creatorId)} cosmetics prefix="by " />
       {market.choices && <span className="chip-kind">Multiple choice</span>}
     </div>
     {winner && <div className={["stamp mt-3.5 mb-3 inline-flex max-w-full items-center gap-2 rounded-[10px] bg-stamp py-1.5 pr-3.5 pl-2.5 text-[21px]",

@@ -50,7 +50,7 @@ function fixture(context: TestContext, members: webApi.WebClient["conversations"
   let tradeTime = now;
   const options = { dataDir, now: () => tradeTime, adminIds: ["UENV"], bankruptcyThreshold: 1001, botUserId: "UBOT", liquidity: 100, buyFeeBasisPoints, shopCatalog };
   writeFileSync(join(dataDir, "state.json"), JSON.stringify({ ...emptyState(), admins: ["UADMIN"], moderators }));
-  const posts: { text?: string; blocks?: (types.Block | types.KnownBlock)[]; channel: string; ts?: string }[] = [];
+  const posts: { text?: string; blocks?: (types.Block | types.KnownBlock)[]; channel: string }[] = [];
   const reminders: typeof posts = [];
   const replies: { text?: string; blocks?: (types.Block | types.KnownBlock)[]; response_type?: string }[] = [];
   const views: types.View[] = [];
@@ -119,30 +119,6 @@ function fixture(context: TestContext, members: webApi.WebClient["conversations"
   return { ack, create, quote, confirmValue, press, command, posts, reminders, replies, views, errors, handlers, submission, engine, options, logs, loggedErrors, failures, updates,
     advance: (ms: number) => { clock += ms; }, atMinute: (minute: number) => { tradeTime = now + minute * 60_000; } };
 }
-
-test("Slack appends equipped titles only in Everyone mode and refreshes existing posts on change", async context => {
-  const { engine, command, replies, posts, create, handlers } = fixture(context);
-  const market = await create();
-  const flag = (value: "off" | "staff" | "everyone") =>
-    engine.act("UADMIN", { kind: "setFeatureFlag", flag: "cosmetics", value, reason: "Check Slack title", source: "site" }, randomUUID());
-  flag("everyone");
-  const buy = { kind: "shopBuy", itemId: "title-sharp", expectedPrice: 200 } as const;
-  engine.act("UCREATOR", buy, `site:shopBuy:${randomUUID()}`, requestDigest("UCREATOR", buy));
-  engine.act("UCREATOR", { kind: "equip", slot: "title", itemId: "title-sharp" }, randomUUID());
-  await handlers.syncPost("UCREATOR", market.id);
-  for (const mode of ["staff", "off", "everyone"] as const) {
-    const postCount = posts.length;
-    const action = { kind: "setFeatureFlag", flag: "cosmetics", value: mode, reason: "Check Slack title" } as const;
-    const result = await handlers.siteManage("UADMIN", randomUUID(), requestDigest("UADMIN", action), action);
-    assert.ok(typeof result === "object" && "kind" in result && result.kind === "updated");
-    await command("leaderboard");
-    const name = mode === "everyone" ? "<@UCREATOR> (Sharp)" : "<@UCREATOR>";
-    assert.ok(replies.at(-1)?.text?.includes(`${name} ·`));
-    assert.ok(posts.at(-1)?.text?.includes(`Created by ${name} ·`));
-    assert.equal(posts.length, postCount + Number(mode !== "off"));
-    assert.deepEqual([posts.at(-1)?.channel, posts.at(-1)?.ts], [location.channel, location.ts]);
-  }
-});
 
 for (const delayed of [false, true]) test(`a sell-back alerts reviewers and identifies the partner${delayed ? " after an unrelated sale and a late redemption" : ""}`, async context => {
   const delivered = Promise.withResolvers<void>();
