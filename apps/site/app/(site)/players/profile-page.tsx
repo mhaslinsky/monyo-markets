@@ -1,15 +1,13 @@
 import { createHash, randomUUID } from "node:crypto";
-import { getEntry, isPushPublicKey, shopCatalog } from "@monyo-markets/contract";
+import { getEntry, isPushPublicKey } from "@monyo-markets/contract";
 import { htmlString, renderProfileContent } from "@monyo-markets/site-server/profile-content";
-import { actionCsrf, BANKRUPTCY_COOKIE, SHOP_PATH } from "@monyo-markets/site-server";
+import { actionCsrf, BANKRUPTCY_COOKIE } from "@monyo-markets/site-server";
 import { bankruptcyRoute } from "../../../bankruptcy.ts";
-import { shopRoute } from "../../../shop.ts";
 import { cache, Suspense } from "react";
 import { readSitePage } from "../../../site-page-request.ts";
 import { RefreshOnShow } from "../../refresh-on-show.tsx";
 import { ShellData } from "../../site-frame.tsx";
 import { PageMain } from "../page-main.tsx";
-import { ShopTab } from "../me/shop-tab.tsx";
 import { PhoneNotifications } from "../me/phone-notifications.tsx";
 import { ProfileLinks } from "./profile-links.tsx";
 
@@ -44,7 +42,8 @@ async function ProfileIsland({ ownRoute }: { ownRoute: boolean }) {
   const player = getEntry(state.players, viewer);
   const showSettings = ownRoute && viewer === subject && access && config?.action;
   const resultDms = player?.notifications?.resultDms === true;
-  const profileLinks = <>
+  return <>
+    <ShellData display={display} />
     {showSettings && <form method="post" action="/me/notifications"
       className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-line bg-surface px-4 py-3">
       <input type="hidden" name="csrf" value={actionCsrf(config.secret).token(access.session)} />
@@ -66,15 +65,6 @@ async function ProfileIsland({ ownRoute }: { ownRoute: boolean }) {
       csrf={actionCsrf(config.secret).token(access.session)} publicKey={config.vapidPublicKey}
       savedDevices={player?.notifications?.resultPush?.map(({ endpoint }) => createHash("sha256").update(endpoint).digest("hex")) ?? []} />}
     <ProfileLinks className={layout} html={htmlString(content)} />
-  </>;
-  const showShop = ownRoute && access && config?.action && shopCatalog.length > 0;
-  const owned = player?.owned;
-  return <>
-    <ShellData display={display} />
-    {showShop ? <ShopTab action={SHOP_PATH} csrf={shopRoute().csrf(access.session)}
-      offers={shopCatalog.filter(item => !owned?.includes(item.id)).map(item => ({ ...item, requestId: randomUUID() }))}>
-      {profileLinks}
-    </ShopTab> : profileLinks}
     {viewer === subject && <form className="sign-out" method="post" action="/auth/logout"><button>Sign out</button></form>}
   </>;
 }
