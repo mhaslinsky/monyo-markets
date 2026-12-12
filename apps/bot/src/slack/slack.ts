@@ -197,7 +197,15 @@ export async function startSlack(env = process.env, now = Date.now, monotonicNow
       disposeAndExit();
     }
   }
+  const finalizeLeagues = () => {
+    try {
+      engine.saveFinalLeagues();
+    } catch (error) {
+      console.error("League finalization failed", error);
+    }
+  };
   try {
+    finalizeLeagues();
     const stateAdmins = engine.adminIds();
     if (stateAdmins.length !== config.adminIds.length || config.adminIds.some((id) => !stateAdmins.includes(id))) {
       console.warn("Admin IDs differ between ADMIN_USER_IDS and state", { env: config.adminIds, state: stateAdmins });
@@ -253,7 +261,10 @@ export async function startSlack(env = process.env, now = Date.now, monotonicNow
       }
     };
     economyTick();
-    economyTimer = setInterval(economyTick, 60_000);
+    economyTimer = setInterval(() => {
+      finalizeLeagues();
+      economyTick();
+    }, 60_000);
     if (app) economyTimer.unref();
     if (resolveDailyJob) dailyStartup = startDailyJob(resolveDailyJob);
     process.on("SIGINT", stop);

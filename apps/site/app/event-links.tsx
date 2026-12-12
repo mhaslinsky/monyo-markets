@@ -67,7 +67,7 @@ export function EventsDirectory({ groups }: { groups: EventDirectory }) {
       {directoryGroups.map(([key, title, empty]) => <section key={key} aria-labelledby={`events-${key}`} className="py-2.5">
         <h3 id={`events-${key}`} className="text-[10px] font-extrabold tracking-[.12em] text-text-2 uppercase">{title}</h3>
         {groups[key].length === 0 && <p className="my-2 text-[13px] text-text-2">{empty}</p>}
-        {groups[key].map(({ event, marketCount }) => {
+        {groups[key].map(({ event, marketCount, season }) => {
           const { month, day } = eventDateParts(event.startsAt);
           const league = event.kind === "league";
           return <a key={event.id} href={eventPath(event.id)}
@@ -77,7 +77,7 @@ export function EventsDirectory({ groups }: { groups: EventDirectory }) {
               {league ? <EventIcon league /> : <><small className="text-[9px] font-extrabold uppercase">{month}</small><b className="text-xl">{day}</b></>}
             </span>
             <span className="min-w-0 grow wrap-anywhere"><strong className="block text-[15px] font-extrabold">{event.name}</strong>
-              <small className="block text-[11px] text-text-2">{eventDateRange(event)} · {marketCount} {marketCount === 1 ? "market" : "markets"}</small>
+              <small className="block text-[11px] text-text-2">{eventDateRange(event)} · {season?.label ?? `${marketCount} ${marketCount === 1 ? "market" : "markets"}`}</small>
             </span>
             <span className="pr-1 text-lg text-text-2" aria-hidden="true">›</span>
           </a>;

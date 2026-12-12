@@ -14,7 +14,7 @@ import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import { parse } from "parse5";
 import type { DefaultTreeAdapterTypes } from "parse5";
-import { buyFee, buyFill, DEFAULT_BUY_FEE_BASIS_POINTS, DEFAULT_MARKET_LIQUIDITY, emptyState, MARKET_ART_IDS } from "@monyo-markets/contract";
+import { buyFee, buyFill, DEFAULT_BUY_FEE_BASIS_POINTS, DEFAULT_MARKET_LIQUIDITY, emptyState, MARKET_ART_IDS, parseState, TRADE_LIMIT } from "@monyo-markets/contract";
 import type { EventRecord, Market, TradeRecord } from "@monyo-markets/contract";
 import { pickMarketArt } from "@monyo-markets/contract/card-art";
 import { SITE_SCRIPT } from "@monyo-markets/contract/site-countdown";
@@ -922,14 +922,11 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     const rows = (markup: string) => [...markup.matchAll(/<article class="mkt [^"]*"[^>]*>[\s\S]*?<\/article>/g)]
       .map(([row]) => row);
     const rowFor = (entry: Market) => rows(lobby).find(row => row.includes(`href="/markets/${entry.id}"`)) ?? "";
-    for (const entry of [entries[0], entries.at(-1)!]) {
-      assert.ok(rowFor(entry).includes(`href="/events/${entry.eventId}"`), entry.question);
-    }
-    for (const entry of [entries[5], entries[6]]) {
+    assert.ok(rowFor(entries[0]).includes(`href="/events/${current.id}"`));
+    for (const entry of [entries[5], entries[6], entries.at(-1)!]) {
       assert.ok(rowFor(entry));
       assert.doesNotMatch(rowFor(entry), /href="\/events\//);
     }
-    assert.match(rowFor(entries.at(-1)!), /text-c10[^>]*><svg[^>]*>[\s\S]*?M8 21h8/);
     const feature = lobby.match(/<article[^>]*aria-label="Closing soonest"[\s\S]*?<\/article>/)?.[0];
     assert.ok(feature?.includes(`href="${eventPath(current)}"`));
     const panel = lobby.match(/<aside[^>]*aria-labelledby="upcoming-events-title"[\s\S]*?<\/aside>/)?.[0];
@@ -937,7 +934,10 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     assert.match(panel, /Autumn league[\s\S]*?Week 6 of 6[\s\S]*?Holiday party/);
     assert.match(panel, /Holiday party[\s\S]*Ends in 2d 0h[\s\S]*Planning day[\s\S]*Starts in 2d 0h[\s\S]*Winter league[\s\S]*Preseason/);
     assert.doesNotMatch(panel, /Thanksgiving potluck/);
-    assert.match(lobby, /<h3[^>]*>Leagues<\/h3>[\s\S]*?Winter league[\s\S]*?<h3[^>]*>Events<\/h3>[\s\S]*?Holiday party/);
+    const picker = lobby.match(/id="lobby-event-picker"[\s\S]*?<\/div>/)?.[0];
+    assert.ok(picker);
+    assert.doesNotMatch(picker, /Winter league|Autumn league/);
+    assert.deepEqual(rows(await (await navigate(`/?event=${league.id}`)).text()), rows(lobby));
     for (const [status, shown] of [["all", [0, 2, 7, 8]], ["live", [0, 7, 8]], ["soon", [8]], ["locked", [2]]] as const) {
       const path = `/?event=${current.id}&status=${status}`;
       const filtered = await (await navigate(path)).text();
@@ -960,6 +960,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     for (const [index, [group, event]] of ([["leagues", league], ["current", current], ["upcoming", upcoming], ["past", past]] as const).entries()) {
       const section = (directory.match(/<section[\s\S]*?<\/section>/g) ?? [])[index];
       assert.ok(section?.includes(`aria-labelledby="events-${group}"`) && section.includes(`href="${eventPath(event)}"`));
+      if (group === "leagues") assert.doesNotMatch(section, /\d markets?/);
     }
     const response = await navigate(eventPath(current));
     assert.equal(response.status, 200);
@@ -989,6 +990,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     assert.ok(standings?.includes("No settled bets yet."));
     assert.doesNotMatch(standings!, /<li\b/);
     assert.doesNotMatch(leaguePage, /href="#standings"/);
+    assert.doesNotMatch(leaguePage.match(/<main[^>]*event-page[\s\S]*?<\/main>/)![0], /aria-label="(?:Open|Awaiting)|League opener/);
     const missing = await navigate(`/events/${randomUUID()}`);
     assert.equal(missing.status, 404);
     assert.match(await missing.text(), /<h1>Page not found<\/h1>/);
@@ -1002,12 +1004,13 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   await context.test("league standings ignore a fully undone position and count a break-even bet", async leagueCase => {
     const dataDir = mkdtempSync(join(home, "engine-"));
     let now = authTime - 10;
-    const engine = openEngine({ dataDir, now: () => now, adminIds: ["UOWNER"], buyFeeBasisPoints: 0 });
+    const options = { dataDir, now: () => now, adminIds: ["UOWNER"], buyFeeBasisPoints: 0 };
+    let engine = openEngine(options);
     leagueCase.after(() => { engine[Symbol.dispose](); writeFileSync(statePath, JSON.stringify(emptyState())); });
     const league = engine.act("UOWNER", { kind: "createEvent", eventKind: "league", name: "Test league",
       description: "", startsAt: now, endsAt: now + 86_400_000 });
     const settle = (userId: string, undo: boolean) => {
-      const { id: marketId, createdAt } = engine.act("UOWNER", { kind: "create", eventId: league.id,
+      const { id: marketId, createdAt } = engine.act("UOWNER", { kind: "create",
         question: "Will the team win?", criteria: "Official result", closeAt: now + 60_000, decideAt: now + 120_000 });
       const quote = engine.act(userId, { kind: "quote", marketId, trade: "buy", side: "YES", amount: 1 });
       assert.equal(engine.act(userId, { kind: "confirm", quoteId: quote.id }).kind, "filled");
@@ -1016,6 +1019,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       engine.act("UOWNER", { kind: "close", marketId });
       engine.act("UOWNER", { kind: "resolve", marketId, winner: "YES" });
       writeFileSync(statePath, readFileSync(join(dataDir, "state.json")));
+      return marketId;
     };
     const standingsPage = async () => {
       const response = await requestRaw(`/events/${league.id}`, { cookie: memberCookie });
@@ -1030,11 +1034,25 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     assert.match(empty.standings, /No settled bets yet\./);
     assert.doesNotMatch(empty.standings, /<li\b/);
     assert.doesNotMatch(empty.html, /href="#standings"/);
-    settle("U123", false);
+    const countedId = settle("U123", false);
     assert.equal(engine.act("U123", { kind: "balance" }).balance, 1000);
     const { standings } = await standingsPage();
     assert.match(standings, /1 settled bet[\s\S]*?>0<\/strong>/);
     assert.equal(standings.match(/<li\b/g)?.length, 1);
+    const truncated = parseState(readFileSync(statePath));
+    truncated.trades = [...Array(TRADE_LIMIT - truncated.trades.length).fill(truncated.trades[0]), ...truncated.trades];
+    engine[Symbol.dispose]();
+    writeFileSync(join(dataDir, "state.json"), JSON.stringify(truncated));
+    engine = openEngine(options);
+    now += 23 * 86_400_000;
+    engine.saveFinalLeagues();
+    engine.act("UOWNER", { kind: "deleteMarket", marketId: countedId, reason: "Remove scratch market", source: "site" }, randomUUID());
+    writeFileSync(statePath, readFileSync(join(dataDir, "state.json")));
+    const final = await standingsPage();
+    const main = final.html.match(/<main[^>]*event-page[\s\S]*?<\/main>/)![0].replaceAll("<!-- -->", "");
+    assert.match(main, /Final[\s\S]*Markets settled this season[\s\S]*Deleted market[\s\S]*YES won/);
+    assert.match(final.standings, /Older trades are no longer in history/);
+    assert.doesNotMatch(final.html, new RegExp(`aria-label="Rank |href="#standings"|href="/markets/${countedId}"`));
   });
   await context.test("lobby identifies parlay and conditional cards", async tagsCase => {
     tagsCase.after(() => writeFileSync(statePath, JSON.stringify(emptyState())));
@@ -1505,7 +1523,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     const event = engine.act("U123", { kind: "createEvent", eventKind: "league", name: "Deletion league", description: "",
       startsAt: authTime - 60_000, endsAt: authTime + 120_000 });
     const { id } = engine.act("U123", { kind: "create", question: "Scratch deletion market?", criteria: "Check the record",
-      closeAt: authTime + 60_000, decideAt: authTime + 120_000, eventId: event.id });
+      closeAt: authTime + 60_000, decideAt: authTime + 120_000 });
     for (const [actor, side, amount] of [["U123", "YES", 50], ["U456", "NO", 100]] as const) {
       const quote = engine.act(actor, { kind: "quote", marketId: id, trade: "buy", side, amount });
       assert.equal(engine.act(actor, { kind: "confirm", quoteId: quote.id }).kind, "filled");
@@ -1520,6 +1538,18 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     proof.after((await startServer({ ACTION_PORT: String((listener.address() as typeof address).port),
       ACTION_HOST: host, ACTION_SECRET: actionSecret })).stop);
     proof.after(() => { engine[Symbol.dispose](); writeDirectory(); writeFileSync(statePath, JSON.stringify(emptyState())); });
+    const editor = await (await requestRaw(`/admin?tab=events&edit=${event.id}`, { cookie: memberCookie })).text();
+    assert.match(editor, /<fieldset disabled=""/);
+    assert.doesNotMatch(editor, /Move markets into or out of this event/);
+    const getField = (name: string) => new RegExp(`name="${name}"[^>]*value="([^"]+)"`).exec(editor)![1];
+    const eventSave = await requestRaw("/admin/events/submit", {
+      cookie: memberCookie, origin: authOrigin, "content-type": "application/x-www-form-urlencoded",
+    }, "POST", new URLSearchParams({ csrf: getField("csrf"), request: getField("request"), kind: "league",
+      eventId: event.id, updatedAt: event.updatedAt, name: event.name, description: "",
+      startsAt: getField("startsAt"), endsAt: getField("endsAt"), scoreDays: "28" }).toString());
+    const savedEvent = parseState(readFileSync(statePath)).events![event.id];
+    assert.deepEqual([eventSave.status, savedEvent.scoreDays], [303, 28]);
+    proof.diagnostic(`Slack off, standalone admin POST returned ${eventSave.status}. League ${event.id} saved scoreDays=${savedEvent.scoreDays}.`);
     const path = `/markets/${id}`, player = { cookie: nonmemberCookie };
     const page = await (await requestRaw(path, { cookie: memberCookie })).text();
     const request = /name="kind" value="deleteMarket"\/><input type="hidden" name="request" value="([^"]+)"/.exec(page)?.[1];
@@ -1634,11 +1664,11 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     const route = "/admin/events/submit";
     const moderatorCookie = signer.sign(SESSION_COOKIE, { userId: "UMOD" }, 43_200).split(";")[0];
     const description = "🏆".repeat(140) + "é".repeat(140);
-    const details = { kind: "league", name: "Spring league", description, startsAt: "2027-03-14T01:30", endsAt: "2027-03-14T03:30" };
-    const payload = { eventKind: "league", name: details.name, description,
+    const details = { kind: "event", name: "Spring event", description, startsAt: "2027-03-14T01:30", endsAt: "2027-03-14T03:30" };
+    const payload = { eventKind: "event", name: details.name, description,
       startsAt: Date.parse("2027-03-14T06:30:00Z"), endsAt: Date.parse("2027-03-14T07:30:00Z") };
     const updatedAt = new Date(authTime).toISOString();
-    const event = { id: eventId, kind: "league", name: details.name, description, updatedAt, createdAt: updatedAt,
+    const event = { id: eventId, kind: "event", name: details.name, description, updatedAt, createdAt: updatedAt,
       createdBy: "UMOD", startsAt: new Date(payload.startsAt).toISOString(), endsAt: new Date(payload.endsAt).toISOString() };
     const auditLog = (["createEvent", "updateEvent", "setMarketEvent"] as const).map(action => ({
       at: updatedAt, adminId: "UMOD", action, source: "site", subject: action === "setMarketEvent" ? marketId : eventId,
@@ -1670,6 +1700,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       "The server checks the League radio");
     assert.match(await (await requestRaw(tab, { cookie: memberCookie })).text(), /aria-current="page">Events/);
     assert.equal((await submit({ startsAt: "2027-03-14T02:30" })).status, 303);
+    await submit({ kind: "league", eventId, updatedAt, [`market-${marketId}`]: "none" });
     assert.equal(eventActions.length, 0);
     const created = await submit();
     assert.deepEqual([created.status, created.headers.get("location")], [303, tab + "&edit=" + eventId + "#event-editor"]);
@@ -1686,9 +1717,9 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     const cookie = moderatorCookie + "; " + refused.headers.getSetCookie()[0].split(";")[0];
     assert.match(await (await requestRaw(tab, { cookie })).text(), /role="status"[^>]*>Invalid event fields\./);
     const audit = await (await requestRaw("/admin?tab=audit", { cookie: moderatorCookie })).text();
-    assert.match(audit, /Created event or league[\s\S]*Spring league/);
-    assert.match(audit, /Edited event or league[\s\S]*Spring league/);
-    assert.match(audit, /Moved market[\s\S]*Event or league[^<]*Spring league/);
+    assert.match(audit, /Created event or league[\s\S]*Spring event/);
+    assert.match(audit, /Edited event or league[\s\S]*Spring event/);
+    assert.match(audit, /Moved market[\s\S]*Event or league[^<]*Spring event/);
     assert.match(audit, /1:30 AM ET[\s\S]*3:30 AM ET/);
 
     await eventsCase.test("event descriptions fold line breaks before signing", async () => {
@@ -1816,11 +1847,11 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     const form = async (query: string) => (await requestRaw(`/create?${query}`, { cookie: memberCookie })).text();
     const live = await form(`event=${eventId}&parlay=1`);
     assert.match(live, new RegExp(`<option value="${eventId}" selected="">Holiday party`));
-    assert.match(live, /<optgroup label="Leagues">.*<optgroup label="Events">/);
+    assert.doesNotMatch(live, new RegExp(`<option value="${leagueId}"`));
     assert.match(live, /Everything about the holiday party\.<\/p><label[^>]*>Question/);
     assert.match(live, /<input[^>]*type="checkbox"[^>]*checked=""/);
-    assert.match(live, /Holiday party markets.*aria-label="YES for Will the DJ play this song\?, \d+%".*<details[^>]*><summary[^>]*>Other open markets.*Will planning finish early\?.*Season<\/span>/);
-    for (const id of [randomUUID(), endedId]) {
+    assert.match(live, /Holiday party markets.*aria-label="YES for Will the DJ play this song\?, \d+%".*<details[^>]*><summary[^>]*>Other open markets.*Will planning finish early\?/);
+    for (const id of [randomUUID(), endedId, leagueId]) {
       const ignored = await form(`event=${id}`);
       assert.match(ignored, /<option value="" selected="">No event/);
       assert.doesNotMatch(ignored, new RegExp(`<option value="${id}"`));
@@ -1836,8 +1867,8 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       const cookie = `${memberCookie}; ${refused.headers.getSetCookie()[0].split(";")[0]}`;
       const page = async (query = "") => (await requestRaw(`/create${query}`, { cookie })).text();
       assert.match(await page(), /value="Original draft question\?"/);
-      for (const [query, selected, parlay] of [[`?event=${leagueId}&parlay=1`, leagueId, true],
-        [`?event=${leagueId}`, leagueId, false], ["?parlay=1", "", true]] as const) {
+      for (const [query, selected, parlay] of [[`?event=${leagueId}&parlay=1`, "", true],
+        [`?event=${leagueId}`, "", false], ["?parlay=1", "", true]] as const) {
         const fresh = await page(query);
         assert.match(fresh, new RegExp(`<option value="${selected}" selected="">`));
         assert.equal(fresh.includes('name="legs"'), parlay);

@@ -39,7 +39,7 @@ export function MarketFilters({ filters, groups }: { filters: Filters; groups: G
           "hover:border-hype min-[640px]:w-[225px] min-[640px]:gap-2.5 min-[640px]:px-3 min-[640px]:text-[13px]!",
           "[anchor-name:--lobby-event-filter] [&_svg]:size-3.5",
         ].join(" ")}>
-        <span className="text-text-2"><EventIcon league={selected?.kind === "league"} /></span>
+        <span className="text-text-2"><EventIcon /></span>
         <span className="min-w-0 flex-1 truncate text-left">{eventLabel}</span>
         <span aria-hidden="true" className="mr-0.5 size-1.5 shrink-0 rotate-45 border-r-2 border-b-2 border-text-2" />
       </button>

@@ -15,6 +15,7 @@ import { parlayOpeningGap } from "@monyo-markets/contract/pricing";
 import { quoteMessage } from "../src/slack/slack-views.ts";
 import type { EngineOptions } from "../src/engine/index.ts";
 import { appendEconomy, bankruptcyEligibility, economyWeeks, emptyState, eventPage, flaggedTradeWindow, isKnownAuditEntry, linkState, marketHistory, parseState, planTradeUndo, resolveFlair } from "@monyo-markets/contract";
+import { leagueDeadline, leagueStandings, LEAGUE_MARKET_REFUSAL } from "@monyo-markets/contract";
 import { requestDigest } from "../src/actions/index.ts";
 import { UnconfirmedSaveError } from "../src/storage/index.ts";
 import type { MarketLink, State } from "@monyo-markets/contract";
@@ -60,6 +61,7 @@ function setup(context: TestContext, config: Partial<EngineOptions> = {}, initia
     resolve: (marketId: string, winner = "YES") => act("OWNER", { kind: "resolve", marketId, winner }),
     voidMarket: (marketId: string) => act("UADMIN", { kind: "void", marketId }),
     logEconomyWeek: (log: (line: string) => void) => engine.logEconomyWeek(log),
+    saveFinalLeagues: () => engine.saveFinalLeagues(),
     setTime: (timestamp: number) => { now = timestamp; },
     stop: () => engine[Symbol.dispose](),
     restart: () => { engine[Symbol.dispose](); engine = openEngine(options); },
@@ -128,12 +130,16 @@ test("state loads optional events and keeps only well-formed market event IDs", 
     createdBy: "UADMIN", createdAt: "2026-04-06T00:00:00.000Z", updatedAt: "2026-04-06T00:00:00.000Z", extra: true };
   assert.equal(load(saved).events, undefined);
   assert.deepEqual(load({ ...saved, events: { key: event } }).events, { key: event });
-  for (const events of [null, [], { key: { ...event, description: "two\nlines" } }, { key: { ...event, name: "🎉".repeat(61) } }]) {
+  for (const events of [null, [], { key: { ...event, description: "two\nlines" } }, { key: { ...event, name: "🎉".repeat(61) } },
+    { key: { ...event, scoreDays: 29 } }, { key: { ...event, snapshot: { rows: [{ userId: "UADMIN", net: 0.5, settledBets: 1 }], markets: [], incomplete: false } } }]) {
     assert.throws(() => load({ ...saved, events }), { message: "Invalid state field: events" });
   }
   for (const [eventId, expected] of [[null, undefined], ["bad", undefined], [event.id, event.id]]) {
     assert.equal(load({ ...saved, markets: { [id]: { ...saved.markets[id], eventId } } }).markets[id].eventId, expected);
   }
+  const legacy = load({ ...saved, events: { [event.id]: event }, markets: { [id]: { ...saved.markets[id], eventId: event.id } } });
+  assert.equal(legacy.markets[id].eventId, undefined);
+  assert.deepEqual(legacy.players, saved.players);
 });
 
 test("staff can manage events and link settled markets, with one audit per change", context => {
@@ -153,15 +159,21 @@ test("staff can manage events and link settled markets, with one audit per chang
   const created = game.act("UMOD", { ...create, name: " Finals " });
   const change = { ...update, eventId: created.id };
   assert.throws(() => game.act("UMOD", { ...change, description: " " }), /unchanged/);
+  const league = game.act("UMOD", { ...create, eventKind: "league", name: "Season" });
+  assert.throws(() => game.act("UMOD", { ...link, eventId: league.id }), { message: LEAGUE_MARKET_REFUSAL });
+  assert.throws(() => game.checkCreate("UMOD", { ...parlayTerms, eventId: league.id }, "stale"), { message: LEAGUE_MARKET_REFUSAL });
+  game.act("UMOD", { ...link, eventId: created.id });
+  assert.throws(() => game.act("UMOD", { ...change, eventKind: "league" }), /Move attached markets/);
   game.setTime(eventFields.endsAt);
-  const ended = game.act("UMOD", { ...change, eventKind: "league", endsAt: eventFields.endsAt - 1 });
+  assert.throws(() => game.act("UMOD", { ...change, eventKind: "league" }), /Kind is locked/);
+  assert.throws(() => game.act("UMOD", { ...change, startsAt: eventFields.startsAt - 1 }), /only the end/);
+  const ended = game.act("UMOD", { ...change, endsAt: eventFields.endsAt + 1 });
   assert.deepEqual([ended.id, ended.createdBy, ended.createdAt, ended.updatedAt], [created.id, "UMOD", created.createdAt, new Date(eventFields.endsAt).toISOString()]);
   assert.throws(() => game.act("UMOD", { ...link, eventId: marketId }), /Event not found/);
-  assert.equal(game.act("UMOD", { ...link, eventId: created.id }).eventId, created.id);
   assert.throws(() => game.act("UMOD", { ...link, eventId: created.id }), /unchanged/);
   assert.equal(Object.hasOwn(game.act("UMOD", link), "eventId"), false);
   assert.deepEqual(parseState(readFileSync(game.path)).auditLog?.slice(0, 4).map(entry => [entry.action, entry.subject]),
-    [["setMarketEvent", marketId], ["setMarketEvent", marketId], ["updateEvent", created.id], ["createEvent", created.id]]);
+    [["setMarketEvent", marketId], ["updateEvent", created.id], ["setMarketEvent", marketId], ["createEvent", league.id]]);
 });
 
 test("creation accepts upcoming events and mixed-event parlay legs, and preflights unavailable events", context => {
@@ -284,34 +296,73 @@ test("a corrected parent result claws back a resolved dependent's payout", conte
 const parlayTerms = { kind: "create", question: "Rain and a delayed train?", criteria: "Official reports",
   closeAt: start + day, decideAt: start + 2 * day } as const;
 
-test("league standings use settled engine balances and omit refunds and other markets", context => {
-  const game = setup(context);
-  const league = game.act("UADMIN", { kind: "createEvent", ...eventFields, eventKind: "league" });
-  const market = game.act("UOWNER", { ...parlayTerms, eventId: league.id });
-  const other = game.create("UOWNER");
-  const refund = game.act("UOWNER", { ...parlayTerms, eventId: league.id });
-  const parlay = game.act("UPARLAY", { ...parlayTerms, eventId: league.id,
-    legs: [market, other].map(({ id }) => ({ marketId: id, outcome: "YES" })) });
-  const names: Record<string, string> = { UWIN: "Chris", ULOSS: "Zoe", UTIE: "Avery" };
-  const rows = () => eventPage(parseState(readFileSync(game.path)), league, [], start, id => names[id]).league?.standings;
-  const before = new Map(Object.keys(names).map(id => [id, game.balance(id)]));
-  game.trade("UWIN", market.id, 75);
-  game.trade("ULOSS", market.id, 40, "NO");
-  game.trade("UWIN", parlay.id, 60);
-  game.trade("UTIE", parlay.id, 40, "NO");
-  game.trade("UWIN", refund.id, 25);
-  game.trade("UREFUND", refund.id, 60);
-  game.trade("UOUTSIDE", other.id, 80);
-  game.voidMarket(refund.id);
-  assert.deepEqual(rows(), []);
-  for (const { id } of [market, other]) {
-    game.act("UOWNER", { kind: "close", marketId: id });
-    game.act("UOWNER", { kind: "resolve", marketId: id, winner: "YES" });
-  }
-  const net = (id: string) => BigInt(game.balance(id) - before.get(id)!);
-  assert.ok(net("UWIN") > 0n && net("UTIE") === net("ULOSS") && net("ULOSS") < 0n);
-  assert.deepEqual(rows()?.map(({ userId, net, settledBets, rank }) => [userId, net, settledBets, rank]),
-    [["UWIN", net("UWIN"), 2, 1], ["UTIE", net("UTIE"), 1, 2], ["ULOSS", net("ULOSS"), 1, 2]]);
+test("league scores trades by placement time and saves the deadline result once", context => {
+  const game = setup(context, { buyFeeBasisPoints: 200, unsettledLimit: 12 }, start - 1);
+  const endsAt = start + day;
+  const league = game.act("UADMIN", { kind: "createEvent", ...eventFields, startsAt: start, endsAt, eventKind: "league", scoreDays: 14 });
+  const deadline = leagueDeadline(league);
+  const [market, refund, reopened, deleted, onDeadline, late, untraded] = Array.from({ length: 7 }, () => game.create("UOWNER", endsAt + 1).id);
+  const choice = game.act("UOWNER", { ...parlayTerms, closeAt: endsAt - 1, marketKind: "choice", choices: ["Rain", "Clear"] }).id;
+  const parlay = game.act("UPARLAY", { ...parlayTerms, closeAt: endsAt - 1, decideAt: endsAt + day + 1,
+    legs: [market, choice].map((id, index) => ({ marketId: id, outcome: index ? "Rain" : "YES" })) }).id;
+  const conditional = game.act("UOWNER", { ...parlayTerms, closeAt: endsAt - 1, condition: { marketId: choice, outcome: "Rain" } }).id;
+  const state = () => parseState(readFileSync(game.path));
+  const score = (now: number) => { const saved = state(); return leagueStandings(saved, saved.events![league.id], now); };
+  const settle = (id: string, winner = "YES") => {
+    if (game.market(id).status === "open") game.act("UOWNER", { kind: "close", marketId: id });
+    return game.act("UOWNER", { kind: "resolve", marketId: id, winner }).settlement;
+  };
+  const reopen = (id: string, expectedSettlement: State["markets"][string]["settlement"]) =>
+    game.act("UADMIN", { ...adminDetails, kind: "reopenMarket", marketId: id, expectedSettlement }, id);
+  const preseason = game.trade("UWIN", market, 100);
+  game.setTime(start);
+  const redemption = game.trade("UWIN", market, 10, "NO");
+  assert.ok(redemption.redeemed && redemption.fee);
+  const sale = game.trade("UWIN", market, 20, "YES", "sell");
+  game.trade("UWIN", parlay, 80);
+  game.trade("UWIN", conditional, 9);
+  game.trade("UWIN", choice, 20, "Rain");
+  for (const id of [refund, reopened, deleted, onDeadline, late]) game.trade("UOTHER", id, 1);
+  game.trade("UTIEA", market, 40, "NO");
+  game.trade("UTIEB", market, 40, "NO");
+  game.trade("UTAIL", market, 80, "NO");
+  game.voidMarket(refund);
+  reopen(reopened, settle(reopened));
+  game.act("UADMIN", { ...adminDetails, kind: "deleteMarket", marketId: deleted }, "deleted");
+  settle(untraded);
+  game.setTime(endsAt);
+  const after = game.trade("UWIN", market, 5);
+  settle(choice, "Rain");
+  settle(conditional);
+  const settled = settle(market);
+  const closed = score(endsAt);
+  assert.equal(closed.phase, "closed");
+  assert.deepEqual(new Set(closed.pendingMarketIds), new Set([reopened, onDeadline, late]));
+  assert.deepEqual(new Set(closed.countedMarketIds), new Set([market, parlay, conditional, choice]));
+  const allNet = [market, parlay, conditional, choice].reduce((total, id) => total + state().markets[id].positions.UWIN.netCredits, 0);
+  assert.deepEqual(closed.rows.map(({ userId, net: credits, rank, settledBets }) => [userId, credits, rank, settledBets]), [
+    ["UWIN", allNet - preseason.shares + preseason.credits + preseason.fee! - after.shares + after.credits + after.fee!, 1, 4],
+    ["UTIEA", -41, 2, 1], ["UTIEB", -41, 2, 1], ["UTAIL", -82, 4, 1],
+  ]);
+  const all = leagueStandings(state(), { ...league, startsAt: new Date(start - 1).toISOString(), endsAt: new Date(endsAt + 1).toISOString() }, endsAt);
+  assert.equal(all.rows.find(row => row.userId === "UWIN")?.net, allNet);
+  assert.equal(sale.shares, 20);
+  game.setTime(deadline);
+  settle(onDeadline);
+  game.setTime(deadline + 1);
+  settle(late);
+  const final = score(deadline + 1);
+  assert.deepEqual(new Set(final.countedMarketIds), new Set([market, parlay, conditional, choice, onDeadline]));
+  game.saveFinalLeagues();
+  const saved = readFileSync(game.path);
+  game.saveFinalLeagues();
+  assert.deepEqual(readFileSync(game.path), saved);
+  assert.deepEqual(state().events![league.id].snapshot, final.snapshot);
+  reopen(market, settled);
+  game.restart();
+  assert.deepEqual(score(deadline + 1), final);
+  assert.throws(() => game.act("UADMIN", { kind: "updateEvent", eventId: league.id, ...eventFields,
+    eventKind: "league", startsAt: start, endsAt: endsAt + day }), /Final league dates/);
 });
 
 test("league weeks follow Eastern time across daylight saving", () => {
@@ -322,7 +373,8 @@ test("league weeks follow Eastern time across daylight saving", () => {
   assert.equal(season("2027-03-07T14:59:59Z")?.label, "Preseason");
   assert.equal(season("2027-03-14T13:59:59Z")?.label, "Week 1 of 2");
   assert.equal(season("2027-03-14T14:00:00Z")?.label, "Week 2 of 2");
-  assert.equal(season(league.endsAt)?.label, "Final");
+  assert.equal(season(league.endsAt)?.label, "Closed, 0 markets to settle");
+  assert.equal(season(new Date(leagueDeadline(league)).toISOString())?.label, "Final");
   const winter = { ...league, startsAt: "2027-02-28T15:00:00.000Z" };
   const segments = eventPage(emptyState(), winter, [], Date.parse(winter.startsAt), id => id).league?.season.segments;
   assert.deepEqual(segments?.flatMap(segment => segment.months), ["Feb", "Mar"]);

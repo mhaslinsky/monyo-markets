@@ -5,7 +5,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { BlockList, isIPv4 } from "node:net";
 import { networkInterfaces } from "node:os";
 import { isResolvedSettlement, isResultPushEndpoint, isResultPushKeys } from "@monyo-markets/contract";
-import { isExcludedIds, isMarketId, isMarketLink, isParlayLegs } from "@monyo-markets/contract";
+import { isExcludedIds, isMarketId, isMarketLink, isParlayLegs, isScoreDays } from "@monyo-markets/contract";
 import { AUDIT_REASON_LIMIT, isAdminId, isShopItemId, isShopPrice, isShopSlot, isTradeWindow } from "@monyo-markets/contract";
 import type { Player, ShopAction, ShopPurchase } from "@monyo-markets/contract";
 import type { Action as EngineAction, SiteManage, SiteReply, SiteTrade } from "../engine/index.ts";
@@ -125,8 +125,8 @@ function management(action: Action): SiteManage | undefined {
     case "setMarketNote": return { kind: action.kind, marketId: action.marketId, text: action.text };
     case "createEvent":
     case "updateEvent": {
-      const { kind, eventKind, name, description, startsAt, endsAt } = action;
-      const fields = { eventKind, name, description, startsAt, endsAt };
+      const { kind, eventKind, name, description, startsAt, endsAt, scoreDays } = action;
+      const fields = { eventKind, name, description, startsAt, endsAt, scoreDays };
       return kind === "createEvent" ? { kind, ...fields } : { kind, eventId: action.eventId, ...fields };
     }
     case "setMarketEvent": return { kind: action.kind, marketId: action.marketId, eventId: action.eventId };
@@ -165,10 +165,11 @@ function validPayload(value: Record<string, unknown>) {
     return typeof value.marketId === "string" && uuid.test(value.marketId) && typeof value.text === "string";
   }
   if (value.kind === "createEvent" || value.kind === "updateEvent") {
-    const { eventKind, name, description, startsAt, endsAt, eventId } = value;
+    const { eventKind, name, description, startsAt, endsAt, eventId, scoreDays } = value;
     return (value.kind === "createEvent" || isMarketId(eventId)) && (eventKind === "event" || eventKind === "league")
       && typeof name === "string" && typeof description === "string"
-      && Number.isSafeInteger(startsAt) && Number.isSafeInteger(endsAt);
+      && Number.isSafeInteger(startsAt) && Number.isSafeInteger(endsAt)
+      && (scoreDays === undefined || (eventKind === "league" && isScoreDays(scoreDays)));
   }
   if (value.kind === "setMarketEvent") {
     return isMarketId(value.marketId) && (value.eventId === null || isMarketId(value.eventId));
@@ -237,6 +238,7 @@ function parseAction(body: Buffer): Action | undefined {
       }
     }
     if (record.kind === "editMarket" && Object.hasOwn(record, "excludedIds")) fields.push("excludedIds");
+    if ((record.kind === "createEvent" || record.kind === "updateEvent") && Object.hasOwn(record, "scoreDays")) fields.push("scoreDays");
     if (Object.keys(record).length !== fields.length || !fields.every((field) => Object.hasOwn(record, field))) return;
     if (typeof record.actorId === "string" && /^[UW][A-Z0-9]{1,31}$/.test(record.actorId)
       && typeof record.requestId === "string" && uuid.test(record.requestId)

@@ -481,20 +481,24 @@ test("theme status is ephemeral and only admins can change it", async (context) 
 });
 
 test("create opens a modal with the market fields", async (context) => {
-  const { command, engine, handlers, views, submission } = fixture(context);
+  const { command, engine, errors, handlers, views, submission } = fixture(context);
   const createEvent = (name: string, eventKind: "event" | "league", endsAt: number) =>
     engine.act("UADMIN", { kind: "createEvent", eventKind, name, description: "", startsAt: now - 60_000, endsAt }, name);
   const league = createEvent("Season", "league", now + 60_000);
+  await command("create");
+  assert.equal(views[0].blocks.some(block => block.block_id === "eventId"), false);
   const event = createEvent("Party", "event", now + 60_000);
   createEvent("Ended", "event", now);
   await command("create");
-  assert.deepEqual(views[0].blocks.map((block) => block.block_id), ["eventId", "question", "criteria", "close", "decide", "marketKind", "choices", "creatorWontBet", "excluded"]);
-  const select = (views[0].blocks[0] as types.InputBlock).element as types.StaticSelect;
-  assert.deepEqual(select.option_groups?.flatMap(group => group.options.map(option => option.value)), ["none", league.id, event.id]);
+  assert.deepEqual(views[1].blocks.map((block) => block.block_id), ["eventId", "question", "criteria", "close", "decide", "marketKind", "choices", "creatorWontBet", "excluded"]);
+  const select = (views[1].blocks[0] as types.InputBlock).element as types.StaticSelect;
+  assert.deepEqual(select.option_groups?.flatMap(group => group.options.map(option => option.value)), ["none", event.id]);
   assert.equal(select.initial_option?.value, "none");
   assert.equal((views[0].blocks.find((block) => block.block_id === "close") as types.InputBlock).label.text, "Betting closes");
   await handlers.submitCreate(submission("UCREATOR", location.channel, { ...creationFields("Will it ship?"), eventId: selection(league.id) }));
-  assert.equal(engine.act("UCREATOR", { kind: "markets" })[0]?.eventId, league.id);
+  assert.deepEqual(errors.at(-1), { response_action: "errors", errors: { eventId: "Markets can only be linked to events." } });
+  await handlers.submitCreate(submission("UCREATOR", location.channel, { ...creationFields("Will it ship?"), eventId: selection(event.id) }));
+  assert.equal(engine.act("UCREATOR", { kind: "markets" })[0]?.eventId, event.id);
 });
 
 test("Slack admins can add, list and remove moderators from legacy state", async (context) => {
@@ -1362,7 +1366,7 @@ for (const [actorId, allowed] of [
 });
 
 test("signed event management accepts moderator actions and replays the original event ID", async context => {
-  const { engine, handlers, posts } = fixture(context, undefined, undefined, undefined, undefined, ["UOTHER"]);
+  const { engine, handlers, posts, options } = fixture(context, undefined, undefined, undefined, undefined, ["UOTHER"]);
   await handlers.verifyMembership();
   const secret = "test".repeat(8);
   const listener = await startActionListener({ secret, port: 0, host: "127.0.0.1" }, {
@@ -1374,7 +1378,7 @@ test("signed event management accepts moderator actions and replays the original
   assert(address && typeof address === "object");
   const send = signedAction({ secret, url: new URL(`http://127.0.0.1:${address.port}/action`) }, () => now);
   const post = (payload: object) => send({ actorId: "UOTHER", requestId: randomUUID(), ...payload }, context.signal);
-  const fields = { eventKind: "league", name: "Season", description: "🎉".repeat(280), startsAt: now, endsAt: now + 5000 };
+  const fields = { eventKind: "league", name: "Season", description: "🎉".repeat(280), startsAt: now, endsAt: now + 5000, scoreDays: 14 };
   const create = { kind: "createEvent", ...fields, requestId: randomUUID() };
   const first = await post(create);
   assert.equal(first.status, 200);
@@ -1382,15 +1386,14 @@ test("signed event management accepts moderator actions and replays the original
   assert.equal(created.kind, "eventCreated");
   assert.deepEqual(await (await post(create)).json(), created);
   assert.equal((await post({ ...create, name: "New name" })).status, 409);
-  const market = await post({ kind: "create", actorId: "UCREATOR", eventId: created.eventId, question: "Will it rain?", criteria: "Official record",
-    closeAt: now + 60000, decideAt: now + 120000, marketKind: "binary", choices: [], excludedIds: [] });
-  assert.equal(market.status, 200);
-  const { marketId } = await market.json();
-  assert.equal(engine.readMarket(marketId).eventId, created.eventId);
   const postCount = posts.length;
-  assert.equal((await post({ ...fields, kind: "updateEvent", eventId: created.eventId, name: "New name" })).status, 200);
-  assert.equal((await post({ kind: "setMarketEvent", marketId, eventId: null })).status, 200);
-  assert.equal(engine.readMarket(marketId).eventId, undefined);
+  const update = { ...fields, kind: "updateEvent", eventId: created.eventId };
+  assert.equal((await post({ ...update, description: "", scoreDays: 29 })).status, 400);
+  assert.equal((await post({ ...update, scoreDays: 28 })).status, 200);
+  assert.equal((await post({ ...update, scoreDays: undefined, name: "New name" })).status, 200);
+  const saved = JSON.parse(readFileSync(join(options.dataDir, "state.json"), "utf8"));
+  assert.equal(saved.events[created.eventId].scoreDays, 28);
+  assert.deepEqual(saved.auditLog[1].changes, [{ field: ["scoreDays"], before: 14, after: 28 }]);
   assert.equal(posts.length, postCount);
 });
 

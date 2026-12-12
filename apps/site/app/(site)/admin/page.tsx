@@ -132,6 +132,7 @@ const labels: Record<string, string> = {
   setMarketNote: "Updated status note", note: "Status note", noteAt: "Note time",
   createEvent: "Created event or league", updateEvent: "Edited event or league", setMarketEvent: "Moved market",
   startsAt: "Start time", endsAt: "End time", eventId: "Event or league", kind: "Kind", name: "Name", description: "Description",
+  scoreDays: "Days to settle",
   setAdmin: "Changed admin role", setModerator: "Changed moderator role", close: "Closed market",
   undoBankruptcy: "Undid bankruptcy", resetPlayer: "Reset player", resolve: "Resolved market", void: "Voided market",
   undoTrades: "Undid trades", exclude: "Changed exclusions", closeAt: "Close time", decideAt: "Decision time", excludedIds: "Who can’t bet",

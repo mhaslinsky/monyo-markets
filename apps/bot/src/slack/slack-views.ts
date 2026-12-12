@@ -58,13 +58,11 @@ export function createStatusModal(text: string): types.ModalView {
 
 function createEventSelect(events: readonly Pick<EventRecord, "id" | "name" | "kind">[], selected?: string): types.StaticSelect {
   const none = { text: plain("No event"), value: noEventOption };
-  const groups = ([["league", "Leagues"], ["event", "Events"]] as const).flatMap(([kind, label]) => {
-    const options = events.filter(event => event.kind === kind).sort((left, right) => left.name.localeCompare(right.name))
-      .map(({ id, name }) => ({ text: plain(name), value: id }));
-    return Array.from({ length: Math.ceil(options.length / 100) }, (_, index) => ({
-      label: plain(label), options: options.slice(index * 100, (index + 1) * 100),
-    }));
-  });
+  const options = events.toSorted((left, right) => left.name.localeCompare(right.name))
+    .map(({ id, name }) => ({ text: plain(name), value: id }));
+  const groups = Array.from({ length: Math.ceil(options.length / 100) }, (_, index) => ({
+    label: plain("Events"), options: options.slice(index * 100, (index + 1) * 100),
+  }));
   return {
     type: "static_select", action_id: "value",
     ...(groups.length ? { option_groups: [{ label: plain("General"), options: [none] }, ...groups] } : { options: [none] }),
@@ -83,10 +81,11 @@ export function createModal(channel: string, events: readonly Pick<EventRecord, 
   const close = values.close?.value?.selected_date_time ?? undefined;
   const decide = values.decide?.value?.selected_date_time ?? undefined;
   const pledge = { text: plain("I won't bet on this market"), value: "yes" };
+  const eligible = events.filter(event => event.kind === "event");
   return {
     ...modal("market_create", "Create market", "Create", [
       ...(refusal ? [{ type: "section" as const, text: plain(refusal) }] : []),
-      { ...input("eventId", "Event or league", createEventSelect(events, values.eventId?.value?.selected_option?.value)), optional: true },
+      ...(eligible.length ? [{ ...input("eventId", "Event", createEventSelect(eligible, values.eventId?.value?.selected_option?.value)), optional: true }] : []),
       input("question", "Question", { ...textInput(250), initial_value: question }),
       input("criteria", "Resolution criteria", { ...textInput(500, true), initial_value: criteria }),
       {

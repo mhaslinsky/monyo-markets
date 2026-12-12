@@ -1,5 +1,5 @@
-import { eventPage, findEvent, findMarket, linkState, positions, remainingParts } from "@monyo-markets/contract";
-import type { EventRecord, EventTiming, LeaguePage, MarketLink } from "@monyo-markets/contract";
+import { eventPage, findEvent, findMarket, positions, remainingParts } from "@monyo-markets/contract";
+import type { EventRecord, EventTiming, LeaguePage } from "@monyo-markets/contract";
 import Link from "next/link.js";
 import { notFound } from "next/navigation.js";
 import type { ReactNode } from "react";
@@ -10,7 +10,7 @@ import { ShellData } from "../../../site-frame.tsx";
 import { Icon, marketCard } from "../../lobby-cards.tsx";
 import { PageMain } from "../../page-main.tsx";
 import { Player } from "../../player.tsx";
-import { LeagueStandings, RankLink, SeasonTrack } from "./league.tsx";
+import { LeagueMarkets, LeagueStandings, RankLink, SeasonTrack } from "./league.tsx";
 
 type Props = { params: Promise<{ id: string }> };
 
@@ -33,8 +33,8 @@ function EventHero({ event, now, timing, counts, canCreate, season, standing }: 
   event: EventRecord; now: number; timing: EventTiming; counts: Record<Section, number>; canCreate: boolean;
   season?: LeaguePage["season"]; standing?: LeaguePage["standings"][number];
 }) {
-  const create = `/create?event=${encodeURIComponent(event.id)}`;
   const league = event.kind === "league";
+  const create = league ? "/create" : `/create?event=${encodeURIComponent(event.id)}`;
   const { month, day } = eventDateParts(event.startsAt);
   const daysLeft = league && timing === "current" ? remainingParts(Date.parse(event.endsAt) - now).days : null;
   return <header className="overflow-hidden rounded-[18px] border border-line bg-surface [box-shadow:var(--shadow)]">
@@ -68,22 +68,21 @@ function EventHero({ event, now, timing, counts, canCreate, season, standing }: 
       <p className="wrap-anywhere"><b className="block text-[10px] tracking-[.13em] text-text uppercase">Fair game</b>{event.description}</p>
     </div>}
     <div className="flex flex-wrap items-center justify-between gap-x-2 px-3 pt-1 pb-3 wide:px-5 wide:py-2">
-      <nav aria-label="Markets by status" className={league ? "flex w-full flex-wrap gap-0.5 min-[691px]:w-auto wide:gap-1" : "flex flex-wrap gap-1"}>
+      {league ? standing && <RankLink standing={standing} /> : <nav aria-label="Markets by status" className="flex flex-wrap gap-1">
         {(Object.keys(sectionLabels) as Section[]).map(key => {
           const [label, , color] = sectionLabels[key];
           const content = <><span className={`size-1.5 rounded-full ${color}`} /><b className="font-mono text-text">{counts[key]}</b>{label}</>;
-          const className = `inline-flex min-h-11 items-center gap-1.5 rounded-md text-xs font-bold text-text-2 no-underline ${league ? "min-w-11 px-1 wide:px-2" : "px-2"}`;
+          const className = "inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-xs font-bold text-text-2 no-underline";
           return counts[key] ? <a key={key} href={`#event-${key}`} className={`${className} hover:bg-surface-2`}>{content}</a>
             : <span key={key} className={className}>{content}</span>;
         })}
-        {standing && <RankLink standing={standing} />}
-      </nav>
+      </nav>}
       {!league && event.description && <p className="order-first w-full border-b border-line py-2.5 text-[13px] text-text-2 wrap-anywhere wide:text-sm">
         {event.description}
       </p>}
       {canCreate && timing !== "past" && <div className="grid w-full grid-cols-2 gap-2 min-[691px]:w-auto">
         <Link className="btn btn-slack min-h-11!" href={create}>+ Create a market</Link>
-        <Link className="btn btn-ghost min-h-11!" href={`${create}&parlay=1`}>Create a parlay</Link>
+        <Link className="btn btn-ghost min-h-11!" href={`${create}${league ? "?" : "&"}parlay=1`}>Create a parlay</Link>
       </div>}
     </div>
   </header>;
@@ -115,10 +114,7 @@ export default async function EventRoute({ params }: Props) {
     id: access.userId, displayPlayer, workspaceUrl: config.slackWorkspaceUrl, now, canTrade: Boolean(config.action),
     holdings: new Map(positions(state, access.userId, now).map(holding => [holding.marketId, holding])),
   };
-  const eventLayout = {
-    legQuestion: (id: string) => findMarket(state, id)?.question,
-    legStatus: league ? (leg: MarketLink) => linkState(leg, state.markets) : undefined,
-  };
+  const eventLayout = { legQuestion: (id: string) => findMarket(state, id)?.question };
   const rows = "event-market-rows divide-y divide-line overflow-hidden rounded-[14px] border border-line bg-surface";
   return <PageMain className="event-page">
     <RefreshOnShow />
@@ -126,24 +122,26 @@ export default async function EventRoute({ params }: Props) {
     <button type="button" popoverTarget={eventsPopoverId}
       className="-mt-2 mb-1 inline-flex min-h-11 cursor-pointer items-center gap-1 border-0 bg-transparent pr-3 text-sm font-extrabold text-text-2 hover:text-text">‹ Events</button>
     <EventHero event={event} timing={timing} now={now} canCreate={Boolean(config.action)}
-      season={league?.season} standing={league?.standings.find(row => row.userId === access.userId)}
+      season={league?.season} standing={league && !league.incomplete ? league.standings.find(row => row.userId === access.userId) : undefined}
       counts={{ open: openCount, awaiting: awaiting.length, settled: settled.length }} />
-    <div className={league ? `mt-4 grid items-start gap-4 wide:mt-5 wide:gap-[22px] ${showOpen ? "min-[691px]:grid-cols-[minmax(0,1.86fr)_minmax(240px,1fr)]" : ""}` : "mt-5 grid gap-4"}>
+    {league ? <div className="mt-5 grid gap-4">
+      <LeagueStandings rows={league.standings} viewer={access.userId} displayPlayer={displayPlayer} incomplete={league.incomplete} />
+      <LeagueMarkets league={league} event={event} markets={state.markets} />
+    </div> : <div className="mt-5 grid gap-4">
       {showOpen &&
         <section id="event-open" aria-label="Open markets">
           <GroupTitle count={openCount} primary>{sectionLabels.open[1]}</GroupTitle>
           {openCount === 0 && <p className="rounded-xl border border-line bg-surface p-4 text-sm text-text-2">No markets yet.</p>}
-          <div className={`grid items-start gap-3 ${!league && open.length && parlays.length ? "min-[691px]:grid-cols-[minmax(0,1.86fr)_minmax(240px,1fr)] wide:gap-5" : ""}`}>
+          <div className={`grid items-start gap-3 ${open.length && parlays.length ? "min-[691px]:grid-cols-[minmax(0,1.86fr)_minmax(240px,1fr)] wide:gap-5" : ""}`}>
             {open.length > 0 && <div className={rows}>{open.map(entry => marketCard(entry, viewer, false, eventLayout))}</div>}
-            {parlays.length > 0 && <section aria-label="Open parlays" className={league ? "grid min-w-0 gap-2" : "grid min-w-0 gap-2 max-[690px]:-order-1"}>
+            {parlays.length > 0 && <section aria-label="Open parlays" className="grid min-w-0 gap-2 max-[690px]:-order-1">
               <h3 className="sr-only">Parlays</h3>
               {parlays.map(entry => marketCard(entry, viewer, false, eventLayout))}
             </section>}
           </div>
         </section>}
-      {(league || awaiting.length > 0 || settled.length > 0) &&
-        <div className={league ? "grid min-w-0 gap-4" : `grid gap-4 ${awaiting.length && settled.length ? "min-[691px]:grid-cols-2 wide:gap-5" : ""}`}>
-          {league && <LeagueStandings rows={league.standings} viewer={access.userId} displayPlayer={displayPlayer} />}
+      {(awaiting.length > 0 || settled.length > 0) &&
+        <div className={`grid gap-4 ${awaiting.length && settled.length ? "min-[691px]:grid-cols-2 wide:gap-5" : ""}`}>
           {awaiting.length > 0 && <section id="event-awaiting" aria-label="Awaiting result" className="min-w-0">
             <GroupTitle count={awaiting.length}>{sectionLabels.awaiting[1]}</GroupTitle>
             <div className={rows}>{awaiting.map(entry => marketCard(entry, viewer, false, eventLayout))}</div>
@@ -171,6 +169,6 @@ export default async function EventRoute({ params }: Props) {
         </div>}
       {timing === "past" && !openCount && !awaiting.length && !settled.length &&
         <p className="rounded-xl border border-line bg-surface p-4 text-sm text-text-2">No markets.</p>}
-    </div>
+    </div>}
   </PageMain>;
 }
