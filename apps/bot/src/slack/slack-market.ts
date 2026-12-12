@@ -1,12 +1,13 @@
 import { canUseCreatorFallback, getEntry, isAdminId, isPromoSlide, LEAGUE_MARKET_REFUSAL, marketLinks, number, parlayCriteria, PROMO_LIMIT, PROMO_TEXT_LIMITS, tradeReceiptLines, tradeTotal, tradeUndoTime } from "@monyo-markets/contract";
 import { signed } from "@monyo-markets/contract/results";
-import type { AckFn, types, ViewErrorsResponseAction, ViewOutput, ViewUpdateResponseAction, webApi } from "@slack/bolt";
+import { webApi } from "@slack/bolt";
+import type { AckFn, types, ViewErrorsResponseAction, ViewOutput, ViewUpdateResponseAction } from "@slack/bolt";
 import type { Action, MarketDependentsNotice, MarketSettlementNotice, MarketView, openEngine, SiteManage, SiteTrade, TeamingNotice } from "../engine/index.ts";
 import { assertCanEditExclusions, ShopPriceChanged, ShopRequestConflict } from "../engine/index.ts";
 import { channelMembership } from "../membership/index.ts";
 import { UnconfirmedSaveError } from "../storage/index.ts";
 import { themeOptions } from "@monyo-markets/contract";
-import { createModal, createStatusModal, creditsLine, deleteModal, escapeSlack, excludeModal, marketList, marketPost, noEventOption, playerMention, quoteMessage, resolveModal, tradeModal } from "./slack-views.ts";
+import { createModal, createStatusModal, creditsLine, deleteModal, escapeSlack, excludeModal, marketList, marketPost, noEventOption, quoteMessage, resolveModal, tradeModal } from "./slack-views.ts";
 import type { BalanceView, Player, ResultPushSubscription, ShopAction, TasteAuditAction, TradeWindow } from "@monyo-markets/contract";
 import type { SendResultPush } from "./result-push.ts";
 import { createModeration, creationPaused } from "./create-moderation.ts";
@@ -35,6 +36,7 @@ type HandlerOptions = {
   recordVerdict: ReturnType<typeof tasteVerdictLog>;
   client: Client;
   dailyChat?: Pick<Client["chat"], "postMessage">;
+  titleRefreshChat?: Pick<Client["chat"], "update">;
   createViews: Pick<webApi.WebClient["views"], "update">;
   marketChannel: string;
   siteOrigin?: string;
@@ -67,6 +69,7 @@ type Submission = Omit<Interaction, "channel"> & {
 
 const message = (error: unknown) => error instanceof Error ? error.message : "Market action failed.";
 const marketPosted = "Market posted.";
+const titleRetryDelayMs = 250;
 const moderatorActions = new Set([
   "market_resolve_choice", "market_resolve_yes", "market_resolve_no", "market_void",
   "market_page_prev", "market_page_next", "market_exclude",
@@ -132,7 +135,7 @@ function createField(error: string): string {
 }
 
 export function marketHandlers(options: HandlerOptions & MembershipSource) {
-  const { engine, judge, recordVerdict, client, dailyChat = client.chat, createViews, marketChannel,
+  const { engine, judge, recordVerdict, client, dailyChat = client.chat, titleRefreshChat = client.chat, createViews, marketChannel,
     siteOrigin, sendResultPush, listUsers, monotonicNow, schedule = setTimeout, log, checkMarketOdds } = options;
   const isAdmin = (actorId: string) => engine.adminIds().includes(actorId);
   const isModerator = (actorId: string) => engine.moderatorIds().includes(actorId);
@@ -146,12 +149,14 @@ export function marketHandlers(options: HandlerOptions & MembershipSource) {
     engine.auditTaste(action, question, reason), recordVerdict);
   const inFlightCreates = new Map<string, string>();
   const postUpdates = new Map<string, Promise<void>>();
-  const mention = (userId: string) => playerMention(userId, engine.readPublicTitle(userId));
+  const pendingTitlePosts = new Map<string, string>();
+  let activeTitlePost: string | undefined;
+  let titleRefreshes: Promise<void> | undefined;
 
   async function announceBankruptcy(actorId: string, count: number) {
     try {
       const post = await client.chat.postMessage({
-        channel: marketChannel, text: `${mention(actorId)} reset their balance. Bankruptcy count: ${count}.`,
+        channel: marketChannel, text: `<@${actorId}> reset their balance. Bankruptcy count: ${count}.`,
       });
       if (!post.ok) throw new Error("Slack refused the bankruptcy announcement");
       return true;
@@ -167,9 +172,9 @@ export function marketHandlers(options: HandlerOptions & MembershipSource) {
     const recipients = new Set([...engine.adminIds(), ...engine.moderatorIds()]);
     const partners = engine.bankruptcyPartners(actorId, reset.at);
     const summary = partners
-      .map(([partnerId, amount]) => `${mention(partnerId)} +${number.format(amount)}`)
+      .map(([partnerId, amount]) => `<@${partnerId}> +${number.format(amount)}`)
       .join(", ");
-    const text = `${mention(actorId)} went bankrupt (${number.format(player.balance - reset.delta)} credits left). `
+    const text = `<@${actorId}> went bankrupt (${number.format(player.balance - reset.delta)} credits left). `
       + (summary ? `Biggest trade partners this week: ${summary}.` : "No trade partners this week.");
     const results = await Promise.allSettled([...recipients].map(async userId => {
       const { ok, channel } = await client.conversations.open({ users: userId });
@@ -186,8 +191,9 @@ export function marketHandlers(options: HandlerOptions & MembershipSource) {
     return notifyBankruptcy(actorId, player).catch((error: unknown) => log("Bankruptcy DM delivery failed", error));
   }
 
-  async function writeMarketPost(actorId: string, marketId: string,
-    { channel, reportFailure = false, existingOnly = false }: { channel?: string; reportFailure?: boolean; existingOnly?: boolean } = {},
+  async function writeMarketPost(actorId: string, marketId: string, {
+    channel, reportFailure = false, existingOnly = false, titleRefresh = false,
+  }: { channel?: string; reportFailure?: boolean; existingOnly?: boolean; titleRefresh?: boolean } = {},
   ): Promise<boolean> {
     const previous = postUpdates.get(marketId);
     const { promise, resolve } = Promise.withResolvers<void>();
@@ -195,30 +201,37 @@ export function marketHandlers(options: HandlerOptions & MembershipSource) {
     try {
       if (previous) await previous;
       const market = engine.readMarket(marketId, true);
-      if ((existingOnly || market.deletedAt) && !market.post) return true;
+      if ((existingOnly || titleRefresh || market.deletedAt) && !market.post) return true;
       const linkedMarkets = engine.readLinkedMarkets(marketLinks(market));
       const content = marketPost(market, siteOrigin, canUseCreatorFallback(roles(), market.creatorId), {
         linkedMarkets, readTitle: engine.readPublicTitle,
       });
       if (market.post) {
         try {
-          const update = await client.chat.update({ ...market.post, ...content });
+          const chat = titleRefresh ? titleRefreshChat : client.chat;
+          const update = await chat.update({ ...market.post, ...content });
           if (!update.ok) throw new Error("Slack refused the market post update");
         } catch (error) {
+          if (titleRefresh) throw error;
           log("Market post update failed", error);
           return false;
         }
       } else {
+        let posted;
         try {
           const chat = reportFailure ? dailyChat : client.chat;
           const post = await chat.postMessage({ channel: marketChannel, ...content });
           if (!post.channel || !post.ts) throw new Error("Slack did not return a market post reference");
-          engine.act(actorId, { kind: "post", marketId, channel: post.channel, ts: post.ts });
+          posted = engine.act(actorId, { kind: "post", marketId, channel: post.channel, ts: post.ts });
         } catch (error) {
           if (reportFailure) throw error;
           log("Market announcement failed", error);
           if (channel) await ephemeral(actorId, channel, { text: "Market created. Announcement failed." });
           return false;
+        }
+        if (activeTitlePost !== marketId && !pendingTitlePosts.has(marketId) && posted.status !== "voided" &&
+            [posted.creatorId, ...posted.excludedIds].some(userId => engine.readPublicTitle(userId))) {
+          queueTitlePosts(actorId, [marketId]);
         }
       }
       return true;
@@ -232,9 +245,41 @@ export function marketHandlers(options: HandlerOptions & MembershipSource) {
     await writeMarketPost(actorId, marketId, { channel, reportFailure });
   }
 
-  async function refreshTitlePosts(actorId: string, playerId?: string): Promise<void> {
-    const marketIds = engine.readMarketPostIds(postUpdates.keys(), playerId);
-    await Promise.all(marketIds.map(marketId => writeMarketPost(actorId, marketId, { existingOnly: true })));
+  async function refreshTitlePost(actorId: string, marketId: string) {
+    try {
+      await writeMarketPost(actorId, marketId, { titleRefresh: true });
+    } catch (error) {
+      const retryAfterMs = error instanceof webApi.WebAPIRateLimitedError ? error.retryAfter * 1_000 : 0;
+      await new Promise<void>(resolve => setTimeout(resolve, Math.max(titleRetryDelayMs, retryAfterMs)));
+      await writeMarketPost(actorId, marketId, { titleRefresh: true });
+    }
+  }
+
+  function queueTitlePosts(actorId: string, marketIds: readonly string[]) {
+    for (const marketId of marketIds) pendingTitlePosts.set(marketId, actorId);
+    if (!titleRefreshes && pendingTitlePosts.size) {
+      titleRefreshes = Promise.resolve().then(async () => {
+        try {
+          for (const [marketId, refreshActorId] of pendingTitlePosts) {
+            pendingTitlePosts.delete(marketId);
+            activeTitlePost = marketId;
+            try {
+              await refreshTitlePost(refreshActorId, marketId);
+            } catch (error) {
+              log("Market title refresh failed", { marketId, error });
+            }
+          }
+        } finally {
+          activeTitlePost = undefined;
+          titleRefreshes = undefined;
+        }
+      });
+    }
+    return titleRefreshes;
+  }
+
+  function refreshTitlePosts(actorId: string, playerId?: string) {
+    return queueTitlePosts(actorId, engine.readMarketPostIds(postUpdates.keys(), playerId));
   }
 
   async function sendReply(send: () => Promise<unknown>) {
@@ -280,7 +325,7 @@ export function marketHandlers(options: HandlerOptions & MembershipSource) {
       }
       case "leaderboard":
         return engine.act(actorId, { kind: "leaderboard" }).map((row) =>
-          `${mention(row.userId)} · ${row.equity} credits · Bankruptcies: ${row.bankruptcyCount}${holdingsText(row.choiceHoldings)}`
+          `<@${row.userId}> · ${row.equity} credits · Bankruptcies: ${row.bankruptcyCount}${holdingsText(row.choiceHoldings)}`
         ).join("\n") || "No players.";
     }
   }
@@ -294,7 +339,6 @@ export function marketHandlers(options: HandlerOptions & MembershipSource) {
       isModerator(actorId),
       siteOrigin,
       roles(),
-      engine.readPublicTitle,
     );
   }
 
@@ -304,7 +348,7 @@ export function marketHandlers(options: HandlerOptions & MembershipSource) {
     if (/^moderator\s+list$/.test(subcommand)) {
       const moderators = engine.moderatorIds();
       return moderators.length
-        ? `Moderators: ${moderators.map(mention).join(", ")}`
+        ? `Moderators: ${moderators.map((userId) => `<@${userId}>`).join(", ")}`
         : "No moderators yet.";
     }
 
@@ -313,8 +357,8 @@ export function marketHandlers(options: HandlerOptions & MembershipSource) {
     if (!change) return usage;
 
     const [, operation, target] = change;
-    const userMention = /^<@([^|<>\s]+)(?:\|[^<>]*)?>$/.exec(target);
-    let userId = userMention?.[1] ?? target;
+    const mention = /^<@([^|<>\s]+)(?:\|[^<>]*)?>$/.exec(target);
+    let userId = mention?.[1] ?? target;
     if (!isAdminId(userId) && target.startsWith("@")) {
       const handle = target.slice(1).trim();
       if (!handle) return usage;
@@ -333,7 +377,7 @@ export function marketHandlers(options: HandlerOptions & MembershipSource) {
       reason: "Slack moderator command",
       source: "slack",
     }, interactionId);
-    return enabled ? `Added ${mention(userId)} as a moderator.` : `Removed ${mention(userId)} as a moderator.`;
+    return enabled ? `Added <@${userId}> as a moderator.` : `Removed <@${userId}> as a moderator.`;
   }
 
   function promoCommand(actorId: string, interactionId: string, subcommand: string): string | Reply {
@@ -759,7 +803,7 @@ export function marketHandlers(options: HandlerOptions & MembershipSource) {
 
   async function report(actorId: string, marketId: string) {
     const market = engine.act(actorId, { kind: "market", marketId });
-    const text = `Market reported by ${mention(actorId)}: ${escapeSlack(market.question)}\nCreated by ${mention(market.creatorId)} · ${market.id}`;
+    const text = `Market reported by <@${actorId}>: ${escapeSlack(market.question)}\nCreated by <@${market.creatorId}> · ${market.id}`;
     return await notifyReviewers(engine.adminIds(), text, "Market report delivery failed") ? "Reported." : "Report delivery incomplete.";
   }
 
@@ -785,11 +829,11 @@ export function marketHandlers(options: HandlerOptions & MembershipSource) {
     if (notice.kind === "flag") {
       const minutes = Math.max(1, Math.ceil((Date.parse(flag.at) - Date.parse(flag.boughtAt)) / 60_000));
       const trades = notice.activity.map(({ userId, trade, shares, side, credits }) =>
-        `${mention(userId)} (${trade === "sell" ? "sold " : ""}${shares} ${escapeSlack(side)} for ${credits})`);
-      text = `Possible teaming on ${market}: ${mention(flag.sellerId)} lost ${flag.loss} buying and selling ${escapeSlack(flag.side)} within ${minutes} minute${minutes === 1 ? "" : "s"}. Traded in between: ${trades.join(", ")}.`;
+        `<@${userId}> (${trade === "sell" ? "sold " : ""}${shares} ${escapeSlack(side)} for ${credits})`);
+      text = `Possible teaming on ${market}: <@${flag.sellerId}> lost ${flag.loss} buying and selling ${escapeSlack(flag.side)} within ${minutes} minute${minutes === 1 ? "" : "s"}. Traded in between: ${trades.join(", ")}.`;
     } else {
       const [{ userId, received, paid }] = flag.counterparties;
-      text = `Teaming update on ${market}: ${mention(userId)} cashed out ${received} for ${paid} paid.`;
+      text = `Teaming update on ${market}: <@${userId}> cashed out ${received} for ${paid} paid.`;
     }
     const recipients = flag.reviewerIds ?? [...engine.adminIds(), ...engine.moderatorIds()];
     await notifyReviewers(recipients, text, "Teaming flag delivery failed");

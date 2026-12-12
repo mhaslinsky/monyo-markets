@@ -58,7 +58,7 @@ function fixture(context: TestContext, members: webApi.WebClient["conversations"
   const errors: (ViewErrorsResponseAction | ViewUpdateResponseAction | undefined)[] = [];
   const logs: string[] = [];
   const loggedErrors: unknown[] = [];
-  const failures = { post: false, dm: false, updateTs: "" };
+  const failures = { post: false, dm: false, updateTs: "", nextUpdate: false };
   const { engine, handlers } = openSlackMarket(options, {
     listUsers, siteOrigin, sendResultPush,
     schedule, membershipClient: { members }, monotonicNow: () => clock, marketChannel: location.channel,
@@ -75,6 +75,10 @@ function fixture(context: TestContext, members: webApi.WebClient["conversations"
           return { ok: true, ...location };
         },
         update: async (post) => {
+          if (failures.nextUpdate) {
+            failures.nextUpdate = false;
+            throw new Error("Slack update unavailable");
+          }
           if (post.ts === failures.updateTs) throw new Error("Slack update unavailable");
           posts.push(post);
           return { ok: true };
@@ -1503,9 +1507,10 @@ for (const scenario of ["confirmation", "engine refusal", "replay", "another pla
   });
 }
 
-test("Slack edits stored and in-flight posts when public titles change", async context => {
+test("Slack edits tracked market titles and retries a failed refresh once", async context => {
+  context.mock.timers.enable({ apis: ["setTimeout"] });
   const hold = Promise.withResolvers<void>();
-  const { engine, handlers, posts } = fixture(context, undefined, undefined, undefined, undefined, [],
+  const { engine, handlers, posts, command, replies, failures } = fixture(context, undefined, undefined, undefined, undefined, [],
     post => post.text?.startsWith("Fog?") ? hold.promise : undefined);
   const flag = (value: "everyone" | "staff" | "off") => handlers.siteManage("UADMIN", randomUUID(), "digest",
     { kind: "setFeatureFlag", flag: "cosmetics", value, reason: "Test visibility" });
@@ -1516,28 +1521,39 @@ test("Slack edits stored and in-flight posts when public titles change", async c
   await flag("everyone");
   handlers.siteShop("UCREATOR", randomUUID(), "a".repeat(64), { kind: "shopBuy", itemId: title, expectedPrice: 500 });
   equip(title);
-  const fog = create("UCREATOR", "Fog?");
   const snow = create("UPLAYER", "Snow?", ["UCREATOR"]);
+  const fog = create("UCREATOR", "Fog?");
   const hail = create("UOTHER", "Hail?");
   create("UCREATOR", "Rain?");
   await handlers.syncPost("UPLAYER", snow);
   await handlers.syncPost("UOTHER", hail);
+  await command("leaderboard", "UCREATOR");
   const publishing = handlers.syncPost("UCREATOR", fog);
+  failures.nextUpdate = true;
   await flag("staff");
   hold.resolve();
   await publishing;
+  await new Promise(setImmediate);
+  assert.deepEqual([failures.nextUpdate, posts.length], [false, 4]);
+  context.mock.timers.runAll();
+  await new Promise(setImmediate);
   const titled = /<@UCREATOR> \(The Oracle\)/;
   const edit = (post: typeof posts[number]) => [post.text?.split("\n")[0], "ts" in post && post.ts, titled.test(post.text ?? "")];
-  assert.deepEqual(posts.slice(3).map(edit), ["Snow?", "Hail?", "Fog?"].map(question => [question, location.ts, false]));
-  assert.ok([posts[0], posts[2]].every(post => titled.test(post.text ?? "") && titled.test(JSON.stringify(post.blocks))));
+  assert.doesNotMatch(replies.at(-1)?.text ?? "", titled);
+  assert.deepEqual(posts.slice(0, 4).map(edit), [["Snow?", false, false], ["Snow?", location.ts, true], ["Hail?", false, false], ["Fog?", false, false]]);
+  assert.match(JSON.stringify(posts[1].blocks), titled);
+  assert.deepEqual(posts.slice(4).map(edit), ["Snow?", "Fog?", "Hail?"].map(question => [question, location.ts, false]));
   await flag("off");
-  assert.equal(posts.length, 6);
+  assert.equal(posts.length, 7);
   await flag("everyone");
-  assert.deepEqual(posts.slice(6).map(edit), [["Fog?", location.ts, true], ["Snow?", location.ts, true], ["Hail?", location.ts, false]]);
-  await equip(title);
-  assert.equal(posts.length, 9);
-  await equip(null);
-  assert.deepEqual(posts.slice(9).map(edit), ["Fog?", "Snow?"].map(question => [question, location.ts, false]));
+  await new Promise(setImmediate);
+  assert.deepEqual(posts.slice(7).map(edit), [["Snow?", location.ts, true], ["Fog?", location.ts, true], ["Hail?", location.ts, false]]);
+  equip(title);
+  await new Promise(setImmediate);
+  assert.equal(posts.length, 10);
+  equip(null);
+  await new Promise(setImmediate);
+  assert.deepEqual(posts.slice(10).map(edit), ["Snow?", "Fog?"].map(question => [question, location.ts, false]));
 });
 
 test("signed shop forms return prices and replay one durable purchase", async context => {

@@ -15,7 +15,7 @@ export function escapeSlack(text: string): string {
   return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
 
-export function playerMention(userId: string, title?: string): string {
+function playerMention(userId: string, title?: string): string {
   return `<@${userId}>${title ? ` (${escapeSlack(title)})` : ""}`;
 }
 
@@ -149,10 +149,11 @@ type LinkedMarkets = Readonly<Record<string, Pick<MarketView, "question" | "sett
 type ReadTitle = (userId: string) => string | undefined;
 
 export function marketPost(market: MarketView, siteOrigin?: string, creatorFallback = false,
-  { linkedMarkets = {}, settleOnSite = false, readTitle }: {
+  { linkedMarkets = {}, settleOnSite = false, readTitle: readPublicTitle }: {
     linkedMarkets?: LinkedMarkets; settleOnSite?: boolean; readTitle?: ReadTitle;
   } = {}) {
   if (market.deletedAt) return { text: "Market deleted.", blocks: [], unfurl_links: false, unfurl_media: false };
+  const readTitle = market.post ? readPublicTitle : undefined;
   const sectionLimit = 3000;
   const boundedText = (text: string, limit: number) =>
     escapeSlack(text).slice(0, limit).replace(/&[^;]*$|[\uD800-\uDBFF]$/g, "");
@@ -228,7 +229,6 @@ export function quoteMessage(market: MarketView, quote: Quote, moved = false) {
 
 export function marketList(
   markets: MarketView[], actorId: string, admin: boolean, page: number, moderator = false, siteOrigin?: string, roles: Pick<State, "admins" | "moderators"> = {},
-  readTitle?: ReadTitle,
 ): { text: string; blocks?: types.KnownBlock[] } {
   const pageSize = 15;
   const first = page * pageSize;
@@ -245,7 +245,7 @@ export function marketList(
     const canVoid = (admin || moderator) && !conflictedCreator && market.status !== "voided";
     const settleOnSite = Boolean(siteOrigin) && (canResolve || canVoid)
       && activeMarketDependents(markets, market.id).length > 0;
-    blocks.push(...marketPost(market, siteOrigin, fallback, { linkedMarkets: marketsById, settleOnSite, readTitle }).blocks
+    blocks.push(...marketPost(market, siteOrigin, fallback, { linkedMarkets: marketsById, settleOnSite }).blocks
       .filter(block => block.type === "section"));
     if (siteOrigin && (admin || moderator) && !conflictedCreator && market.status === "open"
       && !marketResolutionRefusal(market, "closed", marketsById)) {
