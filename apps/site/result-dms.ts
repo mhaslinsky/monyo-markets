@@ -25,7 +25,7 @@ export function notificationsOptOutPage(status: number, userId: string, session:
       <button name="enabled" value="off">${label}</button>
     </form>`;
   const dmForm = resultDms ? optOut("/me/notifications", "Turn off Result DMs") : html`<p>Result DMs off.</p>`;
-  const pushForm = phone ? optOut("/me/push", "Turn off phone notifications on all devices") : html``;
+  const pushForm = phone ? optOut("/me/push", "Turn off device notifications everywhere") : html``;
   const message = status === 403 ? "Join #monyo-markets to see your profile." : "Channel membership unavailable.";
   return {
     status, headers: { "Content-Type": "text/html; charset=utf-8" },

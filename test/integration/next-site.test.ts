@@ -1755,10 +1755,10 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       assert.match(await (await requestRaw(tab, { cookie: noticeCookie })).text(), /1 market move saved\. Try again shortly\./);
     });
   });
-  await context.test("Me hides Phone notifications without a VAPID public key", async () => {
+  await context.test("Me hides Device notifications without a VAPID public key", async () => {
     const page = await (await requestRaw("/me", { cookie: memberCookie })).text();
     assert.match(page, /Result DMs/);
-    assert.doesNotMatch(page, /Phone notifications|phone-notifications-label/);
+    assert.doesNotMatch(page, /Device notifications|phone-notifications-label/);
     for (const method of ["GET", "TRACE"]) {
       const refused = await requestRaw("/me/push", { cookie: memberCookie }, method);
       assert.deepEqual([refused.status, refused.headers.get("allow"), refused.headers.get("x-robots-tag")], [405, "POST", "noindex"]);
@@ -1784,11 +1784,11 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     assert.equal(limited.status, 403);
     const limitedPage = await limited.text();
     assert.match(limitedPage, /name="enabled" value="off">Turn off Result DMs/);
-    assert.match(limitedPage, /action="\/me\/push"[\s\S]*Turn off phone notifications on all devices/);
+    assert.match(limitedPage, /action="\/me\/push"[\s\S]*Turn off device notifications everywhere/);
     const stopPush = await requestRaw("/me/push", { cookie: memberCookie, origin: authOrigin,
       "content-type": "application/x-www-form-urlencoded" }, "POST", new URLSearchParams({ csrf, requestId: randomUUID(), enabled: "off" }).toString());
     assert.deepEqual([stopPush.status, stopPush.headers.get("location")], [303, "/me"]);
-    assert.doesNotMatch(await (await requestRaw("/me", { cookie: memberCookie })).text(), /Turn off phone notifications/);
+    assert.doesNotMatch(await (await requestRaw("/me", { cookie: memberCookie })).text(), /Turn off device notifications/);
     assert.equal((await submit("off", "")).status, 401);
     assert.equal((await submit("on")).status, 403);
     assert.equal((await submit("off")).headers.get("location"), "/me");

@@ -957,7 +957,7 @@ export function marketHandlers(options: HandlerOptions & MembershipSource) {
     if (!("marketId" in action)) {
       try {
         if (action.kind === "setResultDms" || action.kind === "setResultPush") {
-          if (action.kind === "setResultPush" && action.keys && (!sendResultPush || !siteOrigin)) return "Phone notifications unavailable.";
+          if (action.kind === "setResultPush" && action.keys && (!sendResultPush || !siteOrigin)) return "Device notifications unavailable.";
           const prior = engine.readSiteManage(actorId, interactionId, digest);
           if (prior?.conflict) return { conflict: true } as const;
           if (!prior) engine.act(actorId, action, interactionId, digest);
