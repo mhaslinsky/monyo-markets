@@ -914,6 +914,10 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     entries.push({ ...market, id: randomUUID(), eventId: current.id, question: "Party closes soon", closeAt: date(1) });
     entries.push({ ...market, id: randomUUID(), eventId: league.id, question: "League opener" });
     writeFileSync(statePath, JSON.stringify({ ...marketSnapshot,
+      featureFlags: { cosmetics: "everyone" }, players: {
+        U123: { ...player, owned: ["color-blue"], equipped: { nameColor: "color-blue" } },
+        U789: player,
+      },
       events: Object.fromEntries([past, league, upcoming, current, autumn].map(event => [event.id, event])),
       markets: Object.fromEntries(entries.map(entry => [entry.id, entry])),
     }));
@@ -975,7 +979,8 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     for (const [label, question] of [["Open markets", "Mr. Brightside"], ["Open parlays", "Mixed event parlay"],
       ["Awaiting result", "Awaiting party result"], ["Settled markets", "Settled party market"]]) {
       const section = page.match(new RegExp(`<section[^>]*aria-label="${label}"[\\s\\S]*?</section>`))?.[0];
-      assert.ok(section?.includes(question), label);
+      assert.ok(section && section.includes(question), label);
+      if (label === "Settled markets") assert.match(section, /class="player-name-color ink-blue"/);
     }
     assert.match(page, /Second leg/);
     assert.ok(!page.includes(`href="/markets/${entries[1].id}"`), "the other event's leg appears only in the parlay");

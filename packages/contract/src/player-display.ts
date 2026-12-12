@@ -1,6 +1,7 @@
 import { MARKET_BOT_PROFILE } from "./profiles.ts";
 import type { SiteProfile } from "./profiles.ts";
 import { isAdminId } from "./player-id.ts";
+import type { resolveFlair } from "./shop.ts";
 
 export const adminPlayerPath = (playerId: string) => `/admin/players/${encodeURIComponent(playerId)}`;
 
@@ -22,8 +23,16 @@ export function resolvePlayer(id: string, profiles: ReadonlyMap<string, SiteProf
   };
 }
 
-export type PlayerDisplay = ReturnType<typeof resolvePlayer>;
+export type PlayerDisplay = ReturnType<typeof resolvePlayer> & { flair?: ReturnType<typeof resolveFlair> };
 export type ResolvePlayer = (id: string) => PlayerDisplay;
+
+export function playerNameClass(flair: PlayerDisplay["flair"]) {
+  return flair?.nameColor && `player-name-color ink-${flair.nameColor.color}`;
+}
+
+export function playerFrameClass(flair: PlayerDisplay["flair"]) {
+  return flair?.frame && `player-frame frame-${flair.frame.frame}`;
+}
 
 export const playerLinkClass = "no-underline hover:underline";
 export const playerWithAvatarClass = "inline-flex min-w-0 items-center gap-2 wrap-anywhere";

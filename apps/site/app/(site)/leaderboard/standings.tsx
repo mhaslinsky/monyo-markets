@@ -5,7 +5,7 @@ import {
 } from "@monyo-markets/contract/leaderboard";
 import type { PlayerBalance, PlayerStanding } from "@monyo-markets/contract/leaderboard";
 import { Fragment } from "react";
-import { Player } from "../player.tsx";
+import { Player, PlayerTitle } from "../player.tsx";
 import { Coin, Flame } from "../lobby-cards.tsx";
 
 const crown = <svg className="i" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -65,9 +65,10 @@ function PodiumEntry({ player, rows, self, displayPlayer }: {
   return <div className={`pod ${place}${self ? ` is-me ${glow}` : ""} relative flex flex-col items-center gap-[3px] text-center text-text no-underline`}
     role="listitem">
     {player.rank === 1 && <span className="-mb-0.5 inline-flex animate-crown-bob text-[#ffc83d] [filter:drop-shadow(0_0_10px_rgba(255,200,61,.7))] [&_.i]:size-[30px]">{crown}</span>}
-    <span className={`pod-av relative ${medalRing}`}><Player player={display} avatarOnly /></span>
+    <span className={`pod-av relative ${medalRing}`}><Player player={display} avatarOnly cosmetics /></span>
     <span className="pod-name mt-2.5 text-[13.5px]/[1.15] font-extrabold wrap-anywhere wide:text-[15px]">
-      <Player player={display} nameOnly />{self && <> {you}</>}</span>
+      <Player player={display} nameOnly cosmetics />{self && <> {you}</>}</span>
+    <PlayerTitle player={display} />
     <span className={`pod-eq font-mono font-extrabold tracking-[-.03em] wrap-anywhere ${equity}`}>{number.format(player.equity)}</span>
     {gap && <span className="pod-sub text-[11.5px] font-bold text-text-3">{gap}</span>}
     <ResetChip count={player.bankruptcyCount} className={podiumChip} /><BustFlag player={player} />
@@ -87,10 +88,11 @@ function RankingRow({ player, previous, self, displayPlayer }: {
     : "border-line bg-surface [box-shadow:var(--shadow)]";
   return <div className={`${rowShape} ${row}`} role="listitem">
     <span className={`text-center font-mono text-[17px] font-extrabold ${self ? "text-gold" : "text-text-3"}`}>{player.rank}</span>
-    <Player player={display} avatarOnly />
+    <Player player={display} avatarOnly cosmetics />
     <span>
       <span className="lrow-name flex flex-wrap items-center gap-[7px] text-[15px] font-extrabold wrap-anywhere">
-        <Player player={display} nameOnly />{self && you}</span>
+        <Player player={display} nameOnly cosmetics />{self && you}</span>
+      <PlayerTitle player={display} />
       <span className="mt-1 flex flex-wrap items-center gap-1.5 text-[12px] text-text-3">
         {self && <span className="lrow-bal inline-flex items-center gap-1 font-mono font-bold [&_.i-coin]:size-[13px]"><Coin />{number.format(player.balance)}</span>}
         <ResetChip count={player.bankruptcyCount} className={rowChip} /><BustFlag player={player} />
@@ -156,14 +158,14 @@ export function Court({ players, rows, displayPlayer }: {
       </div>
       {resetters.length > 0 && <ol className="m-0 flex list-none flex-col gap-2.5 p-0">{resetters.map(player =>
         <li key={player.userId} className="grid grid-cols-[minmax(0,1fr)_84px_auto] items-center gap-2.5 text-[13.5px] font-bold">
-          <Player player={displayPlayer(player.userId)} avatarSize="small" />
+          <Player player={displayPlayer(player.userId)} avatarSize="small" cosmetics />
           <progress className="lb-reset-bar block h-2 w-full appearance-none overflow-hidden rounded-[99px] border-0 bg-surface-3 progress-stripes"
             aria-hidden="true" max={resetters[0].bankruptcyCount} value={player.bankruptcyCount} />
           <b className="text-right font-mono text-no">{`×${number.format(player.bankruptcyCount)}`}</b>
         </li>)}</ol>}
       {players.filter(({ userId }) => underLineIds.has(userId)).map(({ userId }) => <p key={userId}
         className="mt-3.5 flex items-start gap-2 rounded-[10px] bg-no-tint px-3 py-2.5 text-[13px] wrap-anywhere [&>.i]:mt-px [&>.i]:size-4 [&>.i]:text-no">
-        <Flame /><span><b><Player player={displayPlayer(userId)} nameOnly /></b> {under}</span></p>)}
+        <Flame /><span><b><Player player={displayPlayer(userId)} nameOnly cosmetics /></b> {under}</span></p>)}
       <p className="mt-3 text-[12px] text-text-3">Rank is based on equity.</p>
     </section>
   </aside>;

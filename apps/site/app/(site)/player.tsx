@@ -1,10 +1,15 @@
 import Link from "next/link.js";
 import type { ReactNode } from "react";
-import { adminPlayerPath, playerLinkClass, playerWithAvatarClass } from "@monyo-markets/contract/player-display";
+import { adminPlayerPath, playerFrameClass, playerLinkClass, playerNameClass, playerWithAvatarClass } from "@monyo-markets/contract/player-display";
 import type { PlayerDisplay } from "@monyo-markets/contract/player-display";
 
-export function Player({ player, avatarSize, avatarOnly, nameOnly, noLink, admin, firstName, ring, prefix, badge, className, linkClassName }: {
+export function PlayerTitle({ player }: { player: PlayerDisplay }) {
+  return player.flair?.title && <span className="player-title">{player.flair.title.label}</span>;
+}
+
+export function Player({ player, cosmetics, avatarSize, avatarOnly, nameOnly, noLink, admin, firstName, ring, prefix, badge, className, linkClassName }: {
   player: PlayerDisplay;
+  cosmetics?: boolean;
   avatarSize?: "small";
   avatarOnly?: boolean;
   nameOnly?: boolean;
@@ -18,14 +23,19 @@ export function Player({ player, avatarSize, avatarOnly, nameOnly, noLink, admin
   linkClassName?: string;
 }) {
   const { image, initials, classes, alt } = player.avatar;
-  const avatarClass = [classes, avatarSize === "small" && "[--av-size:28px]!", ring && "av-ring"].filter(Boolean).join(" ");
+  const flair = cosmetics ? player.flair : undefined;
+  const frame = playerFrameClass(flair);
+  const ink = playerNameClass(flair);
+  const avatarClass = [classes, avatarSize === "small" && "[--av-size:28px]!", ring && "av-ring", frame].filter(Boolean).join(" ");
   const avatar = !nameOnly && (image
-    ? <img className={avatarClass} src={image} alt={avatarOnly ? alt : ""} referrerPolicy="no-referrer" />
+    ? (frame ? <span className={avatarClass}><img src={image} alt={avatarOnly ? alt : ""} referrerPolicy="no-referrer" /></span>
+      : <img className={avatarClass} src={image} alt={avatarOnly ? alt : ""} referrerPolicy="no-referrer" />)
     : <span className={avatarClass} aria-hidden="true">{initials}</span>);
   if (avatarOnly) return avatar;
 
   const name = `${prefix ?? ""}${firstName ? player.firstName : player.name}`;
-  const content = nameOnly ? <>{name}{badge}</> : <>{avatar}<span>{name}{badge}</span></>;
+  const nameText = ink ? <span className={ink}>{name}</span> : name;
+  const content = nameOnly ? <>{nameText}{badge}</> : <>{avatar}<span>{nameText}{badge}</span></>;
   const href = noLink || (admin && player.id.length > 32) ? null
     : player.profilePath && (admin ? adminPlayerPath(player.id) : player.profilePath);
   const layout = [!nameOnly && playerWithAvatarClass, className].filter(Boolean).join(" ");

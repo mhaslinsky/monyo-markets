@@ -154,7 +154,7 @@ export default async function EventRoute({ params }: Props) {
                   <Link href={`/markets/${encodeURIComponent(market.id)}`}
                     className="flex min-h-11 items-center text-sm font-extrabold text-text no-underline wrap-anywhere hover:underline wide:min-h-6">{market.question}</Link>
                   <div className="flex flex-wrap items-center gap-2 text-xs text-text-2">
-                    <Player player={displayPlayer(market.creatorId)} />
+                    <Player player={displayPlayer(market.creatorId)} cosmetics />
                     {market.settlement?.settledAt && <span className="font-mono text-[10px] font-bold">Settled {eventDate(market.settlement.settledAt)}</span>}
                   </div>
                 </div>

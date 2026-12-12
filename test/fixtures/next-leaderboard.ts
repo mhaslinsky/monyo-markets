@@ -80,6 +80,9 @@ export async function checkLeaderboard({
     writeFileSync(directoryPath, JSON.stringify({ version: 1, channel: "C123", updatedAt: new Date(authTime).toISOString(),
       memberIds: ["U123", "U789"], profiles: { U123: { name: "<A & B>" } } }));
     const markets = { fixture: market };
+    const equipped = { ...player(45), owned: ["title-sharp"], equipped: { title: "title-sharp" } };
+    const withTitle = await load({ markets, featureFlags: { cosmetics: "everyone" }, players: { U123: equipped } });
+    assert.match(withTitle, /class="pod-name [^"]*">[^]*?class="player-title">Sharp<\/span><span class="pod-eq/);
     const ranked = await load({ markets, players: { U105: player(60), U103: player(100), U104: player(70), U789: player(98), U123: player(45) } });
     assert.deepEqual([...ranked.matchAll(/class="(?:pod|lrow)-name [^"]*"><a class="[^"]*" href="\/players\/(\w+)"/g)].map(([, id]) => id),
       ["U123", "U103", "U789", "U104", "U105"]);
