@@ -94,12 +94,13 @@ export function view(market: Market, now: number, trades: readonly TradeRecord[]
 }
 
 export function markets(state: State, now: number): Results["markets"] {
-  const entries = Object.values(state.markets);
+  const entries = Object.values(state.markets).filter(market => !market.deletedAt);
   return entries.map(entry => view(entry, now, state.trades, entries));
 }
 
 export function positions(state: State, actorId: string, now: number): Results["positions"] {
   return Object.values(state.markets).flatMap((entry) => {
+    if (entry.deletedAt) return [];
     const position = getEntry(entry.positions, actorId);
     return position ? [{ shares: position.shares, netCredits: position.netCredits, marketId: entry.id, status: status(entry, now),
       ...(entry.choices ? { choices: entry.choices } : {}) }] : [];

@@ -32,7 +32,10 @@ export function parseBuy(value: unknown) {
 }
 
 export function bonyoMarketDetails({ question, condition, legs }: Pick<Market, "question" | "condition" | "legs">, markets: State["markets"]): BonyoMarketDetails {
-  const details = (link: MarketLink) => ({ ...link, question: getEntry(markets, link.marketId)?.question });
+  const details = (link: MarketLink) => {
+    const market = getEntry(markets, link.marketId);
+    return { ...link, question: market?.deletedAt ? undefined : market?.question };
+  };
   return { question, ...(condition && { condition: details(condition) }),
     ...(legs && { legs: legs.map(leg => ({ ...details(leg), status: linkState(leg, markets) })) }) };
 }

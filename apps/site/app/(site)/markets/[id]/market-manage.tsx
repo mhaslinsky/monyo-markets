@@ -1,4 +1,4 @@
-import { activeMarketDependents, AUDIT_REASON_LIMIT, isAdminId, linkState, MARKET_NOTE_LIMIT, planTradeUndo, tradeUndoTime } from "@monyo-markets/contract";
+import { activeMarketDependents, AUDIT_REASON_LIMIT, deleteMarketPrompt, isAdminId, linkState, MARKET_NOTE_LIMIT, planTradeUndo, tradeUndoTime } from "@monyo-markets/contract";
 import type { Market, ResolvePlayer, State } from "@monyo-markets/contract";
 import { easternDateTime, MANAGE_COOKIE, marketControls, marketPath } from "@monyo-markets/site-server";
 import type { protectedSession } from "../../../../auth.ts";
@@ -15,7 +15,7 @@ const summary = "cursor-pointer py-2 text-sm font-bold";
 const sheet = "absolute top-full right-0 z-20 max-w-[calc(100vw-32px)] rounded-[12px] border border-line-2 bg-surface p-3.5 [box-shadow:var(--shadow)]";
 
 function SettlementPreview({ markets, marketId, decision }: {
-  markets: State["markets"]; marketId: string; decision: { kind: "resolve"; winner: string } | { kind: "void" };
+  markets: State["markets"]; marketId: string; decision: { kind: "resolve"; winner: string } | { kind: "void" | "deleteMarket" };
 }) {
   const settlement: Market["settlement"] = decision.kind === "resolve"
     ? { status: "resolved", winner: decision.winner } : { status: "voided" };
@@ -44,7 +44,7 @@ export function ManageMarket({ access, displayPlayer, market, state, now, initia
   const panel = management.panel(viewer, access.cookies.get(MANAGE_COOKIE));
   const controls = marketControls(state, market, access.userId, now);
   const hasControls = controls.resolve || controls.void || controls.close || controls.exclude
-    || controls.clearCreatorBetLock || controls.undoTrades || controls.setMarketNote;
+    || controls.clearCreatorBetLock || controls.undoTrades || controls.setMarketNote || controls.deleteMarket;
   const action = `${marketPath(market.id)}/manage`;
   const csrf = <input type="hidden" name="csrf" value={management.csrf(access.session)} />;
   const hidden = (kind: string, requestId: string = management.requestId()) => <>
@@ -83,7 +83,8 @@ export function ManageMarket({ access, displayPlayer, market, state, now, initia
         </form>
       </div> : pending?.decision ? <div className="grid gap-2">
         <p className="m-0 text-sm font-bold">
-          {pending.decision.kind === "resolve" ? `Resolve with ${pending.decision.winner} as winner?` : "Void this market?"}
+          {pending.decision.kind === "resolve" ? `Resolve with ${pending.decision.winner} as winner?`
+            : pending.decision.kind === "deleteMarket" ? deleteMarketPrompt : "Void this market?"}
         </p>
         {pending.decision.kind === "void" && <p className="m-0 text-sm text-text-2">All trades will be reversed.</p>}
         <SettlementPreview markets={state.markets} marketId={market.id} decision={pending.decision} />
@@ -91,9 +92,11 @@ export function ManageMarket({ access, displayPlayer, market, state, now, initia
           <form method="post" action={action}>
             {hidden(pending.decision.kind, pending.requestId)}
             {pending.decision.kind === "resolve" && <input type="hidden" name="winner" value={pending.decision.winner} />}
+            {pending.decision.kind === "deleteMarket" && <input type="hidden" name="reason" value={pending.decision.reason} />}
             <input type="hidden" name="confirmation" value={pending.proof} />
-            <button className={pending.decision.kind === "void" ? danger : button}>
-              {pending.decision.kind === "resolve" ? "Confirm resolution" : "Confirm void"}
+            <button className={pending.decision.kind === "resolve" ? button : danger}>
+              {pending.decision.kind === "resolve" ? "Confirm resolution"
+                : pending.decision.kind === "deleteMarket" ? "Confirm delete" : "Confirm void"}
             </button>
           </form>
           <form method="post" action={action}>
@@ -177,6 +180,16 @@ export function ManageMarket({ access, displayPlayer, market, state, now, initia
         {controls.void && <form method="post" action={action} className="border-t border-line pt-2">
           {hidden("void")}<button className={danger}>Void market</button>
         </form>}
+        {controls.deleteMarket && <details>
+          <summary className={summary}>Delete market</summary>
+          <form method="post" action={action} className="grid justify-items-start gap-2">
+            {hidden("deleteMarket")}
+            <label className="grid w-full gap-1 text-sm">Reason
+              <input name="reason" required maxLength={AUDIT_REASON_LIMIT} className={field} />
+            </label>
+            <button className={danger}>Review deletion</button>
+          </form>
+        </details>}
       </div>}
     </div>
   </details>;

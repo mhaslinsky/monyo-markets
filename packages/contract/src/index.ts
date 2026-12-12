@@ -1,4 +1,4 @@
-export { ADMIN_ACTIONS, AUDIT_LOG_LIMIT, AUDIT_REASON_LIMIT, creatorFallbackReason } from "./audit.ts";
+export { ADMIN_ACTIONS, AUDIT_LOG_LIMIT, AUDIT_REASON_LIMIT, creatorFallbackReason, deleteMarketPrompt } from "./audit.ts";
 export type { SitePlayerAction } from "./audit.ts";
 export type { AuditChange, AuditEntry, AuditSource, AuditValue, TasteAuditAction } from "./audit.ts";
 export { buyBudget, buyFee, DEFAULT_BUY_FEE_BASIS_POINTS } from "./buy-fee.ts";

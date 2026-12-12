@@ -103,6 +103,7 @@ type EventAction =
   | { kind: "setMarketEvent"; marketId: string; eventId: string | null };
 type AdminMarketAction =
   | { kind: "close"; marketId: string }
+  | { kind: "deleteMarket"; marketId: string }
   | { kind: "clearCreatorBetLock"; marketId: string }
   | {
       kind: "editMarket";
@@ -161,6 +162,7 @@ export type SiteManage = SitePlayerAction | SetResultDms | SetResultPush | Event
   | (UndoTrades & { preview: string }) | ({ marketId: string } & (
   { kind: "close"; reason: string } | { kind: "resolve"; winner: string } |
   { kind: "void" } | { kind: "exclude"; excludedIds: string[] } | { kind: "clearCreatorBetLock"; reason: string } |
+  { kind: "deleteMarket"; reason: string } |
   { kind: "editMarket"; reason: string; question: string; criteria: string;
     closeAt: number | null; decideAt: number | null; excludedIds?: string[] } |
   { kind: "reopenMarket"; reason: string; expectedSettlement: Extract<Market["settlement"], { status: "resolved" }> }
@@ -302,9 +304,9 @@ function preparePlayer(state: State, actorId: string, now: number, config: Setti
   return { player: existing, changed: false };
 }
 
-function findMarket(state: State, marketId: string): Market {
+function findMarket(state: State, marketId: string, includeDeleted = false): Market {
   const market = getEntry(state.markets, marketId);
-  if (!market) throw new Error("Market not found");
+  if (!market || (market.deletedAt && !includeDeleted)) throw new Error("Market not found");
   return market;
 }
 
@@ -849,6 +851,9 @@ function reconcileDependents(context: MarketChangeContext, parent: Market,
     const { settlement, condition, legs } = market;
     const details = { ...entry, subject: market.id };
     if (condition) {
+      if (parent.deletedAt && settlement?.status === "voided") {
+        dependentChanges.push({ marketId: market.id, kind: "refresh" });
+      }
       if (!parent.settlement || settlement?.status === "voided" || linkState(condition, state.markets) === "met") continue;
       const before = auditMarketFields(market, true);
       const payout = summarizePayout(market);
@@ -891,8 +896,26 @@ function reconcileDependents(context: MarketChangeContext, parent: Market,
 
 function applyAdminMarket(context: MarketChangeContext, action: AdminMarketAction, entry: AuditDetails): MarketView {
   const { state, now, dependentChanges } = context;
-  const market = findMarket(state, action.marketId);
+  const market = findMarket(state, action.marketId, action.kind === "deleteMarket");
   const details = { ...entry, subject: market.id };
+  if (action.kind === "deleteMarket") {
+    if (market.deletedAt) throw new Error("Market is already deleted");
+    const parlay = Object.values(state.markets).find(candidate =>
+      isUnsettled(candidate) && candidate.legs?.some(leg => leg.marketId === market.id));
+    if (parlay) throw new Error(`Unsettled parlay: "${parlay.question.slice(0, 160)}"`);
+    const before = { ...auditMarketFields(market, true), deletedAt: null, deletedBy: null };
+    const settlement = market.settlement;
+    if (settlement?.status === "resolved") reversePayout(context, market, settlement);
+    const payout = settlement?.status === "voided" ? { playersPaid: 0, totalCreditsPaid: "0" } : summarizePayout(market);
+    if (settlement?.status !== "voided") voidMarket(context, market);
+    market.deletedAt = entry.at;
+    market.deletedBy = entry.adminId;
+    market.deletionReason = entry.reason;
+    appendAudit(state, { ...details, payout }, before,
+      { ...auditMarketFields(market, true), deletedAt: market.deletedAt, deletedBy: market.deletedBy });
+    reconcileDependents(context, market, entry);
+    return view(market, now);
+  }
   if (action.kind === "clearCreatorBetLock") {
     if (!market.creatorWontBet) throw new Error("Creator pledge is already clear");
     delete market.creatorWontBet;
@@ -1261,7 +1284,8 @@ export function openEngine(options: EngineOptions) {
 
   function siteManageAuditIndex(interactionId: string) {
     return current.auditLog?.findIndex(entry => entry.source === "site"
-      && (entry.action === "editMarket" || entry.action === "reopenMarket" || entry.action === "clearCreatorBetLock" || entry.action === "undoTrades")
+      && (entry.action === "editMarket" || entry.action === "reopenMarket" || entry.action === "clearCreatorBetLock"
+        || entry.action === "deleteMarket" || entry.action === "undoTrades")
       && entry.requestId?.startsWith(`${interactionId}:`)) ?? -1;
   }
 
@@ -1442,15 +1466,16 @@ export function openEngine(options: EngineOptions) {
       putEntry(players, actorId, { ...existing, notesSeen: noteId });
       save({ ...current, players });
     },
-    readMarket(marketId: string): MarketView {
+    readMarket(marketId: string, includeDeleted = false): MarketView {
       store.assertAvailable();
       const now = options.now();
       instant(now);
-      return structuredClone(view(findMarket(current, marketId), now, current.trades, Object.values(current.markets)));
+      return structuredClone(view(findMarket(current, marketId, includeDeleted), now, current.trades, Object.values(current.markets)));
     },
     readMarketQuestion(marketId: string): string | undefined {
       store.assertAvailable();
-      return getEntry(current.markets, marketId)?.question;
+      const market = getEntry(current.markets, marketId);
+      return market?.deletedAt ? undefined : market?.question;
     },
     readLiveEvents(): Pick<EventRecord, "id" | "name" | "kind">[] {
       store.assertAvailable();
@@ -1462,7 +1487,7 @@ export function openEngine(options: EngineOptions) {
       store.assertAvailable();
       return Object.fromEntries(links.flatMap(({ marketId }) => {
         const market = getEntry(current.markets, marketId);
-        return market ? [[marketId, { question: market.question, settlement: structuredClone(market.settlement) }]] : [];
+        return market && !market.deletedAt ? [[marketId, { question: market.question, settlement: structuredClone(market.settlement) }]] : [];
       }));
     },
     hasMarketDependents(marketId: string): boolean {
@@ -1570,7 +1595,7 @@ export function openEngine(options: EngineOptions) {
       const eventAction = actionKind === "createEvent" || actionKind === "updateEvent" || actionKind === "setMarketEvent";
       const adminAction = actionKind === "adjustBalance" || actionKind === "setAdmin" || actionKind === "editMarket"
         || actionKind === "setModerator" || actionKind === "reopenMarket" || actionKind === "clearCreatorBetLock"
-        || actionKind === "undoBankruptcy" || actionKind === "resetPlayer"
+        || actionKind === "undoBankruptcy" || actionKind === "resetPlayer" || actionKind === "deleteMarket"
         || (actionKind === "close" && ("reason" in action || "source" in action));
       const siteClose = actionKind === "close" && digest !== undefined;
       if (actionKind === "shopBuy" && (!interactionId?.startsWith("site:shopBuy:") || !digest || !/^[0-9a-f]{64}$/.test(digest))) {
@@ -1654,7 +1679,8 @@ export function openEngine(options: EngineOptions) {
         result = applyEventAction(state, action, { action: actionKind, adminId: actorId, at,
           requestId: interactionId, source: digest === undefined ? "slack" : "site" }, now);
       } else if (adminAction) {
-        const auditRequestId = interactionId && digest && (actionKind === "editMarket" || actionKind === "reopenMarket" || actionKind === "clearCreatorBetLock")
+        const auditRequestId = interactionId && digest && (actionKind === "editMarket" || actionKind === "reopenMarket"
+          || actionKind === "clearCreatorBetLock" || actionKind === "deleteMarket")
           ? `${interactionId}:${digest}` : interactionId;
         result = applyAdminAction(marketChanges, action, actorId, auditRequestId, options.isActiveMember, config);
       } else if (actorId === botUserId) {

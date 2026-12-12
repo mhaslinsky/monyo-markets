@@ -132,7 +132,7 @@ function registerSlackHandlers(app: App, handlers: ReturnType<typeof marketHandl
     actorId: command.user_id, channel: command.channel_id, text: command.text,
     interactionId: command.trigger_id, ack, respond,
   }));
-  app.action<BlockButtonAction>(/^market_(buy|sell|confirm|report|page_prev|page_next|close|void|resolve_yes|resolve_no|resolve_choice|exclude)$/,
+  app.action<BlockButtonAction>(/^market_(buy|sell|confirm|report|page_prev|page_next|close|void|resolve_yes|resolve_no|resolve_choice|exclude|delete)$/,
     ({ body, action, ack, respond }) => handlers.press({
       actorId: body.user.id, channel: body.channel?.id ?? marketChannel, actionId: action.action_id,
       interactionId: `${body.user.id}:${action.action_ts}`, triggerId: body.trigger_id, value: action.value ?? "", ack, respond,
@@ -147,6 +147,9 @@ function registerSlackHandlers(app: App, handlers: ReturnType<typeof marketHandl
     actorId: body.user.id, interactionId: view.id, view, ack,
   }));
   app.view<ViewSubmitAction>("market_resolve", ({ body, view, ack }) => handlers.submitResolve({
+    actorId: body.user.id, interactionId: view.id, view, ack,
+  }));
+  app.view<ViewSubmitAction>("market_delete", ({ body, view, ack }) => handlers.submitDelete({
     actorId: body.user.id, interactionId: view.id, view, ack,
   }));
 }

@@ -4,9 +4,9 @@ import { getEntry } from "./state.ts";
 import type { Market, MarketView, State, TradeRecord } from "./state.ts";
 import { view } from "./views.ts";
 
-export function findMarket(state: State, id: string) {
+export function findMarket(state: State, id: string, includeDeleted = false) {
   const stored = isMarketId(id) ? getEntry(state.markets, id) : undefined;
-  if (!stored || stored.id !== id) return undefined;
+  if (!stored || stored.id !== id || (stored.deletedAt && !includeDeleted)) return undefined;
   return stored;
 }
 

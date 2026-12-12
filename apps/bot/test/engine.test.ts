@@ -90,6 +90,34 @@ test("buy fees round up, fit the balance at quote and confirm, and refresh a cha
 
 const eventFields = { eventKind: "event", name: "Finals", description: "", startsAt: start + day, endsAt: start + 2 * day } as const;
 
+test("delete refunds like void and retains the market, trades, and one deletion audit", context => {
+  const game = setup(context, { weeklyCreationLimit: 6 });
+  const state = () => parseState(readFileSync(game.path));
+  for (const phase of ["open", "resolved", "voided"]) {
+    const marketId = game.create().id;
+    const controlId = game.create().id;
+    assert.equal(state().markets[marketId].deletedAt, undefined);
+    for (const id of [marketId, controlId]) {
+      game.trade(id === marketId ? "UALICE" : "UBOB", id, 100);
+      if (phase === "resolved") { game.close(id); game.resolve(id); }
+      if (phase === "voided") game.voidMarket(id);
+    }
+    if (phase === "resolved") game.act("UADMIN", { ...adminDetails, kind: "reopenMarket", marketId: controlId,
+      expectedSettlement: game.market(controlId).settlement }, "reopen-control");
+    if (phase !== "voided") game.voidMarket(controlId);
+    const action = { ...adminDetails, kind: "deleteMarket", marketId } as const;
+    game.act("UADMIN", action, "delete");
+    assert.equal(game.balance("UALICE"), game.balance("UBOB"));
+    assert.throws(() => game.act("UADMIN", action, "delete-again"), /already deleted/);
+    const saved = state();
+    assert.deepEqual([saved.markets[marketId].deletedAt, saved.markets[marketId].deletedBy], [new Date(start).toISOString(), "UADMIN"]);
+    assert.equal(saved.trades.filter(trade => trade.marketId === marketId).length, 1);
+    const audit = saved.auditLog?.filter(isKnownAuditEntry).filter(entry => entry.action === "deleteMarket" && entry.subject === marketId);
+    assert.deepEqual(audit?.map(({ reason, payout }) => [reason, payout]),
+      [[action.reason.trim(), { playersPaid: phase === "voided" ? 0 : 1, totalCreditsPaid: phase === "voided" ? "0" : "100" }]]);
+  }
+});
+
 test("state loads optional events and keeps only well-formed market event IDs", context => {
   const game = setup(context);
   const { id } = game.create();
@@ -319,6 +347,8 @@ for (const { outcomes, derived, winner } of [
   const parlay = game.act("UPARLAY", { ...parlayTerms, legs });
   const shares = game.trade("UALICE", parlay.id, 100, winner ?? "YES").shares;
   const state = () => parseState(readFileSync(game.path));
+  assert.throws(() => game.act("UADMIN", { ...adminDetails, kind: "deleteMarket", marketId: first.id }, "delete-leg"),
+    { message: `Unsettled parlay: "${parlay.question}"` });
   assert.equal(parlayState(legs, state().markets), "pending");
   for (const [index, leg] of legs.entries()) {
     const outcome = outcomes[index];

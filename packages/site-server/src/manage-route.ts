@@ -19,7 +19,7 @@ const reply = (status: number, headers: AuthResponse["headers"] = {}): AuthRespo
 type Config = Pick<ReturnType<typeof siteConfig>, "action" | "origin" | "secret">;
 type FormRequest = Parameters<ReturnType<typeof createActionForm>["read"]>[0] & { method: string };
 type Viewer = { session: string; userId: string; marketId: string };
-type Decision = { kind: "resolve"; winner: string } | { kind: "void" };
+type Decision = { kind: "resolve"; winner: string } | { kind: "void" } | { kind: "deleteMarket"; reason: string };
 type AdminChange =
   | { kind: "editMarket"; reason: string; question: string; criteria: string; excludedIds?: string[];
       closeAt: number | null; decideAt: number | null }
@@ -42,15 +42,16 @@ function undoWindow(fields: Map<string, string>, state: State, marketId: string)
 }
 
 export function marketControls(state: State, market: Market, userId: string, now: number) {
-  const admin = state.admins?.includes(userId) === true;
-  const moderator = state.moderators?.includes(userId) === true;
-  const creator = market.creatorId === userId;
+  const admin = !market.deletedAt && state.admins?.includes(userId) === true;
+  const moderator = !market.deletedAt && state.moderators?.includes(userId) === true;
+  const creator = !market.deletedAt && market.creatorId === userId;
   const phase = status(market, now);
   const conflicted = creator && creatorHasSettlementConflict(market, state.trades, Object.values(state.markets));
   const mustHandOff = conflicted && !canUseCreatorFallback(state, userId);
   return {
     resolve: !mustHandOff && (creator || admin || moderator) && !marketResolutionRefusal(market, phase, state.markets),
     void: phase !== "voided" && !mustHandOff && (admin || moderator),
+    deleteMarket: admin,
     close: phase === "open" && !mustHandOff && (creator || admin || moderator),
     exclude: isUnsettled(market) && (creator || admin || moderator),
     setMarketNote: isUnsettled(market) && (creator || admin || moderator),
@@ -75,6 +76,10 @@ function parseChange(fields: Map<string, string>): Change | undefined {
     return { kind, winner };
   }
   if (kind === "void" && keys.every(key => key === "confirmation")) return { kind };
+  if (kind === "deleteMarket" && keys.every(key => key === "reason" || key === "confirmation")) {
+    const reason = fields.get("reason")?.trim();
+    if (reason && reason.length <= AUDIT_REASON_LIMIT) return { kind, reason };
+  }
   if ((kind === "close" || kind === "clearCreatorBetLock") && keys.every(key => key === "reason")) {
     return { kind, reason: fields.get("reason")?.trim() ?? "" };
   }
@@ -142,6 +147,9 @@ export function createManageRoute(config: Config, read: (force?: boolean) => { v
       return { undo: { startAt: data.startAt, endAt: data.endAt, preview: data.preview }, requestId: data.requestId, proof: value, fromFlag: data.fromFlag === true };
     }
     if (data.kind === "void") return { decision: { kind: data.kind } as const, requestId: data.requestId, proof: value };
+    if (data.kind === "deleteMarket" && typeof data.reason === "string") {
+      return { decision: { kind: data.kind, reason: data.reason } as const, requestId: data.requestId, proof: value };
+    }
   }
 
   async function submit(request: FormRequest, viewer: Viewer): Promise<AuthResponse> {
@@ -155,7 +163,7 @@ export function createManageRoute(config: Config, read: (force?: boolean) => { v
     }
     const kind = fields.get("kind");
     const admin = kind === "editMarket" || kind === "reopenMarket";
-    if (admin) {
+    if (admin || kind === "deleteMarket") {
       const snapshot = read(true);
       if (snapshot.fallback) return reply(503);
       if (!hasAdminAccess(snapshot.value, viewer.userId)) return adminRefusal();
@@ -202,12 +210,13 @@ export function createManageRoute(config: Config, read: (force?: boolean) => { v
     }
     const change = undo ?? (admin ? parseAdminChange(kind, fields) : parseChange(fields));
     if (!change) return reply(400);
-    if (change.kind === "resolve" || change.kind === "void") {
+    if (change.kind === "resolve" || change.kind === "void" || change.kind === "deleteMarket") {
       const proof = fields.get("confirmation");
       if (proof === undefined) return redirect({ ...change, requestId });
       const pending = receipt(viewer, proof);
       if (pending?.requestId !== requestId || pending.kind !== change.kind ||
-        (change.kind === "resolve" && pending.winner !== change.winner)) return reply(403);
+        (change.kind === "resolve" && pending.winner !== change.winner) ||
+        (change.kind === "deleteMarket" && pending.reason !== change.reason)) return reply(403);
     }
     const retryAfter = throttle(userId);
     if (retryAfter) return redirect({ notice: "Too many attempts. Try again shortly." });
@@ -220,7 +229,9 @@ export function createManageRoute(config: Config, read: (force?: boolean) => { v
       }
       if (response.ok && result?.kind === "updated" && typeof result.announcementFailed === "boolean" &&
         Number.isSafeInteger(result.revision) && result.revision >= 0) {
-        if (result.announcementFailed) return redirect({ notice: "Market updated. Slack update failed." });
+        if (result.announcementFailed) return redirect({
+          notice: change.kind === "deleteMarket" ? "Market deleted. Slack update failed." : "Market updated. Slack update failed.",
+        });
         const redirected: AuthResponse = await redirectAfterActionWrite(result.revision, read, notice => sign({ notice }), { location });
         const header = redirected.headers["Set-Cookie"];
         const value = typeof header === "string" ? header : undo ? sign({ notice: "Trades undone." }) : admin

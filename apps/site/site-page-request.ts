@@ -52,7 +52,8 @@ export const readSitePage = cache(async () => {
     : access.directory;
   const displayPlayer = (id: string) => resolvePlayer(id, directory.profiles,
     canViewPlayerProfile(id, state.players, directory.members));
-  const summaries = Object.values(state.markets).flatMap(market => renderMarket(market.id, logMarket, () => [view(market, now)]) ?? []);
+  const summaries = Object.values(state.markets).filter(market => !market.deletedAt)
+    .flatMap(market => renderMarket(market.id, logMarket, () => [view(market, now)]) ?? []);
   const candidates = lobbyMarkets(state, now, summaries);
   const { items, repeatCount } = tickerContents(candidates, logMarket);
   const trade = config.action ? config.secret : undefined;

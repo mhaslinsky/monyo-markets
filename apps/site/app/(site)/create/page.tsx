@@ -1,4 +1,4 @@
-import { findEvent, getEntry, isEventEnded, parlayCriteria, status, view } from "@monyo-markets/contract";
+import { findEvent, findMarket, isEventEnded, parlayCriteria, status, view } from "@monyo-markets/contract";
 import { CREATE_COOKIE, CREATE_SUBMIT_PATH, createActionForm, easternDateTime } from "@monyo-markets/site-server";
 import { cardArtDrawing } from "@monyo-markets/site-server/lobby-card-art";
 import { notFound } from "next/navigation";
@@ -27,7 +27,7 @@ async function MarketForm({ searchParams }: { searchParams: CreateQuery }) {
   const requestedEvent = draft ? draft.values.eventId : query.event;
   const eventId = events.find(event => event.id === requestedEvent)?.id ?? "";
   const marketOptions = Object.values(state.markets)
-    .filter(market => !market.condition && !market.legs && status(market, now) === "open")
+    .filter(market => !market.deletedAt && !market.condition && !market.legs && status(market, now) === "open")
     .map(market => {
       const excludedPlayers = market.excludedIds.map(displayPlayer);
       const close = easternDateTime(Date.parse(market.closeAt));
@@ -47,12 +47,12 @@ async function MarketForm({ searchParams }: { searchParams: CreateQuery }) {
   const draftOutcome = draft?.values.conditionOutcome;
   const draftCondition = draftMarketId || draftOutcome ? `${draftMarketId ?? ""}:${draftOutcome ?? ""}` : undefined;
   const unavailable = draftCondition && !optionValues.has(draftCondition)
-    ? [draftMarketId && getEntry(state.markets, draftMarketId)?.question, draftOutcome].filter(Boolean).join(" · ")
+    ? [draftMarketId && findMarket(state, draftMarketId)?.question, draftOutcome].filter(Boolean).join(" · ")
     : undefined;
   const draftLegs = draft?.values.legs?.map(({ marketId, outcome }) => {
     const value = `${marketId}:${outcome}`;
     return optionValues.has(value) ? { value }
-      : { value, unavailable: [getEntry(state.markets, marketId)?.question, outcome].filter(Boolean).join(" · ") };
+      : { value, unavailable: [findMarket(state, marketId)?.question, outcome].filter(Boolean).join(" · ") };
   });
   const { members } = access.directory;
   const players = [...new Set([...members, ...(draft?.values.excludedIds ?? [])])]

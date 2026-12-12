@@ -1,11 +1,12 @@
 export const AUDIT_LOG_LIMIT = 1_000;
 export const AUDIT_REASON_LIMIT = 500;
+export const deleteMarketPrompt = "Delete this market? Bets are refunded and it disappears for players.";
 export const creatorFallbackReason = "No other admin or moderator";
 type AuditValue = string | number | boolean | null | string[];
 type AuditChange = { field: string[]; before: AuditValue; after: AuditValue };
 
 export const ADMIN_ACTIONS = [
-  "adjustBalance", "setAdmin", "setModerator", "close", "clearCreatorBetLock", "editMarket", "reopenMarket", "undoTrades", "undoBankruptcy", "resetPlayer",
+  "adjustBalance", "setAdmin", "setModerator", "close", "clearCreatorBetLock", "editMarket", "reopenMarket", "deleteMarket", "undoTrades", "undoBankruptcy", "resetPlayer",
 ] as const;
 type AdminActionKind = typeof ADMIN_ACTIONS[number];
 
