@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { canSeeCosmetics, getEntry, isPushPublicKey, shopCatalog } from "@monyo-markets/contract";
-import { htmlString, renderProfileContent } from "@monyo-markets/site-server/profile-content";
+import { htmlString, renderProfileContent, startingBalance } from "@monyo-markets/site-server/profile-content";
 import { actionCsrf, BANKRUPTCY_COOKIE, SHOP_PATH } from "@monyo-markets/site-server";
 import { bankruptcyRoute } from "../../../bankruptcy.ts";
 import { shopRoute } from "../../../shop.ts";
@@ -66,16 +66,15 @@ async function ProfileIsland({ ownRoute }: { ownRoute: boolean }) {
       csrf={actionCsrf(config.secret).token(access.session)} publicKey={config.vapidPublicKey}
       savedDevices={player?.notifications?.resultPush?.map(({ endpoint }) => createHash("sha256").update(endpoint).digest("hex")) ?? []} />}
     <ProfileLinks className={layout} html={htmlString(content)} />
+    {viewer === subject && <form className="sign-out" method="post" action="/auth/logout"><button>Sign out</button></form>}
   </>;
-  const showShop = ownRoute && access && config?.action && canSeeCosmetics(state, access.userId) && shopCatalog.length > 0;
-  const owned = player?.owned;
+  const showShop = ownRoute && viewer === subject && access && canSeeCosmetics(state, viewer);
   return <>
     <ShellData display={display} />
-    {showShop ? <ShopTab action={SHOP_PATH} csrf={shopRoute().csrf(access.session)}
-      offers={shopCatalog.filter(item => !owned?.includes(item.id)).map(item => ({ ...item, requestId: randomUUID() }))}>
+    {showShop ? <ShopTab action={SHOP_PATH} csrf={config?.action ? shopRoute().csrf(access.session) : undefined}
+      catalog={shopCatalog} player={displayPlayer(viewer)} balance={player?.balance ?? startingBalance} owned={player?.owned ?? []}>
       {profileLinks}
     </ShopTab> : profileLinks}
-    {viewer === subject && <form className="sign-out" method="post" action="/auth/logout"><button>Sign out</button></form>}
   </>;
 }
 

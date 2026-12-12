@@ -1519,7 +1519,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
   });
 
   const actionSecret = "fixture action secret".repeat(2);
-  await context.test("admin deletion through the standalone site and offline bot listener hides and refunds the market", async proof => {
+  await context.test("standalone admin and Shop actions reach the offline bot listener", async proof => {
     writeDirectory("C123", authTime, ["U123", "U456"]);
     writeFileSync(statePath, JSON.stringify(emptyState()));
     const { engine, handlers } = openOfflineSlackMarket(slackConfig({
@@ -1537,7 +1537,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     const before = balances();
     const listener = await startActionListener({ secret: actionSecret, host, port: 0 }, {
       now: () => authTime, startedAt: authTime - 5000, checkMember: handlers.checkMember, readBalance: engine.readBalance,
-      trade: handlers.siteTrade, manage: handlers.siteManage,
+      trade: handlers.siteTrade, manage: handlers.siteManage, shop: handlers.siteShop,
     });
     proof.after(() => listener[Symbol.asyncDispose]());
     proof.after((await startServer({ ACTION_PORT: String((listener.address() as typeof address).port),
@@ -1596,6 +1596,29 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     for (const route of ["/", "/results", `/events/${event.id}`, "/me", "/players/U456", "/create"])
       assert.doesNotMatch(await (await requestRaw(route, player)).text(), /Scratch deletion market/, route);
     proof.diagnostic(`Loopback listener, Slack off: U123 ${before[0]} to 1000, U456 ${before[1]} to 1000. Player GET ${path} returned ${missing.status} Market not found.`);
+    await proof.test("Me shows the eligible Shop and buys, equips and unequips through its route", async () => {
+      const me = await (await requestRaw("/me", { cookie: memberCookie })).text();
+      assert.match(me, /<button[^>]*>Shop<\/button>/);
+      const csrf = actionCsrf(authSecret).token(memberCookie.slice(SESSION_COOKIE.length + 1));
+      const shop = (fields: Record<string, string>) => requestRaw("/me/shop", {
+        cookie: memberCookie, origin: authOrigin, "content-type": "application/x-www-form-urlencoded",
+      }, "POST", new URLSearchParams({ csrf, requestId: randomUUID(), ...fields }).toString());
+      const saved = () => parseState(readFileSync(statePath)).players.U123;
+      const buy = (itemId: string, expectedPrice: string) => shop({ kind: "shopBuy", itemId, expectedPrice });
+      const equip = (itemId: string) => shop({ kind: "equip", slot: "title", itemId });
+      const purchased = await buy("title-the-oracle", "500");
+      assert.equal(purchased.status, 200);
+      assert.deepEqual(await purchased.json(), { kind: "purchased", itemId: "title-the-oracle", price: 500, balance: 500 });
+      assert.deepEqual([saved().owned, saved().balance, saved().equipped], [["title-the-oracle"], 500, undefined]);
+      assert.equal((await equip("title-the-oracle")).status, 200);
+      assert.equal(saved().equipped?.title, "title-the-oracle");
+      assert.equal((await equip("")).status, 200);
+      assert.equal(saved().equipped?.title, undefined);
+      const unaffordable = await buy("frame-gold", "800");
+      assert.equal(unaffordable.status, 422);
+      assert.equal((await unaffordable.json()).text, "Insufficient credits.");
+      assert.deepEqual([saved().owned, saved().balance], [["title-the-oracle"], 500]);
+    });
   });
 
   const key = hkdfSync("sha256", actionSecret, "", "monyo action channel v1", 32);
@@ -1811,7 +1834,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     assert.equal((await submit("off")).headers.get("location"), "/me");
     assert.equal(resultDms, false);
   });
-  await context.test("empty shop stays off Me and its route checks the session and flag", async shopCase => {
+  await context.test("Me hides Shop with cosmetics off and its route checks the session and flag", async shopCase => {
     shopCase.after(() => writeFileSync(statePath, JSON.stringify(emptyState())));
     assert.doesNotMatch(await (await requestRaw("/me", { cookie: memberCookie })).text(), /<button[^>]*>Shop<\/button>/);
     const fields = new URLSearchParams({ csrf: actionCsrf(authSecret).token(memberCookie.slice(SESSION_COOKIE.length + 1)),
