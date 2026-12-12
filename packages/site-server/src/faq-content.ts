@@ -1,4 +1,4 @@
-import { DEFAULT_ALLOWANCE_AMOUNT, DEFAULT_ALLOWANCE_CEILING, DEFAULT_BUY_FEE_BASIS_POINTS, parlayCriteria } from "@monyo-markets/contract";
+import { DEFAULT_ALLOWANCE_AMOUNT, DEFAULT_ALLOWANCE_CEILING, DEFAULT_BUY_FEE_BASIS_POINTS, DEFAULT_SCORE_DAYS, parlayCriteria } from "@monyo-markets/contract";
 import type { GlossaryTerm } from "./profile-content.ts";
 
 type AnswerSpan = string | { bold: string };
@@ -62,8 +62,17 @@ export const faq = {
     answer: [`Pick 2 to 4 markets and the outcome each needs. ${parlayCriteria()} Reopening a leg can reverse a payout.`,
       " A parlay opens at its legs' combined odds. Buys and sells move the price, and each winning share pays ", { bold: "1 credit" }, "."],
   },
+  events: {
+    title: "What are events?",
+    answer: ["A page of markets about one thing, like the holiday party or Q1 planning. Find them under Events."],
+  },
+  league: {
+    title: "What is a league?",
+    answer: ["A season, like Q1 2027. You're ranked on credits won or lost on bets placed during it. A market must settle within ",
+      { bold: `${DEFAULT_SCORE_DAYS} days` }, " of the season's end to count. The top three get a profile trophy."],
+  },
   bankruptcy: {
     title: "What if I go broke?",
     answer: ["You can ", { bold: "reset to 500" }, " once a month if you have under 50 credits and hold no shares in markets still waiting for a result. It adds a skull on the leaderboard."],
   },
-} satisfies Record<GlossaryTerm | "weekly-drop" | "house-rules" | "parlay", { title: string; answer: AnswerSpan[] }>;
+} satisfies Record<GlossaryTerm | "weekly-drop" | "house-rules" | "parlay" | "events" | "league", { title: string; answer: AnswerSpan[] }>;
