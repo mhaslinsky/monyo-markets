@@ -191,13 +191,13 @@ async function MarketContent({ params, searchParams }: RouteProps) {
         initiallyOpen={(await searchParams).manage === "1"} />}
     </div>
     <section className={hero}>
-      {market.deletedBy && <p className="mb-3 rounded-[10px] bg-no-tint px-3 py-2.5 font-bold text-no" role="status">
+      {market.deletedBy && <p className="mb-3 rounded-[10px] bg-no-tint wide:-mx-[18px] wide:first:-mt-4 px-3 py-2.5 font-bold text-no" role="status">
         Deleted by <Player player={displayPlayer(market.deletedBy)} nameOnly />{market.deletionReason && `: ${market.deletionReason}`}
       </p>}
-      {snapshot.announcementNotice && <p className="mb-3 rounded-[10px] bg-no-tint px-3 py-2.5 font-bold text-no" role="status">
+      {snapshot.announcementNotice && <p className="mb-3 rounded-[10px] bg-no-tint wide:-mx-[18px] wide:first:-mt-4 px-3 py-2.5 font-bold text-no" role="status">
         {snapshot.announcementNotice}
       </p>}
-      <div className="market-sleeve wide:-mx-[18px] wide:-mt-4">
+      <div className="market-sleeve wide:-mx-[18px] wide:first:-mt-4">
         <div className="relative z-1 min-w-0">{event && <EventChip event={event} />}
           <h1 className={`${question} text-balance wrap-anywhere`}>{market.question}</h1></div>
         <svg className="market-art" data-market-art={art} viewBox="0 0 100 100" aria-hidden="true" focusable="false"
