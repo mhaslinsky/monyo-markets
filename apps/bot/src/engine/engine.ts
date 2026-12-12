@@ -902,7 +902,6 @@ function applyAdminMarket(context: MarketChangeContext, action: AdminMarketActio
     if (market.deletedAt) throw new Error("Market is already deleted");
     const refusal = deleteMarketParlayRefusal(state.markets, market.id);
     if (refusal) throw new Error(refusal);
-    const creatorConflictFallback = checkCreatorConflict(state, market, entry.adminId, true);
     const before = { ...auditMarketFields(market, true), deletedAt: null, deletedBy: null };
     const settlement = market.settlement;
     if (settlement?.status === "resolved") reversePayout(context, market, settlement);
@@ -911,7 +910,7 @@ function applyAdminMarket(context: MarketChangeContext, action: AdminMarketActio
     market.deletedAt = entry.at;
     market.deletedBy = entry.adminId;
     market.deletionReason = entry.reason;
-    appendAudit(state, { ...details, payout, creatorConflictFallback }, before,
+    appendAudit(state, { ...details, payout }, before,
       { ...auditMarketFields(market, true), deletedAt: market.deletedAt, deletedBy: market.deletedBy });
     reconcileDependents(context, market, entry);
     return view(market, now);
