@@ -80,7 +80,14 @@ function checkNetworks(command: Command, stack: Stack, log: Log) {
       throw new Error(`${label} check failed.`);
     }
   }
-  if (!stack.dev) check(log, "cloudflared nets", networks(command, "monyo-cloudflared").join(" "), stack.siteNet);
+  if (!stack.dev) {
+    const tunnelNets = networks(command, "monyo-cloudflared");
+    log(`cloudflared nets: ${tunnelNets.join(" ")}`);
+    const siteNets = [stack.siteNet, "monyo-dev-site-net"];
+    if (!tunnelNets.includes(stack.siteNet) || tunnelNets.some(net => !siteNets.includes(net))) {
+      throw new Error(`cloudflared nets check failed (expected ${stack.siteNet}, optionally monyo-dev-site-net).`);
+    }
+  }
 }
 
 function checkAction(command: Command, stack: Stack, botImage: string, origin: URL, log: Log) {
