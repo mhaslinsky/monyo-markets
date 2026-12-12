@@ -1520,8 +1520,11 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
 
   const actionSecret = "fixture action secret".repeat(2);
   await context.test("standalone admin and Shop actions reach the offline bot listener", async proof => {
-    writeDirectory("C123", authTime, ["U123", "U456"]);
-    writeFileSync(statePath, JSON.stringify(emptyState()));
+    const allowanceBuyer = "U789";
+    writeDirectory("C123", authTime, ["U123", "U456", allowanceBuyer]);
+    writeFileSync(statePath, JSON.stringify({ ...emptyState(), moderators: [allowanceBuyer],
+      players: { [allowanceBuyer]: { balance: 150, allowancePeriodStart: authTime - 7 * 86_400_000,
+        bankruptcyCount: 0, bankruptcyMonth: null } } }));
     const { engine, handlers } = openOfflineSlackMarket(slackConfig({
       DATA_DIR: home, SLACK_MODE: "off", MARKET_CHANNEL_ID: "C123", ADMIN_USER_IDS: "U123",
     }), () => authTime, () => 0);
@@ -1618,6 +1621,26 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       assert.equal(unaffordable.status, 422);
       assert.equal((await unaffordable.json()).text, "Insufficient credits.");
       assert.deepEqual([saved().owned, saved().balance], [["title-the-oracle"], 500]);
+    });
+    await proof.test("Shop counts the due allowance before quoting a 200-credit title", async () => {
+      const cookie = signer.sign(SESSION_COOKIE, { userId: allowanceBuyer }, 43_200).split(";")[0];
+      const headers = { cookie, RSC: "1" };
+      const initial = await requestRaw("/me", headers);
+      const location = initial.headers.get("location");
+      const me = initial.status === 307 && location ? await requestRaw(location, headers) : initial;
+      assert.equal(me.status, 200);
+      const quote = /"action":"\/me\/shop"[^\n]*"title-sharp","kind":"title","label":"Sharp","price":(\d+)[^\n]*"balance":(\d+)/.exec(await me.text());
+      assert.ok(quote, "Shop payload includes the Sharp price and spendable balance");
+      const [, price, balance] = quote;
+      assert.equal(parseState(readFileSync(statePath)).players[allowanceBuyer].balance, 150);
+      const csrf = actionCsrf(authSecret).token(cookie.slice(SESSION_COOKIE.length + 1));
+      const purchase = await requestRaw("/me/shop", { cookie, origin: authOrigin,
+        "content-type": "application/x-www-form-urlencoded" }, "POST", new URLSearchParams({
+        csrf, requestId: randomUUID(), kind: "shopBuy", itemId: "title-sharp", expectedPrice: price,
+      }).toString());
+      assert.equal(purchase.status, 200);
+      assert.equal((await purchase.json()).balance, 50);
+      assert.equal(Number(balance) - Number(price), 50, "Balance after purchase shown by Shop");
     });
   });
 

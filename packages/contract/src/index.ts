@@ -51,7 +51,7 @@ export { createModelClient } from "./model-client.ts";
 export type { ModelRequest, ModelResult } from "./model-client.ts";
 export {
   allowanceGrant, allowancePeriodStart, bankruptcyEligibility, DEFAULT_ALLOWANCE_AMOUNT, DEFAULT_ALLOWANCE_CEILING,
-  DEFAULT_ALLOWANCE_PERIOD, DEFAULT_BANKRUPTCY_RESET,
+  DEFAULT_ALLOWANCE_PERIOD, DEFAULT_BANKRUPTCY_RESET, dueAllowanceGrant,
 } from "./bankruptcy.ts";
 export { isResolvedSettlement } from "./state.ts";
 export { replyObject } from "./model-reply.ts";

@@ -1,6 +1,6 @@
 import {
-  allowanceGrant, allowancePeriodStart, bankruptcyEligibility, DEFAULT_ALLOWANCE_AMOUNT, DEFAULT_ALLOWANCE_CEILING, DEFAULT_ALLOWANCE_PERIOD,
-  DEFAULT_BANKRUPTCY_RESET, DEFAULT_BANKRUPTCY_THRESHOLD, DEFAULT_BUY_FEE_BASIS_POINTS, getEntry, isMarketId, leaderboard, lobbyMarkets, relativeTime, view,
+  allowancePeriodStart, bankruptcyEligibility, DEFAULT_ALLOWANCE_AMOUNT, DEFAULT_ALLOWANCE_CEILING, DEFAULT_ALLOWANCE_PERIOD,
+  DEFAULT_BANKRUPTCY_RESET, DEFAULT_BANKRUPTCY_THRESHOLD, DEFAULT_BUY_FEE_BASIS_POINTS, dueAllowanceGrant, getEntry, isMarketId, leaderboard, lobbyMarkets, relativeTime, view,
 } from "@monyo-markets/contract";
 import type { LeaderboardRow, LobbyMarket, MarketView, PlayerDisplay, ResolvePlayer, State } from "@monyo-markets/contract";
 import { playerFrameClass, playerLinkClass, playerNameClass, playerWithAvatarClass } from "@monyo-markets/contract/player-display";
@@ -186,9 +186,8 @@ const message = "m-0 text-[13px] text-text-2";
 
 function bankruptcyContent(state: State, viewer: string, now: number, { csrf, panel }: BankruptcyControls) {
   const player = getEntry(state.players, viewer);
-  const prepared = player && player.allowancePeriodStart < allowancePeriodStart(now, DEFAULT_ALLOWANCE_PERIOD)
-    ? { ...player, balance: player.balance + allowanceGrant(player.balance, DEFAULT_ALLOWANCE_AMOUNT, DEFAULT_ALLOWANCE_CEILING) }
-    : player;
+  const grant = player && dueAllowanceGrant(player, allowancePeriodStart(now, DEFAULT_ALLOWANCE_PERIOD));
+  const prepared = player && grant !== undefined ? { ...player, balance: player.balance + grant } : player;
   const eligibility = bankruptcyEligibility(state, viewer, prepared, now);
   const token = html`<input type="hidden" name="csrf" value="${csrf}">`;
   if (panel && "proof" in panel) {

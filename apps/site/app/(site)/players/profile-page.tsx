@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { canSeeCosmetics, getEntry, isPushPublicKey, shopCatalog } from "@monyo-markets/contract";
+import { allowancePeriodStart, canSeeCosmetics, DEFAULT_ALLOWANCE_PERIOD, dueAllowanceGrant, getEntry, isPushPublicKey, shopCatalog } from "@monyo-markets/contract";
 import { htmlString, renderProfileContent, startingBalance } from "@monyo-markets/site-server/profile-content";
 import { actionCsrf, BANKRUPTCY_COOKIE, SHOP_PATH } from "@monyo-markets/site-server";
 import { bankruptcyRoute } from "../../../bankruptcy.ts";
@@ -42,6 +42,10 @@ async function ProfileIsland({ ownRoute }: { ownRoute: boolean }) {
   const { content } = renderProfileContent(state, viewer, subject, displayPlayer, now,
     ownRoute ? "me" : `player-${subject}`, undefined, bankruptcy);
   const player = getEntry(state.players, viewer);
+  const showShop = ownRoute && viewer === subject && access && canSeeCosmetics(state, viewer);
+  const purchaseBalance = player
+    ? player.balance + (dueAllowanceGrant(player, allowancePeriodStart(now, DEFAULT_ALLOWANCE_PERIOD)) ?? 0)
+    : startingBalance;
   const showSettings = ownRoute && viewer === subject && access && config?.action;
   const resultDms = player?.notifications?.resultDms === true;
   const profileLinks = <>
@@ -68,11 +72,10 @@ async function ProfileIsland({ ownRoute }: { ownRoute: boolean }) {
     <ProfileLinks className={layout} html={htmlString(content)} />
     {viewer === subject && <form className="sign-out" method="post" action="/auth/logout"><button>Sign out</button></form>}
   </>;
-  const showShop = ownRoute && viewer === subject && access && canSeeCosmetics(state, viewer);
   return <>
     <ShellData display={display} />
     {showShop ? <ShopTab action={SHOP_PATH} csrf={config?.action ? shopRoute().csrf(access.session) : undefined}
-      catalog={shopCatalog} player={displayPlayer(viewer)} balance={player?.balance ?? startingBalance} owned={player?.owned ?? []}>
+      catalog={shopCatalog} player={displayPlayer(viewer)} balance={purchaseBalance} owned={player?.owned ?? []}>
       {profileLinks}
     </ShopTab> : profileLinks}
   </>;
