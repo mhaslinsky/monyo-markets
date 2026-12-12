@@ -215,6 +215,12 @@ test("HTTP authenticates before decoding and claims each id once", async (contex
   }
   assert.equal((await submit(settle)).status, 200);
   assert.deepEqual(notes, [note, settle]);
+  const flag = { kind: "setFeatureFlag", flag: "cosmetics", value: "staff", reason: "Staff preview" };
+  for (const invalid of [{ flag: "unknown" }, { value: "on" }, { reason: undefined }, { reason: " " }, { extra: true }]) {
+    assert.equal((await submit({ ...flag, ...invalid })).status, 400);
+  }
+  assert.equal((await submit(flag)).status, 200);
+  assert.deepEqual(notes, [note, settle, flag]);
   const log = context.mock.method(console, "error", () => {});
   listener.emit("error", new Error("fixture listener error"));
   assert.equal(log.mock.callCount(), 1);

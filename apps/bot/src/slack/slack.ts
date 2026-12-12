@@ -64,6 +64,7 @@ export function openSlackMarket(options: EngineOptions, slack: SlackMarketOption
     onMarketDependents: (notice) => handlers.notifyMarketDependents(notice),
     onMarketSettlement: (notice) => handlers.notifyMarketSettlement(notice),
     onLeagueFinal: "localMember" in slack ? undefined : () => handlers.publishLeaguePodiums(),
+    onPublicTitlesChanged: (actorId, playerId) => handlers.refreshTitlePosts(actorId, playerId),
   });
   const handlers = marketHandlers({ ...slack, engine, recordVerdict: tasteVerdictLog(options.dataDir, options.now, slack.log) });
   return { engine, handlers };
@@ -111,6 +112,7 @@ export function openConfiguredSlackMarket(
   const membershipClient = new webApi.WebClient(config.token, membershipOptions);
   const interactionClient = new webApi.WebClient(config.token, { ...membershipOptions, timeout: 5_000 });
   const podiumClient = new webApi.WebClient(config.token, { ...membershipOptions, timeout: 5_000, fetch: podiumFetch });
+  const titleRefreshClient = new webApi.WebClient(config.token, { ...membershipOptions, timeout: 5_000 });
   const dailyClient = daily && new webApi.WebClient(config.token, dailyClientOptions);
   const userClient = daily && config.userToken
     ? new webApi.WebClient(config.userToken, dailyClientOptions)
@@ -118,6 +120,7 @@ export function openConfiguredSlackMarket(
   const { engine, handlers } = openSlackMarket({ dataDir: config.dataDir, adminIds: config.adminIds, now }, {
     ...configuredMarketOptions(config, monotonicNow), client, dailyChat: dailyClient?.chat,
     podiumChat: podiumClient.chat,
+    titleRefreshChat: titleRefreshClient.chat,
     listUsers: interactionClient.users.list,
     createViews: interactionClient.views,
     membershipClient: membershipClient.conversations,
