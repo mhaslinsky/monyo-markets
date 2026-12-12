@@ -1,4 +1,4 @@
-import { activeMarketDependents, AUDIT_REASON_LIMIT, deleteMarketPrompt, isAdminId, linkState, MARKET_NOTE_LIMIT, planTradeUndo, tradeUndoTime } from "@monyo-markets/contract";
+import { activeMarketDependents, AUDIT_REASON_LIMIT, deleteMarketParlayRefusal, deleteMarketPrompt, isAdminId, linkState, MARKET_NOTE_LIMIT, planTradeUndo, tradeUndoTime } from "@monyo-markets/contract";
 import type { Market, ResolvePlayer, State } from "@monyo-markets/contract";
 import { easternDateTime, MANAGE_COOKIE, marketControls, marketPath } from "@monyo-markets/site-server";
 import type { protectedSession } from "../../../../auth.ts";
@@ -51,7 +51,10 @@ export function ManageMarket({ access, displayPlayer, market, state, now, initia
     {csrf}<input type="hidden" name="kind" value={kind} />
     <input type="hidden" name="request" value={requestId} />
   </>;
-  const pending = panel?.decision && controls[panel.decision.kind] ? panel : undefined;
+  const decision = panel?.decision;
+  const deletionRefusal = controls.deleteMarket && decision?.kind === "deleteMarket"
+    ? deleteMarketParlayRefusal(state.markets, market.id) : undefined;
+  const pending = decision && controls[decision.kind] && !deletionRefusal ? panel : undefined;
   const undo = controls.undoTrades && panel?.undo ? panel : undefined;
   const { members } = access.directory;
   const people = controls.exclude
@@ -60,7 +63,8 @@ export function ManageMarket({ access, displayPlayer, market, state, now, initia
       .sort((left, right) => left.name.localeCompare(right.name))
     : [];
 
-  const notice = panel?.notice && <p role="status" className="m-0 rounded-[10px] bg-no-tint p-3 text-sm font-bold text-no">{panel.notice}</p>;
+  const message = deletionRefusal ?? panel?.notice;
+  const notice = message && <p role="status" className="m-0 rounded-[10px] bg-no-tint p-3 text-sm font-bold text-no">{message}</p>;
   if (!hasControls) return notice ? <div className="relative"><div className={`${sheet} w-[300px]`}>{notice}</div></div> : null;
 
   return <details id="manage-market" open={initiallyOpen || Boolean(pending || undo || notice)} className="relative shrink-0 scroll-mt-28">

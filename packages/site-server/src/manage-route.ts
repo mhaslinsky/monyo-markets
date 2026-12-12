@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { AUDIT_REASON_LIMIT, canUseCreatorFallback, creatorHasSettlementConflict, flaggedTradeWindow, isResolvedSettlement, isExcludedIds, isMarketId, isTradeWindow, isUnsettled, marketResolutionRefusal, planTradeUndo, status } from "@monyo-markets/contract";
+import { AUDIT_REASON_LIMIT, canUseCreatorFallback, creatorHasSettlementConflict, deleteMarketParlayRefusal, flaggedTradeWindow, isResolvedSettlement, isExcludedIds, isMarketId, isTradeWindow, isUnsettled, marketResolutionRefusal, planTradeUndo, status } from "@monyo-markets/contract";
 import type { Market, State, TradeWindow } from "@monyo-markets/contract";
 import { actionThrottle, redirectAfterActionWrite, signedAction } from "./actions.ts";
 import { hasAdminAccess, hasStaffAccess } from "./admin-console.ts";
@@ -163,11 +163,9 @@ export function createManageRoute(config: Config, read: (force?: boolean) => { v
     }
     const kind = fields.get("kind");
     const admin = kind === "editMarket" || kind === "reopenMarket";
-    if (admin || kind === "deleteMarket") {
-      const snapshot = read(true);
-      if (snapshot.fallback) return reply(503);
-      if (!hasAdminAccess(snapshot.value, viewer.userId)) return adminRefusal();
-    }
+    const adminSnapshot = admin || kind === "deleteMarket" ? read(true) : undefined;
+    if (adminSnapshot?.fallback) return reply(503);
+    if (adminSnapshot && !hasAdminAccess(adminSnapshot.value, viewer.userId)) return adminRefusal();
 
     const requestId = fields.get("request");
     if (!requestId || !isMarketId(requestId)) return reply(400);
@@ -212,7 +210,13 @@ export function createManageRoute(config: Config, read: (force?: boolean) => { v
     if (!change) return reply(400);
     if (change.kind === "resolve" || change.kind === "void" || change.kind === "deleteMarket") {
       const proof = fields.get("confirmation");
-      if (proof === undefined) return redirect({ ...change, requestId });
+      if (proof === undefined) {
+        if (change.kind === "deleteMarket" && adminSnapshot) {
+          const notice = deleteMarketParlayRefusal(adminSnapshot.value.markets, marketId);
+          if (notice) return redirect({ notice });
+        }
+        return redirect({ ...change, requestId });
+      }
       const pending = receipt(viewer, proof);
       if (pending?.requestId !== requestId || pending.kind !== change.kind ||
         (change.kind === "resolve" && pending.winner !== change.winner) ||

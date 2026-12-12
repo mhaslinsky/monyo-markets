@@ -28,7 +28,7 @@ export type { SiteTheme } from "./themes.ts";
 export { isPushPublicKey, isResultPushEndpoint, isResultPushKeys, resultPushDeviceLimit } from "./result-push.ts";
 export type { ResultPushKeys, ResultPushSubscription, SetResultPush } from "./result-push.ts";
 export {
-  activeMarketDependents, canUseCreatorFallback, choiceHoldings, creatorHasSettlementConflict, hasTraded, isUnsettled,
+  activeMarketDependents, canUseCreatorFallback, choiceHoldings, creatorHasSettlementConflict, deleteMarketParlayRefusal, hasTraded, isUnsettled,
   leaderboard, linkState, marketLinks, marketResolutionRefusal, markets, moderatorDecisionNotice, parlayCriteria, parlayState,
   playerEquity, positions, status, view,
 } from "./views.ts";

@@ -310,7 +310,7 @@ function isAuditEntry(value: unknown): boolean {
       && isInteger(payout.playersPaid, 0) && typeof payout.totalCreditsPaid === "string"
       && /^(0|[1-9][0-9]*)$/.test(payout.totalCreditsPaid)))
     && (value.creatorConflictFallback === undefined || (value.creatorConflictFallback === true
-      && (action === "close" || action === "resolve" || action === "void")))
+      && (action === "close" || action === "resolve" || action === "void" || action === "deleteMarket")))
     && (!known || bankruptPlayers === undefined || (action === "reopenMarket"
       && Array.isArray(bankruptPlayers) && bankruptPlayers.every(isText)))
     && (!known || settlementTimeNotRecorded === undefined

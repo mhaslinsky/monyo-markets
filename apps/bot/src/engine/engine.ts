@@ -27,7 +27,7 @@ import type { ShopAction, ShopBuy, ShopEquip, ShopItem, ShopPurchase } from "@mo
 import { openStateStore } from "../storage/index.ts";
 import type { StateWriter } from "../storage/index.ts";
 import { bankruptcyPartners } from "./bankruptcy-partners.ts";
-import { canUseCreatorFallback, choiceHoldings, creatorHasSettlementConflict, hasTraded, isUnsettled, leaderboard, markets, positions, status, view } from "@monyo-markets/contract";
+import { canUseCreatorFallback, choiceHoldings, creatorHasSettlementConflict, deleteMarketParlayRefusal, hasTraded, isUnsettled, leaderboard, markets, positions, status, view } from "@monyo-markets/contract";
 import { checkTeaming, markUndoneFlags } from "./teaming.ts";
 import type { TeamingNotice } from "./teaming.ts";
 
@@ -900,9 +900,9 @@ function applyAdminMarket(context: MarketChangeContext, action: AdminMarketActio
   const details = { ...entry, subject: market.id };
   if (action.kind === "deleteMarket") {
     if (market.deletedAt) throw new Error("Market is already deleted");
-    const parlay = Object.values(state.markets).find(candidate =>
-      isUnsettled(candidate) && candidate.legs?.some(leg => leg.marketId === market.id));
-    if (parlay) throw new Error(`Unsettled parlay: "${parlay.question.slice(0, 160)}"`);
+    const refusal = deleteMarketParlayRefusal(state.markets, market.id);
+    if (refusal) throw new Error(refusal);
+    const creatorConflictFallback = checkCreatorConflict(state, market, entry.adminId, true);
     const before = { ...auditMarketFields(market, true), deletedAt: null, deletedBy: null };
     const settlement = market.settlement;
     if (settlement?.status === "resolved") reversePayout(context, market, settlement);
@@ -911,7 +911,7 @@ function applyAdminMarket(context: MarketChangeContext, action: AdminMarketActio
     market.deletedAt = entry.at;
     market.deletedBy = entry.adminId;
     market.deletionReason = entry.reason;
-    appendAudit(state, { ...details, payout }, before,
+    appendAudit(state, { ...details, payout, creatorConflictFallback }, before,
       { ...auditMarketFields(market, true), deletedAt: market.deletedAt, deletedBy: market.deletedBy });
     reconcileDependents(context, market, entry);
     return view(market, now);

@@ -62,6 +62,12 @@ export function isUnsettled(market: Pick<Market, "settlement">): boolean {
   return market.settlement === null;
 }
 
+export function deleteMarketParlayRefusal(markets: State["markets"], marketId: string): string | undefined {
+  const parlay = Object.values(markets).find(candidate =>
+    isUnsettled(candidate) && candidate.legs?.some(leg => leg.marketId === marketId));
+  if (parlay) return `Unsettled parlay: "${parlay.question.slice(0, 160)}"`;
+}
+
 export const moderatorDecisionNotice = "A moderator will decide this one";
 
 export function canUseCreatorFallback(roles: Pick<State, "admins" | "moderators">, creatorId: string): boolean {
