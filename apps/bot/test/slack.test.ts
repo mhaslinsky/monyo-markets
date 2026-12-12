@@ -1517,7 +1517,10 @@ test("signed shop forms return prices and replay one durable purchase", async co
   const action = { secret, url: new URL(`http://127.0.0.1:${address.port}/action`) };
   const { createShopRoute, signedAction } = await import("@monyo-markets/site-server");
   const origin = "https://markets.example";
-  const route = createShopRoute({ origin, secret, action }, () => now);
+  const route = createShopRoute({ origin, secret, action }, () => ({
+    value: { ...parseState(readFileSync(join(options.dataDir, "state.json"))), featureFlags: { cosmetics: "everyone" } },
+    fallback: false,
+  }), () => now);
   const viewer = { userId: "UPLAYER", session: "player-session" };
   const requestId = randomUUID();
   const purchase = { kind: "shopBuy", itemId: item.id, expectedPrice: "75", requestId };

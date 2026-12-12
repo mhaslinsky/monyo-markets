@@ -1,6 +1,8 @@
 export { ADMIN_ACTIONS, AUDIT_LOG_LIMIT, AUDIT_REASON_LIMIT, creatorFallbackReason, deleteMarketPrompt } from "./audit.ts";
 export type { SitePlayerAction } from "./audit.ts";
 export type { AuditChange, AuditEntry, AuditSource, AuditValue, TasteAuditAction } from "./audit.ts";
+export { canSeeCosmetics, isFeatureFlagName, isFeatureFlagValue } from "./feature-flags.ts";
+export type { FeatureFlagName, FeatureFlagValue, SetFeatureFlag } from "./feature-flags.ts";
 export { buyBudget, buyFee, DEFAULT_BUY_FEE_BASIS_POINTS } from "./buy-fee.ts";
 export { isMarketArt, MARKET_ART_IDS } from "./market-art.ts";
 export type { MarketArt } from "./market-art.ts";

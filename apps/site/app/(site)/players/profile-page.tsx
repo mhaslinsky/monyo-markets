@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { getEntry, isPushPublicKey, shopCatalog } from "@monyo-markets/contract";
+import { canSeeCosmetics, getEntry, isPushPublicKey, shopCatalog } from "@monyo-markets/contract";
 import { htmlString, renderProfileContent } from "@monyo-markets/site-server/profile-content";
 import { actionCsrf, BANKRUPTCY_COOKIE, SHOP_PATH } from "@monyo-markets/site-server";
 import { bankruptcyRoute } from "../../../bankruptcy.ts";
@@ -67,7 +67,7 @@ async function ProfileIsland({ ownRoute }: { ownRoute: boolean }) {
       savedDevices={player?.notifications?.resultPush?.map(({ endpoint }) => createHash("sha256").update(endpoint).digest("hex")) ?? []} />}
     <ProfileLinks className={layout} html={htmlString(content)} />
   </>;
-  const showShop = ownRoute && access && config?.action && shopCatalog.length > 0;
+  const showShop = ownRoute && access && config?.action && canSeeCosmetics(state, access.userId) && shopCatalog.length > 0;
   const owned = player?.owned;
   return <>
     <ShellData display={display} />

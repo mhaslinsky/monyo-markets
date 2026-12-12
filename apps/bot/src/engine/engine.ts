@@ -5,14 +5,14 @@ import {
   AUDIT_REASON_LIMIT, bankruptcyEligibility, buyBudget, buyFee, creatorFallbackReason, creditSupply, DEFAULT_ALLOWANCE_AMOUNT, DEFAULT_ALLOWANCE_CEILING,
   DEFAULT_ALLOWANCE_PERIOD, DEFAULT_BANKRUPTCY_RESET, DEFAULT_BANKRUPTCY_THRESHOLD, DEFAULT_BUY_FEE_BASIS_POINTS, economyReportKinds, economyWeekMs,
   economyWeekStart, economyWeeks, getEntry, isAdminId, isAdminIds, isAnnouncementText, isChoiceList,
-  isEventEnded, isEventRecord, isExcludedIds, isMarketId, leagueDeadline, leagueStandings, LEAGUE_MARKET_REFUSAL,
+  isEventEnded, isEventRecord, isExcludedIds, isFeatureFlagName, isFeatureFlagValue, isMarketId, leagueDeadline, leagueStandings, LEAGUE_MARKET_REFUSAL,
   isKnownInteractionAction, isMarketArt, isMarketLink, isMarketNoteText, isParlayLegs, isPromoList, isThemeOverride, linkState, MARKET_NOTE_LIMIT, marketLinks,
   marketResolutionRefusal, parlayCriteria, parlayState, planSettleNow, planTradeUndo, putEntry, themeOptions,
   isResultPushEndpoint, isResultPushKeys, isShopItemId, isShopPrice, isShopSlot, ownedItemLimit, resultPushDeviceLimit, shopCatalog,
 } from "@monyo-markets/contract";
 import type {
   AuditEntry, AuditSource, EconomyRecord, EventRecord, Market, MarketArt, MarketLink, MarketNote, MarketView,
-  Player, Position, PromoSlide, Quote, ResultPushSubscription, Results, SetResultPush, SettleNow, SitePlayerAction,
+  Player, Position, PromoSlide, Quote, ResultPushSubscription, Results, SetFeatureFlag, SetResultPush, SettleNow, SitePlayerAction,
   State, TasteAuditAction, TradeRecord, TradeWindow, UndoTrades,
 } from "@monyo-markets/contract";
 import { appendAudit, auditMarketFields, summarizePayout } from "../admin/index.ts";
@@ -124,6 +124,7 @@ type AdminAction = { reason: string; source: AuditSource } & (
   | { kind: "adjustBalance"; playerId: string; delta: number }
   | { kind: "setAdmin"; userId: string; enabled: boolean }
   | { kind: "setModerator"; userId: string; enabled: boolean }
+  | SetFeatureFlag
 );
 type Creation = {
   question: string;
@@ -160,7 +161,7 @@ export type Action =
   | UndoTrades | SettleNow
   | AdminAction;
 
-export type SiteManage = SitePlayerAction | SetResultDms | SetResultPush | EventAction | Extract<Action, { kind: "setMarketNote" }>
+export type SiteManage = SitePlayerAction | SetFeatureFlag | SetResultDms | SetResultPush | EventAction | Extract<Action, { kind: "setMarketNote" }>
   | SettleNow | (UndoTrades & { preview: string }) | ({ marketId: string } & (
   { kind: "close"; reason: string } | { kind: "resolve"; winner: string } |
   { kind: "void" } | { kind: "exclude"; excludedIds: string[] } | { kind: "clearCreatorBetLock"; reason: string } |
@@ -1060,6 +1061,15 @@ function applyAdminAction(
   if (source !== "site" && source !== "slack") throw new Error("Invalid audit source");
   const entry = { adminId, action: kind, reason, source, requestId: text(requestId, "Request ID"), at: instant(now) };
   if ("marketId" in action) return applyAdminMarket(context, action, entry);
+  if (kind === "setFeatureFlag") {
+    const { flag, value } = action;
+    if (!isFeatureFlagName(flag) || !isFeatureFlagValue(value)) throw new Error("Invalid feature flag");
+    const before = state.featureFlags?.[flag] ?? "off";
+    if (value === before) throw new Error("Flag is unchanged.");
+    state.featureFlags = { ...state.featureFlags, [flag]: value };
+    appendAudit(state, { ...entry, subject: flag }, { [flag]: before }, { [flag]: value });
+    return value;
+  }
   if (kind === "resetPlayer" || kind === "undoBankruptcy") {
     const player = getEntry(state.players, text(action.playerId, "Player ID"));
     if (!player) throw new Error("Player not found");
@@ -1348,7 +1358,7 @@ export function openEngine(options: EngineOptions) {
   function siteManageAuditIndex(interactionId: string) {
     return current.auditLog?.findIndex(entry => entry.source === "site"
       && (entry.action === "editMarket" || entry.action === "reopenMarket" || entry.action === "clearCreatorBetLock"
-        || entry.action === "deleteMarket" || entry.action === "undoTrades" || entry.action === "settleNow")
+        || entry.action === "deleteMarket" || entry.action === "undoTrades" || entry.action === "settleNow" || entry.action === "setFeatureFlag")
       && entry.requestId?.startsWith(`${interactionId}:`)) ?? -1;
   }
 
@@ -1695,7 +1705,7 @@ export function openEngine(options: EngineOptions) {
       }
       const actionKind = action.kind;
       const eventAction = actionKind === "createEvent" || actionKind === "updateEvent" || actionKind === "setMarketEvent";
-      const adminAction = actionKind === "adjustBalance" || actionKind === "setAdmin" || actionKind === "editMarket"
+      const adminAction = actionKind === "adjustBalance" || actionKind === "setAdmin" || actionKind === "editMarket" || actionKind === "setFeatureFlag"
         || actionKind === "setModerator" || actionKind === "reopenMarket" || actionKind === "clearCreatorBetLock"
         || actionKind === "undoBankruptcy" || actionKind === "resetPlayer" || actionKind === "deleteMarket"
         || (actionKind === "close" && ("reason" in action || "source" in action));
@@ -1782,7 +1792,7 @@ export function openEngine(options: EngineOptions) {
           requestId: interactionId, source: digest === undefined ? "slack" : "site" }, now);
       } else if (adminAction) {
         const auditRequestId = interactionId && digest && (actionKind === "editMarket" || actionKind === "reopenMarket"
-          || actionKind === "clearCreatorBetLock" || actionKind === "deleteMarket")
+          || actionKind === "clearCreatorBetLock" || actionKind === "deleteMarket" || actionKind === "setFeatureFlag")
           ? `${interactionId}:${digest}` : interactionId;
         result = applyAdminAction(marketChanges, action, actorId, auditRequestId, options.isActiveMember, config);
       } else if (actorId === botUserId) {

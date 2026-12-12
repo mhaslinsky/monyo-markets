@@ -3,6 +3,8 @@ import type { EconomyRecord } from "./economy.ts";
 import { isDeepStrictEqual } from "node:util";
 import { ADMIN_ACTIONS, AUDIT_LOG_LIMIT, AUDIT_REASON_LIMIT, TASTE_AUDIT_ACTIONS } from "./audit.ts";
 import type { AuditEntry } from "./audit.ts";
+import { isFeatureFlagName, isFeatureFlagValue } from "./feature-flags.ts";
+import type { FeatureFlagName, FeatureFlagValue } from "./feature-flags.ts";
 import { isMarketArt } from "./market-art.ts";
 import type { MarketArt } from "./market-art.ts";
 import { isAdminId } from "./player-id.ts";
@@ -164,6 +166,7 @@ export type Results = {
   resetPlayer: Player;
   setAdmin: string[];
   setModerator: string[];
+  setFeatureFlag: FeatureFlagValue;
   void: MarketView;
   quote: Quote;
   confirm: { kind: "requoted"; quote: Quote } | { kind: "filled"; quote: Quote; balance: number };
@@ -182,7 +185,7 @@ export type Results = {
   setResultPush: null;
 };
 
-type InteractionAction = Exclude<keyof Results, "setArt" | "setTheme" | "adjustBalance" | "setAdmin" | "setModerator"
+type InteractionAction = Exclude<keyof Results, "setArt" | "setTheme" | "adjustBalance" | "setAdmin" | "setModerator" | "setFeatureFlag"
   | "editMarket" | "reopenMarket" | "deleteMarket" | "clearCreatorBetLock" | "undoTrades" | "settleNow" | "undoBankruptcy" | "resetPlayer" | "setAnnouncement" | "setPromos" | "equip"> | "createRefusal" | "sitePlayerAdmin";
 
 type UnrecognizedAuditEntry = Pick<AuditEntry, "adminId" | "subject" | "at" | "source" | "requestId" | "reason">
@@ -194,6 +197,7 @@ export type State = {
   schemaVersion: typeof schemaVersion;
   admins?: string[];
   moderators?: string[];
+  featureFlags?: Partial<Record<FeatureFlagName, FeatureFlagValue>>;
   botUserId?: string;
   revision?: number;
   auditLog?: AuditLogEntry[];
@@ -666,7 +670,7 @@ const stateValidators = {
   quotes: isPendingQuote,
 } satisfies Record<Exclude<keyof State, "schemaVersion" | "trades" | "revision" | "auditLog" | "admins"
   | "flags" | "economy" | "economyLoggedWeek" | "moderators" | "botUserId" | "themeOverride" | "announcement" | "promos" | "dailyMarket" | "interactions"
-  | "events">,
+  | "events" | "featureFlags">,
   (value: unknown, players: unknown) => boolean>;
 
 export function parseState(bytes: Buffer): State {
@@ -682,6 +686,10 @@ export function parseState(bytes: Buffer): State {
   }
   if (Object.hasOwn(state, "events") && (!isRecord(state.events) || !Object.values(state.events).every(isEventRecord))) {
     throw new Error("Invalid state field: events");
+  }
+  if (Object.hasOwn(state, "featureFlags") && (!isRecord(state.featureFlags)
+    || !Object.entries(state.featureFlags).every(([name, value]) => isFeatureFlagName(name) && isFeatureFlagValue(value)))) {
+    throw new Error("Invalid state field: featureFlags");
   }
   const { events, markets } = state as State;
   for (const market of Object.values(markets)) {

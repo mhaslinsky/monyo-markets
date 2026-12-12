@@ -908,6 +908,13 @@ export function marketHandlers(options: HandlerOptions & MembershipSource) {
       ({ kind: "updated" as const, announcementFailed, revision: engine.readBalance(actorId).revision });
     if (!("marketId" in action)) {
       try {
+        if (action.kind === "setFeatureFlag") {
+          if (!isAdmin(actorId)) return "Admin access required.";
+          const prior = engine.readSiteManage(actorId, interactionId, digest);
+          if (prior?.conflict) return { conflict: true } as const;
+          if (!prior) engine.act(actorId, { ...action, source: "site" }, interactionId, digest);
+          return updated(false);
+        }
         if (action.kind === "setResultDms" || action.kind === "setResultPush") {
           if (action.kind === "setResultPush" && action.keys && (!sendResultPush || !siteOrigin)) return "Phone notifications unavailable.";
           const prior = engine.readSiteManage(actorId, interactionId, digest);

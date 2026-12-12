@@ -24,6 +24,29 @@ const day = 86_400_000;
 const start = Date.parse("2026-04-06T00:00:00Z");
 const processCeiling = 20_000;
 
+test("cosmetics flags default off and validate names and values", async () => {
+  const { canSeeCosmetics } = await import("@monyo-markets/contract");
+  const previous = { ...emptyState(), admins: ["UADMIN"], moderators: ["UMOD"] };
+  const load = (featureFlags?: unknown) => parseState(Buffer.from(JSON.stringify({ ...previous, featureFlags })));
+  assert.deepEqual(load(), previous);
+  for (const invalid of [null, [], { cosmetics: "on" }, { unknown: "off" }]) {
+    assert.throws(() => load(invalid), /Invalid state field: featureFlags/);
+  }
+  for (const [flags, expected] of [[{}, [false, false, false, false]], [{ cosmetics: "off" }, [false, false, false, false]],
+    [{ cosmetics: "staff" }, [true, true, false, false]], [{ cosmetics: "everyone" }, [true, true, true, false]]] as const) {
+    assert.deepEqual(["UADMIN", "UMOD", "UPLAYER", undefined].map(viewer => canSeeCosmetics(load(flags), viewer)), expected);
+  }
+});
+
+test("only admins can set a feature flag in the engine", context => {
+  const game = setup(context);
+  game.act("UADMIN", { kind: "setModerator", userId: "UMOD", enabled: true, source: "site", reason: "Grant role" }, "moderator");
+  const change = { kind: "setFeatureFlag", flag: "cosmetics", value: "staff", reason: "Staff preview", source: "site" } as const;
+  for (const viewer of ["UMOD", "UPLAYER"]) assert.throws(() => game.act(viewer, change, "change"), /Admin access required/);
+  assert.throws(() => game.act("UADMIN", { ...change, reason: " " }, "change"), /Reason is required/);
+  assert.equal(parseState(readFileSync(game.path)).featureFlags, undefined);
+});
+
 function setup(context: TestContext, config: Partial<EngineOptions> = {}, initialTime = start) {
   let now = initialTime;
   const dataDir = mkdtempSync(join(tmpdir(), "monyo-engine-"));
