@@ -101,6 +101,11 @@ test("deploy parses each mode and rejects conflicting or malformed flags", () =>
   }
 });
 
+test("dev parses a named branch and rejects invalid branch names", () => {
+  assert.deepEqual(parseArgs(["dev", "--branch", "shop/Shop_2-dev"]), { mode: "dev", branch: "shop/Shop_2-dev", ifChanged: false, refreshState: false });
+  for (const branch of ["", "--if-changed", "shop//dev", "shop dev", "dev*", "dev\n"]) assert.throws(() => parseArgs(["dev", "--branch", branch]), /--branch requires/);
+});
+
 test("live rejects a SHA and an unknown tag before Docker", async context => {
   const { home, log } = fixture(context);
   const calls: string[][] = [];
