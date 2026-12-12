@@ -26,7 +26,7 @@ export function resolvePlayer(id: string, profiles: ReadonlyMap<string, SiteProf
   };
 }
 
-export type PlayerDisplay = ReturnType<typeof resolvePlayer> & { flair?: ReturnType<typeof resolveFlair> };
+export type PlayerDisplay = ReturnType<typeof resolvePlayer> & { departed?: true; flair?: ReturnType<typeof resolveFlair> };
 export type ResolvePlayer = (id: string) => PlayerDisplay;
 
 export function playerDisplays(state: State, viewerId: string, { profiles, members }: {
@@ -34,10 +34,10 @@ export function playerDisplays(state: State, viewerId: string, { profiles, membe
 }) {
   const showCosmetics = canSeeCosmetics(state, viewerId);
   const displayPlayer: ResolvePlayer = id => {
-    const currentMember = members.has(id);
-    const display = resolvePlayer(id, profiles,
-      (!showCosmetics || currentMember) && canViewPlayerProfile(id, state.players, members));
-    const player = showCosmetics && currentMember ? getEntry(state.players, id) : undefined;
+    const display = resolvePlayer(id, profiles, canViewPlayerProfile(id, state.players, members));
+    if (!showCosmetics) return display;
+    if (!members.has(id)) return display.avatar.image === MARKET_BOT_PROFILE.image ? display : { ...display, departed: true };
+    const player = getEntry(state.players, id);
     if (!player || !display.profilePath) return display;
     const flair = resolveFlair(player);
     return flair.title || flair.nameColor || flair.frame ? { ...display, flair } : display;

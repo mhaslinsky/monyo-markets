@@ -1,7 +1,7 @@
 import { eastern, marketHistory, number, outcomes } from "@monyo-markets/contract";
 import type { Market, MarketView, PlayerDisplay, Position, ResolvePlayer, TradeRecord } from "@monyo-markets/contract";
 import type { ReactNode } from "react";
-import { Player } from "../../player.tsx";
+import { MarketPlayer, Player } from "../../player.tsx";
 import { Coin, Icon } from "../../lobby-cards.tsx";
 
 import { TermInfo } from "../../term-info.tsx";
@@ -16,10 +16,6 @@ const rule = "flex items-start gap-2.5 text-[14px] text-text-2 [&_.i]:mt-px [&_.
 const tally = "flex items-center justify-between gap-1.5 rounded-[10px] px-2.5 py-[9px] text-[12px] font-extrabold";
 const tallyValue = "shrink-0 font-mono text-[17px]/[normal] font-extrabold whitespace-nowrap";
 const tradeCell = "border-t border-line py-2 pr-2 wrap-anywhere";
-
-function MarketPlayer({ player }: { player: PlayerDisplay }) {
-  return <Player player={player} cosmetics nameOnly={!player.profilePath} className="min-w-0 font-bold wrap-anywhere" />;
-}
 
 function tradeAge(at: string, now: number) {
   const minutes = Math.max(0, Math.floor((now - Date.parse(at)) / 60_000));
@@ -50,7 +46,7 @@ export function MarketActivity({ market, positions, trades, now, displayPlayer }
         </tr></thead>
         <tbody>{recent.map(({ userId, trade, side, shares, credits, at }, index) =>
           <tr key={`${at}-${index}`}>
-            <td className={tradeCell}><MarketPlayer player={displayPlayer(userId)} /></td>
+            <td className={tradeCell}><MarketPlayer player={displayPlayer(userId)} className="min-w-0 font-bold wrap-anywhere" /></td>
             <td className={`${tradeCell} font-mono`}>{trade === "buy" ? "Buy" : "Sell"} {number.format(shares)} {side}</td>
             <td className={`${tradeCell} text-right font-mono font-bold`}>{number.format(credits)}</td>
             <td className="border-t border-line py-2 text-right font-mono text-text-2"><time dateTime={at}>{tradeAge(at, now)}</time></td>
@@ -61,7 +57,7 @@ export function MarketActivity({ market, positions, trades, now, displayPlayer }
       <h2 id="market-holders-heading" className={`${cardTitle} mb-3`}>Top holders</h2>
       <ol className={list} role="list">{holders.map(({ userId, shares }) =>
         <li key={userId} className="grid grid-cols-[minmax(0,1fr)_minmax(5rem,auto)] items-center gap-2 border-t border-line py-2 text-[13px]">
-          <MarketPlayer player={displayPlayer(userId)} />
+          <MarketPlayer player={displayPlayer(userId)} className="min-w-0 font-bold wrap-anywhere" />
           <span className="text-right font-mono wrap-anywhere">{shares.map(({ label, count }) => `${number.format(count)} ${label}`).join(" · ")}</span>
         </li>)}</ol>
     </section>}

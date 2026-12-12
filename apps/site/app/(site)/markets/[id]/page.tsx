@@ -206,7 +206,7 @@ async function MarketContent({ params, searchParams }: RouteProps) {
       {market.note && <MarketNoteLine note={market.note} />}
       <div className="mt-3.5 flex flex-wrap items-center gap-x-4 gap-y-3 wide:justify-between">
         <div className="mk-creator inline-flex min-h-12 items-center gap-2.5 rounded-[14px] border border-line bg-surface py-1.5 pr-2.5 pl-1.5">
-          <Player player={creator} avatarOnly cosmetics />
+          {!creator.departed && <Player player={creator} avatarOnly cosmetics />}
           <span><small className="block text-[11px] font-extrabold tracking-[.08em] text-text-2 uppercase">Created by</small>
             <b className="block text-[14.5px]"><Player player={creator} nameOnly cosmetics /></b></span>
         </div>

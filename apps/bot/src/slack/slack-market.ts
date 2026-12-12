@@ -230,6 +230,16 @@ export function marketHandlers(options: HandlerOptions & MembershipSource) {
     await writeMarketPost(actorId, marketId, { channel, reportFailure });
   }
 
+  async function refreshMarketPosts(actorId: string, marketIds: string[]) {
+    for (const marketId of marketIds) {
+      try {
+        await writeMarketPost(actorId, marketId, { existingOnly: true });
+      } catch (error) {
+        log("Market post update failed", error);
+      }
+    }
+  }
+
   async function sendReply(send: () => Promise<unknown>) {
     try {
       await send();
@@ -1006,6 +1016,6 @@ export function marketHandlers(options: HandlerOptions & MembershipSource) {
     await syncPost(actorId, result.id, undefined, true);
   }
 
-  return { createDailyMarket, command, notifyTradeUndo, notifySettleNowRefund, notifyTeamingFlag, notifyMarketDependents, notifyMarketSettlement, siteCreate, siteBankrupt, siteShop, siteManage, siteTrade, submitCreate, submitExclude, submitTrade, submitResolve, submitDelete, press, syncPost,
+  return { createDailyMarket, command, notifyTradeUndo, notifySettleNowRefund, notifyTeamingFlag, notifyMarketDependents, notifyMarketSettlement, siteCreate, siteBankrupt, siteShop, siteManage, siteTrade, submitCreate, submitExclude, submitTrade, submitResolve, submitDelete, press, syncPost, refreshMarketPosts,
     checkMember: membership.checkMember, verifyMembership: membership.verify, isActiveMember: membership.isActiveMember };
 }

@@ -7,6 +7,12 @@ export function PlayerTitle({ player }: { player: PlayerDisplay }) {
   return player.flair?.title && <span className="player-title">{player.flair.title.label}</span>;
 }
 
+export function MarketPlayer({ player, prefix, className, linkClassName }: {
+  player: PlayerDisplay; prefix?: string; className?: string; linkClassName?: string;
+}) {
+  return <Player player={player} cosmetics nameOnly={player.departed} prefix={prefix} className={className} linkClassName={linkClassName} />;
+}
+
 export function Player({ player, cosmetics, avatarSize, avatarOnly, nameOnly, noLink, admin, firstName, ring, prefix, badge, className, linkClassName }: {
   player: PlayerDisplay;
   cosmetics?: boolean;
@@ -36,7 +42,7 @@ export function Player({ player, cosmetics, avatarSize, avatarOnly, nameOnly, no
   const name = `${prefix ?? ""}${firstName ? player.firstName : player.name}`;
   const nameText = ink ? <span className={ink}>{name}</span> : name;
   const content = nameOnly ? <>{nameText}{badge}</> : <>{avatar}<span>{nameText}{badge}</span></>;
-  const href = noLink || (admin && player.id.length > 32) ? null
+  const href = noLink || (admin ? player.id.length > 32 : cosmetics && player.departed) ? null
     : player.profilePath && (admin ? adminPlayerPath(player.id) : player.profilePath);
   const layout = [!nameOnly && playerWithAvatarClass, className].filter(Boolean).join(" ");
   return href ? <Link className={[playerLinkClass, layout, linkClassName].filter(Boolean).join(" ")} href={href}>{content}</Link>

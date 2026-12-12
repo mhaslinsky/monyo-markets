@@ -9,7 +9,7 @@ import { RefreshOnShow } from "../../../refresh-on-show.tsx";
 import { ShellData } from "../../../site-frame.tsx";
 import { Icon, marketCard } from "../../lobby-cards.tsx";
 import { PageMain } from "../../page-main.tsx";
-import { Player } from "../../player.tsx";
+import { MarketPlayer } from "../../player.tsx";
 import { LeagueMarkets, LeagueStandings, RankLink, SeasonTrack } from "./league.tsx";
 
 type Props = { params: Promise<{ id: string }> };
@@ -154,7 +154,7 @@ export default async function EventRoute({ params }: Props) {
                   <Link href={`/markets/${encodeURIComponent(market.id)}`}
                     className="flex min-h-11 items-center text-sm font-extrabold text-text no-underline wrap-anywhere hover:underline wide:min-h-6">{market.question}</Link>
                   <div className="flex flex-wrap items-center gap-2 text-xs text-text-2">
-                    <Player player={displayPlayer(market.creatorId)} />
+                    <MarketPlayer player={displayPlayer(market.creatorId)} />
                     {market.settlement?.settledAt && <span className="font-mono text-[10px] font-bold">Settled {eventDate(market.settlement.settledAt)}</span>}
                   </div>
                 </div>

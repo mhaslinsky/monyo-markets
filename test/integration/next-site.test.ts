@@ -339,6 +339,11 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     assert.match(body, /Admin console/);
     assert.match(body, /href="\/admin"/);
     assert.match(body, /<a [^>]*href="\/admin\/players\/U456">Unknown player<\/a>/, "player search row opens the admin player page");
+    writeDirectory("C123", authTime, ["U123", "UMOD"]);
+    writeFileSync(statePath, JSON.stringify({ ...emptyState(), admins: ["U123"], moderators: ["UMOD"], auditLog, economy, players,
+      featureFlags: { cosmetics: "everyone" } }));
+    const departed = await requestRaw("/admin?tab=players&q=U456", { cookie: memberCookie });
+    assert.match(await departed.text(), /<a [^>]*href="\/admin\/players\/U456">Unknown player<\/a>/);
     for (const [path, cookie, section] of [
       ["/admin?q=U456", memberCookie, "players"], ["/admin?q=U456", moderatorCookie, "markets"],
       ["/admin?tab=unknown&q=U456", memberCookie, "markets"],
@@ -914,6 +919,10 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     entries.push({ ...market, id: randomUUID(), eventId: current.id, question: "Party closes soon", closeAt: date(1) });
     entries.push({ ...market, id: randomUUID(), eventId: league.id, question: "League opener" });
     writeFileSync(statePath, JSON.stringify({ ...marketSnapshot,
+      featureFlags: { cosmetics: "everyone" }, players: {
+        U123: { ...player, owned: ["color-blue"], equipped: { nameColor: "color-blue" } },
+        U789: { ...player, owned: ["color-red"], equipped: { nameColor: "color-red" } },
+      },
       events: Object.fromEntries([past, league, upcoming, current, autumn].map(event => [event.id, event])),
       markets: Object.fromEntries(entries.map(entry => [entry.id, entry])),
     }));
@@ -975,7 +984,8 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     for (const [label, question] of [["Open markets", "Mr. Brightside"], ["Open parlays", "Mixed event parlay"],
       ["Awaiting result", "Awaiting party result"], ["Settled markets", "Settled party market"]]) {
       const section = page.match(new RegExp(`<section[^>]*aria-label="${label}"[\\s\\S]*?</section>`))?.[0];
-      assert.ok(section?.includes(question), label);
+      assert.ok(section && section.includes(question), label);
+      if (label === "Settled markets") assert.match(section, /class="player-name-color ink-blue"/);
     }
     assert.match(page, /Second leg/);
     assert.ok(!page.includes(`href="/markets/${entries[1].id}"`), "the other event's leg appears only in the parlay");
@@ -999,6 +1009,11 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       const sleeve = markup.match(/<div class="market-sleeve[^>]*>[\s\S]*?<h1/)?.[0];
       assert.ok(sleeve);
       assert.equal(sleeve.includes(`href="${eventPath(current)}"`), expected);
+      if (entry === entries[0]) {
+        const holders = markup.match(/<section[^>]*aria-labelledby="market-holders-heading"[\s\S]*?<\/section>/)?.[0];
+        assert.match(holders ?? "", />Unknown player<\/span>/);
+        assert.doesNotMatch(holders ?? "", /href="\/players\/U789"|ink-red/);
+      }
     }
   });
   await context.test("league standings ignore a fully undone position and count a break-even bet", async leagueCase => {

@@ -87,6 +87,7 @@ export type EngineOptions = {
   onTeamingFlag?: (notice: TeamingNotice, question: string) => void | Promise<void>;
   onMarketDependents?: (notice: MarketDependentsNotice) => void | Promise<void>;
   onMarketSettlement?: (notice: MarketSettlementNotice) => void | Promise<void>;
+  onSlackTitlesChanged?: (actorId: string, marketIds: string[]) => Promise<void>;
 };
 
 type Trade = Pick<Quote, "marketId" | "trade" | "side" | "amount">;
@@ -1825,7 +1826,17 @@ export function openEngine(options: EngineOptions) {
         const dependents = "marketId" in action && dependentChanges.length > 0
           ? { actorId, parentId: action.marketId, changes: dependentChanges }
           : undefined;
+        const slackTitlesChanged = actionKind === "setFeatureFlag"
+          && (current.featureFlags?.cosmetics === "everyone") !== (state.featureFlags?.cosmetics === "everyone");
         save(state, teamingNotices, dependents, settlementNotices);
+        if (slackTitlesChanged && options.onSlackTitlesChanged) {
+          const marketIds = Object.values(state.markets).filter(market => market.post).map(market => market.id);
+          try {
+            options.onSlackTitlesChanged(actorId, marketIds).catch(error => console.error("Slack post refresh failed", error));
+          } catch (error) {
+            console.error("Slack post refresh failed", error);
+          }
+        }
       }
       return structuredClone(result) as Results[TAction["kind"]];
     },
