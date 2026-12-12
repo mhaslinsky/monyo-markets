@@ -564,12 +564,27 @@ test("parlay creation validates legs and dates, including choice outcomes, and k
   assert.equal(game.market(parlay.id).status, "voided");
 });
 
+test("shop buys and equips are refused with cosmetics off or limited to staff", context => {
+  const item = { id: "market-maker", kind: "title", label: "Market Maker", price: 75 } as const;
+  const game = setup(context, { shopCatalog: [item] });
+  const buy = { kind: "shopBuy", itemId: item.id, expectedPrice: item.price } as const;
+  const equip = { kind: "equip", slot: "title", itemId: null } as const;
+  for (const value of ["staff", "off"] as const) {
+    game.act("UADMIN", { kind: "setFeatureFlag", flag: "cosmetics", value, reason: "Test visibility", source: "site" }, value);
+    const before = readFileSync(game.path);
+    assert.throws(() => game.act("UALICE", buy, "site:shopBuy:request", requestDigest("UALICE", buy)), /^Error: Shop unavailable\.$/);
+    assert.throws(() => game.act("UALICE", equip), /^Error: Shop unavailable\.$/);
+    assert.deepEqual(readFileSync(game.path), before);
+  }
+});
+
 test("shop spend counts across month end and purchased cosmetics survive both resets", context => {
   const purchaseAt = Date.parse("2026-04-30T23:00:00-04:00");
   const item = { id: "market-maker", kind: "title", label: "Market Maker", price: 975 } as const;
   const frame = { id: "gold-ring", kind: "frame", label: "Gold Ring", price: 50 } as const;
   const catalog = [item, frame];
   const game = setup(context, { shopCatalog: catalog, allowanceAmount: 0 }, purchaseAt);
+  game.act("UADMIN", { kind: "setFeatureFlag", flag: "cosmetics", value: "everyone", reason: "Open shop", source: "site" }, "open-shop");
   const buy = (itemId: string, expectedPrice: number) => {
     const action = { kind: "shopBuy", itemId, expectedPrice } as const;
     return game.act("UALICE", action, `site:shopBuy:${itemId}-request`, requestDigest("UALICE", action));

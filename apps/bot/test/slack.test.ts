@@ -1505,6 +1505,9 @@ for (const scenario of ["confirmation", "engine refusal", "replay", "another pla
 test("signed shop forms return prices and replay one durable purchase", async context => {
   const item = { id: "market-maker", kind: "title", label: "Market Maker", price: 75 } as const;
   const { engine, handlers, options } = fixture(context, undefined, undefined, undefined, undefined, [], undefined, [item]);
+  const setCosmetics = (value: "everyone" | "off") => engine.act("UADMIN",
+    { kind: "setFeatureFlag", flag: "cosmetics", value, reason: "Test shop visibility", source: "site" }, randomUUID());
+  setCosmetics("everyone");
   await handlers.verifyMembership();
   const secret = "test".repeat(8);
   const listener = await startActionListener({ secret, port: 0, host: "127.0.0.1" }, {
@@ -1517,10 +1520,10 @@ test("signed shop forms return prices and replay one durable purchase", async co
   const action = { secret, url: new URL(`http://127.0.0.1:${address.port}/action`) };
   const { createShopRoute, signedAction } = await import("@monyo-markets/site-server");
   const origin = "https://markets.example";
-  const route = createShopRoute({ origin, secret, action }, () => ({
-    value: { ...parseState(readFileSync(join(options.dataDir, "state.json"))), featureFlags: { cosmetics: "everyone" } },
-    fallback: false,
-  }), () => now);
+  const read = () => parseState(readFileSync(join(options.dataDir, "state.json")));
+  const cached = read();
+  const route = createShopRoute({ origin, secret, action }, (force?: boolean) =>
+    ({ value: force ? read() : cached, fallback: false }), () => now);
   const viewer = { userId: "UPLAYER", session: "player-session" };
   const requestId = randomUUID();
   const purchase = { kind: "shopBuy", itemId: item.id, expectedPrice: "75", requestId };
@@ -1543,9 +1546,12 @@ test("signed shop forms return prices and replay one durable purchase", async co
   for (const payload of [{ ...purchase, requestId: randomUUID() }, { kind: "equip", slot: "avatar", itemId: item.id, requestId: randomUUID() }]) {
     assert.equal((await post({ actorId: viewer.userId, ...payload }, AbortSignal.timeout(2000))).status, 400);
   }
-  const state = parseState(readFileSync(join(options.dataDir, "state.json")));
+  const state = read();
   assert.deepEqual(state.economy?.filter(entry => entry.kind === "shop"),
     [{ kind: "shop", itemId: item.id, userId: viewer.userId, amount: -75, at: new Date(now).toISOString() }]);
+  setCosmetics("off");
+  const blocked = await send(purchase);
+  assert.deepEqual([blocked.status, blocked.body], [403, "Shop unavailable."]);
   engine[Symbol.dispose]();
   const reopened = openEngine(options);
   context.after(() => reopened[Symbol.dispose]());

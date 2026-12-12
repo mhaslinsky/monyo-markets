@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
   activeMarketDependents, activeTheme, allowanceGrant, allowancePeriodStart, ANNOUNCEMENT_TEXT_LIMIT, appendEconomy, appendTrade,
-  AUDIT_REASON_LIMIT, bankruptcyEligibility, buyBudget, buyFee, creatorFallbackReason, creditSupply, DEFAULT_ALLOWANCE_AMOUNT, DEFAULT_ALLOWANCE_CEILING,
+  AUDIT_REASON_LIMIT, bankruptcyEligibility, buyBudget, buyFee, canSeeCosmetics, creatorFallbackReason, creditSupply, DEFAULT_ALLOWANCE_AMOUNT, DEFAULT_ALLOWANCE_CEILING,
   DEFAULT_ALLOWANCE_PERIOD, DEFAULT_BANKRUPTCY_RESET, DEFAULT_BANKRUPTCY_THRESHOLD, DEFAULT_BUY_FEE_BASIS_POINTS, economyReportKinds, economyWeekMs,
   economyWeekStart, economyWeeks, getEntry, isAdminId, isAdminIds, isAnnouncementText, isChoiceList,
   isEventEnded, isEventRecord, isExcludedIds, isFeatureFlagName, isFeatureFlagValue, isMarketId, leagueDeadline, leagueStandings, LEAGUE_MARKET_REFUSAL,
@@ -1732,6 +1732,9 @@ export function openEngine(options: EngineOptions) {
           if (eventAction && prior.digest !== digest) throw new Error("Interaction ID already used");
           return structuredClone(prior.result) as Results[TAction["kind"]];
         }
+      }
+      if ((actionKind === "shopBuy" || actionKind === "equip") && !canSeeCosmetics(current, actorId)) {
+        throw new Error("Shop unavailable.");
       }
 
       const now = options.now();

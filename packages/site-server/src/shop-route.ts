@@ -27,7 +27,7 @@ function shopAction(fields: Map<string, string>): ShopAction | undefined {
   }
 }
 
-export function createShopRoute(config: Config, read: () => { value: State; fallback: boolean }, now: () => number, fetchAction = fetch) {
+export function createShopRoute(config: Config, read: (force?: boolean) => { value: State; fallback: boolean }, now: () => number, fetchAction = fetch) {
   const form = createActionForm(config);
   const post = config.action && signedAction(config.action, now, fetchAction);
   const throttle = actionThrottle(now);
@@ -36,7 +36,7 @@ export function createShopRoute(config: Config, read: () => { value: State; fall
   async function submit(request: FormRequest, viewer: { session: string; userId: string }) {
     if (request.method !== "POST") return reply(405, { Allow: "POST" });
     try {
-      const snapshot = read();
+      const snapshot = read(true);
       if (snapshot.fallback) return reply(503);
       if (!canSeeCosmetics(snapshot.value, viewer.userId)) {
         return reply(403, { "Content-Type": "text/plain; charset=utf-8" }, "Shop unavailable.");
