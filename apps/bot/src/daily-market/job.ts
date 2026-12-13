@@ -249,7 +249,7 @@ export function dailyMarketJob(options: Options) {
     const rest = { ...state };
     delete rest.pending;
     options.save(rest);
-    let refusal: string | undefined = "market creation or announcement failed";
+    let refusal: string | undefined = "Something went wrong. Check the market channel.";
     try {
       refusal = await post(date, { kind: "create", ...candidate }, fallback ? "fallback" : index, signal);
     } finally {
