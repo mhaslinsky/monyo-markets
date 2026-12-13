@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { isAppleMobile, isStandalone } from "../../device-mode.ts";
 
 async function endpointHash(endpoint: string) {
   const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(endpoint));
@@ -31,11 +32,7 @@ export function PhoneNotifications({ csrf, publicKey, savedDevices }: {
   const [message, setMessage] = useState("");
 
   useEffect(() => {
-    const appleMobile = /iPhone|iPad|iPod/.test(navigator.userAgent)
-      || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-    const standalone = matchMedia("(display-mode: standalone)").matches
-      || ("standalone" in navigator && navigator.standalone === true);
-    if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window) || (appleMobile && !standalone)) {
+    if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window) || (isAppleMobile() && !isStandalone())) {
       setHomeScreenRequired(true);
       return;
     }
