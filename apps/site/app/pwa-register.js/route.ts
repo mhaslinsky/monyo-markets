@@ -1,6 +1,12 @@
-import { workerPath } from "../../pwa.ts";
+import { installPromptEvent, workerPath } from "../../pwa.ts";
 
-function registerWorker(path: string) {
+function registerWorker(path: string, promptEvent: string) {
+  // Chrome can fire this before the page hydrates, so keep it for the install card.
+  addEventListener("beforeinstallprompt", event => {
+    event.preventDefault();
+    Object.assign(window, { monyoInstallPrompt: event });
+    dispatchEvent(new Event(promptEvent));
+  });
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register(path).catch(error => {
       console.warn("Couldn't register the offline worker.", error);
@@ -9,7 +15,7 @@ function registerWorker(path: string) {
 }
 
 export function GET() {
-  return new Response(`(${registerWorker})(${JSON.stringify(workerPath)});`, {
+  return new Response(`(${registerWorker})(${JSON.stringify(workerPath)},${JSON.stringify(installPromptEvent)});`, {
     headers: { "Content-Type": "text/javascript; charset=utf-8" },
   });
 }

@@ -5,6 +5,7 @@ import type { LobbyQuery } from "@monyo-markets/contract/lobby-display";
 import { ANNOUNCEMENT_COOKIE, CREATE_PATH, createActionForm, DISMISS_ANNOUNCEMENT_PATH, renderLobbyMarkets } from "@monyo-markets/site-server";
 import { Suspense } from "react";
 import type { ReactNode } from "react";
+import { InstallCard } from "./install-card.tsx";
 import { featuredMarket, marketCard } from "./lobby-cards.tsx";
 import { EventFilterSummary, MarketFilters, StatusRadios } from "./lobby-controls.tsx";
 import { readSitePage } from "../../site-page-request.ts";
@@ -89,7 +90,7 @@ async function MarketList({ searchParams }: { searchParams: Promise<LobbyQuery> 
       <button className="min-h-11 cursor-pointer rounded-[8px] border border-line bg-surface px-2.5 py-0 text-text wide:min-h-[26px]" type="submit">Dismiss</button>
     </form>;
   return <><ShellData display={display} />
-    <LobbyContent promos={filters.selected ? undefined : state.promos ?? []} announcement={banner} featured={featured}
+    <LobbyContent promos={filters.selected ? undefined : state.promos ?? []} announcement={<>{banner}<InstallCard /></>} featured={featured}
       upcoming={!filters.selected && upcoming.length > 0 ? <UpcomingEvents items={upcoming} /> : undefined}
       create={Boolean(config.action)} radios={!hasEvents && <StatusRadios counts={filters.counts} />} filters={hasEvents && <>
         <MarketFilters filters={filters} groups={groups} />
