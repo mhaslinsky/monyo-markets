@@ -102,7 +102,7 @@ test("daily prompt uses recent public human messages and redacts Slack identifie
   assert.deepEqual(payload.closeWindow, { earliest: "2026-12-08T16:00:00.000Z", latest: "2026-12-21T15:00:30.000Z" });
   assert.deepEqual(payload.openQuestions, ["Already open?"]);
   assert.equal(payload.recent, "snow [mention] [mention] [user]\nolder");
-  assert.match(game.requests[0].system, /topic discussed in the supplied messages.*return skip/i);
+  assert.match(game.requests[0].system, /topic found in both the messages and the news.*company itself decides.*return skip/i);
 });
 
 for (const recovers of [true, false]) {
@@ -119,7 +119,7 @@ for (const recovers of [true, false]) {
     assert.deepEqual(original, JSON.parse(game.requests[0].prompt));
     assert.deepEqual(rejection, { reason: "bad times", closeAt: firstClose, decideAt: valid.decideAt });
     assert.equal(game.posts.length, Number(recovers));
-    if (!recovers) assert.equal(game.logs.at(-1), `daily-market 2026-12-07 channels=1 skipped bad times closeAt=${retryClose} decideAt=${valid.decideAt}`);
+    if (!recovers) assert.equal(game.logs.at(-1), `daily-market 2026-12-07 channels=1 news=missing no-key skipped bad times closeAt=${retryClose} decideAt=${valid.decideAt}`);
   });
 }
 
@@ -131,7 +131,7 @@ test("daily market replaces non-timestamp text in retry prompts and timing logs"
   const retryPrompt = game.requests[1].prompt;
   assert.ok(!retryPrompt.includes(closeAt) && !game.logs.join("\n").includes(closeAt));
   assert.equal(JSON.parse(retryPrompt).rejection.closeAt, "(not a timestamp)");
-  assert.equal(game.logs.at(-1), `daily-market 2026-12-07 channels=1 skipped bad times closeAt=(not a timestamp) decideAt=${valid.decideAt}`);
+  assert.equal(game.logs.at(-1), `daily-market 2026-12-07 channels=1 news=missing no-key skipped bad times closeAt=(not a timestamp) decideAt=${valid.decideAt}`);
 });
 
 for (const [name, text, maxReads] of [
@@ -207,7 +207,7 @@ for (const [name, reply, expected] of [
     const game = setup();
     game.reply({ kind: "ok", text: reply });
     await game.newJob().tick();
-    assert.equal(game.logs.at(-1), `daily-market 2026-12-07 channels=1 ${expected}`);
+    assert.equal(game.logs.at(-1), `daily-market 2026-12-07 channels=1 news=missing no-key ${expected}`);
   });
 }
 
@@ -228,7 +228,7 @@ for (const outcome of ["recovered", "paused", "creator limit"]) {
     const times = outcome === "creator limit" ? [monday] : [monday, monday + 300_000];
     assert.deepEqual(attempts, times.map((at) => ["daily-market:2026-12-07", at]));
     const expected = outcome === "recovered" ? "posted created" : `skipped ${outcome === "paused" ? creationPaused : outcome}`;
-    assert.equal(game.logs.at(-1), `daily-market 2026-12-07 channels=1 ${expected}`);
+    assert.equal(game.logs.at(-1), `daily-market 2026-12-07 channels=1 news=missing no-key ${expected}`);
   });
 }
 
@@ -249,7 +249,7 @@ test("stopping the daily job cancels a pending judge retry", async () => {
   await entered.promise;
   assert.equal(await job.stop(), true);
   assert.equal(attempts, 1);
-  assert.equal(game.logs.at(-1), `daily-market 2026-12-07 channels=1 skipped ${creationPaused}`);
+  assert.equal(game.logs.at(-1), `daily-market 2026-12-07 channels=1 news=missing no-key skipped ${creationPaused}`);
 });
 
 for (const [name, response] of [
@@ -363,6 +363,47 @@ for (const [name, countWindowStart] of [
     game.reply({ kind: "ok", text: JSON.stringify({ ...valid, countWindowStart }) });
     await game.newJob().tick();
     assert.deepEqual(game.posts, []);
-    assert.equal(game.logs.at(-1), `daily-market 2026-12-07 channels=1 skipped bad counting window closeAt=${valid.closeAt} decideAt=${valid.decideAt}`);
+    assert.equal(game.logs.at(-1), `daily-market 2026-12-07 channels=1 news=missing no-key skipped bad counting window closeAt=${valid.closeAt} decideAt=${valid.decideAt}`);
   });
 }
+
+const newsResult = (excerpt: string) => ({ url: "https://news.example/dave", title: "Dave <@U01234567> earnings", publish_date: "2026-12-06", excerpts: [excerpt] });
+const newsFetch = (calls: RequestInit[], results: unknown[]): typeof fetch => async (_url, init) => {
+  calls.push(init ?? {});
+  return new Response(JSON.stringify({ search_id: "s", results, session_id: "s" }));
+};
+
+test("daily prompt carries redacted news results next to Slack messages", async () => {
+  const game = setup();
+  const calls: RequestInit[] = [];
+  await game.newJob("on", { newsKey: "key", fetchNews: newsFetch(calls, [newsResult("Cash advance volume rose.")]) }).tick();
+  assert.equal(new Headers(calls[0].headers).get("x-api-key"), "key");
+  assert.equal(JSON.parse(String(calls[0].body)).advanced_settings.source_policy.after_date, "2026-12-05");
+  const { news, recent } = JSON.parse(game.requests[0].prompt);
+  assert.deepEqual(news, [{ title: "Dave [mention] earnings", url: "https://news.example/dave", date: "2026-12-06", excerpt: "Cash advance volume rose." }]);
+  assert.equal(recent, "snow [mention] [mention] [user]\nolder");
+  assert.match(game.logs.at(-1) ?? "", /channels=1 news=1 posted created$/);
+});
+
+for (const [reason, fetchNews] of [
+  ["error", async () => { throw new Error("offline"); }],
+  ["http-500", async () => new Response("", { status: 500 })],
+  ["empty", newsFetch([], [])],
+] as const) {
+  test(`daily market runs on Slack alone when news search is ${reason}`, async () => {
+    const game = setup();
+    await game.newJob("on", { newsKey: "key", fetchNews }).tick();
+    assert.deepEqual(JSON.parse(game.requests[0].prompt).news, []);
+    assert.equal(game.logs.at(-1), `daily-market 2026-12-07 channels=1 news=missing ${reason} posted created`);
+  });
+}
+
+test("news is capped so the daily request stays under its byte limit", async () => {
+  const game = setup({ questions: ["☃".repeat(11_000)] });
+  game.messages[0].text = "🦊".repeat(20_000);
+  const results = Array.from({ length: 10 }, () => ({ ...newsResult("x".repeat(2_000)), title: "t".repeat(400), url: `https://news.example/${"p".repeat(400)}` }));
+  await game.newJob("on", { newsKey: "key", fetchNews: newsFetch([], results) }).tick();
+  const { news } = JSON.parse(game.requests[0].prompt);
+  assert.ok(news.length > 0 && Buffer.byteLength(JSON.stringify(news)) <= 8_000);
+  assert.ok(Buffer.byteLength(JSON.stringify(game.requests[0])) < 65_536 - 512);
+});
