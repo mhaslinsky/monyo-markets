@@ -4,7 +4,7 @@ import { webApi } from "@slack/bolt";
 import type { Action } from "../engine/index.ts";
 import { modelHelperConfig } from "../model-helper.ts";
 import type { PickLogEntry } from "./pick-log.ts";
-import { candidates, dayMs, redact } from "./proposal.ts";
+import { candidates, dayMs, maxCandidates, redact } from "./proposal.ts";
 import type { Proposal, ProposalFailure } from "./proposal.ts";
 import { statusMarket } from "./status-market.ts";
 import { statusSources } from "./status-sources.ts";
@@ -52,7 +52,11 @@ const publicChannelLimit = 40;
 const historyRequestLimit = 45;
 const maxListWaitMs = 30_000;
 const requestByteLimit = 64 * 1024;
-const rejectionByteReserve = 512;
+// The longest rejected timestamp the proposal check echoes back, for five failures escaped twice.
+const longestTimestamp = "2026-12-07T15:00:00.123456789+05:00";
+const worstRejection = { reason: "every candidate failed", candidates: Array.from({ length: maxCandidates },
+  () => ({ reason: "bad counting window", closeAt: longestTimestamp, decideAt: longestTimestamp })) };
+const rejectionByteReserve = Buffer.byteLength(JSON.stringify(JSON.stringify({ rejection: worstRejection })));
 const hourMs = 3_600_000;
 const fallbackHour = 12;
 const eastern = new Intl.DateTimeFormat("en-US", {
@@ -249,9 +253,16 @@ export function dailyMarketJob(options: Options) {
     const rest = { ...state };
     delete rest.pending;
     options.save(rest);
+    const pick = fallback ? "fallback" : index;
     let refusal: string | undefined = "Something went wrong. Check the market channel.";
     try {
-      refusal = await post(date, { kind: "create", ...candidate }, fallback ? "fallback" : index, signal);
+      const key = questionKey(candidate.question);
+      if (options.openQuestions().some((question) => questionKey(question) === key)) {
+        refusal = "A market like this is already open.";
+        options.record?.({ kind: "pick", date, pick, question: candidate.question, outcome: "duplicate open question" });
+      } else {
+        refusal = await post(date, { kind: "create", ...candidate }, pick, signal);
+      }
     } finally {
       options.log(`daily-market ${date} ${fallback ? "fallback" : "picked"} ${refusal ? `skipped ${refusal}` : "posted created"}`);
       await options.markOffer?.(pending, { question: candidate.question, fallback, refusal }).catch(() => {
@@ -413,7 +424,8 @@ export function dailyMarketJob(options: Options) {
       if (options.mode === "dry") return finish("skipped", `dry ${survivors.map((action) => JSON.stringify(action)).join(" ")}`);
       options.record?.({ kind: "candidates", date, candidates: survivors.map(({ question }) => question), skipped });
       const { pickerId, offer } = options;
-      if (pickerId && offer) {
+      // A late run or a single survivor has nothing to choose between before the noon fallback.
+      if (pickerId && offer && survivors.length > 1 && Number(hour) < fallbackHour) {
         failure = "candidate offer failed";
         const pending: DailyPick = { date, pickerId, candidates: survivors.map(storedCandidate) };
         // Saved before the DM so a fast tap or a crash still finds the candidates.

@@ -369,8 +369,8 @@ for (const [name, countWindowStart] of [
   });
 }
 
-function pickerGame() {
-  const game = setup();
+function pickerGame(questions = ["Already open?"]) {
+  const game = setup({ questions });
   const second = { ...valid, question: "Will it rain?" };
   game.reply({ kind: "ok", text: JSON.stringify({ candidates: [valid, { ...valid, question: "Already open?" }, second] }) });
   const created: string[] = [];
@@ -449,4 +449,40 @@ test("saved daily state without candidates loads, and a bad pending pick is drop
   assert.deepEqual(parseState(Buffer.from(JSON.stringify(saved))).dailyMarket?.pending, pending);
   const broken = { ...base, dailyMarket: { ...base.dailyMarket, pending: { date: "today" } } };
   assert.deepEqual(parseState(Buffer.from(JSON.stringify(broken))).dailyMarket, base.dailyMarket);
+});
+
+for (const [name, late, list] of [
+  ["a run after noon", true, [valid, { ...valid, question: "Will it rain?" }]],
+  ["a single survivor", false, [valid, { ...valid, question: "Already open?" }]],
+] as const) {
+  test(`${name} posts the top candidate without a DM`, async () => {
+    const { game, job, created, offers, records } = pickerGame();
+    game.reply({ kind: "ok", text: JSON.stringify({ candidates: list }) });
+    if (late) game.setNow(Date.parse("2026-12-07T17:00:00Z"));
+    await job().tick();
+    assert.deepEqual([created, offers], [["UBOT/daily-market:2026-12-07/Will it snow?"], []]);
+    assert.equal(records.at(-1)?.kind === "pick" ? records.at(-1)?.kind && (records.at(-1) as { pick: unknown }).pick : undefined, "auto");
+  });
+}
+
+test("a picked candidate that now duplicates an open market is not posted", async () => {
+  const questions = ["Already open?"];
+  const { job, created, marks, records } = pickerGame(questions);
+  const daily = job();
+  await daily.tick();
+  questions.push("will it RAIN");
+  await daily.pick("UPICK", "2026-12-07:1");
+  assert.deepEqual(created, []);
+  assert.deepEqual(marks, [{ question: "Will it rain?", fallback: false, refusal: "A market like this is already open." }]);
+  assert.deepEqual(records.at(-1), { kind: "pick", date: "2026-12-07", pick: 1, question: "Will it rain?", outcome: "duplicate open question" });
+});
+
+test("a retry listing five rejected candidates fits the request limit", async () => {
+  const game = setup();
+  game.messages[0].text = '"'.repeat(40_000);
+  const closeAt = "2026-12-07T15:00:00.123456789+05:00";
+  game.reply({ kind: "ok", text: JSON.stringify({ candidates: Array.from({ length: 5 }, () => ({ ...valid, closeAt })) }) });
+  await game.newJob().tick();
+  assert.equal(JSON.parse(game.requests[1].prompt).rejection.candidates.length, 5);
+  assert.ok(Buffer.byteLength(JSON.stringify(game.requests[1])) < 65_536);
 });
