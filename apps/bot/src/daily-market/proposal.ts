@@ -26,8 +26,8 @@ type TimingFailure = {
   closeAt: string;
   decideAt: string;
 };
-type ProposalFailure = "not JSON" | "multiple objects" | "model skipped" | "unknown field"
-  | "bad skip" | "bad question" | "bad criteria" | "bad market kind" | "bad choices" | "bad data source"
+export type ProposalFailure = "not JSON" | "multiple objects" | "model skipped" | "unknown field"
+  | "bad skip" | "bad candidates" | "bad question" | "bad criteria" | "bad market kind" | "bad choices" | "bad data source"
   | TimingFailure;
 
 function rejectedTimestamp(value: unknown): string {
@@ -36,9 +36,26 @@ function rejectedTimestamp(value: unknown): string {
   return timestampShape.test(value) ? value : "(not a timestamp)";
 }
 
+export const maxCandidates = 5;
+
 export function proposal(text: string, now: number): Proposal | ProposalFailure {
   const value = replyObject(text);
   if (typeof value === "string") return value;
+  return checkedProposal(value, now);
+}
+
+// A bare proposal object counts as a list of one so a model that ignores the list format still works.
+export function candidates(text: string, now: number): (Proposal | ProposalFailure)[] | "not JSON" | "multiple objects" | "bad candidates" {
+  const value = replyObject(text);
+  if (typeof value === "string") return value;
+  if (!Object.hasOwn(value, "candidates")) return [checkedProposal(value, now)];
+  const list = value.candidates;
+  if (Object.keys(value).length !== 1 || !Array.isArray(list) || !list.length || list.length > maxCandidates) return "bad candidates";
+  return list.map((item) => item !== null && typeof item === "object" && !Array.isArray(item)
+    ? checkedProposal(item as Record<string, unknown>, now) : "bad candidates");
+}
+
+function checkedProposal(value: Record<string, unknown>, now: number): Proposal | ProposalFailure {
   const fields = Object.keys(value);
   const { skip, reason, question, criteria, marketKind, choices, closeAt: close, decideAt: decide } = value;
   if (Object.hasOwn(value, "skip")) {
