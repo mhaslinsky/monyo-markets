@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { App, webApi } from "@slack/bolt";
 import type { BlockButtonAction, ViewSubmitAction } from "@slack/bolt";
 import { actionConfig, startActionListener } from "../actions/index.ts";
-import { dailyMarketConfig, dailyMarketJob } from "../daily-market/index.ts";
+import { dailyMarketConfig, dailyMarketJob, dailyPickLog } from "../daily-market/index.ts";
 import { localDirectory, publishDirectory } from "../directory/index.ts";
 import { openEngine } from "../engine/index.ts";
 import type { EngineOptions } from "../engine/index.ts";
@@ -11,6 +11,7 @@ import { modelHelperConfig } from "../model-helper.ts";
 import { startDailyJob } from "./daily-job-startup.ts";
 import { marketOddsCheck } from "./market-odds.ts";
 import { marketHandlers } from "./slack-market.ts";
+import { dailyPickAction, dailyPickDone, dailyPickMessage } from "./slack-views.ts";
 import type { SlackMarketOptions } from "./slack-market.ts";
 import { slackOutbox } from "./slack-outbox.ts";
 import { tasteJudge } from "./taste-judge.ts";
@@ -99,7 +100,7 @@ export function openOfflineSlackMarket(config: ReturnType<typeof slackConfig>, n
   const market = openSlackMarket({ dataDir: config.dataDir, adminIds: config.adminIds, now }, {
     ...options, client, createViews: client.views, listUsers: directory.listUsers, localMember: directory.checkMember,
   });
-  return { ...market, publishLocalDirectory: directory.publish, resolveDailyJob: undefined };
+  return { ...market, publishLocalDirectory: directory.publish, resolveDailyJob: undefined, pickDailyMarket: undefined };
 }
 
 export function openConfiguredSlackMarket(
@@ -128,20 +129,34 @@ export function openConfiguredSlackMarket(
       ...membershipOptions, fetch: (url, options) => fetch(url, { ...options, signal }),
     }).conversations,
   });
+  let dailyJob: ReturnType<typeof dailyMarketJob> | undefined;
   const resolveDailyJob = daily && dailyClient ? async (signal?: AbortSignal) => {
     const identity = await dailyClient.auth.test();
     if (signal?.aborted) return;
     if (!identity.ok || !identity.user_id?.trim()) throw new Error("Slack did not return the bot user ID");
     const botUserId = identity.user_id.trim();
     engine.setBotUserId(botUserId);
-    return dailyMarketJob({
+    dailyJob = dailyMarketJob({
       mode: daily.mode, hour: daily.hour, botUserId, botTeamId: identity.team_id?.trim(), marketChannel: config.marketChannel,
       client: dailyClient, userClient, now, state: engine.dailyMarketState, save: engine.saveDailyMarket,
       openQuestions: engine.openMarketQuestions, ask: daily.model.complete, create: handlers.createDailyMarket,
+      pickerId: daily.pickerId,
+      offer: async (pickerId, date, candidates) => {
+        const { channel } = await dailyClient.conversations.open({ users: pickerId });
+        if (!channel?.id) throw new Error("Slack did not return a DM channel");
+        const post = await dailyClient.chat.postMessage({ channel: channel.id, ...dailyPickMessage(date, candidates) });
+        return post.ok && post.channel && post.ts ? { channel: post.channel, ts: post.ts } : undefined;
+      },
+      markOffer: async ({ channel, ts }, outcome) => {
+        if (channel && ts) await dailyClient.chat.update({ channel, ts, ...dailyPickDone(outcome) });
+      },
+      record: dailyPickLog(config.dataDir, now, (message, error) => console.error(message, error)),
       log: console.info,
     });
+    return dailyJob;
   } : undefined;
-  return { engine, handlers, publishLocalDirectory: undefined, resolveDailyJob };
+  const pickDailyMarket = (actorId: string, value: string) => dailyJob?.pick(actorId, value);
+  return { engine, handlers, publishLocalDirectory: undefined, resolveDailyJob, pickDailyMarket };
 }
 
 function registerSlackHandlers(app: App, handlers: ReturnType<typeof marketHandlers>, marketChannel: string) {
@@ -178,10 +193,16 @@ export async function startSlack(env = process.env, now = Date.now, monotonicNow
   const daily = dailyMarketConfig(env, config.modelHelper);
   const app = config.slackOff ? undefined
     : new App({ token: config.token, appToken: config.appToken, socketMode: true, deferInitialization: true });
-  const { engine, handlers, publishLocalDirectory, resolveDailyJob } = app
+  const { engine, handlers, publishLocalDirectory, resolveDailyJob, pickDailyMarket } = app
     ? openConfiguredSlackMarket(config, daily, app.client, now, monotonicNow)
     : openOfflineSlackMarket(config, now, monotonicNow);
   if (app) registerSlackHandlers(app, handlers, config.marketChannel);
+  if (app && pickDailyMarket) {
+    app.action<BlockButtonAction>(dailyPickAction, async ({ body, action, ack }) => {
+      await ack();
+      await pickDailyMarket(body.user.id, action.value ?? "");
+    });
+  }
   let directory: ReturnType<typeof publishDirectory> | undefined;
   let listener: Awaited<ReturnType<typeof startActionListener>> | undefined;
   let economyTimer: ReturnType<typeof setInterval> | undefined;

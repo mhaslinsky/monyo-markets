@@ -1,5 +1,5 @@
 import { activeMarketDependents, AUDIT_REASON_LIMIT, canUseCreatorFallback, deleteMarketPrompt, getEntry, linkState, marketResolutionRefusal, moderatorDecisionNotice, tradeReceiptLines, tradeTotal } from "@monyo-markets/contract";
-import type { EventRecord, State } from "@monyo-markets/contract";
+import type { DailyCandidate, EventRecord, State } from "@monyo-markets/contract";
 import type { types, ViewOutput } from "@slack/bolt";
 import type { MarketView, Quote } from "../engine/index.ts";
 import { choicePriceBasisPoints, priceBasisPoints } from "@monyo-markets/contract";
@@ -276,4 +276,26 @@ export function marketList(
   if (first + pageSize < markets.length) navigation.push(button("Next", "market_page_next", String(page + 1)));
   if (navigation.length) blocks.push({ type: "actions", elements: navigation });
   return { text: "Markets", blocks };
+}
+
+export const dailyPickAction = /^daily_market_pick_[0-4]$/;
+
+export function dailyPickMessage(date: string, candidates: readonly DailyCandidate[]): { text: string; blocks: types.KnownBlock[] } {
+  return {
+    text: "Pick today's market",
+    blocks: [
+      { type: "section", text: plain("Pick today's market") },
+      ...candidates.map((candidate, index): types.SectionBlock => ({
+        type: "section",
+        text: { type: "mrkdwn", text: `*${escapeSlack(candidate.question)}*\nCloses ${eastern.format(candidate.closeAt)} ET` },
+        accessory: button("Post", `daily_market_pick_${index}`, `${date}:${index}`),
+      })),
+      { type: "context", elements: [plain("The top one posts at noon if you don't pick.")] },
+    ],
+  };
+}
+
+export function dailyPickDone({ question, fallback, refusal }: { question: string; fallback: boolean; refusal?: string }) {
+  const text = refusal ? `Not posted: ${refusal}` : `${fallback ? "Posted the top pick" : "Posted"}: ${question}`;
+  return { text, blocks: [{ type: "section", text: plain(text) }] satisfies types.KnownBlock[] };
 }
