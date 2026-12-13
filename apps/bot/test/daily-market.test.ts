@@ -461,7 +461,7 @@ for (const [name, late, list] of [
     if (late) game.setNow(Date.parse("2026-12-07T17:00:00Z"));
     await job().tick();
     assert.deepEqual([created, offers], [["UBOT/daily-market:2026-12-07/Will it snow?"], []]);
-    assert.equal(records.at(-1)?.kind === "pick" ? records.at(-1)?.kind && (records.at(-1) as { pick: unknown }).pick : undefined, "auto");
+    assert.deepEqual(records.at(-1), { kind: "pick", date: "2026-12-07", pick: "auto", question: "Will it snow?", outcome: "created" });
   });
 }
 
