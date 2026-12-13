@@ -1,0 +1,57 @@
+import { dayMs, redact } from "./proposal.ts";
+
+export type NewsItem = { title: string; url: string; date: string | null; excerpt: string };
+export type NewsResult = { kind: "ok"; items: NewsItem[] } | { kind: "missing"; reason: string };
+
+const searchUrl = "https://api.parallel.ai/v1/search";
+const searchTimeoutMs = 15_000;
+const maxResults = 10;
+const excerptChars = 400;
+const fieldChars = 300;
+
+function text(value: unknown, limit: number): string {
+  return typeof value === "string" ? redact(value.replace(/\s+/g, " ").trim()).slice(0, limit) : "";
+}
+
+export async function searchNews(key: string | undefined, fetchNews: typeof fetch, now: number, caller: AbortSignal): Promise<NewsResult> {
+  if (!key) return { kind: "missing", reason: "no-key" };
+  const timeout = AbortSignal.timeout(searchTimeoutMs);
+  let body: unknown;
+  try {
+    const response = await fetchNews(searchUrl, {
+      method: "POST",
+      redirect: "error",
+      headers: { "content-type": "application/json", "x-api-key": key },
+      signal: AbortSignal.any([caller, timeout]),
+      body: JSON.stringify({
+        objective: "Public news from the last two days about financial technology, banks, cash advance apps like Dave, secured credit cards and credit building.",
+        search_queries: ["fintech news", "bank industry news", "cash advance app news", "secured card credit building news"],
+        mode: "fast",
+        max_chars_total: maxResults * excerptChars,
+        advanced_settings: {
+          max_results: maxResults,
+          source_policy: { after_date: new Date(now - 2 * dayMs).toISOString().slice(0, 10) },
+        },
+      }),
+    });
+    if (!response.ok) {
+      void response.body?.cancel().catch(() => {});
+      return { kind: "missing", reason: `http-${response.status}` };
+    }
+    body = await response.json();
+  } catch {
+    return { kind: "missing", reason: timeout.aborted ? "timeout" : "error" };
+  }
+  const results = (body as { results?: unknown } | null)?.results;
+  if (!Array.isArray(results)) return { kind: "missing", reason: "bad-response" };
+  const items: NewsItem[] = [];
+  for (const result of results.slice(0, maxResults)) {
+    const { title, url, publish_date: published, excerpts } = (result ?? {}) as Record<string, unknown>;
+    const link = text(url, fieldChars);
+    if (!/^https?:\/\//.test(link)) continue;
+    const excerpt = text(Array.isArray(excerpts) ? excerpts.filter((part) => typeof part === "string").join(" ") : "", excerptChars);
+    const date = typeof published === "string" && /^\d{4}-\d\d-\d\d$/.test(published) ? published : null;
+    items.push({ title: text(title, fieldChars), url: link, date, excerpt });
+  }
+  return items.length ? { kind: "ok", items } : { kind: "missing", reason: "empty" };
+}

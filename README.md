@@ -32,6 +32,7 @@ Create a private `.env` file in Docker env-file format (`NAME=value`, one per li
 | `DAILY_MARKET_HOUR` | Eastern hour to start on weekdays, from 0 to 23 (default 10) |
 | `MODEL_HELPER_URL` | Model helper URL (default `http://host.docker.internal:48765`) |
 | `MODEL_HELPER_TOKEN` | Required with daily markets enabled |
+| `PARALLEL_API_KEY` | Optional Parallel search key. Daily markets also read the last two days of fintech news. |
 
 Reinstall the Slack app after updating its manifest. With `SLACK_USER_TOKEN`,
 daily markets can read up to 40 public channels without joining them, starting

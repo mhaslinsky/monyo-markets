@@ -135,6 +135,7 @@ export function openConfiguredSlackMarket(
       mode: daily.mode, hour: daily.hour, botUserId, botTeamId: identity.team_id?.trim(), marketChannel: config.marketChannel,
       client: dailyClient, userClient, now, state: engine.dailyMarketState, save: engine.saveDailyMarket,
       openQuestions: engine.openMarketQuestions, ask: daily.model.complete, create: handlers.createDailyMarket,
+      newsKey: daily.newsKey,
       log: console.info,
     });
   } : undefined;
