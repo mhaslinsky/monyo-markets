@@ -5,6 +5,8 @@ import { createActionForm } from "./balance-probe.ts";
 import type { siteConfig } from "./config.ts";
 
 export const SHOP_PATH = "/me/shop";
+// Equips spend nothing, so trying items on gets more room than buys.
+const EQUIP_LIMIT = 60;
 type Config = Pick<ReturnType<typeof siteConfig>, "action" | "origin" | "secret">;
 type FormRequest = Parameters<ReturnType<typeof createActionForm>["read"]>[0] & { method: string };
 
@@ -30,7 +32,8 @@ function shopAction(fields: Map<string, string>): ShopAction | undefined {
 export function createShopRoute(config: Config, read: (force?: boolean) => { value: State; fallback: boolean }, now: () => number, fetchAction = fetch) {
   const form = createActionForm(config);
   const post = config.action && signedAction(config.action, now, fetchAction);
-  const throttle = actionThrottle(now);
+  const buyThrottle = actionThrottle(now);
+  const equipThrottle = actionThrottle(now, EQUIP_LIMIT);
   const reply = (status: number, headers: Record<string, string> = {}, body = "") => ({ status, headers, body });
 
   async function submit(request: FormRequest, viewer: { session: string; userId: string }) {
@@ -47,7 +50,7 @@ export function createShopRoute(config: Config, read: (force?: boolean) => { val
       const requestId = fields.get("requestId");
       const action = shopAction(fields);
       if (!requestId || !isMarketId(requestId) || !action) return reply(400);
-      const retryAfter = throttle(viewer.userId);
+      const retryAfter = (action.kind === "equip" ? equipThrottle : buyThrottle)(viewer.userId);
       if (retryAfter) return reply(429, { "Retry-After": String(retryAfter) });
 
       const response = await post({ ...action, requestId, actorId: viewer.userId }, AbortSignal.timeout(16_000));
