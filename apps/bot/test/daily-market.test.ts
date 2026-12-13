@@ -5,7 +5,9 @@ import { test } from "node:test";
 import { webApi } from "@slack/bolt";
 import { dailyMarketJob } from "../src/daily-market/index.ts";
 import { createModeration, creationPaused } from "../src/slack/create-moderation.ts";
+import { emptyState, parseState } from "@monyo-markets/contract";
 import type { ModelRequest, ModelResult } from "@monyo-markets/contract";
+import type { PickLogEntry } from "../src/daily-market/pick-log.ts";
 
 const monday = Date.parse("2026-12-07T15:00:00Z");
 const day = 86_400_000;
@@ -366,3 +368,85 @@ for (const [name, countWindowStart] of [
     assert.equal(game.logs.at(-1), `daily-market 2026-12-07 channels=1 skipped bad counting window closeAt=${valid.closeAt} decideAt=${valid.decideAt}`);
   });
 }
+
+function pickerGame() {
+  const game = setup();
+  const second = { ...valid, question: "Will it rain?" };
+  game.reply({ kind: "ok", text: JSON.stringify({ candidates: [valid, { ...valid, question: "Already open?" }, second] }) });
+  const created: string[] = [];
+  const offers: string[][] = [];
+  const marks: { question: string; fallback: boolean; refusal?: string }[] = [];
+  const records: PickLogEntry[] = [];
+  const job = () => game.newJob("on", {
+    pickerId: "UPICK", record: (entry) => records.push(entry),
+    create: async (actor, id, action) => { created.push(`${actor}/${id}/${action.question}`); return undefined; },
+    offer: async (_picker, _date, candidates) => {
+      offers.push(candidates.map(({ question }) => question));
+      return { channel: "DPICK", ts: "9" };
+    },
+    markOffer: async (_pick, outcome) => { marks.push(outcome); },
+  });
+  return { game, job, created, offers, marks, records };
+}
+
+test("daily market DMs the picker its ranked candidates instead of posting", async () => {
+  const { game, job, created, offers, records } = pickerGame();
+  await job().tick();
+  assert.deepEqual(offers, [["Will it snow?", "Will it rain?"]]);
+  assert.deepEqual(created, []);
+  assert.deepEqual(game.state().pending?.candidates.map(({ question }) => question), ["Will it snow?", "Will it rain?"]);
+  assert.deepEqual([game.state().pending?.channel, game.state().pending?.ts], ["DPICK", "9"]);
+  assert.deepEqual(records[0], { kind: "candidates", date: "2026-12-07", candidates: ["Will it snow?", "Will it rain?"],
+    skipped: [{ question: "Already open?", reason: "duplicate open question" }] });
+});
+
+test("only the picker's first tap posts the chosen candidate", async () => {
+  const { game, job, created, marks, records } = pickerGame();
+  const daily = job();
+  await daily.tick();
+  await daily.pick("UOTHER", "2026-12-07:1");
+  assert.deepEqual(created, []);
+  await daily.pick("UPICK", "2026-12-07:1");
+  await daily.pick("UPICK", "2026-12-07:0");
+  assert.deepEqual(created, ["UBOT/daily-market:2026-12-07/Will it rain?"]);
+  assert.deepEqual(marks, [{ question: "Will it rain?", fallback: false, refusal: undefined }]);
+  assert.equal(game.state().pending, undefined);
+  assert.deepEqual(records.at(-1), { kind: "pick", date: "2026-12-07", pick: 1, question: "Will it rain?", outcome: "created" });
+  game.setNow(monday + 3 * 3_600_000);
+  await daily.tick();
+  assert.equal(created.length, 1);
+});
+
+test("noon Eastern posts the top candidate after a restart when nobody picked", async () => {
+  const { game, job, created, marks, records } = pickerGame();
+  await job().tick();
+  const noon = Date.parse("2026-12-07T17:00:00Z");
+  game.setNow(noon - 60_000);
+  await job().tick();
+  assert.deepEqual(created, []);
+  game.setNow(noon);
+  await job().tick();
+  assert.deepEqual(created, ["UBOT/daily-market:2026-12-07/Will it snow?"]);
+  assert.deepEqual(marks, [{ question: "Will it snow?", fallback: true, refusal: undefined }]);
+  assert.deepEqual(records.at(-1), { kind: "pick", date: "2026-12-07", pick: "fallback", question: "Will it snow?", outcome: "created" });
+});
+
+test("without a picker the top candidate posts right away", async () => {
+  const { game, created, offers } = pickerGame();
+  await game.newJob("on", {
+    create: async (actor, id, action) => { created.push(`${actor}/${id}/${action.question}`); return undefined; },
+    offer: async () => { offers.push([]); return undefined; },
+  }).tick();
+  assert.deepEqual(created, ["UBOT/daily-market:2026-12-07/Will it snow?"]);
+  assert.deepEqual(offers, []);
+});
+
+test("saved daily state without candidates loads, and a bad pending pick is dropped alone", () => {
+  const base = { ...emptyState(), dailyMarket: { lastRunDate: "2026-12-04", notedChannels: ["CGENERAL"] } };
+  assert.deepEqual(parseState(Buffer.from(JSON.stringify(base))).dailyMarket, base.dailyMarket);
+  const pending = { date: "2026-12-07", pickerId: "UPICK", candidates: [{ ...valid, closeAt: 1, decideAt: 2 }] };
+  const saved = { ...base, dailyMarket: { ...base.dailyMarket, pending } };
+  assert.deepEqual(parseState(Buffer.from(JSON.stringify(saved))).dailyMarket?.pending, pending);
+  const broken = { ...base, dailyMarket: { ...base.dailyMarket, pending: { date: "today" } } };
+  assert.deepEqual(parseState(Buffer.from(JSON.stringify(broken))).dailyMarket, base.dailyMarket);
+});
