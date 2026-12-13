@@ -102,7 +102,7 @@ test("daily prompt uses recent public human messages and redacts Slack identifie
   assert.deepEqual(payload.closeWindow, { earliest: "2026-12-08T16:00:00.000Z", latest: "2026-12-21T15:00:30.000Z" });
   assert.deepEqual(payload.openQuestions, ["Already open?"]);
   assert.equal(payload.recent, "snow [mention] [mention] [user]\nolder");
-  assert.match(game.requests[0].system, /topic found in both the messages and the news.*company itself decides.*return skip/i);
+  assert.match(game.requests[0].system, /topic found in the supplied messages or news, preferring one in both\. Do not introduce outside topics\..*company itself decides.*return skip/i);
 });
 
 for (const recovers of [true, false]) {
@@ -406,4 +406,12 @@ test("news is capped so the daily request stays under its byte limit", async () 
   const { news } = JSON.parse(game.requests[0].prompt);
   assert.ok(news.length > 0 && Buffer.byteLength(JSON.stringify(news)) <= 8_000);
   assert.ok(Buffer.byteLength(JSON.stringify(game.requests[0])) < 65_536 - 512);
+});
+
+test("news-only day skips when open questions leave no room for news", async () => {
+  const game = setup({ questions: ["q".repeat(63_000)] });
+  game.messages.length = 0;
+  await game.newJob("on", { newsKey: "key", fetchNews: newsFetch([], [newsResult("x".repeat(2_000))]) }).tick();
+  assert.equal(game.requests.length, 0);
+  assert.equal(game.logs.at(-1), "daily-market 2026-12-07 channels=1 news=1 skipped open questions leave no room for messages");
 });
