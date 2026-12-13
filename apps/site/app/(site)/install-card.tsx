@@ -97,7 +97,7 @@ export function InstallCard() {
       </div>
     </div>
     <button type="button" aria-label="Close" onClick={() => setPath(undefined)}
-      className="flex size-11 shrink-0 items-center justify-center self-start rounded-full text-text-2 hover:text-text focus-visible:outline-2 focus-visible:outline-gold">
+      className="flex size-11 shrink-0 items-center justify-center self-start rounded-full border-0 bg-transparent text-text-2 hover:text-text focus-visible:outline-2 focus-visible:outline-gold">
       <span aria-hidden="true" className="text-lg leading-none">×</span>
     </button>
   </section>;
