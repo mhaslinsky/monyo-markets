@@ -169,7 +169,7 @@ function readNodeForm(request: IncomingMessage, limit: number): Promise<FormResu
   });
 }
 
-export function actionThrottle(now: () => number) {
+export function actionThrottle(now: () => number, limit = USER_LIMIT) {
   const counts = new Map<string, number>();
   let windowEnds = 0;
   return (actorId: string) => {
@@ -179,7 +179,7 @@ export function actionThrottle(now: () => number) {
       windowEnds = time + WINDOW_MS;
     }
     const count = counts.get(actorId);
-    if (count === USER_LIMIT || (count === undefined && counts.size >= MAP_LIMIT)) {
+    if (count === limit || (count === undefined && counts.size >= MAP_LIMIT)) {
       return Math.max(1, Math.min(60, Math.ceil((windowEnds - time) / 1000)));
     }
     counts.set(actorId, (count ?? 0) + 1);
