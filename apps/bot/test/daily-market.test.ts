@@ -481,6 +481,12 @@ test("without a picker the top candidate posts right away", async () => {
   assert.deepEqual(offers, []);
 });
 
+test("a picker with no DM wired fails the run and creates nothing", async () => {
+  const { game, created } = pickerGame();
+  await game.newJob("on", { pickerId: "UPICK", create: async (_actor, _id, action) => { created.push(action.question); return undefined; } }).tick();
+  assert.deepEqual([created, game.logs.at(-1)], [[], "daily-market 2026-12-07 channels=1 news=missing no-key failed no picker DM configured"]);
+});
+
 test("saved daily state without candidates loads, and a bad pending pick is dropped alone", () => {
   const base = { ...emptyState(), dailyMarket: { lastRunDate: "2026-12-04", notedChannels: ["CGENERAL"] } };
   assert.deepEqual(parseState(Buffer.from(JSON.stringify(base))).dailyMarket, base.dailyMarket);
