@@ -5,6 +5,7 @@ import type { LobbyQuery } from "@monyo-markets/contract/lobby-display";
 import { ANNOUNCEMENT_COOKIE, CREATE_PATH, createActionForm, DISMISS_ANNOUNCEMENT_PATH, renderLobbyMarkets } from "@monyo-markets/site-server";
 import { Suspense } from "react";
 import type { ReactNode } from "react";
+import { InstallCard } from "./install-card.tsx";
 import { featuredMarket, marketCard } from "./lobby-cards.tsx";
 import { EventFilterSummary, MarketFilters, StatusRadios } from "./lobby-controls.tsx";
 import { readSitePage } from "../../site-page-request.ts";
@@ -103,6 +104,7 @@ async function MarketList({ searchParams }: { searchParams: Promise<LobbyQuery> 
         ? shown.length === 0 && <p className={boardEmpty}>{filters.selected || filters.status !== "all" ? "No markets match these filters." : "No markets"}</p>
         : <p className={radioBoardEmpty}>No markets</p>}
     </LobbyContent>
+    <InstallCard />
   </>;
 }
 
