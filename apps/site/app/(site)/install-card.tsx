@@ -5,7 +5,7 @@ import type { DetailedHTMLProps, HTMLAttributes } from "react";
 import { installPromptEvent } from "../../pwa.ts";
 import { Bonyo } from "../bonyo.tsx";
 import { isAppleMobile, isStandalone } from "../device-mode.ts";
-import { easternDay, installPath, snoozedToday } from "../install-path.ts";
+import { cardMayShow, easternDay, installPath, installStorageKeys, readStorage } from "../install-path.ts";
 import type { InstallPath } from "../install-path.ts";
 
 declare module "react" {
@@ -18,17 +18,6 @@ declare module "react" {
 
 type DeferredPrompt = Event & { prompt(): Promise<void> };
 type PromptWindow = Window & { monyoInstallPrompt?: DeferredPrompt };
-const snoozeKey = "monyo-install-snoozed";
-const dismissedKey = "monyo-install-dismissed";
-
-function readStorage(storage: () => Storage, key: string) {
-  try {
-    return storage().getItem(key);
-  } catch {
-    return null;
-  }
-}
-
 function writeStorage(storage: () => Storage, key: string, value: string) {
   try {
     storage().setItem(key, value);
@@ -42,16 +31,20 @@ export function InstallCard() {
   const element = useRef<HTMLElement>(null);
 
   function dismiss() {
-    writeStorage(() => sessionStorage, dismissedKey, "1");
+    writeStorage(() => sessionStorage, installStorageKeys.dismissed, "1");
     setPath(undefined);
   }
 
   useEffect(() => {
     function choose() {
-      if (snoozedToday(readStorage(() => localStorage, snoozeKey), Date.now())) return;
+      if (!cardMayShow({
+        pathname: location.pathname,
+        snoozedDay: readStorage(() => localStorage, installStorageKeys.snoozed),
+        dismissed: readStorage(() => sessionStorage, installStorageKeys.dismissed),
+        today: easternDay(Date.now()),
+      })) return;
       setPath(installPath({
         standalone: isStandalone(),
-        dismissed: readStorage(() => sessionStorage, dismissedKey) !== null,
         appleMobile: isAppleMobile(),
         installElement: "HTMLInstallElement" in window,
         installFunction: typeof (navigator as { install?: unknown }).install === "function",
@@ -93,7 +86,7 @@ export function InstallCard() {
   }
 
   function notToday() {
-    writeStorage(() => localStorage, snoozeKey, easternDay(Date.now()));
+    writeStorage(() => localStorage, installStorageKeys.snoozed, easternDay(Date.now()));
     setPath(undefined);
   }
 
