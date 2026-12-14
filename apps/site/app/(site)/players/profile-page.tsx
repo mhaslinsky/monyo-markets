@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { getEntry, isPushPublicKey } from "@monyo-markets/contract";
-import { htmlString, renderProfileContent } from "@monyo-markets/site-server/profile-content";
+import { htmlString, profileMainClass, profileSideClass, renderProfileContent } from "@monyo-markets/site-server/profile-content";
 import { actionCsrf, BANKRUPTCY_COOKIE } from "@monyo-markets/site-server";
 import { bankruptcyRoute } from "../../../bankruptcy.ts";
 import { cache, Suspense } from "react";
@@ -9,6 +9,7 @@ import { RefreshOnShow } from "../../refresh-on-show.tsx";
 import { ShellData } from "../../site-frame.tsx";
 import { PageMain } from "../page-main.tsx";
 import { PhoneNotifications } from "../me/phone-notifications.tsx";
+import { ProfileSettings } from "../me/profile-settings.tsx";
 import { ProfileLinks } from "./profile-links.tsx";
 
 const readProfile = cache(async () => {
@@ -37,34 +38,41 @@ async function ProfileIsland({ ownRoute }: { ownRoute: boolean }) {
     csrf: route.csrf(access.session),
     panel: route.panel(access, access.cookies.get(BANKRUPTCY_COOKIE)),
   } : undefined;
-  const { content } = renderProfileContent(state, viewer, subject, displayPlayer, now,
+  const { side, main } = renderProfileContent(state, viewer, subject, displayPlayer, now,
     ownRoute ? "me" : `player-${subject}`, undefined, bankruptcy);
   const player = getEntry(state.players, viewer);
   const showSettings = ownRoute && viewer === subject && access && config?.action;
   const resultDms = player?.notifications?.resultDms === true;
   return <>
     <ShellData display={display} />
-    {showSettings && <form method="post" action="/me/notifications"
-      className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-line bg-surface px-4 py-3">
-      <input type="hidden" name="csrf" value={actionCsrf(config.secret).token(access.session)} />
-      <input type="hidden" name="requestId" value={randomUUID()} />
-      <div>
-        <p className="text-sm font-bold">Result DMs</p>
-        <p id="result-dms-label" className="text-xs text-text-2">DM me when my markets settle</p>
+    <ProfileLinks className={layout}>
+      <div className={profileSideClass}>
+        <div dangerouslySetInnerHTML={{ __html: htmlString(side) }} />
+        {showSettings && <ProfileSettings>
+          <form method="post" action="/me/notifications"
+            className="flex items-center justify-between gap-3 rounded-xl border border-line bg-surface px-4 py-3">
+            <input type="hidden" name="csrf" value={actionCsrf(config.secret).token(access.session)} />
+            <input type="hidden" name="requestId" value={randomUUID()} />
+            <div>
+              <p className="text-sm font-bold">Result DMs</p>
+              <p id="result-dms-label" className="text-xs text-text-2">DM me when my markets settle</p>
+            </div>
+            <button type="submit" role="switch" aria-checked={resultDms} aria-labelledby="result-dms-label"
+              name="enabled" value={resultDms ? "off" : "on"}
+              className="flex min-h-11 items-center gap-2 rounded-full border border-line px-3 text-xs font-bold hover:border-gold focus-visible:outline-2 focus-visible:outline-gold">
+              <span aria-hidden="true" className={`flex h-5 w-9 items-center rounded-full px-0.5 ${resultDms ? "justify-end bg-gold-fill" : "bg-surface-3"}`}>
+                <span className={`size-4 rounded-full ${resultDms ? "bg-surface" : "bg-text-2"}`} />
+              </span>
+              {resultDms ? "On" : "Off"}
+            </button>
+          </form>
+          {isPushPublicKey(config.vapidPublicKey) && <PhoneNotifications
+            csrf={actionCsrf(config.secret).token(access.session)} publicKey={config.vapidPublicKey}
+            savedDevices={player?.notifications?.resultPush?.map(({ endpoint }) => createHash("sha256").update(endpoint).digest("hex")) ?? []} />}
+        </ProfileSettings>}
       </div>
-      <button type="submit" role="switch" aria-checked={resultDms} aria-labelledby="result-dms-label"
-        name="enabled" value={resultDms ? "off" : "on"}
-        className="flex min-h-11 items-center gap-2 rounded-full border border-line px-3 text-xs font-bold hover:border-gold focus-visible:outline-2 focus-visible:outline-gold">
-        <span aria-hidden="true" className={`flex h-5 w-9 items-center rounded-full px-0.5 ${resultDms ? "justify-end bg-gold-fill" : "bg-surface-3"}`}>
-          <span className={`size-4 rounded-full ${resultDms ? "bg-surface" : "bg-text-2"}`} />
-        </span>
-        {resultDms ? "On" : "Off"}
-      </button>
-    </form>}
-    {showSettings && isPushPublicKey(config.vapidPublicKey) && <PhoneNotifications
-      csrf={actionCsrf(config.secret).token(access.session)} publicKey={config.vapidPublicKey}
-      savedDevices={player?.notifications?.resultPush?.map(({ endpoint }) => createHash("sha256").update(endpoint).digest("hex")) ?? []} />}
-    <ProfileLinks className={layout} html={htmlString(content)} />
+      <div className={profileMainClass} dangerouslySetInnerHTML={{ __html: htmlString(main) }} />
+    </ProfileLinks>
     {viewer === subject && <form className="sign-out" method="post" action="/auth/logout"><button>Sign out</button></form>}
   </>;
 }

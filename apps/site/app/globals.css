@@ -9,6 +9,16 @@
 @source "../../../packages/site-server/src/profile-content.ts";
 
 @custom-variant hover (&:hover);
+@custom-variant dark {
+  @media (prefers-color-scheme: dark) {
+    :where(:root:not([data-color-mode="light"])) & {
+      @slot;
+    }
+  }
+  :where(:root[data-color-mode="dark"]) & {
+    @slot;
+  }
+}
 
 @theme {
   --breakpoint-wide: 960px;
@@ -66,11 +76,25 @@
   --shadow-card: var(--shadow);
 }
 
-:is(.p-markets, .p-profile) {
+:root {
+  --page-light: #eef1f7;
+  --page-dark: #05070c;
   color-scheme: light dark;
+  background: light-dark(var(--page-light), var(--page-dark));
+}
+
+:root[data-color-mode="light"] {
+  color-scheme: light;
+}
+
+:root[data-color-mode="dark"] {
+  color-scheme: dark;
+}
+
+:is(.p-markets, .p-profile) {
   --font: ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
   --mono: ui-monospace,"SF Mono",Menlo,monospace;
-  --bg: #eef1f7;
+  --bg: var(--page-light);
   --base-glow-1: rgba(106,61,245,.12);
   --base-glow-2: rgba(0,158,85,.07);
   --glow-1: var(--base-glow-1);
@@ -124,9 +148,9 @@
   --shadow: 0 1px 2px rgba(10,15,28,.05),0 6px 20px rgba(10,15,28,.06);
 }
 
-@media (prefers-color-scheme: dark) {
-  :is(.p-markets, .p-profile) {
-    --bg: #05070c;
+:is(.p-markets, .p-profile) {
+  @variant dark {
+    --bg: var(--page-dark);
     --base-glow-1: rgba(138,92,255,.24);
     --base-glow-2: rgba(30,242,143,.08);
     --surface: #0f141d;
@@ -244,8 +268,8 @@
   --glow-2: rgba(187,56,49,.17);
 }
 
-@media (prefers-color-scheme: dark) {
-  [data-theme="christmas"]:is(.p-markets, .p-profile) {
+[data-theme="christmas"]:is(.p-markets, .p-profile) {
+  @variant dark {
     --live: #bd2544;
     --gold: #91dfb2;
     --gold-fill: #83d2a5;
@@ -258,8 +282,10 @@
     --glow-1: rgba(185,28,54,.29);
     --glow-2: rgba(36,157,99,.21);
   }
+}
 
-  [data-theme="new-year"]:is(.p-markets, .p-profile) {
+[data-theme="new-year"]:is(.p-markets, .p-profile) {
+  @variant dark {
     --live: #996d16;
     --gold: #ffdc82;
     --gold-fill: #e8b94c;
@@ -267,8 +293,10 @@
     --gold-line: rgba(232,185,76,.47);
     --soon: #d1dceb;
   }
+}
 
-  [data-theme="valentines"]:is(.p-markets, .p-profile) {
+[data-theme="valentines"]:is(.p-markets, .p-profile) {
+  @variant dark {
     --live: #b82d49;
     --gold: #ffadd1;
     --gold-fill: #ed85b3;
@@ -276,8 +304,10 @@
     --gold-line: rgba(237,133,179,.43);
     --soon: #ffacb7;
   }
+}
 
-  [data-theme="winter"]:is(.p-markets, .p-profile) {
+[data-theme="winter"]:is(.p-markets, .p-profile) {
+  @variant dark {
     --gold: #a9ddff;
     --gold-tint: rgba(110,186,235,.14);
     --gold-line: #4b7898;
@@ -285,8 +315,10 @@
     --glow-1: rgba(65,135,206,.26);
     --glow-2: rgba(65,173,215,.18);
   }
+}
 
-  [data-theme="spring"]:is(.p-markets, .p-profile) {
+[data-theme="spring"]:is(.p-markets, .p-profile) {
+  @variant dark {
     --gold: #b1e98d;
     --gold-tint: rgba(124,207,97,.14);
     --gold-line: #5f8851;
@@ -294,8 +326,10 @@
     --glow-1: rgba(103,186,66,.24);
     --glow-2: rgba(218,86,151,.22);
   }
+}
 
-  [data-theme="summer"]:is(.p-markets, .p-profile) {
+[data-theme="summer"]:is(.p-markets, .p-profile) {
+  @variant dark {
     --gold: #ffe083;
     --gold-tint: rgba(248,196,63,.14);
     --gold-line: #94762c;
@@ -303,8 +337,10 @@
     --glow-1: rgba(231,163,36,.24);
     --glow-2: rgba(25,173,164,.21);
   }
+}
 
-  [data-theme="fall"]:is(.p-markets, .p-profile) {
+[data-theme="fall"]:is(.p-markets, .p-profile) {
+  @variant dark {
     --gold: #ffc089;
     --gold-tint: rgba(239,148,76,.14);
     --gold-line: #a47045;
@@ -1677,8 +1713,8 @@ body[data-theme] {
   color: #6f86a3;
 }
 
-@media (prefers-color-scheme: dark) {
-  :is(.theme-fx-christmas, .theme-fx-winter) {
+:is(.theme-fx-christmas, .theme-fx-winter) {
+  @variant dark {
     color: #fff;
   }
 }
@@ -1773,22 +1809,25 @@ body[data-theme] {
   animation: theme-snowfall 22s linear -12s infinite;
 }
 
-.theme-fx-spring::before {
-  inset: -280px -120px 0;
+.theme-fx-spring {
   --petal-edge: #bc618a;
   --petal-center: #e5a1bd;
+}
+
+.theme-fx-spring {
+  @variant dark {
+    --petal-edge: #b76994;
+    --petal-center: #ffd2e5;
+  }
+}
+
+.theme-fx-spring::before {
+  inset: -280px -120px 0;
   background-image:
     radial-gradient(ellipse 4px 2.5px at 28px 42px, var(--petal-center), var(--petal-edge) 72%, transparent),
     radial-gradient(ellipse 2.2px 3.8px at 116px 177px, var(--petal-center), var(--petal-edge) 72%, transparent);
   background-size: 210px 280px;
   animation: theme-petals 24s linear infinite;
-}
-
-@media (prefers-color-scheme: dark) {
-  .theme-fx-spring::before {
-    --petal-edge: #b76994;
-    --petal-center: #ffd2e5;
-  }
 }
 
 @keyframes theme-petals {
@@ -1803,17 +1842,21 @@ body[data-theme] {
   }
 }
 
+.theme-fx-summer {
+  --glare: rgba(255, 188, 52, .38);
+}
+
+.theme-fx-summer {
+  @variant dark {
+    --glare: rgba(255, 208, 103, .25);
+  }
+}
+
 .theme-fx-summer::before {
   inset: -34vh -24vw auto;
   height: 95vh;
-  background: radial-gradient(ellipse at 48% 25%, rgba(255, 188, 52, .38), transparent 62%);
+  background: radial-gradient(ellipse at 48% 25%, var(--glare), transparent 62%);
   animation: theme-glare 21s ease-in-out infinite alternate;
-}
-
-@media (prefers-color-scheme: dark) {
-  .theme-fx-summer::before {
-    background: radial-gradient(ellipse at 48% 25%, rgba(255, 208, 103, .25), transparent 62%);
-  }
 }
 
 @keyframes theme-glare {
@@ -1825,22 +1868,25 @@ body[data-theme] {
   }
 }
 
-.theme-fx-fall::before {
-  inset: -320px -100px 0;
+.theme-fx-fall {
   --leaf-orange: #b96a2f;
   --leaf-red: #ad4948;
+}
+
+.theme-fx-fall {
+  @variant dark {
+    --leaf-orange: #e99c53;
+    --leaf-red: #e17867;
+  }
+}
+
+.theme-fx-fall::before {
+  inset: -320px -100px 0;
   background-image:
     radial-gradient(ellipse 6px 2.8px at 34px 68px, var(--leaf-orange) 78%, transparent),
     radial-gradient(ellipse 2.8px 5px at 168px 231px, var(--leaf-red) 76%, transparent);
   background-size: 238px 320px;
   animation: theme-leaves 18s linear infinite;
-}
-
-@media (prefers-color-scheme: dark) {
-  .theme-fx-fall::before {
-    --leaf-orange: #e99c53;
-    --leaf-red: #e17867;
-  }
 }
 
 @keyframes theme-leaves {
@@ -1855,6 +1901,22 @@ body[data-theme] {
   }
 }
 
+.theme-fx-new-year {
+  --burst-line: #8c6109;
+  --burst-glow: 0 0 0 11px rgba(130, 93, 14, .23), inset 0 0 0 10px rgba(130, 93, 14, .24);
+  --burst-line-2: #647089;
+  --burst-glow-2: 0 0 0 9px rgba(87, 100, 128, .24);
+}
+
+.theme-fx-new-year {
+  @variant dark {
+    --burst-line: #ffd572;
+    --burst-glow: 0 0 0 11px rgba(255, 213, 114, .32), inset 0 0 0 10px rgba(255, 213, 114, .26);
+    --burst-line-2: #d4e0f4;
+    --burst-glow-2: 0 0 0 9px rgba(212, 224, 244, .32);
+  }
+}
+
 :is(.theme-fx-new-year)::before,
 :is(.theme-fx-new-year)::after {
   content: "";
@@ -1862,8 +1924,8 @@ body[data-theme] {
   width: 92px;
   height: 92px;
   border-radius: 50%;
-  border: 2px dashed #8c6109;
-  box-shadow: 0 0 0 11px rgba(130, 93, 14, .23), inset 0 0 0 10px rgba(130, 93, 14, .24);
+  border: 2px dashed var(--burst-line);
+  box-shadow: var(--burst-glow);
   animation: theme-fireworks-burst 6s ease-out infinite;
 }
 
@@ -1876,20 +1938,9 @@ body[data-theme] {
 :is(.theme-fx-new-year)::after {
   top: 42%;
   right: max(-24px, -2vw);
-  border-color: #647089;
-  box-shadow: 0 0 0 9px rgba(87, 100, 128, .24);
+  border-color: var(--burst-line-2);
+  box-shadow: var(--burst-glow-2);
   animation-delay: -4.2s;
-}
-
-@media (prefers-color-scheme: dark) {
-  :is(.theme-fx-new-year)::before {
-    border-color: #ffd572;
-    box-shadow: 0 0 0 11px rgba(255, 213, 114, .32), inset 0 0 0 10px rgba(255, 213, 114, .26);
-  }
-  :is(.theme-fx-new-year)::after {
-    border-color: #d4e0f4;
-    box-shadow: 0 0 0 9px rgba(212, 224, 244, .32);
-  }
 }
 
 @keyframes theme-fireworks-burst {
@@ -1906,6 +1957,18 @@ body[data-theme] {
   }
 }
 
+.theme-fx-valentines {
+  --heart: #aa2553;
+  --heart-2: #c33144;
+}
+
+.theme-fx-valentines {
+  @variant dark {
+    --heart: #ff8abb;
+    --heart-2: #ff768e;
+  }
+}
+
 :is(.theme-fx-valentines)::before,
 :is(.theme-fx-valentines)::after {
   content: "";
@@ -1919,23 +1982,14 @@ body[data-theme] {
 
 :is(.theme-fx-valentines)::before {
   left: clamp(6px, 1.4vw, 28px);
-  background: #aa2553;
+  background: var(--heart);
   animation-delay: -3s;
 }
 
 :is(.theme-fx-valentines)::after {
   right: clamp(6px, 1.4vw, 28px);
-  background: #c33144;
+  background: var(--heart-2);
   animation-delay: -9s;
-}
-
-@media (prefers-color-scheme: dark) {
-  :is(.theme-fx-valentines)::before {
-    background: #ff8abb;
-  }
-  :is(.theme-fx-valentines)::after {
-    background: #ff768e;
-  }
 }
 
 @keyframes theme-hearts-rise {
