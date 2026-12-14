@@ -5,7 +5,8 @@ const maxBytes = 1024 * 1024;
 
 export type PickLogEntry =
   | { kind: "candidates"; date: string; candidates: string[]; skipped: { question?: string; reason: string }[] }
-  | { kind: "pick"; date: string; pick: number | "fallback" | "auto"; question: string; outcome: string };
+  | { kind: "pick"; date: string; pick: number | "auto"; question: string; outcome: string }
+  | { kind: "expired"; date: string; candidates: string[] };
 
 export function dailyPickLog(dataDir: string, now: () => number, log: (message: string, error: unknown) => void) {
   const path = join(dataDir, "daily-market-picks.jsonl");
