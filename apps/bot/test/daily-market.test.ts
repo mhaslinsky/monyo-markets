@@ -475,6 +475,7 @@ test("only the picker's first tap posts the chosen candidate", async () => {
   assert.deepEqual(marks, [{ question: "Will it rain?", refusal: undefined }]);
   assert.equal(game.state().pending, undefined);
   assert.deepEqual(records.at(-1), { kind: "pick", date: "2026-12-07", pick: 1, question: "Will it rain?", outcome: "created" });
+  assert.deepEqual(game.state().recentDaily, [{ question: "Will it rain?", category: "weather", date: "2026-12-07" }]);
   game.setNow(monday + 3 * 3_600_000);
   await daily.tick();
   assert.equal(created.length, 1);
@@ -524,10 +525,21 @@ test("saved daily state without candidates loads, and a bad pending pick is drop
   const base = { ...emptyState(), dailyMarket: { lastRunDate: "2026-12-04", notedChannels: ["CGENERAL"] } };
   assert.deepEqual(parseState(Buffer.from(JSON.stringify(base))).dailyMarket, base.dailyMarket);
   const pending = { date: "2026-12-07", pickerId: "UPICK", candidates: [{ ...valid, closeAt: 1, decideAt: 2 }] };
-  const saved = { ...base, dailyMarket: { ...base.dailyMarket, pending } };
-  assert.deepEqual(parseState(Buffer.from(JSON.stringify(saved))).dailyMarket?.pending, pending);
+  const saved = { ...base, dailyMarket: { ...base.dailyMarket, pending, recentDaily: [{ question: "Snow?", date: "2026-12-04" }] } };
+  assert.deepEqual(parseState(Buffer.from(JSON.stringify(saved))).dailyMarket, saved.dailyMarket);
   const broken = { ...base, dailyMarket: { ...base.dailyMarket, pending: { date: "today" } } };
   assert.deepEqual(parseState(Buffer.from(JSON.stringify(broken))).dailyMarket, base.dailyMarket);
+  const badMemory = { ...base, dailyMarket: { ...base.dailyMarket, recentDaily: [{ question: 1 }] } };
+  assert.deepEqual(parseState(Buffer.from(JSON.stringify(badMemory))).dailyMarket, base.dailyMarket);
+});
+
+test("a posted daily market joins the newest seven sent in the next request", async () => {
+  const game = setup();
+  const older = Array.from({ length: 7 }, (_entry, index) => ({ question: `Old ${index}?`, date: "2026-12-04" }));
+  let saved: ReturnType<Parameters<typeof dailyMarketJob>[0]["state"]> = { notedChannels: [], recentDaily: older };
+  await game.newJob("on", { state: () => structuredClone(saved), save: (next) => { saved = structuredClone(next); } }).tick();
+  assert.deepEqual(JSON.parse(game.requests[0].prompt).recentDaily, older);
+  assert.deepEqual(saved.recentDaily, [{ question: "Will it snow?", category: "weather", date: "2026-12-07" }, ...older.slice(0, 6)]);
 });
 
 test("a picked candidate that now duplicates an open market is not posted", async () => {
