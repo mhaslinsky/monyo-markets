@@ -205,9 +205,11 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     const signIn = await (await requestRaw("/", { accept: "text/html" })).text();
     assert.match(signIn, /rel="manifest" href="\/manifest\.webmanifest"/);
     assert.match(signIn, /src="\/pwa-register\.js"/);
-    assert.match(signIn, /<head>[^]*<script src="\/color-mode\.js"><\/script>[^]*<\/head>/);
-    const colorMode = await requestRaw("/color-mode.js");
-    assert.deepEqual([colorMode.status, colorMode.headers.get("content-type")], [200, "text/javascript; charset=utf-8"]);
+    const [, colorModeSrc] = signIn.match(/<head>[^]*<script src="(\/color-mode\.js\?v=[0-9a-f]{12})"><\/script>[^]*<\/head>/) ?? [];
+    assert.ok(colorModeSrc, "sign-in loads the color mode script in <head>");
+    const colorMode = await requestRaw(colorModeSrc);
+    assert.deepEqual([colorMode.status, colorMode.headers.get("content-type"), colorMode.headers.get("cache-control")],
+      [200, "text/javascript; charset=utf-8", "public, max-age=31536000, immutable"]);
   });
 
   let network: typeof fetch;
@@ -485,7 +487,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     if (authPath) assert.equal(response.headers.get("x-robots-tag"), "noindex", path);
     if ((authPath || path === "/?private-query-marker=secret") && type?.test("text/html")) {
       assert.match(body, /<link rel="stylesheet" href="\/plain\.css">/, path);
-      const withoutRegistration = body.replace('<script async src="/pwa-register.js"></script>', "").replace('<script src="/color-mode.js"></script>', "");
+      const withoutRegistration = body.replace('<script async src="/pwa-register.js"></script>', "").replace(/<script src="\/color-mode\.js\?v=[0-9a-f]{12}"><\/script>/, "");
       assert.doesNotMatch(withoutRegistration, /<(?:style|script)\b|\sstyle=/, path);
     }
     if (location !== undefined) assert.equal(response.headers.get("location"), location, path);
@@ -1375,7 +1377,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       /<dt>Stored balance<\/dt><dd><svg[^]*?<\/svg>962<\/dd>/, /<dt>Net if won<\/dt><dd class="text-yes">\+34<\/dd>/]) assert.match(own, pattern);
     for (const pattern of [/behind you/, /First settlement/, /Open question/]) assert.match(publicProfile, pattern);
     assert.doesNotMatch(publicProfile, /Open positions|Bust line|If YES wins|Net if won|Stored balance|>962<|\/auth\/logout/);
-    assert.match(own, /<head>[^]*<script src="\/color-mode\.js"><\/script>[^]*<\/head>/);
+    assert.match(own, /<head>[^]*<script src="\/color-mode\.js\?v=[0-9a-f]{12}"><\/script>[^]*<\/head>/);
     const [signOut, ...extra] = own.matchAll(/<form class="sign-out" action="([^"]+)" method="post"><button>Sign out<\/button>/g);
     assert.deepEqual(extra, []);
     const logout = await requestRaw(signOut[1], { cookie: memberCookie, origin: authOrigin }, "POST");

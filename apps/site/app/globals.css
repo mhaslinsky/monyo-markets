@@ -76,11 +76,25 @@
   --shadow-card: var(--shadow);
 }
 
-:is(.p-markets, .p-profile) {
+:root {
+  --page-light: #eef1f7;
+  --page-dark: #05070c;
   color-scheme: light dark;
+  background: light-dark(var(--page-light), var(--page-dark));
+}
+
+:root[data-color-mode="light"] {
+  color-scheme: light;
+}
+
+:root[data-color-mode="dark"] {
+  color-scheme: dark;
+}
+
+:is(.p-markets, .p-profile) {
   --font: ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
   --mono: ui-monospace,"SF Mono",Menlo,monospace;
-  --bg: #eef1f7;
+  --bg: var(--page-light);
   --base-glow-1: rgba(106,61,245,.12);
   --base-glow-2: rgba(0,158,85,.07);
   --glow-1: var(--base-glow-1);
@@ -134,14 +148,9 @@
   --shadow: 0 1px 2px rgba(10,15,28,.05),0 6px 20px rgba(10,15,28,.06);
 }
 
-:where(:root[data-color-mode="light"]) :is(.p-markets, .p-profile) {
-  color-scheme: light;
-}
-
 :is(.p-markets, .p-profile) {
   @variant dark {
-    color-scheme: dark;
-    --bg: #05070c;
+    --bg: var(--page-dark);
     --base-glow-1: rgba(138,92,255,.24);
     --base-glow-2: rgba(30,242,143,.08);
     --surface: #0f141d;

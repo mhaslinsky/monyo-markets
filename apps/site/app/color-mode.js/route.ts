@@ -1,16 +1,12 @@
-import { colorModeAttribute, colorModeKey, forcedColorMode } from "../color-mode.ts";
+import { privateCacheHeaders } from "../../response-headers.ts";
+import { colorModeScript, colorModeVersion } from "../color-mode-script.ts";
 
-function applyColorMode(key: string, attribute: string, forced: typeof forcedColorMode) {
-  let stored = null;
-  try {
-    stored = localStorage.getItem(key);
-  } catch {}
-  const mode = forced(stored);
-  if (mode) document.documentElement.setAttribute(attribute, mode);
-}
-
-export function GET() {
-  return new Response(`(${applyColorMode})(${JSON.stringify(colorModeKey)},${JSON.stringify(colorModeAttribute)},${forcedColorMode});`, {
-    headers: { "Content-Type": "text/javascript; charset=utf-8" },
+export function GET(request: Request) {
+  const current = new URL(request.url).searchParams.get("v") === colorModeVersion;
+  return new Response(colorModeScript, {
+    headers: {
+      "Content-Type": "text/javascript; charset=utf-8",
+      "Cache-Control": current ? "public, max-age=31536000, immutable" : privateCacheHeaders["Cache-Control"],
+    },
   });
 }

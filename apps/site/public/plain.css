@@ -1,7 +1,25 @@
+:root {
+  color-scheme: light dark;
+}
+
+:root[data-color-mode="light"] {
+  color-scheme: light;
+}
+
+:root[data-color-mode="dark"] {
+  color-scheme: dark;
+}
+
 body {
   --font: system-ui, sans-serif;
   font: 1rem/1.5 var(--font);
   margin: 0;
+  background: Canvas;
+  color: CanvasText;
+}
+
+a {
+  color: light-dark(#5b2fd6, #b49cff);
 }
 
 main {

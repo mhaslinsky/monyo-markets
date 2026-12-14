@@ -69,7 +69,8 @@ export function proxy(request: NextRequest) {
   const profilePath = marketRequest ? undefined : siteRequest?.profilePath;
   const redirecting = pathname.length > 1 && pathname.endsWith("/");
   const canonicalPath = redirecting ? pathname.replace(/\/+$/, "") : pathname;
-  if (!pathname.startsWith("/_next/static/")) {
+  // The color mode script sets its own caching: long for the current version, none otherwise.
+  if (!pathname.startsWith("/_next/static/") && pathname !== colorModePath) {
     headers.set("Cache-Control", privateCacheHeaders["Cache-Control"]);
   }
 

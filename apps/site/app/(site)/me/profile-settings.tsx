@@ -39,6 +39,11 @@ function Appearance() {
 export function ProfileSettings({ children }: { children: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const title = useId();
+  useEffect(() => {
+    const panel = dialog.current;
+    // A route hidden by Back keeps its state, so an open modal would leave the visible page inert.
+    return () => panel?.close();
+  }, []);
   return <>
     <button type="button" aria-label="Settings" aria-haspopup="dialog" onClick={() => dialog.current?.showModal()}
       className={`absolute top-2 right-2 z-10 grid size-11 cursor-pointer place-items-center rounded-full border-0 bg-transparent text-text-2 hover:bg-surface-2 hover:text-text [&_.i]:size-5 ${focusRing}`}>
