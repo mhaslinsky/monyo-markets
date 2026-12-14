@@ -139,7 +139,7 @@ export function openConfiguredSlackMarket(
     dailyJob = dailyMarketJob({
       mode: daily.mode, hour: daily.hour, botUserId, botTeamId: identity.team_id?.trim(), marketChannel: config.marketChannel,
       client: dailyClient, userClient, now, state: engine.dailyMarketState, save: engine.saveDailyMarket,
-      openQuestions: engine.openMarketQuestions, ask: daily.model.complete, create: handlers.createDailyMarket,
+      openQuestions: engine.unsettledMarketQuestions, ask: daily.model.complete, create: handlers.createDailyMarket,
       newsKey: daily.newsKey,
       pickerId: daily.pickerId,
       offer: async (pickerId, date, candidates) => {

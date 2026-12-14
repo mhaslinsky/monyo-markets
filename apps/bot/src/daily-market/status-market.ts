@@ -72,6 +72,14 @@ function historicalLine(oldest: number, outages: number[], now: number) {
   };
 }
 
+const stamp = String.raw`[A-Z][a-z]{2} \d{1,2}, \d{4}, \d{1,2}:\d{2} [AP]M ET`;
+const outageQuestion = new RegExp(String.raw`^Will (.+) have \d+ or more major or critical outages from ${stamp} to ${stamp}\?$`);
+
+/** The source name of a question built by statusMarket, ignoring its line and dates. */
+export function outageMarketSource(question: string): string | undefined {
+  return outageQuestion.exec(question)?.[1];
+}
+
 async function readFeed(response: Response) {
   if (!response.body) return { error: "invalid status history" } as const;
   const reader = response.body.getReader();

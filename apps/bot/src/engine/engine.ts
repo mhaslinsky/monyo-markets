@@ -1538,10 +1538,10 @@ export function openEngine(options: EngineOptions) {
       store.assertAvailable();
       save({ ...current, dailyMarket: structuredClone(dailyMarket) });
     },
-    openMarketQuestions(): string[] {
+    /** Questions of live markets still awaiting settlement, including ones closed for betting. */
+    unsettledMarketQuestions(): string[] {
       store.assertAvailable();
-      const now = options.now();
-      return Object.values(current.markets).filter((market) => status(market, now) === "open")
+      return Object.values(current.markets).filter((market) => isUnsettled(market) && !market.deletedAt)
         .map((market) => market.question);
     },
     readCreateOutcome(actorId: string, interactionId: string, refusalId: string): MarketView | string | undefined {
