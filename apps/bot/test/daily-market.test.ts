@@ -613,3 +613,27 @@ test("news-only day skips when open questions leave no room for news", async () 
   assert.equal(game.requests.length, 0);
   assert.equal(game.logs.at(-1), "daily-market 2026-12-07 channels=1 news=1 events=3 skipped open questions leave no room for messages");
 });
+
+const eventGroups = { markets: /earnings/, sports: /NFL/, culture: /movie/ };
+const eventsFetch = (failing: (keyof typeof eventGroups)[]): typeof fetch => async (_url, init) => {
+  const body = JSON.parse(String(init?.body));
+  const group = (Object.keys(eventGroups) as (keyof typeof eventGroups)[]).find((name) => eventGroups[name].test(body.objective));
+  if (!group || body.advanced_settings.source_policy.include_domains) return new Response(JSON.stringify({ results: [] }));
+  if (failing.includes(group)) return new Response("", { status: 500 });
+  return new Response(JSON.stringify({ results: [{ ...newsResult(`${group} on 2026-12-10`), title: group }] }));
+};
+
+for (const [failing, expected, logged] of [
+  [[], ["markets", "sports", "culture"], "events=3"],
+  [["sports"], ["markets", "culture"], "events=2 events-missing=sports:http-500"],
+  [["markets", "sports", "culture"], [], "events=missing http-500"],
+] as const) {
+  test(`daily prompt carries scheduled events with ${failing.length} failed groups`, async () => {
+    const game = setup();
+    await game.newJob("on", { newsKey: "key", fetchNews: eventsFetch([...failing]) }).tick();
+    const { events } = JSON.parse(game.requests[0].prompt);
+    assert.deepEqual(events.map(({ title }: { title: string }) => title), expected);
+    assert.ok(events.every(({ excerpt }: { excerpt: string }) => excerpt.length <= 300));
+    assert.equal(game.logs.at(-1), `daily-market 2026-12-07 channels=1 news=missing empty ${logged} posted created`);
+  });
+}
