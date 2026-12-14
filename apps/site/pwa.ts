@@ -12,3 +12,4 @@ export const appIcons = [
   { src: "/pwa/icon-512.png", sizes: "512x512", type: "image/png" },
   { src: "/pwa/icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
 ] as const;
+export const installPromptEvent = "monyo-install-prompt";
