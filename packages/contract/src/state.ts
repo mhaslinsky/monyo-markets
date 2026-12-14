@@ -221,7 +221,7 @@ export type State = {
 };
 
 export type CandidateDetails = {
-  catalyst: { event: string; date: number }; category: string; estimatedPrior: { yes: number; yesCase: string; noCase: string };
+  catalyst: { event: string; date: number }; category: string; estimatedPrior?: { yes: number; yesCase: string; noCase: string };
 };
 export type DailyCandidate = {
   question: string; criteria: string; marketKind: "binary" | "choice"; choices?: string[]; closeAt: number; decideAt: number;
@@ -229,10 +229,10 @@ export type DailyCandidate = {
 };
 
 function isCandidateDetails(value: unknown): value is CandidateDetails {
-  if (!isRecord(value) || !isRecord(value.catalyst) || !isRecord(value.estimatedPrior)) return false;
+  if (!isRecord(value) || !isRecord(value.catalyst)) return false;
   const { catalyst, estimatedPrior } = value;
-  return typeof catalyst.event === "string" && Number.isFinite(catalyst.date) && typeof value.category === "string"
-    && typeof estimatedPrior.yes === "number" && estimatedPrior.yes >= 0 && estimatedPrior.yes <= 1
+  if (typeof catalyst.event !== "string" || !Number.isFinite(catalyst.date) || typeof value.category !== "string") return false;
+  return estimatedPrior === undefined || isRecord(estimatedPrior) && typeof estimatedPrior.yes === "number" && estimatedPrior.yes >= 0 && estimatedPrior.yes <= 1
     && typeof estimatedPrior.yesCase === "string" && typeof estimatedPrior.noCase === "string";
 }
 export type DailyPick = { date: string; pickerId: string; candidates: DailyCandidate[]; channel?: string; ts?: string };

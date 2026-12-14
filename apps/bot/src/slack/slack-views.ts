@@ -275,8 +275,8 @@ const shortDate = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York
 
 function catalystLine({ details }: DailyCandidate): string {
   if (!details) return "";
-  const percent = Math.round(details.estimatedPrior.yes * 100);
-  return `\nCatalyst: ${escapeSlack(details.catalyst.event)}, ${shortDate.format(details.catalyst.date)} · ${percent}% yes`;
+  const prior = details.estimatedPrior ? ` · ${Math.round(details.estimatedPrior.yes * 100)}% yes` : "";
+  return `\nCatalyst: ${escapeSlack(details.catalyst.event)}, ${shortDate.format(details.catalyst.date)}${prior}`;
 }
 
 export const dailyPickAction = /^daily_market_pick_[0-4]$/;

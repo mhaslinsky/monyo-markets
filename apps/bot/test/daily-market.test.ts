@@ -437,6 +437,16 @@ test("daily market DMs the picker its ranked candidates instead of posting", asy
     /\\nCatalyst: Weather service forecast, Dec 8 · 40% yes"/);
 });
 
+test("a choice candidate needs no prior and its DM line shows no percent", async () => {
+  const { game, job, offers } = pickerGame();
+  const choice = { ...valid, marketKind: "choice", choices: ["Rain", "Snow"], estimatedPrior: undefined };
+  game.reply({ kind: "ok", text: JSON.stringify({ candidates: [choice] }) });
+  await job().tick();
+  assert.deepEqual(offers, [["Will it snow?"]]);
+  assert.match(JSON.stringify(dailyPickMessage("2026-12-07", game.state().pending?.candidates ?? []).blocks[1]),
+    /\\nCatalyst: Weather service forecast, Dec 8"/);
+});
+
 const noCatalyst = { ...valid, catalyst: undefined };
 for (const [name, candidate, reason] of [
   ["a 10% prior", { ...valid, estimatedPrior: { ...valid.estimatedPrior, yes: 0.1 } }, "prior out of range"],

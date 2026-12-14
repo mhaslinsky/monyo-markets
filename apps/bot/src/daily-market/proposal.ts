@@ -88,7 +88,7 @@ function checkedProposal(value: Record<string, unknown>, now: number): Proposal 
   const labels = Array.isArray(choices) ? choices.map(redact) : undefined;
   if (labels && !isChoiceList(labels)) return "bad choices";
   // Status-source markets skip these fields: the bot rewrites their question, window and line.
-  const details = dataSource ? undefined : checkedDetails(value, now, closeAt);
+  const details = dataSource ? undefined : checkedDetails(value, now, closeAt, marketKind === "binary");
   if (typeof details === "string") return details;
   return { kind: "create", question: redact(question.trim()), criteria: redact(criteria.trim()), marketKind,
     ...(labels ? { choices: labels } : {}), closeAt, decideAt, ...(dataSource ? { dataSource } : {}), ...(details ? { details } : {}) };
@@ -103,17 +103,23 @@ function shortText(value: unknown, limit: number): value is string {
   return typeof value === "string" && Boolean(value.trim()) && value.length <= limit;
 }
 
-function checkedDetails(value: Record<string, unknown>, now: number, closeAt: number): CandidateDetails | DetailFailure {
-  const { catalyst, category, estimatedPrior: prior } = value;
+function checkedPrior(prior: unknown): CandidateDetails["estimatedPrior"] {
+  if (!record(prior, ["yes", "yesCase", "noCase"]) || typeof prior.yes !== "number" || !(prior.yes >= 0 && prior.yes <= 1)
+    || !shortText(prior.yesCase, 160) || !shortText(prior.noCase, 160)) return undefined;
+  return { yes: prior.yes, yesCase: redact(prior.yesCase.trim()), noCase: redact(prior.noCase.trim()) };
+}
+
+// A choice market has no single YES side, so its prior is optional and never gated.
+function checkedDetails(value: Record<string, unknown>, now: number, closeAt: number, binary: boolean): CandidateDetails | DetailFailure {
+  const { catalyst, category } = value;
   if (!record(catalyst, ["event", "date"]) || !shortText(catalyst.event, 120) || !Number.isFinite(utc(catalyst.date))) return "bad catalyst";
   if (!shortText(category, 24)) return "bad category";
-  if (!record(prior, ["yes", "yesCase", "noCase"]) || typeof prior.yes !== "number" || !(prior.yes >= 0 && prior.yes <= 1)
-    || !shortText(prior.yesCase, 160) || !shortText(prior.noCase, 160)) return "bad prior";
+  const estimatedPrior = checkedPrior(value.estimatedPrior);
+  if (!estimatedPrior && (binary || value.estimatedPrior !== undefined)) return "bad prior";
   const date = utc(catalyst.date);
   if (date <= now || date > closeAt) return "catalyst outside window";
-  if (prior.yes < 0.25 || prior.yes > 0.75) return "prior out of range";
+  if (binary && estimatedPrior && (estimatedPrior.yes < 0.25 || estimatedPrior.yes > 0.75)) return "prior out of range";
   return {
-    catalyst: { event: redact(catalyst.event.trim()), date }, category: redact(category.trim()),
-    estimatedPrior: { yes: prior.yes, yesCase: redact(prior.yesCase.trim()), noCase: redact(prior.noCase.trim()) },
+    catalyst: { event: redact(catalyst.event.trim()), date }, category: redact(category.trim()), ...(estimatedPrior ? { estimatedPrior } : {}),
   };
 }
