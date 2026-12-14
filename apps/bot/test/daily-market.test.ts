@@ -12,6 +12,7 @@ import { createModeration, creationPaused } from "../src/slack/create-moderation
 import { emptyState, parseState } from "@monyo-markets/contract";
 import type { ModelRequest, ModelResult } from "@monyo-markets/contract";
 import type { PickLogEntry } from "../src/daily-market/pick-log.ts";
+import type { OfferOutcome } from "../src/daily-market/job.ts";
 
 const monday = Date.parse("2026-12-07T15:00:00Z");
 const day = 86_400_000;
@@ -404,7 +405,7 @@ function pickerGame(questions = ["Already open?"]) {
   game.reply({ kind: "ok", text: JSON.stringify({ candidates: [valid, { ...valid, question: "Already open?" }, second] }) });
   const created: string[] = [];
   const offers: string[][] = [];
-  const marks: { question: string; fallback: boolean; refusal?: string }[] = [];
+  const marks: OfferOutcome[] = [];
   const records: PickLogEntry[] = [];
   const job = () => game.newJob("on", {
     pickerId: "UPICK", record: (entry) => records.push(entry),
@@ -438,26 +439,12 @@ test("only the picker's first tap posts the chosen candidate", async () => {
   await daily.pick("UPICK", "2026-12-07:1");
   await daily.pick("UPICK", "2026-12-07:0");
   assert.deepEqual(created, ["UBOT/daily-market:2026-12-07/Will it rain?"]);
-  assert.deepEqual(marks, [{ question: "Will it rain?", fallback: false, refusal: undefined }]);
+  assert.deepEqual(marks, [{ question: "Will it rain?", refusal: undefined }]);
   assert.equal(game.state().pending, undefined);
   assert.deepEqual(records.at(-1), { kind: "pick", date: "2026-12-07", pick: 1, question: "Will it rain?", outcome: "created" });
   game.setNow(monday + 3 * 3_600_000);
   await daily.tick();
   assert.equal(created.length, 1);
-});
-
-test("noon Eastern posts the top candidate after a restart when nobody picked", async () => {
-  const { game, job, created, marks, records } = pickerGame();
-  await job().tick();
-  const noon = Date.parse("2026-12-07T17:00:00Z");
-  game.setNow(noon - 60_000);
-  await job().tick();
-  assert.deepEqual(created, []);
-  game.setNow(noon);
-  await job().tick();
-  assert.deepEqual(created, ["UBOT/daily-market:2026-12-07/Will it snow?"]);
-  assert.deepEqual(marks, [{ question: "Will it snow?", fallback: true, refusal: undefined }]);
-  assert.deepEqual(records.at(-1), { kind: "pick", date: "2026-12-07", pick: "fallback", question: "Will it snow?", outcome: "created" });
 });
 
 test("without a picker the top candidate posts right away", async () => {
@@ -480,20 +467,6 @@ test("saved daily state without candidates loads, and a bad pending pick is drop
   assert.deepEqual(parseState(Buffer.from(JSON.stringify(broken))).dailyMarket, base.dailyMarket);
 });
 
-for (const [name, late, list] of [
-  ["a run after noon", true, [valid, { ...valid, question: "Will it rain?" }]],
-  ["a single survivor", false, [valid, { ...valid, question: "Already open?" }]],
-] as const) {
-  test(`${name} posts the top candidate without a DM`, async () => {
-    const { game, job, created, offers, records } = pickerGame();
-    game.reply({ kind: "ok", text: JSON.stringify({ candidates: list }) });
-    if (late) game.setNow(Date.parse("2026-12-07T17:00:00Z"));
-    await job().tick();
-    assert.deepEqual([created, offers], [["UBOT/daily-market:2026-12-07/Will it snow?"], []]);
-    assert.deepEqual(records.at(-1), { kind: "pick", date: "2026-12-07", pick: "auto", question: "Will it snow?", outcome: "created" });
-  });
-}
-
 test("a picked candidate that now duplicates an open market is not posted", async () => {
   const questions = ["Already open?"];
   const { job, created, marks, records } = pickerGame(questions);
@@ -502,7 +475,7 @@ test("a picked candidate that now duplicates an open market is not posted", asyn
   questions.push("will it RAIN");
   await daily.pick("UPICK", "2026-12-07:1");
   assert.deepEqual(created, []);
-  assert.deepEqual(marks, [{ question: "Will it rain?", fallback: false, refusal: "A market like this is already open." }]);
+  assert.deepEqual(marks, [{ question: "Will it rain?", refusal: "A market like this is already open." }]);
   assert.deepEqual(records.at(-1), { kind: "pick", date: "2026-12-07", pick: 1, question: "Will it rain?", outcome: "duplicate open question" });
 });
 
