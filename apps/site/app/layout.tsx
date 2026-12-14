@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import "./globals.css";
 import { appColor, appName, registrationPath, shortName, touchIconPath } from "../pwa.ts";
+import { colorModePath } from "./color-mode.ts";
 
 export const metadata: Metadata = {
   title: appName,
@@ -14,6 +15,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
       <head>
+        <script src={colorModePath} />
         <link rel="apple-touch-icon" href={touchIconPath} />
         <link rel="icon" href="/favicon.ico" sizes="48x48" />
         <link rel="icon" href="/icon.svg" type="image/svg+xml" />

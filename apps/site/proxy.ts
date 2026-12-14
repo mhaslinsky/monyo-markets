@@ -18,12 +18,13 @@ import { decodeLocalPath, trailingSlashLocationHeader, trailingSlashRoute } from
 
 import { appIcons, manifestPath, offlinePath, registrationPath, touchIconPath, workerPath } from "./pwa.ts";
 import { eventRoute, notFoundHome, notFoundTitle } from "./app/site-route.ts";
+import { colorModePath } from "./app/color-mode.ts";
 
 const publicPaths = new Set([
   // Browsers can request tab icons before sign-in.
   "/favicon.ico", "/icon.svg",
   "/healthz", "/robots.txt", "/plain.css", "/site.js", START_PATH, CALLBACK_PATH, trailingSlashRoute,
-  manifestPath, offlinePath, registrationPath, touchIconPath, workerPath, ...appIcons.map(icon => icon.src),
+  colorModePath, manifestPath, offlinePath, registrationPath, touchIconPath, workerPath, ...appIcons.map(icon => icon.src),
 ]);
 const sessionOnly = new Set(["/auth/logout", "/refused"]);
 const unauthorized: AuthResponse = { status: 401, headers: {}, body: "" };

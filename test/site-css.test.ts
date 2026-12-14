@@ -108,3 +108,22 @@ test("lobby odds backdrops use base closing-soon colors", () => {
     assert.doesNotMatch(value.value, /var\(--soon-(?:fill|tint)\b/, property);
   }
 });
+
+test("every dark rule follows the device unless Light is picked, and always applies when Dark is picked", async () => {
+  const { root } = await postcss([tailwindPostcss() as unknown as AcceptedPlugin]).process(readFileSync(tailwindEntry, "utf8"), { from: tailwindEntry });
+  const deviceDark = new Map<string, string>();
+  const pickedDark = new Map<string, string>();
+  root.walkRules(rule => {
+    const media = rule.parent?.type === "atrule" ? (rule.parent as AtRule).params : undefined;
+    if (media?.includes("prefers-color-scheme")) {
+      assert.equal(media, "(prefers-color-scheme: dark)");
+      const prefix = ':where(:root:not([data-color-mode="light"])) ';
+      assert.ok(rule.selector.startsWith(prefix), rule.selector);
+      deviceDark.set(rule.selector.slice(prefix.length), rule.nodes.join(";"));
+    } else if (rule.selector.startsWith(':where(:root[data-color-mode="dark"]) ')) {
+      pickedDark.set(rule.selector.slice(':where(:root[data-color-mode="dark"]) '.length), rule.nodes.join(";"));
+    }
+  });
+  assert.ok(deviceDark.size >= 15, `only ${deviceDark.size} dark rules`);
+  assert.deepEqual(pickedDark, deviceDark);
+});

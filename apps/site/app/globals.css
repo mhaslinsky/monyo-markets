@@ -9,6 +9,16 @@
 @source "../../../packages/site-server/src/profile-content.ts";
 
 @custom-variant hover (&:hover);
+@custom-variant dark {
+  @media (prefers-color-scheme: dark) {
+    :where(:root:not([data-color-mode="light"])) & {
+      @slot;
+    }
+  }
+  :where(:root[data-color-mode="dark"]) & {
+    @slot;
+  }
+}
 
 @theme {
   --breakpoint-wide: 960px;
@@ -124,8 +134,13 @@
   --shadow: 0 1px 2px rgba(10,15,28,.05),0 6px 20px rgba(10,15,28,.06);
 }
 
-@media (prefers-color-scheme: dark) {
-  :is(.p-markets, .p-profile) {
+:where(:root[data-color-mode="light"]) :is(.p-markets, .p-profile) {
+  color-scheme: light;
+}
+
+:is(.p-markets, .p-profile) {
+  @variant dark {
+    color-scheme: dark;
     --bg: #05070c;
     --base-glow-1: rgba(138,92,255,.24);
     --base-glow-2: rgba(30,242,143,.08);
@@ -244,8 +259,8 @@
   --glow-2: rgba(187,56,49,.17);
 }
 
-@media (prefers-color-scheme: dark) {
-  [data-theme="christmas"]:is(.p-markets, .p-profile) {
+[data-theme="christmas"]:is(.p-markets, .p-profile) {
+  @variant dark {
     --live: #bd2544;
     --gold: #91dfb2;
     --gold-fill: #83d2a5;
@@ -258,8 +273,10 @@
     --glow-1: rgba(185,28,54,.29);
     --glow-2: rgba(36,157,99,.21);
   }
+}
 
-  [data-theme="new-year"]:is(.p-markets, .p-profile) {
+[data-theme="new-year"]:is(.p-markets, .p-profile) {
+  @variant dark {
     --live: #996d16;
     --gold: #ffdc82;
     --gold-fill: #e8b94c;
@@ -267,8 +284,10 @@
     --gold-line: rgba(232,185,76,.47);
     --soon: #d1dceb;
   }
+}
 
-  [data-theme="valentines"]:is(.p-markets, .p-profile) {
+[data-theme="valentines"]:is(.p-markets, .p-profile) {
+  @variant dark {
     --live: #b82d49;
     --gold: #ffadd1;
     --gold-fill: #ed85b3;
@@ -276,8 +295,10 @@
     --gold-line: rgba(237,133,179,.43);
     --soon: #ffacb7;
   }
+}
 
-  [data-theme="winter"]:is(.p-markets, .p-profile) {
+[data-theme="winter"]:is(.p-markets, .p-profile) {
+  @variant dark {
     --gold: #a9ddff;
     --gold-tint: rgba(110,186,235,.14);
     --gold-line: #4b7898;
@@ -285,8 +306,10 @@
     --glow-1: rgba(65,135,206,.26);
     --glow-2: rgba(65,173,215,.18);
   }
+}
 
-  [data-theme="spring"]:is(.p-markets, .p-profile) {
+[data-theme="spring"]:is(.p-markets, .p-profile) {
+  @variant dark {
     --gold: #b1e98d;
     --gold-tint: rgba(124,207,97,.14);
     --gold-line: #5f8851;
@@ -294,8 +317,10 @@
     --glow-1: rgba(103,186,66,.24);
     --glow-2: rgba(218,86,151,.22);
   }
+}
 
-  [data-theme="summer"]:is(.p-markets, .p-profile) {
+[data-theme="summer"]:is(.p-markets, .p-profile) {
+  @variant dark {
     --gold: #ffe083;
     --gold-tint: rgba(248,196,63,.14);
     --gold-line: #94762c;
@@ -303,8 +328,10 @@
     --glow-1: rgba(231,163,36,.24);
     --glow-2: rgba(25,173,164,.21);
   }
+}
 
-  [data-theme="fall"]:is(.p-markets, .p-profile) {
+[data-theme="fall"]:is(.p-markets, .p-profile) {
+  @variant dark {
     --gold: #ffc089;
     --gold-tint: rgba(239,148,76,.14);
     --gold-line: #a47045;
@@ -1677,8 +1704,8 @@ body[data-theme] {
   color: #6f86a3;
 }
 
-@media (prefers-color-scheme: dark) {
-  :is(.theme-fx-christmas, .theme-fx-winter) {
+:is(.theme-fx-christmas, .theme-fx-winter) {
+  @variant dark {
     color: #fff;
   }
 }
@@ -1784,8 +1811,8 @@ body[data-theme] {
   animation: theme-petals 24s linear infinite;
 }
 
-@media (prefers-color-scheme: dark) {
-  .theme-fx-spring::before {
+.theme-fx-spring::before {
+  @variant dark {
     --petal-edge: #b76994;
     --petal-center: #ffd2e5;
   }
@@ -1810,8 +1837,8 @@ body[data-theme] {
   animation: theme-glare 21s ease-in-out infinite alternate;
 }
 
-@media (prefers-color-scheme: dark) {
-  .theme-fx-summer::before {
+.theme-fx-summer::before {
+  @variant dark {
     background: radial-gradient(ellipse at 48% 25%, rgba(255, 208, 103, .25), transparent 62%);
   }
 }
@@ -1836,8 +1863,8 @@ body[data-theme] {
   animation: theme-leaves 18s linear infinite;
 }
 
-@media (prefers-color-scheme: dark) {
-  .theme-fx-fall::before {
+.theme-fx-fall::before {
+  @variant dark {
     --leaf-orange: #e99c53;
     --leaf-red: #e17867;
   }
@@ -1881,12 +1908,15 @@ body[data-theme] {
   animation-delay: -4.2s;
 }
 
-@media (prefers-color-scheme: dark) {
-  :is(.theme-fx-new-year)::before {
+:is(.theme-fx-new-year)::before {
+  @variant dark {
     border-color: #ffd572;
     box-shadow: 0 0 0 11px rgba(255, 213, 114, .32), inset 0 0 0 10px rgba(255, 213, 114, .26);
   }
-  :is(.theme-fx-new-year)::after {
+}
+
+:is(.theme-fx-new-year)::after {
+  @variant dark {
     border-color: #d4e0f4;
     box-shadow: 0 0 0 9px rgba(212, 224, 244, .32);
   }
@@ -1929,11 +1959,14 @@ body[data-theme] {
   animation-delay: -9s;
 }
 
-@media (prefers-color-scheme: dark) {
-  :is(.theme-fx-valentines)::before {
+:is(.theme-fx-valentines)::before {
+  @variant dark {
     background: #ff8abb;
   }
-  :is(.theme-fx-valentines)::after {
+}
+
+:is(.theme-fx-valentines)::after {
+  @variant dark {
     background: #ff768e;
   }
 }

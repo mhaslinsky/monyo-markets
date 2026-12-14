@@ -221,7 +221,7 @@ function playerCard(state: State, viewer: string, subject: string, displayPlayer
   const rank = row ? `Rank ${rankIndex + 1} of ${board?.length}` : board ? "Unranked" : "Rank unavailable";
   const bankruptcies = player?.bankruptcyCount ?? 0;
   return html`<section class="${playerCardClass}">
-    <div class="relative flex items-center gap-4"><span class="pcard-av relative flex-none">${playerDisplay(display, { avatarOnly: true, ring: own })}
+    <div class="relative flex items-center gap-4 ${own ? "pr-11" : ""}"><span class="pcard-av relative flex-none">${playerDisplay(display, { avatarOnly: true, ring: own })}
       ${row ? html`<b class="${rankBadge}">#${rankIndex + 1}</b>` : empty}</span>
       <div>${own ? html`<span class="pill bg-gold-fill text-[#231700]">You</span>` : empty}
         <h1 class="pcard-name mt-1.5 text-[24px]/[1.05] font-black tracking-[-.02em] italic wrap-anywhere">${playerDisplay(display, { nameOnly: true, noLink: true })}</h1>
@@ -314,6 +314,9 @@ function historyRow({ market, position, result, date }: Settled) {
   </article>`;
 }
 
+export const profileSideClass = "pf-side relative min-w-0 min-[1000px]:sticky min-[1000px]:top-[122px]";
+export const profileMainClass = "min-w-0 [&>section+section]:mt-[22px]";
+
 // idPrefix keeps ids unique while a hidden page from client navigation stays mounted beside this one.
 export function renderProfileContent(state: State, viewer: string, subject: string, displayPlayer: ResolvePlayer, now: number,
   idPrefix: string,
@@ -345,17 +348,18 @@ export function renderProfileContent(state: State, viewer: string, subject: stri
   } catch (error) {
     logError("leaderboard", error);
   }
-  const content = html`
-        <div class="pf-side min-w-0 min-[1000px]:sticky min-[1000px]:top-[122px]">${playerCard(state, viewer, subject, displayPlayer, board, history, settled, idPrefix,
-          bankruptcy && own && idPrefix === "me" ? bankruptcyContent(state, viewer, now, bankruptcy) : undefined)}</div>
-        <div class="min-w-0 [&>section+section]:mt-[22px]">
+  const side = playerCard(state, viewer, subject, displayPlayer, board, history, settled, idPrefix,
+    bankruptcy && own && idPrefix === "me" ? bankruptcyContent(state, viewer, now, bankruptcy) : undefined);
+  const main = html`
           ${own ? openPositions(entries, byMarket, idPrefix) : empty}
           <section aria-labelledby="${idPrefix}-history">
             <div class="${heading}"><h2 class="${headingTitle}" id="${idPrefix}-history">History <span class="${countBadge}">${history.length}</span></h2>
               <span class="font-mono text-[13px]/[normal] font-extrabold wrap-anywhere ${netClass(settled)}">${signedCredits.format(settled)} settled</span></div>
             ${history.length ? html`<div class="flex flex-col gap-2.5 min-[1000px]:gap-2">${append(history.map(historyRow))}</div>`
               : html`<p class="${muted}">No settled markets</p>`}
-          </section>
-        </div>`;
-  return { entries, content };
+          </section>`;
+  const content = html`
+        <div class="${profileSideClass}">${side}</div>
+        <div class="${profileMainClass}">${main}</div>`;
+  return { entries, content, side, main };
 }

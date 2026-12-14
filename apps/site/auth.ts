@@ -7,8 +7,10 @@ import { readSiteConfig } from "./config.ts";
 import { callbackSecurityHeaders, privateCacheHeaders, securityHeaders } from "./response-headers.ts";
 
 import { appColor, manifestPath, registrationPath, shortName, touchIconPath } from "./pwa.ts";
+import { colorModePath } from "./app/color-mode.ts";
 
-const installHead = html`<link rel="manifest" href="${manifestPath}">
+const installHead = html`<script src="${colorModePath}"></script>
+<link rel="manifest" href="${manifestPath}">
 <link rel="apple-touch-icon" href="${touchIconPath}">
 <meta name="theme-color" content="${appColor}">
 <meta name="apple-mobile-web-app-capable" content="yes">
