@@ -7,6 +7,8 @@ import type { StatusSource } from "./status-sources.ts";
 type Creation = Extract<Action, { kind: "create" }>;
 export type Proposal = Creation & { dataSource?: StatusSource; details?: CandidateDetails };
 export const dayMs = 86_400_000;
+// Daily markets settle soon after betting stops so they never sit locked for weeks.
+export const decideWithinMs = 2 * dayMs;
 
 export function redact(text: string): string {
   return text
@@ -23,7 +25,7 @@ export function utc(value: unknown): number {
 }
 
 type TimingFailure = {
-  reason: "bad times" | "bad counting window";
+  reason: "bad times" | "bad counting window" | "decide too late";
   closeAt: string;
   decideAt: string;
 };
@@ -65,7 +67,7 @@ function checkedProposal(value: Record<string, unknown>, now: number): Proposal 
     return "bad skip";
   }
   if (fields.some((field) => !["question", "criteria", "marketKind", "choices", "closeAt", "decideAt", "dataSource", "countWindowStart",
-    "catalyst", "category", "estimatedPrior"].includes(field))) {
+    "countWindowEnd", "catalyst", "category", "estimatedPrior"].includes(field))) {
     return "unknown field";
   }
   if (typeof question !== "string" || !question.trim() || question.length > 150) return "bad question";
@@ -81,10 +83,15 @@ function checkedProposal(value: Record<string, unknown>, now: number): Proposal 
   });
   if (!Number.isFinite(closeAt) || !Number.isFinite(decideAt)
     || closeAt < now + dayMs || closeAt > now + 14 * dayMs || decideAt < closeAt) return timingFailure("bad times");
+  let decideFrom = closeAt;
   if (value.countWindowStart !== null) {
     const windowStart = utc(value.countWindowStart);
-    if (!Number.isFinite(windowStart) || closeAt > windowStart || windowStart >= decideAt) return timingFailure("bad counting window");
-  }
+    const windowEnd = utc(value.countWindowEnd);
+    if (!Number.isFinite(windowStart) || !Number.isFinite(windowEnd) || closeAt > windowStart || windowStart >= windowEnd
+      || windowEnd > decideAt) return timingFailure("bad counting window");
+    decideFrom = windowEnd;
+  } else if (Object.hasOwn(value, "countWindowEnd") && value.countWindowEnd !== null) return timingFailure("bad counting window");
+  if (decideAt > decideFrom + decideWithinMs) return timingFailure("decide too late");
   const labels = Array.isArray(choices) ? choices.map(redact) : undefined;
   if (labels && !isChoiceList(labels)) return "bad choices";
   // Status-source markets skip these fields: the bot rewrites their question, window and line.
