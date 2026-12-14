@@ -1,7 +1,7 @@
 import { activeMarketDependents, AUDIT_REASON_LIMIT, canUseCreatorFallback, deleteMarketPrompt, getEntry, linkState, marketResolutionRefusal, moderatorDecisionNotice, tradeReceiptLines, tradeTotal } from "@monyo-markets/contract";
 import type { DailyCandidate, EventRecord, State } from "@monyo-markets/contract";
 import type { types, ViewOutput } from "@slack/bolt";
-import type { OfferOutcome } from "../daily-market/job.ts";
+import type { OfferOutcome } from "../daily-market/index.ts";
 import type { MarketView, Quote } from "../engine/index.ts";
 import { choicePriceBasisPoints, priceBasisPoints } from "@monyo-markets/contract";
 import { pricingShares } from "@monyo-markets/contract/pricing";
