@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { webApi } from "@slack/bolt";
 import { dailyMarketJob } from "../src/daily-market/index.ts";
+import { openEngine } from "../src/engine/index.ts";
+import { outageMarketSource } from "../src/daily-market/status-market.ts";
 import { createModeration, creationPaused } from "../src/slack/create-moderation.ts";
 import { emptyState, parseState } from "@monyo-markets/contract";
 import type { ModelRequest, ModelResult } from "@monyo-markets/contract";
@@ -349,6 +353,7 @@ for (const [name, dataSource, feed, expected] of [
       if (feed === "oversized") assert.equal(canceled, true);
     } else {
       assert.match(created[0].question, /^Will GitHub have 2 or more major or critical outages from Dec 8, 2026, 10:00 AM ET/);
+      assert.equal(outageMarketSource(created[0].question), "GitHub");
       assert.match(created[0].criteria, /githubstatus.com\/history.*orange or red.*averaged 1.8 per 7 days.*2 or more in 50% of windows/s);
       assert.equal(created[0].closeAt, monday + day);
       assert.equal(created[0].decideAt, monday + 8 * day + 3_600_000);
@@ -356,13 +361,22 @@ for (const [name, dataSource, feed, expected] of [
   });
 }
 
-test("an outage candidate is dropped when its source already has an open outage market", async () => {
-  const game = setup({ questions: ["Will GitHub have 3 or more major or critical outages from Dec 1, 2026, 10:00 AM ET to Dec 8, 2026, 10:00 AM ET?"] });
-  const incidents = [1, 2, 4, 6, 12, 16].map((days) => ({ id: String(days), impact: "major", created_at: new Date(monday - days * day).toISOString() }));
+test("an outage candidate is dropped while its source's market awaits settlement", async (context) => {
+  let engineNow = monday - 3 * day;
+  const dataDir = mkdtempSync(`${tmpdir()}/monyo-daily-`);
+  const engine = openEngine({ dataDir, now: () => engineNow });
+  context.after(() => { engine[Symbol.dispose](); rmSync(dataDir, { recursive: true, force: true }); });
+  for (const question of ["Will GitHub have 3 or more major or critical outages from Dec 5, 2026, 10:00 AM ET to Dec 12, 2026, 10:00 AM ET?",
+    "Will OpenAI have 2 or more major or critical outages from the migration to the new data center?"]) {
+    engine.act("OWNER", { kind: "create", question, criteria: "Status page", closeAt: monday - day, decideAt: monday + 6 * day });
+  }
+  engineNow = monday;
+  const game = setup();
   const urls: string[] = [];
   game.reply({ kind: "ok", text: JSON.stringify({ candidates: ["github", "openai"].map((id) => ({ ...valid, dataSource: { id } })) }) });
-  await game.newJob("on", { fetchStatus: async (url) => { urls.push(String(url)); return Response.json({ incidents }); } }).tick();
-  assert.deepEqual([urls, game.posts.length], [["https://status.openai.com/api/v2/incidents.json"], 1]);
+  await game.newJob("on", { openQuestions: engine.unsettledMarketQuestions,
+    fetchStatus: async (url) => { urls.push(String(url)); return new Response(null, { status: 503 }); } }).tick();
+  assert.deepEqual(urls, ["https://status.openai.com/api/v2/incidents.json"]);
 });
 
 for (const [name, countWindowStart] of [
