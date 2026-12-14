@@ -217,8 +217,26 @@ export type State = {
   themeOverride?: string;
   announcement?: Announcement;
   promos?: PromoSlide[];
-  dailyMarket?: { lastRunDate?: string; notedChannels: string[] };
+  dailyMarket?: { lastRunDate?: string; notedChannels: string[]; pending?: DailyPick };
 };
+
+export type DailyCandidate = {
+  question: string; criteria: string; marketKind: "binary" | "choice"; choices?: string[]; closeAt: number; decideAt: number;
+};
+export type DailyPick = { date: string; pickerId: string; candidates: DailyCandidate[]; channel?: string; ts?: string };
+
+function isDailyCandidate(value: unknown): value is DailyCandidate {
+  return isRecord(value) && typeof value.question === "string" && typeof value.criteria === "string"
+    && (value.marketKind === "binary" ? value.choices === undefined : value.marketKind === "choice" && isChoiceList(value.choices))
+    && Number.isFinite(value.closeAt) && Number.isFinite(value.decideAt);
+}
+
+function isDailyPick(value: unknown): value is DailyPick {
+  return isRecord(value) && typeof value.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value.date)
+    && typeof value.pickerId === "string" && Array.isArray(value.candidates) && value.candidates.length > 0
+    && value.candidates.every(isDailyCandidate)
+    && (value.channel === undefined || typeof value.channel === "string") && (value.ts === undefined || typeof value.ts === "string");
+}
 
 export function emptyState(): State {
   return { schemaVersion, revision: 0, players: {}, markets: {}, quotes: {}, interactions: {}, trades: [] };
@@ -780,6 +798,9 @@ export function parseState(bytes: Buffer): State {
     || !daily.notedChannels.every((channel) => typeof channel === "string" && /^C[A-Z0-9]+$/.test(channel)))) {
     console.warn("Ignoring invalid state field: dailyMarket");
     delete state.dailyMarket;
+  } else if (isRecord(daily) && Object.hasOwn(daily, "pending") && !isDailyPick(daily.pending)) {
+    console.warn("Ignoring invalid state field: dailyMarket.pending");
+    delete daily.pending;
   }
   return state as State;
 }
