@@ -447,6 +447,30 @@ test("only the picker's first tap posts the chosen candidate", async () => {
   assert.equal(created.length, 1);
 });
 
+test("a single survivor after noon gets a one-button DM and posts only on the tap", async () => {
+  const { game, job, created, offers } = pickerGame();
+  game.reply({ kind: "ok", text: JSON.stringify({ candidates: [valid, { ...valid, question: "Already open?" }] }) });
+  game.setNow(Date.parse("2026-12-07T21:00:00Z"));
+  const daily = job();
+  await daily.tick();
+  assert.deepEqual([created, offers], [[], [["Will it snow?"]]]);
+  await daily.pick("UPICK", "2026-12-07:0");
+  assert.deepEqual(created, ["UBOT/daily-market:2026-12-07/Will it snow?"]);
+});
+
+for (const tapFirst of [false, true]) {
+  test(`unpicked candidates expire at Eastern midnight without posting${tapFirst ? " when a late tap arrives first" : ""}`, async () => {
+    const { game, job, created, marks, records } = pickerGame();
+    const daily = job();
+    for (const time of [monday, Date.parse("2026-12-08T04:59:00Z")]) { game.setNow(time); await daily.tick(); }
+    assert.equal(game.state().pending?.date, "2026-12-07");
+    game.setNow(Date.parse("2026-12-08T05:00:00Z"));
+    for (const step of tapFirst ? ["pick", "tick"] : ["tick", "pick"]) await (step === "pick" ? daily.pick("UPICK", "2026-12-07:0") : daily.tick());
+    assert.deepEqual([created, marks, game.state().pending], [[], [{ expired: true }], undefined]);
+    assert.deepEqual(records.at(-1), { kind: "expired", date: "2026-12-07", candidates: ["Will it snow?", "Will it rain?"] });
+  });
+}
+
 test("without a picker the top candidate posts right away", async () => {
   const { game, created, offers } = pickerGame();
   await game.newJob("on", {
