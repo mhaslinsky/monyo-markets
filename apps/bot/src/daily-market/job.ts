@@ -100,7 +100,7 @@ const system = [
   'For "choice" instead of "binary", include 2 to 10 distinct choices of up to 40 characters.',
   "Set countWindowStart to a UTC ISO timestamp for any market counting events over time. Use null only for other markets.",
   "State the exact counting window in the criteria. Betting must close at or before countWindowStart.",
-  `For a proposed major-outage count market about ${statusSources.map(({ name }) => name).join(", ")}, optionally include "dataSource": {"id":"github"} with the matching ID.`,
+  `For a proposed major-outage count market about ${statusSources.map(({ name }) => name).join(", ")}, use "binary" and optionally include "dataSource": {"id":"github"} with the matching ID.`,
   `Allowed IDs: ${statusSources.map(({ id }) => id).join(", ")}. The bot will set the line, counting window and settlement terms.`,
 ].join(" ");
 
