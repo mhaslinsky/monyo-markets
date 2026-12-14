@@ -1,6 +1,7 @@
 import { activeMarketDependents, AUDIT_REASON_LIMIT, canUseCreatorFallback, deleteMarketPrompt, getEntry, linkState, marketResolutionRefusal, moderatorDecisionNotice, tradeReceiptLines, tradeTotal } from "@monyo-markets/contract";
 import type { DailyCandidate, EventRecord, State } from "@monyo-markets/contract";
 import type { types, ViewOutput } from "@slack/bolt";
+import type { OfferOutcome } from "../daily-market/job.ts";
 import type { MarketView, Quote } from "../engine/index.ts";
 import { choicePriceBasisPoints, priceBasisPoints } from "@monyo-markets/contract";
 import { pricingShares } from "@monyo-markets/contract/pricing";
@@ -282,12 +283,13 @@ export function dailyPickMessage(date: string, candidates: readonly DailyCandida
         text: { type: "mrkdwn", text: `*${escapeSlack(candidate.question)}*\nCloses ${eastern.format(candidate.closeAt)} ET` },
         accessory: button("Post", `daily_market_pick_${index}`, `${date}:${index}`),
       })),
-      { type: "context", elements: [plain("The top one posts at noon if you don't pick.")] },
+      { type: "context", elements: [plain("Expires at midnight ET.")] },
     ],
   };
 }
 
-export function dailyPickDone({ question, fallback, refusal }: { question: string; fallback: boolean; refusal?: string }) {
-  const text = refusal ? `Not posted: ${refusal}` : `${fallback ? "Posted the top pick" : "Posted"}: ${question}`;
+export function dailyPickDone(outcome: OfferOutcome) {
+  const text = "expired" in outcome ? "These candidates expired."
+    : outcome.refusal ? `Not posted: ${outcome.refusal}` : `Posted: ${outcome.question}`;
   return { text, blocks: [{ type: "section", text: plain(text) }] satisfies types.KnownBlock[] };
 }
