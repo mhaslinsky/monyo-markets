@@ -82,7 +82,7 @@ export function PhoneNotifications({ csrf, publicKey, savedDevices }: {
     }
   }
 
-  return <section hidden={!device && !homeScreenRequired && !message} className="mb-4 rounded-xl border border-line bg-surface px-4 py-3">
+  return <section hidden={!device && !homeScreenRequired && !message} className="rounded-xl border border-line bg-surface px-4 py-3">
     <div className="flex items-center justify-between gap-3">
       <div>
         <p className="text-sm font-bold">Device notifications</p>

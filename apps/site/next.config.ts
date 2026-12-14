@@ -3,6 +3,7 @@ import { CALLBACK_PATH, DISMISS_ANNOUNCEMENT_PATH, PROBE_PATH } from "@monyo-mar
 import type { NextConfig } from "next";
 import { callbackSecurityHeaders, privateCacheHeaders, securityHeaders } from "./response-headers.ts";
 import { trailingSlashRoute } from "./trailing-slash.ts";
+import { colorModePath } from "./app/color-mode.ts";
 
 export default function config(): NextConfig {
   return {
@@ -43,7 +44,7 @@ export default function config(): NextConfig {
       return [
         { source: "/:path*", headers: Object.entries(securityHeaders).map(([key, value]) => ({ key, value })) },
         { source: CALLBACK_PATH, headers: Object.entries(callbackSecurityHeaders).map(([key, value]) => ({ key, value })) },
-        { source: "/:path((?!_next/static/).*)", headers: Object.entries(privateCacheHeaders).map(([key, value]) => ({ key, value })) },
+        { source: `/:path((?!_next/static/|${colorModePath.slice(1).replace(".", "\\.")}$).*)`, headers: Object.entries(privateCacheHeaders).map(([key, value]) => ({ key, value })) },
       ];
     },
   };
