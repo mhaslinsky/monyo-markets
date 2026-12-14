@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { webApi } from "@slack/bolt";
 import { dailyMarketJob } from "../src/daily-market/index.ts";
+import { openEngine } from "../src/engine/index.ts";
+import { outageMarketSource } from "../src/daily-market/status-market.ts";
 import { createModeration, creationPaused } from "../src/slack/create-moderation.ts";
 import { emptyState, parseState } from "@monyo-markets/contract";
 import type { ModelRequest, ModelResult } from "@monyo-markets/contract";
@@ -297,6 +301,12 @@ test("daily prompt fits the UTF-8 and serialized request limits", async () => {
   assert.equal(openQuestions[0].length, 11_000);
 });
 
+test("daily prompt keeps the newest 30 of 40 long open questions", async () => {
+  const game = setup({ questions: Array.from({ length: 40 }, (_entry, index) => `${index} ${"q".repeat(1_600)}`) });
+  await game.newJob().tick();
+  assert.match(JSON.parse(game.requests[0]?.prompt ?? "{}").openQuestions?.[0] ?? "", /^10 /);
+});
+
 test("dry mode leaves today's posting run available", async () => {
   const game = setup();
   await game.newJob("dry").tick(true);
@@ -349,12 +359,31 @@ for (const [name, dataSource, feed, expected] of [
       if (feed === "oversized") assert.equal(canceled, true);
     } else {
       assert.match(created[0].question, /^Will GitHub have 2 or more major or critical outages from Dec 8, 2026, 10:00 AM ET/);
+      assert.equal(outageMarketSource(created[0].question), "GitHub");
       assert.match(created[0].criteria, /githubstatus.com\/history.*orange or red.*averaged 1.8 per 7 days.*2 or more in 50% of windows/s);
       assert.equal(created[0].closeAt, monday + day);
       assert.equal(created[0].decideAt, monday + 8 * day + 3_600_000);
     }
   });
 }
+
+test("an outage candidate is dropped while its source's market awaits settlement", async (context) => {
+  let engineNow = monday - 3 * day;
+  const dataDir = mkdtempSync(`${tmpdir()}/monyo-daily-`);
+  const engine = openEngine({ dataDir, now: () => engineNow });
+  context.after(() => { engine[Symbol.dispose](); rmSync(dataDir, { recursive: true, force: true }); });
+  for (const question of ["Will GitHub have 3 or more major or critical outages from Dec 5, 2026, 10:00 AM ET to Dec 12, 2026, 10:00 AM ET?",
+    "Will OpenAI have 2 or more major or critical outages from the migration to the new data center?"]) {
+    engine.act("OWNER", { kind: "create", question, criteria: "Status page", closeAt: monday - day, decideAt: monday + 6 * day });
+  }
+  engineNow = monday;
+  const game = setup();
+  const urls: string[] = [];
+  game.reply({ kind: "ok", text: JSON.stringify({ candidates: ["github", "openai"].map((id) => ({ ...valid, dataSource: { id } })) }) });
+  await game.newJob("on", { openQuestions: engine.unsettledMarketQuestions,
+    fetchStatus: async (url) => { urls.push(String(url)); return new Response(null, { status: 503 }); } }).tick();
+  assert.deepEqual(urls, ["https://status.openai.com/api/v2/incidents.json"]);
+});
 
 for (const [name, countWindowStart] of [
   ["rejects a late close", new Date(monday + day).toISOString()],
@@ -499,6 +528,7 @@ test("daily prompt carries redacted news results next to Slack messages", async 
   await game.newJob("on", { newsKey: "key", fetchNews: newsFetch(calls, [newsResult("Cash advance volume rose.")]) }).tick();
   assert.equal(new Headers(calls[0].headers).get("x-api-key"), "key");
   assert.equal(JSON.parse(String(calls[0].body)).advanced_settings.source_policy.after_date, "2026-12-05");
+  assert.ok(JSON.parse(String(calls[0].body)).advanced_settings.source_policy.include_domains.includes("bankingdive.com"));
   const { news, recent } = JSON.parse(game.requests[0].prompt);
   assert.deepEqual(news, [{ title: "Dave [mention] earnings", url: "https://news.example/dave", date: "2026-12-06", excerpt: "Cash advance volume rose." }]);
   assert.equal(recent, "snow [mention] [mention] [user]\nolder");
