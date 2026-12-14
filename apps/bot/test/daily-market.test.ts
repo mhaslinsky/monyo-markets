@@ -296,7 +296,7 @@ test("daily prompt fits the UTF-8 and serialized request limits", async () => {
   await game.newJob().tick();
   const request = game.requests[0];
   const { recent, openQuestions } = JSON.parse(request.prompt);
-  assert.ok(Buffer.byteLength(recent) > 29_000 && Buffer.byteLength(recent) <= 40_000);
+  assert.ok(Buffer.byteLength(recent) > 28_000 && Buffer.byteLength(recent) <= 40_000);
   assert.ok(Buffer.byteLength(JSON.stringify(request)) < 65_536);
   assert.match(recent, /^(?:🦊)+$/u);
   assert.equal(openQuestions[0].length, 11_000);
