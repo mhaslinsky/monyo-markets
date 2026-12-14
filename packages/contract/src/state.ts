@@ -220,15 +220,28 @@ export type State = {
   dailyMarket?: { lastRunDate?: string; notedChannels: string[]; pending?: DailyPick };
 };
 
+export type CandidateDetails = {
+  catalyst: { event: string; date: number }; category: string; estimatedPrior?: { yes: number; yesCase: string; noCase: string };
+};
 export type DailyCandidate = {
   question: string; criteria: string; marketKind: "binary" | "choice"; choices?: string[]; closeAt: number; decideAt: number;
+  details?: CandidateDetails;
 };
+
+function isCandidateDetails(value: unknown): value is CandidateDetails {
+  if (!isRecord(value) || !isRecord(value.catalyst)) return false;
+  const { catalyst, estimatedPrior } = value;
+  if (typeof catalyst.event !== "string" || !Number.isFinite(catalyst.date) || typeof value.category !== "string") return false;
+  return estimatedPrior === undefined || isRecord(estimatedPrior) && typeof estimatedPrior.yes === "number" && estimatedPrior.yes >= 0 && estimatedPrior.yes <= 1
+    && typeof estimatedPrior.yesCase === "string" && typeof estimatedPrior.noCase === "string";
+}
 export type DailyPick = { date: string; pickerId: string; candidates: DailyCandidate[]; channel?: string; ts?: string };
 
 function isDailyCandidate(value: unknown): value is DailyCandidate {
   return isRecord(value) && typeof value.question === "string" && typeof value.criteria === "string"
     && (value.marketKind === "binary" ? value.choices === undefined : value.marketKind === "choice" && isChoiceList(value.choices))
-    && Number.isFinite(value.closeAt) && Number.isFinite(value.decideAt);
+    && Number.isFinite(value.closeAt) && Number.isFinite(value.decideAt)
+    && (value.details === undefined || isCandidateDetails(value.details));
 }
 
 function isDailyPick(value: unknown): value is DailyPick {

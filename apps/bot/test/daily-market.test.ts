@@ -9,6 +9,7 @@ import { dailyMarketJob } from "../src/daily-market/index.ts";
 import { openEngine } from "../src/engine/index.ts";
 import { outageMarketSource } from "../src/daily-market/status-market.ts";
 import { createModeration, creationPaused } from "../src/slack/create-moderation.ts";
+import { dailyPickMessage } from "../src/slack/slack-views.ts";
 import { emptyState, parseState } from "@monyo-markets/contract";
 import type { ModelRequest, ModelResult } from "@monyo-markets/contract";
 import type { PickLogEntry } from "../src/daily-market/pick-log.ts";
@@ -20,6 +21,8 @@ const valid = {
   question: "Will it snow?", criteria: "Official weather report", marketKind: "binary",
   countWindowStart: null,
   closeAt: new Date(monday + 2 * day).toISOString(), decideAt: new Date(monday + 3 * day).toISOString(),
+  catalyst: { event: "Weather service forecast", date: new Date(monday + day).toISOString() }, category: "weather",
+  estimatedPrior: { yes: 0.4, yesCase: "A front is due.", noCase: "It may stay warm." },
 };
 
 function setup({ second = false, questions = ["Already open?"] } = {}) {
@@ -427,8 +430,38 @@ test("daily market DMs the picker its ranked candidates instead of posting", asy
   assert.deepEqual(game.state().pending?.candidates.map(({ question }) => question), ["Will it snow?", "Will it rain?"]);
   assert.deepEqual([game.state().pending?.channel, game.state().pending?.ts], ["DPICK", "9"]);
   assert.deepEqual(records[0], { kind: "candidates", date: "2026-12-07", candidates: ["Will it snow?", "Will it rain?"],
+    offered: ["Will it snow?", "Will it rain?"].map((question) => ({ question,
+      catalyst: valid.catalyst, category: "weather", estimatedPrior: valid.estimatedPrior })),
     skipped: [{ question: "Already open?", reason: "duplicate open question" }] });
+  assert.match(JSON.stringify(dailyPickMessage("2026-12-07", game.state().pending?.candidates ?? []).blocks[1]),
+    /\\nCatalyst: Weather service forecast, Dec 8 · 40% yes"/);
 });
+
+test("a choice candidate needs no prior and its DM line shows no percent", async () => {
+  const { game, job, offers } = pickerGame();
+  const choice = { ...valid, marketKind: "choice", choices: ["Rain", "Snow"], estimatedPrior: undefined };
+  game.reply({ kind: "ok", text: JSON.stringify({ candidates: [choice] }) });
+  await job().tick();
+  assert.deepEqual(offers, [["Will it snow?"]]);
+  assert.match(JSON.stringify(dailyPickMessage("2026-12-07", game.state().pending?.candidates ?? []).blocks[1]),
+    /\\nCatalyst: Weather service forecast, Dec 8"/);
+});
+
+const noCatalyst = { ...valid, catalyst: undefined };
+for (const [name, candidate, reason] of [
+  ["a 10% prior", { ...valid, estimatedPrior: { ...valid.estimatedPrior, yes: 0.1 } }, "prior out of range"],
+  ["a 90% prior", { ...valid, estimatedPrior: { ...valid.estimatedPrior, yes: 0.9 } }, "prior out of range"],
+  ["a catalyst after closeAt", { ...valid, catalyst: { ...valid.catalyst, date: valid.decideAt } }, "catalyst outside window"],
+  ["a missing catalyst", noCatalyst, "bad catalyst"],
+] as const) {
+  test(`daily market drops ${name}`, async () => {
+    const game = setup();
+    game.reply({ kind: "ok", text: JSON.stringify(candidate) });
+    await game.newJob().tick();
+    assert.deepEqual(game.posts, []);
+    assert.equal(game.logs.at(-1), `daily-market 2026-12-07 channels=1 news=missing no-key skipped ${reason}`);
+  });
+}
 
 test("only the picker's first tap posts the chosen candidate", async () => {
   const { game, job, created, marks, records } = pickerGame();

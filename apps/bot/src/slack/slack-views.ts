@@ -271,6 +271,14 @@ export function marketList(
   return { text: "Markets", blocks };
 }
 
+const shortDate = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", month: "short", day: "numeric" });
+
+function catalystLine({ details }: DailyCandidate): string {
+  if (!details) return "";
+  const prior = details.estimatedPrior ? ` · ${Math.round(details.estimatedPrior.yes * 100)}% yes` : "";
+  return `\nCatalyst: ${escapeSlack(details.catalyst.event)}, ${shortDate.format(details.catalyst.date)}${prior}`;
+}
+
 export const dailyPickAction = /^daily_market_pick_[0-4]$/;
 
 export function dailyPickMessage(date: string, candidates: readonly DailyCandidate[]): { text: string; blocks: types.KnownBlock[] } {
@@ -280,7 +288,7 @@ export function dailyPickMessage(date: string, candidates: readonly DailyCandida
       { type: "section", text: plain("Pick today's market") },
       ...candidates.map((candidate, index): types.SectionBlock => ({
         type: "section",
-        text: { type: "mrkdwn", text: `*${escapeSlack(candidate.question)}*\nCloses ${eastern.format(candidate.closeAt)} ET` },
+        text: { type: "mrkdwn", text: `*${escapeSlack(candidate.question)}*\nCloses ${eastern.format(candidate.closeAt)} ET${catalystLine(candidate)}` },
         accessory: button("Post", `daily_market_pick_${index}`, `${date}:${index}`),
       })),
       { type: "context", elements: [plain("Expires at midnight ET.")] },
