@@ -90,7 +90,7 @@ async function MarketList({ searchParams }: { searchParams: Promise<LobbyQuery> 
       <button className="min-h-11 cursor-pointer rounded-[8px] border border-line bg-surface px-2.5 py-0 text-text wide:min-h-[26px]" type="submit">Dismiss</button>
     </form>;
   return <><ShellData display={display} />
-    <LobbyContent promos={filters.selected ? undefined : state.promos ?? []} announcement={<>{banner}<InstallCard /></>} featured={featured}
+    <LobbyContent promos={filters.selected ? undefined : state.promos ?? []} announcement={banner} featured={featured}
       upcoming={!filters.selected && upcoming.length > 0 ? <UpcomingEvents items={upcoming} /> : undefined}
       create={Boolean(config.action)} radios={!hasEvents && <StatusRadios counts={filters.counts} />} filters={hasEvents && <>
         <MarketFilters filters={filters} groups={groups} />
@@ -104,6 +104,7 @@ async function MarketList({ searchParams }: { searchParams: Promise<LobbyQuery> 
         ? shown.length === 0 && <p className={boardEmpty}>{filters.selected || filters.status !== "all" ? "No markets match these filters." : "No markets"}</p>
         : <p className={radioBoardEmpty}>No markets</p>}
     </LobbyContent>
+    <InstallCard />
   </>;
 }
 
