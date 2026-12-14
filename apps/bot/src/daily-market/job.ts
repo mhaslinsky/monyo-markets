@@ -466,7 +466,8 @@ export function dailyMarketJob(options: Options) {
       if (options.mode === "dry") return finish("skipped", `dry ${survivors.map((action) => JSON.stringify(action)).join(" ")}`);
       options.record?.({ kind: "candidates", date, candidates: survivors.map(({ question }) => question), skipped });
       const { pickerId, offer } = options;
-      if (pickerId && offer) {
+      if (pickerId) {
+        if (!offer) return finish("failed", "no picker DM configured");
         failure = "candidate offer failed";
         const pending: DailyPick = { date, pickerId, candidates: survivors.map(storedCandidate) };
         // Saved before the DM so a fast tap or a crash still finds the candidates.
