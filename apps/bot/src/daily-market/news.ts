@@ -8,6 +8,11 @@ const searchTimeoutMs = 15_000;
 const maxResults = 10;
 const excerptChars = 400;
 const fieldChars = 300;
+// Without a domain filter most results were competitor marketing pages, not reporting.
+export const newsDomains = [
+  "americanbanker.com", "bankingdive.com", "paymentsdive.com", "finextra.com", "reuters.com", "cnbc.com",
+  "techcrunch.com", "cfpb.gov", "consumerfinance.gov", "ftc.gov", "pymnts.com",
+];
 
 function text(value: unknown, limit: number): string {
   return typeof value === "string" ? redact(value.replace(/\s+/g, " ").trim()).slice(0, limit) : "";
@@ -30,7 +35,7 @@ export async function searchNews(key: string | undefined, fetchNews: typeof fetc
         max_chars_total: maxResults * excerptChars,
         advanced_settings: {
           max_results: maxResults,
-          source_policy: { after_date: new Date(now - 2 * dayMs).toISOString().slice(0, 10) },
+          source_policy: { after_date: new Date(now - 2 * dayMs).toISOString().slice(0, 10), include_domains: newsDomains },
         },
       }),
     });

@@ -356,6 +356,15 @@ for (const [name, dataSource, feed, expected] of [
   });
 }
 
+test("an outage candidate is dropped when its source already has an open outage market", async () => {
+  const game = setup({ questions: ["Will GitHub have 3 or more major or critical outages from Dec 1, 2026, 10:00 AM ET to Dec 8, 2026, 10:00 AM ET?"] });
+  const incidents = [1, 2, 4, 6, 12, 16].map((days) => ({ id: String(days), impact: "major", created_at: new Date(monday - days * day).toISOString() }));
+  const urls: string[] = [];
+  game.reply({ kind: "ok", text: JSON.stringify({ candidates: ["github", "openai"].map((id) => ({ ...valid, dataSource: { id } })) }) });
+  await game.newJob("on", { fetchStatus: async (url) => { urls.push(String(url)); return Response.json({ incidents }); } }).tick();
+  assert.deepEqual([urls, game.posts.length], [["https://status.openai.com/api/v2/incidents.json"], 1]);
+});
+
 for (const [name, countWindowStart] of [
   ["rejects a late close", new Date(monday + day).toISOString()],
   ["requires a counting window declaration", undefined],
@@ -499,6 +508,7 @@ test("daily prompt carries redacted news results next to Slack messages", async 
   await game.newJob("on", { newsKey: "key", fetchNews: newsFetch(calls, [newsResult("Cash advance volume rose.")]) }).tick();
   assert.equal(new Headers(calls[0].headers).get("x-api-key"), "key");
   assert.equal(JSON.parse(String(calls[0].body)).advanced_settings.source_policy.after_date, "2026-12-05");
+  assert.ok(JSON.parse(String(calls[0].body)).advanced_settings.source_policy.include_domains.includes("bankingdive.com"));
   const { news, recent } = JSON.parse(game.requests[0].prompt);
   assert.deepEqual(news, [{ title: "Dave [mention] earnings", url: "https://news.example/dave", date: "2026-12-06", excerpt: "Cash advance volume rose." }]);
   assert.equal(recent, "snow [mention] [mention] [user]\nolder");

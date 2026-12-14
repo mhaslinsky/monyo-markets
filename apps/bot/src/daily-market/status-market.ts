@@ -72,6 +72,13 @@ function historicalLine(oldest: number, outages: number[], now: number) {
   };
 }
 
+const outageQuestion = /^Will (.+) have \d+ or more major or critical outages from .+ to .+\?$/;
+
+/** The source name of a question built by statusMarket, ignoring its line and dates. */
+export function outageMarketSource(question: string): string | undefined {
+  return outageQuestion.exec(question)?.[1];
+}
+
 async function readFeed(response: Response) {
   if (!response.body) return { error: "invalid status history" } as const;
   const reader = response.body.getReader();
