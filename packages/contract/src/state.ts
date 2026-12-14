@@ -217,7 +217,7 @@ export type State = {
   themeOverride?: string;
   announcement?: Announcement;
   promos?: PromoSlide[];
-  dailyMarket?: { lastRunDate?: string; notedChannels: string[]; pending?: DailyPick };
+  dailyMarket?: { lastRunDate?: string; notedChannels: string[]; pending?: DailyPick; recentDaily?: RecentDaily[] };
 };
 
 export type CandidateDetails = {
@@ -236,6 +236,14 @@ function isCandidateDetails(value: unknown): value is CandidateDetails {
     && typeof estimatedPrior.yesCase === "string" && typeof estimatedPrior.noCase === "string";
 }
 export type DailyPick = { date: string; pickerId: string; candidates: DailyCandidate[]; channel?: string; ts?: string };
+export type RecentDaily = { question: string; category?: string; date: string };
+export const RECENT_DAILY_LIMIT = 7;
+
+function isRecentDailyList(value: unknown): value is RecentDaily[] {
+  return Array.isArray(value) && value.length <= RECENT_DAILY_LIMIT && value.every((entry) => isRecord(entry)
+    && typeof entry.question === "string" && typeof entry.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(entry.date)
+    && (entry.category === undefined || typeof entry.category === "string"));
+}
 
 function isDailyCandidate(value: unknown): value is DailyCandidate {
   return isRecord(value) && typeof value.question === "string" && typeof value.criteria === "string"
@@ -811,9 +819,15 @@ export function parseState(bytes: Buffer): State {
     || !daily.notedChannels.every((channel) => typeof channel === "string" && /^C[A-Z0-9]+$/.test(channel)))) {
     console.warn("Ignoring invalid state field: dailyMarket");
     delete state.dailyMarket;
-  } else if (isRecord(daily) && Object.hasOwn(daily, "pending") && !isDailyPick(daily.pending)) {
-    console.warn("Ignoring invalid state field: dailyMarket.pending");
-    delete daily.pending;
+  } else if (isRecord(daily)) {
+    if (Object.hasOwn(daily, "pending") && !isDailyPick(daily.pending)) {
+      console.warn("Ignoring invalid state field: dailyMarket.pending");
+      delete daily.pending;
+    }
+    if (Object.hasOwn(daily, "recentDaily") && !isRecentDailyList(daily.recentDaily)) {
+      console.warn("Ignoring invalid state field: dailyMarket.recentDaily");
+      delete daily.recentDaily;
+    }
   }
   return state as State;
 }
