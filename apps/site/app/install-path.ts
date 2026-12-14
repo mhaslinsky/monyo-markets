@@ -1,13 +1,14 @@
 export type InstallPath = "element" | "api" | "prompt" | "ios";
 
-export function installPath({ standalone, appleMobile, installElement, installFunction, deferredPrompt }: {
+export function installPath({ standalone, dismissed, appleMobile, installElement, installFunction, deferredPrompt }: {
   standalone: boolean;
+  dismissed: boolean;
   appleMobile: boolean;
   installElement: boolean;
   installFunction: boolean;
   deferredPrompt: boolean;
 }): InstallPath | undefined {
-  if (standalone) return undefined;
+  if (standalone || dismissed) return undefined;
   if (installElement) return "element";
   if (installFunction) return "api";
   if (deferredPrompt) return "prompt";

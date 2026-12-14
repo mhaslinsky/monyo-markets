@@ -2,10 +2,16 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { easternDay, installPath, snoozedToday } from "../apps/site/app/install-path.ts";
 
-const browser = { standalone: false, appleMobile: false, installElement: false, installFunction: false, deferredPrompt: false };
+const browser = { standalone: false, dismissed: false, appleMobile: false, installElement: false, installFunction: false, deferredPrompt: false };
 
 test("the installed app never shows the card, whatever install paths exist", () => {
   assert.equal(installPath({ ...browser, standalone: true, appleMobile: true, installElement: true, installFunction: true, deferredPrompt: true }), undefined);
+});
+
+test("Close or an install attempt keeps the card closed for the tab on every path", () => {
+  assert.equal(installPath({ ...browser, dismissed: true, appleMobile: true, installElement: true, installFunction: true, deferredPrompt: true }), undefined);
+  assert.equal(installPath({ ...browser, dismissed: true, deferredPrompt: true }), undefined);
+  assert.equal(installPath({ ...browser, dismissed: true, appleMobile: true }), undefined);
 });
 
 test("the browser install element wins over every other path", () => {
