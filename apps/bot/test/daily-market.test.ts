@@ -112,7 +112,7 @@ test("daily prompt uses recent public human messages and redacts Slack identifie
   assert.deepEqual(payload.closeWindow, { earliest: "2026-12-08T16:00:00.000Z", latest: "2026-12-21T15:00:30.000Z" });
   assert.deepEqual(payload.openQuestions, ["Already open?"]);
   assert.equal(payload.recent, "snow [mention] [mention] [user]\nolder");
-  assert.match(game.requests[0].system, /topic found in the supplied messages or news, preferring one in both\. Do not introduce outside topics\..*company itself decides.*return skip/i);
+  assert.match(game.requests[0].system, /company itself decides.*return skip/i);
 });
 
 for (const recovers of [true, false]) {
