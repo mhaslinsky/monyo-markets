@@ -139,7 +139,7 @@ function newsBlock(items: NewsItem[]): NewsItem[] {
 function modelRequest(now: number, open: string[], recent: string, news: NewsItem[], posted: RecentDaily[]): ModelRequest | undefined {
   if (!recent && !news.length) return undefined;
   const openQuestions = open.slice(-modelOpenQuestionLimit).map(redact);
-  const recentDaily = posted.map(({ question, category, date }) => ({ question: redact(question), ...(category ? { category } : {}), date }));
+  const recentDaily = posted.map(({ question, category, date }) => ({ question: redact(question), ...(category ? { category: redact(category) } : {}), date }));
   const timestamp = new Date(now).toISOString();
   const closeWindow = {
     earliest: new Date((Math.floor((now + dayMs) / hourMs) + 1) * hourMs).toISOString(),
