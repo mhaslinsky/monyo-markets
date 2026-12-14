@@ -59,6 +59,8 @@ const publicChannelLimit = 40;
 const historyRequestLimit = 45;
 const maxListWaitMs = 30_000;
 const requestByteLimit = 64 * 1024;
+// Closed markets awaiting settlement pile up; the model sees only the newest so the prompt still fits.
+const modelOpenQuestionLimit = 30;
 // The longest rejected timestamp the proposal check echoes back, for five failures escaped twice.
 const longestTimestamp = "2026-12-07T15:00:00.123456789+05:00";
 const worstRejection = { reason: "every candidate failed", candidates: Array.from({ length: maxCandidates },
@@ -120,7 +122,7 @@ function newsBlock(items: NewsItem[]): NewsItem[] {
 
 function modelRequest(now: number, open: string[], recent: string, news: NewsItem[]): ModelRequest | undefined {
   if (!recent && !news.length) return undefined;
-  const openQuestions = open.map(redact);
+  const openQuestions = open.slice(-modelOpenQuestionLimit).map(redact);
   const timestamp = new Date(now).toISOString();
   const closeWindow = {
     earliest: new Date((Math.floor((now + dayMs) / hourMs) + 1) * hourMs).toISOString(),

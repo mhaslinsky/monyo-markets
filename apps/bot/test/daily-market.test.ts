@@ -301,6 +301,12 @@ test("daily prompt fits the UTF-8 and serialized request limits", async () => {
   assert.equal(openQuestions[0].length, 11_000);
 });
 
+test("daily prompt keeps the newest 30 of 40 long open questions", async () => {
+  const game = setup({ questions: Array.from({ length: 40 }, (_entry, index) => `${index} ${"q".repeat(1_600)}`) });
+  await game.newJob().tick();
+  assert.match(JSON.parse(game.requests[0]?.prompt ?? "{}").openQuestions?.[0] ?? "", /^10 /);
+});
+
 test("dry mode leaves today's posting run available", async () => {
   const game = setup();
   await game.newJob("dry").tick(true);

@@ -11,7 +11,7 @@ const fieldChars = 300;
 // Without a domain filter most results were competitor marketing pages, not reporting.
 export const newsDomains = [
   "americanbanker.com", "bankingdive.com", "paymentsdive.com", "finextra.com", "reuters.com", "cnbc.com",
-  "techcrunch.com", "cfpb.gov", "consumerfinance.gov", "ftc.gov", "pymnts.com",
+  "techcrunch.com", "consumerfinance.gov", "ftc.gov", "pymnts.com",
 ];
 
 function text(value: unknown, limit: number): string {
