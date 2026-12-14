@@ -13,7 +13,7 @@ export const viewport: Viewport = { themeColor: appColor };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <head>
         <script src={colorModeSrc} />
         <link rel="apple-touch-icon" href={touchIconPath} />
