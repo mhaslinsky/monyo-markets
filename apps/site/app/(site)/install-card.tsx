@@ -17,75 +17,87 @@ declare module "react" {
 }
 
 type DeferredPrompt = Event & { prompt(): Promise<void> };
+type PromptWindow = Window & { monyoInstallPrompt?: DeferredPrompt };
 const snoozeKey = "monyo-install-snoozed";
+const dismissedKey = "monyo-install-dismissed";
 
-function readSnooze() {
+function readStorage(storage: () => Storage, key: string) {
   try {
-    return localStorage.getItem(snoozeKey);
+    return storage().getItem(key);
   } catch {
     return null;
   }
 }
 
+function writeStorage(storage: () => Storage, key: string, value: string) {
+  try {
+    storage().setItem(key, value);
+  } catch {
+    // Without storage the card still hides for this page view.
+  }
+}
+
 export function InstallCard() {
   const [path, setPath] = useState<InstallPath>();
-  const deferred = useRef<DeferredPrompt | undefined>(undefined);
   const element = useRef<HTMLElement>(null);
+
+  function dismiss() {
+    writeStorage(() => sessionStorage, dismissedKey, "1");
+    setPath(undefined);
+  }
 
   useEffect(() => {
     function choose() {
-      deferred.current = (window as { monyoInstallPrompt?: DeferredPrompt }).monyoInstallPrompt;
-      if (snoozedToday(readSnooze(), Date.now())) return;
+      if (snoozedToday(readStorage(() => localStorage, snoozeKey), Date.now())) return;
       setPath(installPath({
         standalone: isStandalone(),
+        dismissed: readStorage(() => sessionStorage, dismissedKey) !== null,
         appleMobile: isAppleMobile(),
         installElement: "HTMLInstallElement" in window,
         installFunction: typeof (navigator as { install?: unknown }).install === "function",
-        deferredPrompt: Boolean(deferred.current),
+        deferredPrompt: Boolean((window as PromptWindow).monyoInstallPrompt),
       }));
     }
-    function hide() { setPath(undefined); }
     choose();
     addEventListener(installPromptEvent, choose);
-    addEventListener("appinstalled", hide);
+    addEventListener("appinstalled", dismiss);
     return () => {
       removeEventListener(installPromptEvent, choose);
-      removeEventListener("appinstalled", hide);
+      removeEventListener("appinstalled", dismiss);
     };
   }, []);
 
   useEffect(() => {
     const install = element.current;
     if (!install) return;
-    function hide() { setPath(undefined); }
-    install.addEventListener("promptaction", hide);
-    return () => install.removeEventListener("promptaction", hide);
+    install.addEventListener("promptaction", dismiss);
+    install.addEventListener("promptdismiss", dismiss);
+    return () => {
+      install.removeEventListener("promptaction", dismiss);
+      install.removeEventListener("promptdismiss", dismiss);
+    };
   }, [path]);
 
   if (!path) return null;
 
   async function install() {
+    dismiss();
     if (path === "api") {
-      // A rejection means the player closed the browser's dialog, so the card stays.
-      await (navigator as { install?: () => Promise<unknown> }).install?.().then(() => setPath(undefined), () => {});
+      await (navigator as { install?: () => Promise<unknown> }).install?.().catch(() => {});
       return;
     }
-    const prompt = deferred.current;
-    deferred.current = undefined;
-    setPath(undefined);
-    await prompt?.prompt();
+    // A beforeinstallprompt event can prompt only once.
+    const prompt = (window as PromptWindow).monyoInstallPrompt;
+    Reflect.deleteProperty(window, "monyoInstallPrompt");
+    await prompt?.prompt().catch(() => {});
   }
 
   function notToday() {
-    try {
-      localStorage.setItem(snoozeKey, easternDay(Date.now()));
-    } catch {
-      // Without storage it still hides for this page view.
-    }
+    writeStorage(() => localStorage, snoozeKey, easternDay(Date.now()));
     setPath(undefined);
   }
 
-  return <section aria-label="Install Monyo" className="mb-3 flex items-center gap-3 rounded-xl border border-line bg-surface px-3 py-2.5 wide:px-4">
+  return <section aria-label="Install Monyo" className="mt-4 flex items-center gap-3 rounded-xl border border-line bg-surface px-3 py-2.5 wide:px-4">
     <Bonyo face />
     <div className="min-w-0 flex-1">
       <p className="text-sm font-bold">Put me on your home screen. I get lonely in a tab.</p>
@@ -96,7 +108,7 @@ export function InstallCard() {
         <button type="button" className="btn btn-ghost min-h-9! px-3! text-xs!" onClick={notToday}>Not today</button>
       </div>
     </div>
-    <button type="button" aria-label="Close" onClick={() => setPath(undefined)}
+    <button type="button" aria-label="Close" onClick={dismiss}
       className="flex size-11 shrink-0 items-center justify-center self-start rounded-full border-0 bg-transparent text-text-2 hover:text-text focus-visible:outline-2 focus-visible:outline-gold">
       <span aria-hidden="true" className="text-lg leading-none">×</span>
     </button>

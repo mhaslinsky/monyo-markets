@@ -7,6 +7,7 @@ function registerWorker(path: string, promptEvent: string) {
     Object.assign(window, { monyoInstallPrompt: event });
     dispatchEvent(new Event(promptEvent));
   });
+  addEventListener("appinstalled", () => Reflect.deleteProperty(window, "monyoInstallPrompt"));
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register(path).catch(error => {
       console.warn("Couldn't register the offline worker.", error);
