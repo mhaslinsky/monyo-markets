@@ -20,7 +20,7 @@ export {
   isUtcDate, isValidBuyFee, TEAMING_FLAG_LIMIT,
 } from "./state.ts";
 export type {
-  BalanceView, DailyCandidate, DailyPick, EventRecord, JobDeclaration, LeaderboardRow, Market, MarketLink, MarketNote, MarketStatus, MarketView, Player, Position,
+  BalanceView, CandidateDetails, DailyCandidate, DailyPick, EventRecord, JobDeclaration, LeaderboardRow, Market, MarketLink, MarketNote, MarketStatus, MarketView, Player, Position,
   PositionView, PromoSlide, Quote, Results, State, TeamingFlag, TradeRecord,
 } from "./state.ts";
 export { activeTheme, allowedThemeTokens, defineThemes, isThemeOverride, pickTheme, themeOptions, themes } from "./themes.ts";
