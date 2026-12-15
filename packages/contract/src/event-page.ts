@@ -64,6 +64,10 @@ export function eventPage(state: State, event: EventRecord, candidates: readonly
     else if (entry.market.legs) parlays.push(entry);
     else open.push(entry);
   }
+  const createdAt = (entry: LobbyMarket) => Date.parse(getEntry(state.markets, entry.market.id)!.createdAt);
+  const byCreated = (left: LobbyMarket, right: LobbyMarket) =>
+    createdAt(left) - createdAt(right) || left.market.id.localeCompare(right.market.id);
+  for (const list of [open, parlays, awaiting]) list.sort(byCreated);
   const settled = Object.values(state.markets)
     .filter(market => market.eventId === event.id && market.settlement && !market.deletedAt)
     .sort((left, right) => Date.parse(right.settlement?.settledAt ?? right.closeAt) -
