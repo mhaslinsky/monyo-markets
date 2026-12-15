@@ -59,7 +59,8 @@ const judgeRetryMs = 5 * 60_000;
 const creationPaused = "Market creation is paused for a moment. Try again shortly.";
 const messageByteLimit = 40_000;
 const newsByteLimit = 8_000;
-const eventsByteLimit = 4_000;
+// About three items per group at a typical 500 bytes each (300-character excerpt, title and URL).
+const eventsByteLimit = 5_000;
 const publicChannelLimit = 40;
 const historyRequestLimit = 45;
 const maxListWaitMs = 30_000;

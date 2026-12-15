@@ -16,6 +16,12 @@ const groups = [
     queries: ["movies releasing in theaters next two weeks", "video game release dates this month", "upcoming product launch event and keynote dates"] },
 ];
 
+// Round-robin across groups so the request's byte cap, which drops from the end, trims every group evenly.
+function interleaved(lists: NewsItem[][]): NewsItem[] {
+  const longest = Math.max(0, ...lists.map((list) => list.length));
+  return Array.from({ length: longest }, (_unused, rank) => lists.flatMap((list) => list.slice(rank, rank + 1))).flat();
+}
+
 export async function searchEvents(key: string | undefined, fetchEvents: typeof fetch, now: number, caller: AbortSignal): Promise<EventsResult> {
   if (!key) return { items: [], missing: [{ group: "all", reason: "no-key" }] };
   const [start, end] = [now, now + horizonDays * dayMs].map((time) => new Date(time).toISOString().slice(0, 10));
@@ -27,7 +33,7 @@ export async function searchEvents(key: string | undefined, fetchEvents: typeof 
     afterDate: new Date(now - lookbackDays * dayMs).toISOString().slice(0, 10),
   })));
   return {
-    items: results.flatMap((result) => result.kind === "ok" ? result.items : []),
+    items: interleaved(results.map((result) => result.kind === "ok" ? result.items : [])),
     missing: results.flatMap((result, index) => result.kind === "missing" ? [{ group: groups[index].group, reason: result.reason }] : []),
   };
 }

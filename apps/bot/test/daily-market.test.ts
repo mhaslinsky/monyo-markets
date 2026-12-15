@@ -637,3 +637,16 @@ for (const [failing, expected, logged] of [
     assert.equal(game.logs.at(-1), `daily-market 2026-12-07 channels=1 news=missing empty ${logged} posted created`);
   });
 }
+
+test("capped events keep items from every group when all three are full", async () => {
+  const game = setup();
+  const fullFetch: typeof fetch = async (url, init) => {
+    const body = await (await eventsFetch([])(url, init)).json();
+    const [first] = body.results;
+    return new Response(JSON.stringify({ results: first ? Array.from({ length: 5 }, () => ({ ...first, excerpts: ["x".repeat(400)], title: `${first.title} ${"t".repeat(200)}` })) : [] }));
+  };
+  await game.newJob("on", { newsKey: "key", fetchNews: fullFetch }).tick();
+  const { events } = JSON.parse(game.requests[0].prompt);
+  assert.ok(events.length < 15 && Buffer.byteLength(JSON.stringify(events)) <= 5_000);
+  assert.deepEqual(new Set(events.map(({ title }: { title: string }) => title.split(" ")[0])), new Set(["markets", "sports", "culture"]));
+});
