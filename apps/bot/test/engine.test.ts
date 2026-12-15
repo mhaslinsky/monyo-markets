@@ -62,7 +62,6 @@ function setup(context: TestContext, config: Partial<EngineOptions> = {}, initia
     voidMarket: (marketId: string) => act("UADMIN", { kind: "void", marketId }),
     logEconomyWeek: (log: (line: string) => void) => engine.logEconomyWeek(log),
     saveFinalLeagues: () => engine.saveFinalLeagues(),
-    setBotUserId: (id: string) => engine.setBotUserId(id),
     setTime: (timestamp: number) => { now = timestamp; },
     stop: () => engine[Symbol.dispose](),
     restart: () => { engine[Symbol.dispose](); engine = openEngine(options); },
@@ -709,9 +708,9 @@ test("the bot creates and records a Slack post without becoming a player", (cont
 });
 
 test("bot house markets skip the per-creator limits that still refuse players", (context) => {
-  const game = setup(context, { unsettledLimit: 1, weeklyCreationLimit: 1 });
-  game.setBotUserId("UBOT");
+  const game = setup(context, { botUserId: "UBOT", unsettledLimit: 1, weeklyCreationLimit: 1 });
   game.create("UBOT");
+  game.checkCreate("UBOT", { question: "Q?", criteria: "C", closeAt: start + day, decideAt: start + 2 * day }, "check");
   game.create("UBOT");
   game.create("ALICE");
   assert.throws(() => game.create("ALICE"), /Unsettled market limit reached/);
