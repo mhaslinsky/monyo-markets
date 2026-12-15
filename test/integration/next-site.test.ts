@@ -1792,6 +1792,11 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     assert.doesNotMatch(html, /id="event-kind-league"|name="scoreDays"/);
     const created = await submit();
     assert.deepEqual([created.status, created.headers.get("location")], [303, `/events/${eventId}`]);
+    const flash = created.headers.getSetCookie()[0];
+    assert.match(flash, new RegExp(`Path=/events/${eventId}(;|$)`));
+    const flashCookie = playerCookie + "; " + flash.split(";")[0];
+    assert.match(await (await requestRaw(`/events/${eventId}`, { cookie: flashCookie })).text(), /role="status"/);
+    assert.doesNotMatch(await (await requestRaw("/events/new", { cookie: flashCookie })).text(), /role="status"/);
     const fields = { eventKind: "event", name: "Game night", description: "", startsAt: Date.parse(owned.startsAt), endsAt: Date.parse(owned.endsAt) };
     assert.deepEqual(eventActions.at(-1), { kind: "createEvent", actorId: "U456", ...fields });
     const sent = eventActions.length;

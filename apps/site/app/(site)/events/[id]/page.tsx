@@ -118,7 +118,7 @@ export default async function EventRoute({ params }: Props) {
   };
   const eventLayout = { legQuestion: (id: string) => findMarket(state, id)?.question };
   const canEdit = Boolean(config.action) && event.kind === "event" && event.createdBy === access.userId;
-  const notice = canEdit && playerEvents().notice(access.session, access.cookies.get(MANAGE_COOKIE));
+  const notice = canEdit && playerEvents().notice(access.session, access.cookies.get(MANAGE_COOKIE), event.id);
   const rows = "event-market-rows divide-y divide-line overflow-hidden rounded-[14px] border border-line bg-surface";
   return <PageMain className="event-page">
     <RefreshOnShow />

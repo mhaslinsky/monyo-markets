@@ -15,7 +15,7 @@ export async function PlayerEventForm({ eventId }: { eventId?: string }) {
   const event = eventId === undefined ? undefined : findEvent(state, eventId);
   if (eventId !== undefined && (event?.kind !== "event" || event.createdBy !== access.userId)) notFound();
   const route = playerEvents();
-  const notice = route.notice(access.session, access.cookies.get(MANAGE_COOKIE));
+  const notice = route.notice(access.session, access.cookies.get(MANAGE_COOKIE), event?.id);
   return <PageMain className="grid max-w-[688px]! gap-4">
     <ShellData display={display} />
     {notice && <p role="status" className="m-0 rounded-xl border border-line bg-surface p-4">{notice}</p>}

@@ -18,6 +18,7 @@ const eventsTab = "/admin?tab=events";
 const maxRateLimitRetries = 3;
 const maxRetrySeconds = 2;
 const noticeSeconds = 300;
+const newTarget = "new";
 const editorPath = (eventId: string) => `${eventsTab}&edit=${eventId}#event-editor`;
 const detailsFields = new Set(["csrf", "request", "eventId", "updatedAt", "kind", "name", "description", "startsAt", "endsAt", "scoreDays"]);
 const reply = (status: number, headers: AuthResponse["headers"] = {}): AuthResponse => ({ status, headers, body: "" });
@@ -27,19 +28,19 @@ type FormRequest = Parameters<ReturnType<typeof createActionForm>["read"]>[0] & 
 type Viewer = { session: string; userId: string };
 type Move = { marketId: string; eventId: string | null; previous: string | null };
 type Mode = {
-  cookiePath: string;
+  cookiePath: (target: string) => string;
   form: (eventKind: string, event?: EventRecord) => string;
   saved: (eventId: string) => string;
 };
 
 const staffMode: Mode = {
-  cookiePath: "/admin",
+  cookiePath: () => "/admin",
   form: (eventKind, event) => event ? editorPath(event.id) : `${eventsTab}&new=${eventKind}#event-editor`,
   saved: editorPath,
 };
 
 const playerMode: Mode = {
-  cookiePath: "/events",
+  cookiePath: target => target === newTarget ? NEW_EVENT_PATH : eventPath(target),
   form: (_eventKind, event) => event ? eventEditPath(event.id) : NEW_EVENT_PATH,
   saved: eventPath,
 };
@@ -122,9 +123,10 @@ function eventRoute(config: Config, read: (force?: boolean) => { value: State; f
     if (!moves || (player && moves.length)) return reply(400);
 
     let location = mode.form(eventKind, event);
+    let target = event?.id ?? newTarget;
     const flash = (notice: string) => receipts.sign(MANAGE_COOKIE, {
-      notice, owner: form.token(viewer.session),
-    }, noticeSeconds, mode.cookiePath);
+      notice, owner: form.token(viewer.session), ...(player && { target }),
+    }, noticeSeconds, mode.cookiePath(target));
     const redirect = (notice: string) => reply(303, { Location: location, "Set-Cookie": flash(notice) });
     if ((eventKind === "league" || event?.kind === "league") && moves.length) return redirect(LEAGUE_MARKET_REFUSAL);
     const scoreInput = eventKind === "league" ? fields.get("scoreDays") : undefined;
@@ -175,6 +177,7 @@ function eventRoute(config: Config, read: (force?: boolean) => { value: State; f
       if (create) {
         if (result.kind !== "eventCreated" || !isMarketId(result.eventId)) throw new Error();
         location = mode.saved(result.eventId);
+        target = result.eventId;
       } else if (result.kind !== "updated" || result.announcementFailed !== false) throw new Error();
       else if (event) location = mode.saved(event.id);
       revision = result.revision;
@@ -198,9 +201,10 @@ function eventRoute(config: Config, read: (force?: boolean) => { value: State; f
     return finish();
   }
 
-  function notice(session: string, value?: string) {
+  /** A player notice shows only on its own event, or on the new-event form when target is omitted. */
+  function notice(session: string, value: string | undefined, target = newTarget) {
     const data = receipts.verify(MANAGE_COOKIE, value, noticeSeconds);
-    if (data?.owner === form.token(session) && typeof data.notice === "string") return data.notice;
+    if (data?.owner === form.token(session) && data.target === target && typeof data.notice === "string") return data.notice;
   }
 
   return { submit, notice, csrf: form.token, requestId: randomUUID };
