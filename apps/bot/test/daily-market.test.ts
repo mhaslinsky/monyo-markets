@@ -413,7 +413,8 @@ test("daily markets decide within 48 hours of the close or of the counting windo
   assert.ok(typeof outage === "object");
   const cases = [[{ ...valid, decideAt: iso(monday + 4 * day) }, "ok"], [{ ...valid, decideAt: iso(monday + 4 * day + 3_600_000) }, "decide too late"],
     [counted(monday + 5 * day, monday + 7 * day), "ok"], [counted(monday + 5 * day, monday + 8 * day), "decide too late"],
-    [{ ...counted(outage.closeAt + 7 * day, outage.decideAt), dataSource: { id: "github" }, closeAt: iso(outage.closeAt), countWindowStart: iso(outage.closeAt) }, "ok"]] as const;
+    [{ ...counted(outage.closeAt + 7 * day, outage.decideAt), dataSource: { id: "github" }, closeAt: iso(outage.closeAt), countWindowStart: iso(outage.closeAt) }, "ok"],
+    [{ ...valid, dataSource: { id: "github" }, decideAt: iso(monday + 9 * day) }, "ok"]] as const;
   assert.deepEqual(cases.map(([candidate]) => (proposal(JSON.stringify(candidate), monday) as { reason?: string }).reason ?? "ok"), cases.map(([, want]) => want));
 });
 

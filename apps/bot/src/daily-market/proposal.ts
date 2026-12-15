@@ -83,15 +83,18 @@ function checkedProposal(value: Record<string, unknown>, now: number): Proposal 
   });
   if (!Number.isFinite(closeAt) || !Number.isFinite(decideAt)
     || closeAt < now + dayMs || closeAt > now + 14 * dayMs || decideAt < closeAt) return timingFailure("bad times");
-  let decideFrom = closeAt;
-  if (value.countWindowStart !== null) {
-    const windowStart = utc(value.countWindowStart);
-    const windowEnd = utc(value.countWindowEnd);
-    if (!Number.isFinite(windowStart) || !Number.isFinite(windowEnd) || closeAt > windowStart || windowStart >= windowEnd
-      || windowEnd > decideAt) return timingFailure("bad counting window");
-    decideFrom = windowEnd;
-  } else if (Object.hasOwn(value, "countWindowEnd") && value.countWindowEnd !== null) return timingFailure("bad counting window");
-  if (decideAt > decideFrom + decideWithinMs) return timingFailure("decide too late");
+  // statusMarket replaces a status-source proposal with its own window and decide time.
+  if (!dataSource) {
+    let decideFrom = closeAt;
+    if (value.countWindowStart !== null) {
+      const windowStart = utc(value.countWindowStart);
+      const windowEnd = utc(value.countWindowEnd);
+      if (!Number.isFinite(windowStart) || !Number.isFinite(windowEnd) || closeAt > windowStart || windowStart >= windowEnd
+        || windowEnd > decideAt) return timingFailure("bad counting window");
+      decideFrom = windowEnd;
+    } else if (Object.hasOwn(value, "countWindowEnd") && value.countWindowEnd !== null) return timingFailure("bad counting window");
+    if (decideAt > decideFrom + decideWithinMs) return timingFailure("decide too late");
+  }
   const labels = Array.isArray(choices) ? choices.map(redact) : undefined;
   if (labels && !isChoiceList(labels)) return "bad choices";
   // Status-source markets skip these fields: the bot rewrites their question, window and line.
