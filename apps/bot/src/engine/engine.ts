@@ -816,7 +816,7 @@ function assertPlayerEventAction(state: State, action: EventAction, actorId: str
   }
 }
 
-function applyEventAction(state: State, action: EventAction, audit: AuditDetails, now: number): EventRecord | MarketView {
+function applyEventAction(state: State, action: EventAction, audit: AuditDetails, now: number, staff: boolean): EventRecord | MarketView {
   if (action.kind === "setMarketEvent") {
     const market = findMarket(state, action.marketId);
     const { eventId } = action;
@@ -870,7 +870,8 @@ function applyEventAction(state: State, action: EventAction, audit: AuditDetails
   if (isDeepStrictEqual(before, after)) throw new Error("Event is unchanged.");
   state.events ??= {};
   putEntry(state.events, id, event);
-  appendAudit(state, { ...audit, subject: id }, before, after);
+  // Player writes stay out of the capped staff audit so they cannot evict staff entries; createdBy names the owner.
+  if (staff) appendAudit(state, { ...audit, subject: id }, before, after);
   return event;
 }
 
@@ -1869,9 +1870,10 @@ export function openEngine(options: EngineOptions) {
         result = setMarketNote(state, action, { actorId, now, requestId: interactionId,
           staff: adminIds().includes(actorId) || moderatorIds().includes(actorId), source: digest === undefined ? "slack" : "site" });
       } else if (eventAction) {
-        if (!adminIds().includes(actorId) && !moderatorIds().includes(actorId)) assertPlayerEventAction(state, action, actorId);
+        const staff = adminIds().includes(actorId) || moderatorIds().includes(actorId);
+        if (!staff) assertPlayerEventAction(state, action, actorId);
         result = applyEventAction(state, action, { action: actionKind, adminId: actorId, at,
-          requestId: interactionId, source: digest === undefined ? "slack" : "site" }, now);
+          requestId: interactionId, source: digest === undefined ? "slack" : "site" }, now, staff);
       } else if (adminAction) {
         const auditRequestId = interactionId && digest && (actionKind === "editMarket" || actionKind === "reopenMarket"
           || actionKind === "clearCreatorBetLock" || actionKind === "deleteMarket")

@@ -180,8 +180,9 @@ test("staff can manage events and link settled markets, with one audit per chang
 test("players create events and edit only their own, while leagues and market moves stay staff-only", context => {
   const game = setup(context);
   const create = { kind: "createEvent", ...eventFields } as const;
-  const event = game.act("UALICE", create);
+  const event = game.act("UALICE", create, "alice-create");
   assert.equal(event.createdBy, "UALICE");
+  assert.deepEqual(game.act("UALICE", create, "alice-create"), event);
   const update = { ...create, kind: "updateEvent", eventId: event.id } as const;
   assert.throws(() => game.act("UALICE", { ...create, eventKind: "league" }), /Admin or moderator/);
   assert.throws(() => game.act("UALICE", { ...update, eventKind: "league" }), /Admin or moderator/);
@@ -190,8 +191,8 @@ test("players create events and edit only their own, while leagues and market mo
   assert.equal(game.act("UALICE", { ...update, name: "Semis" }).name, "Semis");
   const league = game.act("UADMIN", { ...create, eventKind: "league" });
   assert.throws(() => game.act("UALICE", { ...update, eventId: league.id }), /Admin or moderator/);
-  assert.deepEqual(parseState(readFileSync(game.path)).auditLog?.slice(0, 3).map(entry => [entry.action, entry.adminId]),
-    [["createEvent", "UADMIN"], ["updateEvent", "UALICE"], ["createEvent", "UALICE"]]);
+  const audit = parseState(readFileSync(game.path)).auditLog?.filter(entry => entry.subject === league.id || entry.subject === event.id);
+  assert.deepEqual(audit?.map(entry => [entry.action, entry.adminId]), [["createEvent", "UADMIN"]]);
 });
 
 test("creation accepts upcoming events and mixed-event parlay legs, and preflights unavailable events", context => {
