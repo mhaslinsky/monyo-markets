@@ -10,6 +10,7 @@ export type ShellDisplay = {
   ticker?: TickerDisplay;
   openCount?: number;
   events?: EventDirectory;
+  canCreateEvent?: boolean;
   theme?: Pick<SiteTheme, "name" | "decoration">;
   viewerId?: string;
   consoleLabel?: "Admin" | "Moderator";

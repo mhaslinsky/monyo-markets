@@ -1770,6 +1770,49 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       assert.match(await (await requestRaw(tab, { cookie: noticeCookie })).text(), /1 market move saved\. Try again shortly\./);
     });
   });
+  await context.test("Players create plain events and edit only their own", async playerCase => {
+    playerCase.after(() => { writeDirectory(); writeFileSync(statePath, JSON.stringify(emptyState())); });
+    writeDirectory("C123", authTime, ["U123", "U456", "UMOD"]);
+    const playerCookie = nonmemberCookie;
+    const savedAt = new Date(authTime).toISOString();
+    const otherId = randomUUID();
+    const owned = { id: eventId, kind: "event", name: "Game night", description: "", createdBy: "U456", createdAt: savedAt,
+      updatedAt: savedAt, startsAt: "2027-03-14T06:30:00.000Z", endsAt: "2027-03-14T07:30:00.000Z" };
+    writeFileSync(statePath, JSON.stringify({ ...marketSnapshot, events: { [eventId]: owned, [otherId]: { ...owned, id: otherId, createdBy: "UMOD" } } }));
+    const csrf = actionCsrf(authSecret).token(playerCookie.slice(SESSION_COOKIE.length + 1));
+    const details = { kind: "event", name: "Game night", description: "", startsAt: "2027-03-14T01:30", endsAt: "2027-03-14T03:30" };
+    const submit = (values: Record<string, string> = {}) => requestRaw("/events/submit", { cookie: playerCookie, origin: authOrigin,
+      "content-type": "application/x-www-form-urlencoded" }, "POST", new URLSearchParams({ csrf, request: randomUUID(), ...details, ...values }).toString());
+    const form = await requestRaw("/events/new", { cookie: playerCookie });
+    const html = await form.text();
+    assert.equal(form.status, 200);
+    checkHtml("/events/new", parse(html));
+    assert.match(html, /action="\/events\/submit"/);
+    assert.match(html, /href="\/events\/new"[^>]*>\+ New event/);
+    assert.doesNotMatch(html, /id="event-kind-league"|name="scoreDays"/);
+    const created = await submit();
+    assert.deepEqual([created.status, created.headers.get("location")], [303, `/events/${eventId}`]);
+    const flash = created.headers.getSetCookie()[0];
+    assert.match(flash, new RegExp(`Path=/events/${eventId}(;|$)`));
+    const flashCookie = playerCookie + "; " + flash.split(";")[0];
+    assert.match(await (await requestRaw(`/events/${eventId}`, { cookie: flashCookie })).text(), /role="status"/);
+    assert.doesNotMatch(await (await requestRaw("/events/new", { cookie: flashCookie })).text(), /role="status"/);
+    assert.match(created.headers.getSetCookie()[1] ?? "", /Max-Age=0.*Path=\/events\/new(;|$)|Path=\/events\/new;.*Max-Age=0/);
+    const fields = { eventKind: "event", name: "Game night", description: "", startsAt: Date.parse(owned.startsAt), endsAt: Date.parse(owned.endsAt) };
+    assert.deepEqual(eventActions.at(-1), { kind: "createEvent", actorId: "U456", ...fields });
+    assert.equal((await requestRaw(`/events/${eventId}%2Fedit`, { cookie: playerCookie })).status, 404);
+    const sent = eventActions.length;
+    assert.equal((await submit({ kind: "league" })).status, 400);
+    assert.equal((await submit({ eventId: otherId, updatedAt: savedAt })).status, 404);
+    assert.equal((await requestRaw(`/events/${otherId}/edit`, { cookie: playerCookie })).status, 404);
+    assert.equal(eventActions.length, sent);
+    assert.match(await (await requestRaw(`/events/${eventId}`, { cookie: playerCookie })).text(), new RegExp(`href="/events/${eventId}/edit"`));
+    assert.doesNotMatch(await (await requestRaw(`/events/${otherId}`, { cookie: playerCookie })).text(), /\/edit"/);
+    assert.equal((await requestRaw(`/events/${eventId}/edit`, { cookie: playerCookie })).status, 200);
+    const edited = await submit({ eventId, updatedAt: savedAt, name: "Poker night" });
+    assert.equal(edited.headers.get("location"), `/events/${eventId}`);
+    assert.deepEqual(eventActions.at(-1), { kind: "updateEvent", actorId: "U456", eventId, ...fields, name: "Poker night" });
+  });
   await context.test("Me hides Device notifications without a VAPID public key", async () => {
     const page = await (await requestRaw("/me", { cookie: memberCookie })).text();
     assert.match(page, /<button type="button" aria-label="Settings"[^>]*>[^]*<dialog[^]*Result DMs[^]*<\/dialog>/);

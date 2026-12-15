@@ -1,6 +1,6 @@
 import { DEFAULT_SCORE_DAYS, EVENT_DESCRIPTION_LIMIT, EVENT_NAME_LIMIT, getEntry, isEventEnded, leagueDeadline } from "@monyo-markets/contract";
 import type { EventRecord, Market } from "@monyo-markets/contract";
-import { easternDateTime, EVENT_ADMIN_SUBMIT_PATH } from "@monyo-markets/site-server";
+import { easternDateTime, EVENT_ADMIN_SUBMIT_PATH, PLAYER_EVENT_SUBMIT_PATH } from "@monyo-markets/site-server";
 import { Icon } from "../../site-icons.tsx";
 
 const card = "min-w-0 overflow-hidden rounded-xl border border-line bg-surface";
@@ -21,27 +21,30 @@ function KindText({ before }: { before: string }) {
   </>;
 }
 
-function EventEditor({ event, kind, csrf, requestId, markets, events, now }: {
+export function EventEditor({ event, kind, csrf, requestId, markets, events, now, cancel }: {
   event?: EventRecord; kind: EventRecord["kind"]; csrf: string; requestId: string;
-  markets: Market[]; events: Record<string, EventRecord>; now: number;
+  markets: Market[]; events: Record<string, EventRecord>; now: number; cancel?: string;
 }) {
+  // A cancel target means the player form: plain events only, no market moves.
+  const player = cancel !== undefined;
   const final = event?.kind === "league" && (Boolean(event.snapshot) || now >= leagueDeadline(event));
   const started = event !== undefined && (final || now >= Date.parse(event.startsAt));
   const leagueStarted = event?.kind === "league" && started;
   const ordered = event?.kind === "event" ? markets.toSorted((left, right) =>
     Number(right.eventId === event.id) - Number(left.eventId === event.id) || left.question.localeCompare(right.question)) : [];
-  return <form id="event-editor" method="post" action={EVENT_ADMIN_SUBMIT_PATH}
+  return <form id="event-editor" method="post" action={player ? PLAYER_EVENT_SUBMIT_PATH : EVENT_ADMIN_SUBMIT_PATH}
     className={`group/editor ${card} scroll-mt-24`}>
     <input type="hidden" name="csrf" value={csrf} />
     <input type="hidden" name="request" value={requestId} />
     {event && <>
       <input type="hidden" name="eventId" value={event.id} />
       <input type="hidden" name="updatedAt" value={event.updatedAt} />
-      {started && <input type="hidden" name="kind" value={event.kind} />}
+      {started && !player && <input type="hidden" name="kind" value={event.kind} />}
     </>}
+    {player && <input type="hidden" name="kind" value="event" />}
     <h2 className={`${heading} border-b border-line px-4 py-3 wide:px-5`}><KindText before={event ? "Edit " : "Create "} /></h2>
     <div className="grid gap-3 p-4 wide:px-5">
-      <fieldset disabled={started} className="m-0 min-w-0 border-0 p-0">
+      {!player && <fieldset disabled={started} className="m-0 min-w-0 border-0 p-0">
         <legend className="mb-1 text-sm font-bold text-text-2">Kind</legend>
         <div className="grid grid-cols-2 gap-2">
           {(["event", "league"] as const).map(option => <label key={option}
@@ -55,7 +58,7 @@ function EventEditor({ event, kind, csrf, requestId, markets, events, now }: {
             </span>
           </label>)}
         </div>
-      </fieldset>
+      </fieldset>}
       <label className={label}>Name
         <input name="name" className={field} defaultValue={event?.name} maxLength={EVENT_NAME_LIMIT * 2} pattern={`.{1,${EVENT_NAME_LIMIT}}`} required />
       </label>
@@ -75,12 +78,12 @@ function EventEditor({ event, kind, csrf, requestId, markets, events, now }: {
             min={leagueStarted ? easternDateTime(Date.parse(event.endsAt)) : undefined} required />
         </label>
       </div>
-      <label className={`${label} hidden group-has-[#event-kind-league:checked]/editor:grid`}>Days to settle
+      {!player && <label className={`${label} hidden group-has-[#event-kind-league:checked]/editor:grid`}>Days to settle
         <input type="number" name="scoreDays" className={field} min={14} max={28} step={1}
           defaultValue={event?.scoreDays} placeholder={String(DEFAULT_SCORE_DAYS)} readOnly={final} />
-      </label>
+      </label>}
     </div>
-    {event?.kind === "event" && <fieldset className="m-0 min-w-0 border-0 p-0 px-4 pb-4 wide:px-5 group-has-[#event-kind-league:checked]/editor:hidden">
+    {!player && event?.kind === "event" && <fieldset className="m-0 min-w-0 border-0 p-0 px-4 pb-4 wide:px-5 group-has-[#event-kind-league:checked]/editor:hidden">
       <legend className="mb-1 text-sm font-bold text-text-2">Move markets into or out of this event</legend>
       {ordered.length ? <div className="max-h-64 divide-y divide-line overflow-y-auto rounded-lg border border-line">
         {ordered.map(market => {
@@ -96,7 +99,7 @@ function EventEditor({ event, kind, csrf, requestId, markets, events, now }: {
       </div> : <p className="m-0 text-sm text-text-2">No markets yet.</p>}
     </fieldset>}
     <div className="flex justify-end gap-4 border-t border-line px-4 py-3 wide:px-5">
-      <a className={link} href="/admin?tab=events">Cancel</a>
+      <a className={link} href={cancel ?? "/admin?tab=events"}>Cancel</a>
       <button className="btn btn-slack min-h-11 cursor-pointer border-0"><KindText before={event ? "Save " : "Create "} /></button>
     </div>
   </form>;

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { emptyState } from "@monyo-markets/contract";
-import { createManageRoute, MANAGE_COOKIE, parseCookies, recentAdminAudit, signedCookies } from "@monyo-markets/site-server";
+import { createManageRoute, createPlayerEventRoute, MANAGE_COOKIE, parseCookies, recentAdminAudit, signedCookies } from "@monyo-markets/site-server";
 
 const origin = "https://markets.example";
 const viewer = { userId: "UADMIN", session: "session", marketId: "00000000-0000-4000-8000-000000000001" };
@@ -116,4 +116,14 @@ test("admin audit shows the 30 most recent entries in descending time order", ()
   assert.deepEqual([ordered.at(0)?.subject, ordered.at(-1)?.subject], ["31", "2"]);
   const noteEdit = { ...auditLog[0]!, action: "setMarketNote" as const };
   assert.deepEqual(recentAdminAudit({ ...emptyState(), auditLog: [noteEdit] }, false), [noteEdit], "moderators see note edits");
+});
+
+test("a player create the site has not caught up to lands on the new-event form", async () => {
+  let clock = 0;
+  const secret = "test".repeat(8);
+  const route = createPlayerEventRoute({ origin, secret, action: { secret, url: new URL("http://127.0.0.1/action") } }, () => ({ value: emptyState(), fallback: false }),
+    () => 1000, async () => Response.json({ kind: "eventCreated", eventId: viewer.marketId, revision: 1 }), { now: () => clock, wait: async ms => { clock += ms; } });
+  const body = new Request(origin, { method: "POST", body: new URLSearchParams({ csrf: route.csrf(viewer.session), request: route.requestId(), kind: "event", name: "Party", description: "", startsAt: "2027-03-14T01:30", endsAt: "2027-03-14T03:30" }) });
+  const response = await route.submit({ method: "POST", body, origin, fetchSite: "same-origin" }, viewer);
+  assert.deepEqual([response.headers.Location, route.notice(viewer.session, parseCookies(String(response.headers["Set-Cookie"])).get(MANAGE_COOKIE))], ["/events/new", "Event saved. Catching up."]);
 });
