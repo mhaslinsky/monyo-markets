@@ -149,7 +149,7 @@ test("staff can manage events and link settled markets, with one audit per chang
   const create = { kind: "createEvent", ...eventFields } as const;
   const update = { ...eventFields, kind: "updateEvent", eventId: marketId } as const;
   const link = { kind: "setMarketEvent", marketId, eventId: null } as const;
-  for (const action of [create, update, link]) assert.throws(() => game.act("UNEW", action), /Admin or moderator/);
+  for (const action of [{ ...create, eventKind: "league" } as const, link]) assert.throws(() => game.act("UNEW", action), /Admin or moderator/);
   assert.equal(parseState(readFileSync(game.path)).players.UNEW, undefined);
   game.act("UADMIN", { kind: "setModerator", userId: "UMOD", enabled: true, reason: "On call", source: "site" }, "grant");
   for (const fields of [{ name: " " }, { eventKind: "league", description: "🎉".repeat(281) } as const,
@@ -175,6 +175,23 @@ test("staff can manage events and link settled markets, with one audit per chang
   assert.equal(Object.hasOwn(game.act("UMOD", link), "eventId"), false);
   assert.deepEqual(parseState(readFileSync(game.path)).auditLog?.slice(0, 4).map(entry => [entry.action, entry.subject]),
     [["setMarketEvent", marketId], ["updateEvent", created.id], ["setMarketEvent", marketId], ["createEvent", league.id]]);
+});
+
+test("players create events and edit only their own, while leagues and market moves stay staff-only", context => {
+  const game = setup(context);
+  const create = { kind: "createEvent", ...eventFields } as const;
+  const event = game.act("UALICE", create);
+  assert.equal(event.createdBy, "UALICE");
+  const update = { ...create, kind: "updateEvent", eventId: event.id } as const;
+  assert.throws(() => game.act("UALICE", { ...create, eventKind: "league" }), /Admin or moderator/);
+  assert.throws(() => game.act("UALICE", { ...update, eventKind: "league" }), /Admin or moderator/);
+  assert.throws(() => game.act("UALICE", { kind: "setMarketEvent", marketId: game.create().id, eventId: event.id }), /Admin or moderator/);
+  assert.throws(() => game.act("UBOB", { ...update, name: "Mine now" }), /Only the creator or staff/);
+  assert.equal(game.act("UALICE", { ...update, name: "Semis" }).name, "Semis");
+  const league = game.act("UADMIN", { ...create, eventKind: "league" });
+  assert.throws(() => game.act("UALICE", { ...update, eventId: league.id }), /Admin or moderator/);
+  assert.deepEqual(parseState(readFileSync(game.path)).auditLog?.slice(0, 3).map(entry => [entry.action, entry.adminId]),
+    [["createEvent", "UADMIN"], ["updateEvent", "UALICE"], ["createEvent", "UALICE"]]);
 });
 
 test("creation accepts upcoming events and mixed-event parlay legs, and preflights unavailable events", context => {

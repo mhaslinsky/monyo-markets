@@ -806,6 +806,16 @@ function eventAuditFields(event?: EventRecord) {
   };
 }
 
+function assertPlayerEventAction(state: State, action: EventAction, actorId: string) {
+  const staffOnly = new Error("Admin or moderator access required.");
+  if (action.kind === "setMarketEvent" || action.eventKind !== "event") throw staffOnly;
+  if (action.kind === "updateEvent") {
+    const event = findEvent(state, action.eventId);
+    if (event.kind !== "event") throw staffOnly;
+    if (event.createdBy !== actorId) throw new Error("Only the creator or staff can edit this event.");
+  }
+}
+
 function applyEventAction(state: State, action: EventAction, audit: AuditDetails, now: number): EventRecord | MarketView {
   if (action.kind === "setMarketEvent") {
     const market = findMarket(state, action.marketId);
@@ -1859,7 +1869,7 @@ export function openEngine(options: EngineOptions) {
         result = setMarketNote(state, action, { actorId, now, requestId: interactionId,
           staff: adminIds().includes(actorId) || moderatorIds().includes(actorId), source: digest === undefined ? "slack" : "site" });
       } else if (eventAction) {
-        if (!adminIds().includes(actorId) && !moderatorIds().includes(actorId)) throw new Error("Admin or moderator access required.");
+        if (!adminIds().includes(actorId) && !moderatorIds().includes(actorId)) assertPlayerEventAction(state, action, actorId);
         result = applyEventAction(state, action, { action: actionKind, adminId: actorId, at,
           requestId: interactionId, source: digest === undefined ? "slack" : "site" }, now);
       } else if (adminAction) {
