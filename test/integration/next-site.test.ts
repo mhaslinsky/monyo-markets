@@ -1630,7 +1630,7 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
       eventActions.push(payload);
       if (action.name === "Refuse") return response.writeHead(422).end('{"kind":"refused","text":"Invalid event fields."}');
       return response.end(JSON.stringify(action.kind === "createEvent"
-        ? { kind: "eventCreated", eventId, revision: 0 }
+        ? { kind: "eventCreated", eventId, revision: action.name === "Lagging" ? 1_000_000 : 0 }
         : { kind: "updated", announcementFailed: false, revision: 0 }));
     }
     if (action.kind === "setResultDms") {
@@ -1797,8 +1797,14 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     const flashCookie = playerCookie + "; " + flash.split(";")[0];
     assert.match(await (await requestRaw(`/events/${eventId}`, { cookie: flashCookie })).text(), /role="status"/);
     assert.doesNotMatch(await (await requestRaw("/events/new", { cookie: flashCookie })).text(), /role="status"/);
+    assert.match(created.headers.getSetCookie()[1] ?? "", /Max-Age=0.*Path=\/events\/new(;|$)|Path=\/events\/new;.*Max-Age=0/);
     const fields = { eventKind: "event", name: "Game night", description: "", startsAt: Date.parse(owned.startsAt), endsAt: Date.parse(owned.endsAt) };
     assert.deepEqual(eventActions.at(-1), { kind: "createEvent", actorId: "U456", ...fields });
+    const lagging = await submit({ name: "Lagging" });
+    assert.equal(lagging.headers.get("location"), "/events/new");
+    const laggingCookie = playerCookie + "; " + lagging.headers.getSetCookie()[0].split(";")[0];
+    assert.match(await (await requestRaw("/events/new", { cookie: laggingCookie })).text(), /role="status"[^>]*>Event saved\. Catching up\./);
+    assert.equal((await requestRaw(`/events/${eventId}%2Fedit`, { cookie: playerCookie })).status, 404);
     const sent = eventActions.length;
     assert.equal((await submit({ kind: "league" })).status, 400);
     assert.equal((await submit({ eventId: otherId, updatedAt: savedAt })).status, 404);

@@ -153,8 +153,17 @@ function eventRoute(config: Config, read: (force?: boolean) => { value: State; f
       if (revision === undefined) return redirect(notice ?? "No changes to save.");
       const result = await redirectAfterActionWrite(revision, read,
         waiting => flash(notice ? `${notice} ${waiting}.` : waiting), { location });
-      result.headers["Set-Cookie"] ??= flash(notice ?? (eventKind === "league" ? "League saved." : "Event saved."));
-      return result;
+      const saved = notice ?? (eventKind === "league" ? "League saved." : "Event saved.");
+      if (!player || event) {
+        result.headers["Set-Cookie"] ??= flash(saved);
+        return result;
+      }
+      // A lagging snapshot doesn't have the new event, so its page would 404; show the notice on the form.
+      if (result.headers["Set-Cookie"]) {
+        target = newTarget;
+        return reply(303, { Location: NEW_EVENT_PATH, "Set-Cookie": flash(`${saved} Catching up.`) });
+      }
+      return reply(303, { ...result.headers, "Set-Cookie": [flash(saved), receipts.clear(MANAGE_COOKIE, NEW_EVENT_PATH)] });
     };
     const moveNotice = (notice: string) =>
       `${movesSaved} market ${movesSaved === 1 ? "move" : "moves"} saved. ${notice}`;
