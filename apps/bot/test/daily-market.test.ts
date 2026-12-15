@@ -467,7 +467,8 @@ const noCatalyst = { ...valid, catalyst: undefined };
 for (const [name, candidate, reason] of [
   ["a 10% prior", { ...valid, estimatedPrior: { ...valid.estimatedPrior, yes: 0.1 } }, "prior out of range"],
   ["a 90% prior", { ...valid, estimatedPrior: { ...valid.estimatedPrior, yes: 0.9 } }, "prior out of range"],
-  ["a catalyst after closeAt", { ...valid, catalyst: { ...valid.catalyst, date: valid.decideAt } }, "catalyst outside window"],
+  ["a catalyst after decideAt", { ...valid, catalyst: { ...valid.catalyst, date: new Date(monday + 3 * day + 1).toISOString() } },
+    "catalyst outside window"],
   ["a missing catalyst", noCatalyst, "bad catalyst"],
 ] as const) {
   test(`daily market drops ${name}`, async () => {
@@ -478,6 +479,23 @@ for (const [name, candidate, reason] of [
     assert.equal(game.logs.at(-1), `daily-market 2026-12-07 channels=1 news=missing no-key events=missing no-key skipped ${reason}`);
   });
 }
+
+test("daily market posts a market whose catalyst falls between closeAt and decideAt", async () => {
+  const game = setup();
+  game.reply({ kind: "ok", text: JSON.stringify({ ...valid, catalyst: { ...valid.catalyst, date: valid.decideAt } }) });
+  await game.newJob().tick();
+  assert.equal(game.posts.length, 1);
+});
+
+test("daily market skip log names every candidate's reason", async () => {
+  const game = setup();
+  const late = { ...valid, catalyst: { ...valid.catalyst, date: new Date(monday + 4 * day).toISOString() } };
+  const sure = { ...valid, estimatedPrior: { ...valid.estimatedPrior, yes: 0.9 } };
+  game.reply({ kind: "ok", text: JSON.stringify({ candidates: [late, sure, late] }) });
+  await game.newJob().tick();
+  assert.equal(game.logs.at(-1),
+    "daily-market 2026-12-07 channels=1 news=missing no-key events=missing no-key skipped catalyst outside window x2, prior out of range x1");
+});
 
 test("only the picker's first tap posts the chosen candidate", async () => {
   const { game, job, created, marks, records } = pickerGame();

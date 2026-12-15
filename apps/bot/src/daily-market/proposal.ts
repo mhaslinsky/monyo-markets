@@ -98,7 +98,7 @@ function checkedProposal(value: Record<string, unknown>, now: number): Proposal 
   const labels = Array.isArray(choices) ? choices.map(redact) : undefined;
   if (labels && !isChoiceList(labels)) return "bad choices";
   // Status-source markets skip these fields: the bot rewrites their question, window and line.
-  const details = dataSource ? undefined : checkedDetails(value, now, closeAt, marketKind === "binary");
+  const details = dataSource ? undefined : checkedDetails(value, now, decideAt, marketKind === "binary");
   if (typeof details === "string") return details;
   return { kind: "create", question: redact(question.trim()), criteria: redact(criteria.trim()), marketKind,
     ...(labels ? { choices: labels } : {}), closeAt, decideAt, ...(dataSource ? { dataSource } : {}), ...(details ? { details } : {}) };
@@ -120,14 +120,14 @@ function checkedPrior(prior: unknown): CandidateDetails["estimatedPrior"] {
 }
 
 // A choice market has no single YES side, so its prior is optional and never gated.
-function checkedDetails(value: Record<string, unknown>, now: number, closeAt: number, binary: boolean): CandidateDetails | DetailFailure {
+function checkedDetails(value: Record<string, unknown>, now: number, decideAt: number, binary: boolean): CandidateDetails | DetailFailure {
   const { catalyst, category } = value;
   if (!record(catalyst, ["event", "date"]) || !shortText(catalyst.event, 120) || !Number.isFinite(utc(catalyst.date))) return "bad catalyst";
   if (!shortText(category, 24)) return "bad category";
   const estimatedPrior = checkedPrior(value.estimatedPrior);
   if (!estimatedPrior && (binary || value.estimatedPrior !== undefined)) return "bad prior";
   const date = utc(catalyst.date);
-  if (date <= now || date > closeAt) return "catalyst outside window";
+  if (date <= now || date > decideAt) return "catalyst outside window";
   if (binary && estimatedPrior && (estimatedPrior.yes < 0.25 || estimatedPrior.yes > 0.75)) return "prior out of range";
   return {
     catalyst: { event: redact(catalyst.event.trim()), date }, category: redact(category.trim()), ...(estimatedPrior ? { estimatedPrior } : {}),
