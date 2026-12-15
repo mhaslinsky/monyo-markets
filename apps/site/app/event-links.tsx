@@ -1,8 +1,9 @@
+import { eventPath, NEW_EVENT_PATH } from "@monyo-markets/contract";
 import type { EventDirectory, EventRecord } from "@monyo-markets/contract";
 import Link from "next/link.js";
 
+export { eventPath };
 export const eventsPopoverId = "events-directory";
-export const eventPath = (id: string) => `/events/${encodeURIComponent(id)}`;
 
 const eastern = { timeZone: "America/New_York" } as const;
 const shortDate = new Intl.DateTimeFormat("en-US", { ...eastern, month: "short", day: "numeric", year: "numeric" });
@@ -55,11 +56,12 @@ const directoryGroups = [
   ["past", "Past", "No past events."],
 ] as const;
 
-export function EventsDirectory({ groups }: { groups: EventDirectory }) {
+export function EventsDirectory({ groups, canCreate = false }: { groups: EventDirectory; canCreate?: boolean }) {
   return <aside id={eventsPopoverId} popover="auto" aria-labelledby="events-directory-title"
     className="events-directory fixed inset-0 m-auto max-h-[82dvh] w-[min(470px,calc(100%_-_32px))] overflow-auto rounded-2xl border border-line-2 bg-surface p-0 text-text shadow-2xl">
     <div className="sticky top-0 flex items-center justify-between border-b border-line bg-surface py-1.5 pr-3 pl-5">
       <h2 id="events-directory-title" className="text-lg font-extrabold">Events</h2>
+      {canCreate && <a href={NEW_EVENT_PATH} className="ml-auto inline-flex min-h-11 items-center px-2 text-sm font-bold text-hype no-underline hover:underline">+ New event</a>}
       <button type="button" popoverTarget={eventsPopoverId} popoverTargetAction="hide" aria-label="Close events"
         className="grid size-11 cursor-pointer place-items-center rounded-lg border-0 bg-transparent text-xl text-text-2 hover:bg-surface-2">×</button>
     </div>

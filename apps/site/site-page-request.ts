@@ -1,4 +1,4 @@
-import { activeTheme, canViewPlayerProfile, eventDirectory, getEntry, lobbyMarkets, MARKET_BOT_PROFILE, number, playerDisplays, resolvePlayer, view } from "@monyo-markets/contract";
+import { activeTheme, canViewPlayerProfile, eventDirectory, getEntry, lobbyMarkets, MARKET_BOT_PROFILE, NEW_EVENT_PATH, number, playerDisplays, resolvePlayer, view } from "@monyo-markets/contract";
 import { tickerContents } from "@monyo-markets/contract/lobby-display";
 import { CREATE_PATH, hasAdminAccess, hasStaffAccess, renderMarket, TRADE_COOKIE, tradeForms } from "@monyo-markets/site-server";
 import { headers } from "next/headers";
@@ -41,7 +41,7 @@ export const readSitePage = cache(async () => {
     const adminPlayer = /^\/admin\/players\/[^/]+$/.test(pathname ?? "") ? readStateRevision() : undefined;
     if (adminPlayer?.fallback || (adminPlayer && !adminPlayer.value.admins?.includes(access.userId))) return empty;
     state = adminPlayer?.value ?? market?.state ?? event ?? profile?.state ?? leaderboard ?? results ?? shop
-      ?? (pathname === "/" || pathname === faqPath || pathname === whatsNewPath || pathname === CREATE_PATH || pathname === "/admin" ? await readState() : undefined);
+      ?? (pathname === "/" || pathname === faqPath || pathname === whatsNewPath || pathname === CREATE_PATH || pathname === "/admin" || pathname === NEW_EVENT_PATH ? await readState() : undefined);
   } catch (error) {
     return { ...empty, error };
   }
@@ -66,6 +66,7 @@ export const readSitePage = cache(async () => {
     openCount: candidates.filter(({ status }) => status !== "locked").length,
     events: eventDirectory(state, now),
     showShop: showCosmetics,
+    canCreateEvent: Boolean(config.action),
     wallet: { balance: number.format(getEntry(state.players, access.userId)?.balance ?? 1000),
       player: resolvePlayer(access.userId, directory.profiles, canViewPlayerProfile(access.userId, state.players, directory.members)) },
     ticker: { items: items.map(({ id, question, status, prices }) => ({ id, question, status, prices })), repeatCount },

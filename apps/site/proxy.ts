@@ -4,7 +4,7 @@ import {
 } from "@monyo-markets/site-server";
 import { hasAdminAccess, hasStaffAccess } from "@monyo-markets/site-server";
 import type { AuthResponse } from "@monyo-markets/site-server";
-import { canSeeCosmetics, canViewPlayerProfile, findEvent, findMarket } from "@monyo-markets/contract";
+import { canSeeCosmetics, canViewPlayerProfile, findEvent, findMarket, NEW_EVENT_PATH } from "@monyo-markets/contract";
 import { NextResponse } from "next/server.js";
 import type { NextRequest } from "next/server.js";
 import { authResponse, isBackgroundRequest, navigationRefusal, protectedRefusal, protectedSession, signedInSession } from "./auth.ts";
@@ -17,7 +17,7 @@ import { notificationsOptOutPage } from "./result-dms.ts";
 import { decodeLocalPath, trailingSlashLocationHeader, trailingSlashRoute } from "./trailing-slash.ts";
 
 import { appIcons, manifestPath, offlinePath, registrationPath, touchIconPath, workerPath } from "./pwa.ts";
-import { eventRoute, notFoundHome, notFoundTitle, shopPath } from "./app/site-route.ts";
+import { eventEditRoute, eventRoute, notFoundHome, notFoundTitle, shopPath } from "./app/site-route.ts";
 import { colorModePath } from "./app/color-mode.ts";
 
 const publicPaths = new Set([
@@ -32,7 +32,7 @@ const marketNotFound = page("Monyo Markets", html`<h1>Market not found</h1><a hr
 const siteNotFound = page("Monyo Markets", html`<h1>${notFoundTitle}</h1><a href="/">${notFoundHome}</a>`);
 
 // Next buffers proxy bodies before calling route handlers, which would delay the form upload limits.
-export const config = { matcher: ["/((?!probe/balance$|bonyo/chat$|announcement/dismiss$|create/submit$|me/(?:reset|patch-notes|shop|notifications|push)$|admin/(?:events|flags)/submit$|admin/players/[UW][A-Z0-9]+/submit$|markets/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/(?:trade|manage)$).*)"] };
+export const config = { matcher: ["/((?!probe/balance$|bonyo/chat$|announcement/dismiss$|create/submit$|me/(?:reset|patch-notes|shop|notifications|push)$|admin/(?:events|flags)/submit$|events/submit$|admin/players/[UW][A-Z0-9]+/submit$|markets/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/(?:trade|manage)$).*)"] };
 
 const errorDocument = `<!doctype html>
 <html lang="en">
@@ -162,11 +162,16 @@ export function proxy(request: NextRequest) {
       return new NextResponse(marketNotFound, { status: 404, headers });
     }
     siteRequest.market = { state, stored };
-  } else if (!redirecting && eventRoute.test(pathname)) {
+  } else if (!redirecting && pathname !== NEW_EVENT_PATH && (eventRoute.test(pathname) || eventEditRoute.test(pathname))) {
     if (!siteRequest) return reject(500);
     if (siteRequest.closed) return reject(204);
     const state = readStateSnapshot();
-    if (!findEvent(state, decoded?.slice("/events/".length))) return sendSiteNotFound();
+    const editing = eventEditRoute.test(pathname);
+    const eventId = decoded?.slice("/events/".length);
+    const event = findEvent(state, editing ? eventId?.slice(0, -"/edit".length) : eventId);
+    if (!event || (editing && (event.kind !== "event" || event.createdBy !== signedInSession(incoming, config.secret)?.userId))) {
+      return sendSiteNotFound();
+    }
     siteRequest.event = state;
   } else if (leaderboardRequest || resultsRequest) {
     if (!siteRequest) return reject(500);
