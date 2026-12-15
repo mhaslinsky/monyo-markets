@@ -1,10 +1,13 @@
 import { appendFileSync, renameSync, statSync } from "node:fs";
 import { join } from "node:path";
+import type { CandidateDetails } from "@monyo-markets/contract";
 
 const maxBytes = 1024 * 1024;
 
+type LoggedCandidate = { question: string } & Partial<Omit<CandidateDetails, "catalyst"> & { catalyst: { event: string; date: string } }>;
+
 export type PickLogEntry =
-  | { kind: "candidates"; date: string; candidates: string[]; skipped: { question?: string; reason: string }[] }
+  | { kind: "candidates"; date: string; candidates: string[]; offered: LoggedCandidate[]; skipped: { question?: string; reason: string }[] }
   | { kind: "pick"; date: string; pick: number | "auto"; question: string; outcome: string }
   | { kind: "expired"; date: string; candidates: string[] };
 

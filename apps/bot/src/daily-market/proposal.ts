@@ -1,11 +1,14 @@
 import { isChoiceList, replyObject } from "@monyo-markets/contract";
+import type { CandidateDetails } from "@monyo-markets/contract";
 import type { Action } from "../engine/index.ts";
 import { statusSource } from "./status-sources.ts";
 import type { StatusSource } from "./status-sources.ts";
 
 type Creation = Extract<Action, { kind: "create" }>;
-export type Proposal = Creation & { dataSource?: StatusSource };
+export type Proposal = Creation & { dataSource?: StatusSource; details?: CandidateDetails };
 export const dayMs = 86_400_000;
+// Daily markets settle soon after betting stops so they never sit locked for weeks.
+export const decideWithinMs = 2 * dayMs;
 
 export function redact(text: string): string {
   return text
@@ -22,13 +25,14 @@ export function utc(value: unknown): number {
 }
 
 type TimingFailure = {
-  reason: "bad times" | "bad counting window";
+  reason: "bad times" | "bad counting window" | "decide too late";
   closeAt: string;
   decideAt: string;
 };
 export type ProposalFailure = "not JSON" | "multiple objects" | "model skipped" | "unknown field"
   | "bad skip" | "bad candidates" | "bad question" | "bad criteria" | "bad market kind" | "bad choices" | "bad data source"
-  | TimingFailure;
+  | DetailFailure | TimingFailure;
+type DetailFailure = "bad catalyst" | "bad category" | "bad prior" | "catalyst outside window" | "prior out of range";
 
 function rejectedTimestamp(value: unknown): string {
   if (typeof value !== "string") return "(missing or non-string)";
@@ -62,7 +66,8 @@ function checkedProposal(value: Record<string, unknown>, now: number): Proposal 
     if (skip === true && fields.length === 2 && typeof reason === "string" && reason.trim()) return "model skipped";
     return "bad skip";
   }
-  if (fields.some((field) => !["question", "criteria", "marketKind", "choices", "closeAt", "decideAt", "dataSource", "countWindowStart"].includes(field))) {
+  if (fields.some((field) => !["question", "criteria", "marketKind", "choices", "closeAt", "decideAt", "dataSource", "countWindowStart",
+    "countWindowEnd", "catalyst", "category", "estimatedPrior"].includes(field))) {
     return "unknown field";
   }
   if (typeof question !== "string" || !question.trim() || question.length > 150) return "bad question";
@@ -78,12 +83,53 @@ function checkedProposal(value: Record<string, unknown>, now: number): Proposal 
   });
   if (!Number.isFinite(closeAt) || !Number.isFinite(decideAt)
     || closeAt < now + dayMs || closeAt > now + 14 * dayMs || decideAt < closeAt) return timingFailure("bad times");
-  if (value.countWindowStart !== null) {
-    const windowStart = utc(value.countWindowStart);
-    if (!Number.isFinite(windowStart) || closeAt > windowStart || windowStart >= decideAt) return timingFailure("bad counting window");
+  // statusMarket replaces a status-source proposal with its own window and decide time.
+  if (!dataSource) {
+    let decideFrom = closeAt;
+    if (value.countWindowStart !== null) {
+      const windowStart = utc(value.countWindowStart);
+      const windowEnd = utc(value.countWindowEnd);
+      if (!Number.isFinite(windowStart) || !Number.isFinite(windowEnd) || closeAt > windowStart || windowStart >= windowEnd
+        || windowEnd > decideAt) return timingFailure("bad counting window");
+      decideFrom = windowEnd;
+    } else if (Object.hasOwn(value, "countWindowEnd") && value.countWindowEnd !== null) return timingFailure("bad counting window");
+    if (decideAt > decideFrom + decideWithinMs) return timingFailure("decide too late");
   }
   const labels = Array.isArray(choices) ? choices.map(redact) : undefined;
   if (labels && !isChoiceList(labels)) return "bad choices";
+  // Status-source markets skip these fields: the bot rewrites their question, window and line.
+  const details = dataSource ? undefined : checkedDetails(value, now, closeAt, marketKind === "binary");
+  if (typeof details === "string") return details;
   return { kind: "create", question: redact(question.trim()), criteria: redact(criteria.trim()), marketKind,
-    ...(labels ? { choices: labels } : {}), closeAt, decideAt, ...(dataSource ? { dataSource } : {}) };
+    ...(labels ? { choices: labels } : {}), closeAt, decideAt, ...(dataSource ? { dataSource } : {}), ...(details ? { details } : {}) };
+}
+
+function record(value: unknown, keys: string[]): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    && Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
+}
+
+function shortText(value: unknown, limit: number): value is string {
+  return typeof value === "string" && Boolean(value.trim()) && value.length <= limit;
+}
+
+function checkedPrior(prior: unknown): CandidateDetails["estimatedPrior"] {
+  if (!record(prior, ["yes", "yesCase", "noCase"]) || typeof prior.yes !== "number" || !(prior.yes >= 0 && prior.yes <= 1)
+    || !shortText(prior.yesCase, 160) || !shortText(prior.noCase, 160)) return undefined;
+  return { yes: prior.yes, yesCase: redact(prior.yesCase.trim()), noCase: redact(prior.noCase.trim()) };
+}
+
+// A choice market has no single YES side, so its prior is optional and never gated.
+function checkedDetails(value: Record<string, unknown>, now: number, closeAt: number, binary: boolean): CandidateDetails | DetailFailure {
+  const { catalyst, category } = value;
+  if (!record(catalyst, ["event", "date"]) || !shortText(catalyst.event, 120) || !Number.isFinite(utc(catalyst.date))) return "bad catalyst";
+  if (!shortText(category, 24)) return "bad category";
+  const estimatedPrior = checkedPrior(value.estimatedPrior);
+  if (!estimatedPrior && (binary || value.estimatedPrior !== undefined)) return "bad prior";
+  const date = utc(catalyst.date);
+  if (date <= now || date > closeAt) return "catalyst outside window";
+  if (binary && estimatedPrior && (estimatedPrior.yes < 0.25 || estimatedPrior.yes > 0.75)) return "prior out of range";
+  return {
+    catalyst: { event: redact(catalyst.event.trim()), date }, category: redact(category.trim()), ...(estimatedPrior ? { estimatedPrior } : {}),
+  };
 }

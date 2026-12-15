@@ -7,8 +7,11 @@ import { test } from "node:test";
 import { webApi } from "@slack/bolt";
 import { dailyMarketJob } from "../src/daily-market/index.ts";
 import { openEngine } from "../src/engine/index.ts";
-import { outageMarketSource } from "../src/daily-market/status-market.ts";
+import { outageMarketSource, statusMarket } from "../src/daily-market/status-market.ts";
+import { proposal } from "../src/daily-market/proposal.ts";
+import { statusSource } from "../src/daily-market/status-sources.ts";
 import { createModeration, creationPaused } from "../src/slack/create-moderation.ts";
+import { dailyPickMessage } from "../src/slack/slack-views.ts";
 import { emptyState, parseState } from "@monyo-markets/contract";
 import type { ModelRequest, ModelResult } from "@monyo-markets/contract";
 import type { PickLogEntry } from "../src/daily-market/pick-log.ts";
@@ -20,6 +23,8 @@ const valid = {
   question: "Will it snow?", criteria: "Official weather report", marketKind: "binary",
   countWindowStart: null,
   closeAt: new Date(monday + 2 * day).toISOString(), decideAt: new Date(monday + 3 * day).toISOString(),
+  catalyst: { event: "Weather service forecast", date: new Date(monday + day).toISOString() }, category: "weather",
+  estimatedPrior: { yes: 0.4, yesCase: "A front is due.", noCase: "It may stay warm." },
 };
 
 function setup({ second = false, questions = ["Already open?"] } = {}) {
@@ -109,7 +114,7 @@ test("daily prompt uses recent public human messages and redacts Slack identifie
   assert.deepEqual(payload.closeWindow, { earliest: "2026-12-08T16:00:00.000Z", latest: "2026-12-21T15:00:30.000Z" });
   assert.deepEqual(payload.openQuestions, ["Already open?"]);
   assert.equal(payload.recent, "snow [mention] [mention] [user]\nolder");
-  assert.match(game.requests[0].system, /topic found in the supplied messages or news, preferring one in both\. Do not introduce outside topics\..*company itself decides.*return skip/i);
+  assert.match(game.requests[0].system, /company itself decides.*return skip/i);
 });
 
 for (const recovers of [true, false]) {
@@ -126,7 +131,7 @@ for (const recovers of [true, false]) {
     assert.deepEqual(original, JSON.parse(game.requests[0].prompt));
     assert.deepEqual(rejection, { reason: "bad times", closeAt: firstClose, decideAt: valid.decideAt });
     assert.equal(game.posts.length, Number(recovers));
-    if (!recovers) assert.equal(game.logs.at(-1), `daily-market 2026-12-07 channels=1 news=missing no-key skipped bad times closeAt=${retryClose} decideAt=${valid.decideAt}`);
+    if (!recovers) assert.equal(game.logs.at(-1), `daily-market 2026-12-07 channels=1 news=missing no-key events=missing no-key skipped bad times closeAt=${retryClose} decideAt=${valid.decideAt}`);
   });
 }
 
@@ -138,7 +143,7 @@ test("daily market replaces non-timestamp text in retry prompts and timing logs"
   const retryPrompt = game.requests[1].prompt;
   assert.ok(!retryPrompt.includes(closeAt) && !game.logs.join("\n").includes(closeAt));
   assert.equal(JSON.parse(retryPrompt).rejection.closeAt, "(not a timestamp)");
-  assert.equal(game.logs.at(-1), `daily-market 2026-12-07 channels=1 news=missing no-key skipped bad times closeAt=(not a timestamp) decideAt=${valid.decideAt}`);
+  assert.equal(game.logs.at(-1), `daily-market 2026-12-07 channels=1 news=missing no-key events=missing no-key skipped bad times closeAt=(not a timestamp) decideAt=${valid.decideAt}`);
 });
 
 for (const [name, text, maxReads] of [
@@ -214,7 +219,7 @@ for (const [name, reply, expected] of [
     const game = setup();
     game.reply({ kind: "ok", text: reply });
     await game.newJob().tick();
-    assert.equal(game.logs.at(-1), `daily-market 2026-12-07 channels=1 news=missing no-key ${expected}`);
+    assert.equal(game.logs.at(-1), `daily-market 2026-12-07 channels=1 news=missing no-key events=missing no-key ${expected}`);
   });
 }
 
@@ -235,7 +240,7 @@ for (const outcome of ["recovered", "paused", "creator limit"]) {
     const times = outcome === "creator limit" ? [monday] : [monday, monday + 300_000];
     assert.deepEqual(attempts, times.map((at) => ["daily-market:2026-12-07", at]));
     const expected = outcome === "recovered" ? "posted created" : `skipped ${outcome === "paused" ? creationPaused : outcome}`;
-    assert.equal(game.logs.at(-1), `daily-market 2026-12-07 channels=1 news=missing no-key ${expected}`);
+    assert.equal(game.logs.at(-1), `daily-market 2026-12-07 channels=1 news=missing no-key events=missing no-key ${expected}`);
   });
 }
 
@@ -256,7 +261,7 @@ test("stopping the daily job cancels a pending judge retry", async () => {
   await entered.promise;
   assert.equal(await job.stop(), true);
   assert.equal(attempts, 1);
-  assert.equal(game.logs.at(-1), `daily-market 2026-12-07 channels=1 news=missing no-key skipped ${creationPaused}`);
+  assert.equal(game.logs.at(-1), `daily-market 2026-12-07 channels=1 news=missing no-key events=missing no-key skipped ${creationPaused}`);
 });
 
 for (const [name, response] of [
@@ -296,7 +301,7 @@ test("daily prompt fits the UTF-8 and serialized request limits", async () => {
   await game.newJob().tick();
   const request = game.requests[0];
   const { recent, openQuestions } = JSON.parse(request.prompt);
-  assert.ok(Buffer.byteLength(recent) > 28_000 && Buffer.byteLength(recent) <= 40_000);
+  assert.ok(Buffer.byteLength(recent) > 26_000 && Buffer.byteLength(recent) <= 40_000);
   assert.ok(Buffer.byteLength(JSON.stringify(request)) < 65_536);
   assert.match(recent, /^(?:🦊)+$/u);
   assert.equal(openQuestions[0].length, 11_000);
@@ -395,9 +400,23 @@ for (const [name, countWindowStart] of [
     game.reply({ kind: "ok", text: JSON.stringify({ ...valid, countWindowStart }) });
     await game.newJob().tick();
     assert.deepEqual(game.posts, []);
-    assert.equal(game.logs.at(-1), `daily-market 2026-12-07 channels=1 news=missing no-key skipped bad counting window closeAt=${valid.closeAt} decideAt=${valid.decideAt}`);
+    assert.equal(game.logs.at(-1), `daily-market 2026-12-07 channels=1 news=missing no-key events=missing no-key skipped bad counting window closeAt=${valid.closeAt} decideAt=${valid.decideAt}`);
   });
 }
+
+test("daily markets decide within 48 hours of the close or of the counting window's end", async () => {
+  const iso = (time: number) => new Date(time).toISOString();
+  const counted = (end: number, decide: number) => ({ ...valid, countWindowStart: valid.closeAt, countWindowEnd: iso(end), decideAt: iso(decide) });
+  const incidents = [1, 4, 6, 12, 16].map((days, index) => ({ id: String(index), impact: "major", created_at: iso(monday - days * day) }));
+  const source = statusSource({ id: "github" });
+  const outage = source && await statusMarket(source, monday, async () => Response.json({ incidents }), new AbortController().signal);
+  assert.ok(typeof outage === "object");
+  const cases = [[{ ...valid, decideAt: iso(monday + 4 * day) }, "ok"], [{ ...valid, decideAt: iso(monday + 4 * day + 3_600_000) }, "decide too late"],
+    [counted(monday + 5 * day, monday + 7 * day), "ok"], [counted(monday + 5 * day, monday + 8 * day), "decide too late"],
+    [{ ...counted(outage.closeAt + 7 * day, outage.decideAt), dataSource: { id: "github" }, closeAt: iso(outage.closeAt), countWindowStart: iso(outage.closeAt) }, "ok"],
+    [{ ...valid, dataSource: { id: "github" }, decideAt: iso(monday + 9 * day) }, "ok"]] as const;
+  assert.deepEqual(cases.map(([candidate]) => (proposal(JSON.stringify(candidate), monday) as { reason?: string }).reason ?? "ok"), cases.map(([, want]) => want));
+});
 
 function pickerGame(questions = ["Already open?"]) {
   const game = setup({ questions });
@@ -427,8 +446,38 @@ test("daily market DMs the picker its ranked candidates instead of posting", asy
   assert.deepEqual(game.state().pending?.candidates.map(({ question }) => question), ["Will it snow?", "Will it rain?"]);
   assert.deepEqual([game.state().pending?.channel, game.state().pending?.ts], ["DPICK", "9"]);
   assert.deepEqual(records[0], { kind: "candidates", date: "2026-12-07", candidates: ["Will it snow?", "Will it rain?"],
+    offered: ["Will it snow?", "Will it rain?"].map((question) => ({ question,
+      catalyst: valid.catalyst, category: "weather", estimatedPrior: valid.estimatedPrior })),
     skipped: [{ question: "Already open?", reason: "duplicate open question" }] });
+  assert.match(JSON.stringify(dailyPickMessage("2026-12-07", game.state().pending?.candidates ?? []).blocks[1]),
+    /\\nCatalyst: Weather service forecast, Dec 8 · 40% yes"/);
 });
+
+test("a choice candidate needs no prior and its DM line shows no percent", async () => {
+  const { game, job, offers } = pickerGame();
+  const choice = { ...valid, marketKind: "choice", choices: ["Rain", "Snow"], estimatedPrior: undefined };
+  game.reply({ kind: "ok", text: JSON.stringify({ candidates: [choice] }) });
+  await job().tick();
+  assert.deepEqual(offers, [["Will it snow?"]]);
+  assert.match(JSON.stringify(dailyPickMessage("2026-12-07", game.state().pending?.candidates ?? []).blocks[1]),
+    /\\nCatalyst: Weather service forecast, Dec 8"/);
+});
+
+const noCatalyst = { ...valid, catalyst: undefined };
+for (const [name, candidate, reason] of [
+  ["a 10% prior", { ...valid, estimatedPrior: { ...valid.estimatedPrior, yes: 0.1 } }, "prior out of range"],
+  ["a 90% prior", { ...valid, estimatedPrior: { ...valid.estimatedPrior, yes: 0.9 } }, "prior out of range"],
+  ["a catalyst after closeAt", { ...valid, catalyst: { ...valid.catalyst, date: valid.decideAt } }, "catalyst outside window"],
+  ["a missing catalyst", noCatalyst, "bad catalyst"],
+] as const) {
+  test(`daily market drops ${name}`, async () => {
+    const game = setup();
+    game.reply({ kind: "ok", text: JSON.stringify(candidate) });
+    await game.newJob().tick();
+    assert.deepEqual(game.posts, []);
+    assert.equal(game.logs.at(-1), `daily-market 2026-12-07 channels=1 news=missing no-key events=missing no-key skipped ${reason}`);
+  });
+}
 
 test("only the picker's first tap posts the chosen candidate", async () => {
   const { game, job, created, marks, records } = pickerGame();
@@ -442,6 +491,7 @@ test("only the picker's first tap posts the chosen candidate", async () => {
   assert.deepEqual(marks, [{ question: "Will it rain?", refusal: undefined }]);
   assert.equal(game.state().pending, undefined);
   assert.deepEqual(records.at(-1), { kind: "pick", date: "2026-12-07", pick: 1, question: "Will it rain?", outcome: "created" });
+  assert.deepEqual(game.state().recentDaily, [{ question: "Will it rain?", category: "weather", date: "2026-12-07" }]);
   game.setNow(monday + 3 * 3_600_000);
   await daily.tick();
   assert.equal(created.length, 1);
@@ -484,17 +534,28 @@ test("without a picker the top candidate posts right away", async () => {
 test("a picker with no DM wired fails the run and creates nothing", async () => {
   const { game, created } = pickerGame();
   await game.newJob("on", { pickerId: "UPICK", create: async (_actor, _id, action) => { created.push(action.question); return undefined; } }).tick();
-  assert.deepEqual([created, game.logs.at(-1)], [[], "daily-market 2026-12-07 channels=1 news=missing no-key failed no picker DM configured"]);
+  assert.deepEqual([created, game.logs.at(-1)], [[], "daily-market 2026-12-07 channels=1 news=missing no-key events=missing no-key failed no picker DM configured"]);
 });
 
 test("saved daily state without candidates loads, and a bad pending pick is dropped alone", () => {
   const base = { ...emptyState(), dailyMarket: { lastRunDate: "2026-12-04", notedChannels: ["CGENERAL"] } };
   assert.deepEqual(parseState(Buffer.from(JSON.stringify(base))).dailyMarket, base.dailyMarket);
   const pending = { date: "2026-12-07", pickerId: "UPICK", candidates: [{ ...valid, closeAt: 1, decideAt: 2 }] };
-  const saved = { ...base, dailyMarket: { ...base.dailyMarket, pending } };
-  assert.deepEqual(parseState(Buffer.from(JSON.stringify(saved))).dailyMarket?.pending, pending);
+  const saved = { ...base, dailyMarket: { ...base.dailyMarket, pending, recentDaily: [{ question: "Snow?", date: "2026-12-04" }] } };
+  assert.deepEqual(parseState(Buffer.from(JSON.stringify(saved))).dailyMarket, saved.dailyMarket);
   const broken = { ...base, dailyMarket: { ...base.dailyMarket, pending: { date: "today" } } };
   assert.deepEqual(parseState(Buffer.from(JSON.stringify(broken))).dailyMarket, base.dailyMarket);
+  const badMemory = { ...base, dailyMarket: { ...base.dailyMarket, recentDaily: [{ question: 1 }] } };
+  assert.deepEqual(parseState(Buffer.from(JSON.stringify(badMemory))).dailyMarket, base.dailyMarket);
+});
+
+test("a posted daily market joins the newest seven sent in the next request", async () => {
+  const game = setup();
+  const older = Array.from({ length: 7 }, (_entry, index) => ({ question: `Old ${index}?`, date: "2026-12-04" }));
+  let saved: ReturnType<Parameters<typeof dailyMarketJob>[0]["state"]> = { notedChannels: [], recentDaily: older };
+  await game.newJob("on", { state: () => structuredClone(saved), save: (next) => { saved = structuredClone(next); } }).tick();
+  assert.deepEqual(JSON.parse(game.requests[0].prompt).recentDaily, older);
+  assert.deepEqual(saved.recentDaily, [{ question: "Will it snow?", category: "weather", date: "2026-12-07" }, ...older.slice(0, 6)]);
 });
 
 test("a picked candidate that now duplicates an open market is not posted", async () => {
@@ -535,7 +596,7 @@ test("daily prompt carries redacted news results next to Slack messages", async 
   const { news, recent } = JSON.parse(game.requests[0].prompt);
   assert.deepEqual(news, [{ title: "Dave [mention] earnings", url: "https://news.example/dave", date: "2026-12-06", excerpt: "Cash advance volume rose." }]);
   assert.equal(recent, "snow [mention] [mention] [user]\nolder");
-  assert.match(game.logs.at(-1) ?? "", /channels=1 news=1 posted created$/);
+  assert.match(game.logs.at(-1) ?? "", /channels=1 news=1 events=3 posted created$/);
 });
 
 for (const [reason, fetchNews] of [
@@ -547,7 +608,7 @@ for (const [reason, fetchNews] of [
     const game = setup();
     await game.newJob("on", { newsKey: "key", fetchNews }).tick();
     assert.deepEqual(JSON.parse(game.requests[0].prompt).news, []);
-    assert.equal(game.logs.at(-1), `daily-market 2026-12-07 channels=1 news=missing ${reason} posted created`);
+    assert.equal(game.logs.at(-1), `daily-market 2026-12-07 channels=1 news=missing ${reason} events=missing ${reason} posted created`);
   });
 }
 
@@ -566,5 +627,42 @@ test("news-only day skips when open questions leave no room for news", async () 
   game.messages.length = 0;
   await game.newJob("on", { newsKey: "key", fetchNews: newsFetch([], [newsResult("x".repeat(2_000))]) }).tick();
   assert.equal(game.requests.length, 0);
-  assert.equal(game.logs.at(-1), "daily-market 2026-12-07 channels=1 news=1 skipped open questions leave no room for messages");
+  assert.equal(game.logs.at(-1), "daily-market 2026-12-07 channels=1 news=1 events=3 skipped open questions leave no room for messages");
+});
+
+const eventGroups = { markets: /earnings/, sports: /NFL/, culture: /movie/ };
+const eventsFetch = (failing: (keyof typeof eventGroups)[]): typeof fetch => async (_url, init) => {
+  const body = JSON.parse(String(init?.body));
+  const group = (Object.keys(eventGroups) as (keyof typeof eventGroups)[]).find((name) => eventGroups[name].test(body.objective));
+  if (!group || body.advanced_settings.source_policy.include_domains) return new Response(JSON.stringify({ results: [] }));
+  if (failing.includes(group)) return new Response("", { status: 500 });
+  return new Response(JSON.stringify({ results: [{ ...newsResult(`${group} on 2026-12-10`), title: group }] }));
+};
+
+for (const [failing, expected, logged] of [
+  [[], ["markets", "sports", "culture"], "events=3"],
+  [["sports"], ["markets", "culture"], "events=2 events-missing=sports:http-500"],
+  [["markets", "sports", "culture"], [], "events=missing http-500"],
+] as const) {
+  test(`daily prompt carries scheduled events with ${failing.length} failed groups`, async () => {
+    const game = setup();
+    await game.newJob("on", { newsKey: "key", fetchNews: eventsFetch([...failing]) }).tick();
+    const { events } = JSON.parse(game.requests[0].prompt);
+    assert.deepEqual(events.map(({ title }: { title: string }) => title), expected);
+    assert.ok(events.every(({ excerpt }: { excerpt: string }) => excerpt.length <= 300));
+    assert.equal(game.logs.at(-1), `daily-market 2026-12-07 channels=1 news=missing empty ${logged} posted created`);
+  });
+}
+
+test("capped events keep items from every group when all three are full", async () => {
+  const game = setup();
+  const fullFetch: typeof fetch = async (url, init) => {
+    const body = await (await eventsFetch([])(url, init)).json();
+    const [first] = body.results;
+    return new Response(JSON.stringify({ results: first ? Array.from({ length: 5 }, () => ({ ...first, excerpts: ["x".repeat(400)], title: `${first.title} ${"t".repeat(200)}` })) : [] }));
+  };
+  await game.newJob("on", { newsKey: "key", fetchNews: fullFetch }).tick();
+  const { events } = JSON.parse(game.requests[0].prompt);
+  assert.ok(events.length < 15 && Buffer.byteLength(JSON.stringify(events)) <= 5_000);
+  assert.deepEqual(new Set(events.map(({ title }: { title: string }) => title.split(" ")[0])), new Set(["markets", "sports", "culture"]));
 });
