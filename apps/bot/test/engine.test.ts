@@ -15,7 +15,7 @@ import { parlayOpeningGap } from "@monyo-markets/contract/pricing";
 import { quoteMessage } from "../src/slack/slack-views.ts";
 import type { EngineOptions } from "../src/engine/index.ts";
 import { appendEconomy, bankruptcyEligibility, economyWeeks, emptyState, eventPage, flaggedTradeWindow, isKnownAuditEntry, linkState, marketHistory, parseState, planSettleNow, planTradeUndo, resolveFlair } from "@monyo-markets/contract";
-import { leagueDeadline, leagueStandings, LEAGUE_MARKET_REFUSAL } from "@monyo-markets/contract";
+import { leagueDeadline, leagueStandings, lobbyMarkets, LEAGUE_MARKET_REFUSAL } from "@monyo-markets/contract";
 import { requestDigest } from "../src/actions/index.ts";
 import { UnconfirmedSaveError } from "../src/storage/index.ts";
 import type { MarketLink, State } from "@monyo-markets/contract";
@@ -320,6 +320,15 @@ test("event buys earn one permanent badge and old trades backfill once", context
   assert.deepEqual(parseState(saved).players.UALICE.eventBadges, expected);
   game.restart();
   assert.deepEqual(readFileSync(game.path), saved);
+});
+
+test("event page lists open markets oldest first", context => {
+  const game = setup(context);
+  const event = game.act("UADMIN", { kind: "createEvent", ...eventFields });
+  const ids = [1, 2, 3].map(step => (game.setTime(start + step), game.act("OWNER", { ...parlayTerms, eventId: event.id }).id));
+  const state = parseState(readFileSync(game.path));
+  const page = eventPage(state, state.events![event.id], lobbyMarkets(state, start + 4), start + 4, id => id);
+  assert.deepEqual(page.open.map(entry => entry.market.id), ids);
 });
 
 test("league scores trades by placement time and saves the deadline result once", context => {
