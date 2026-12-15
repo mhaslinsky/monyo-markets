@@ -153,7 +153,8 @@ export function proxy(request: NextRequest) {
     if (siteRequest.closed) return reject(204);
     const state = readStateSnapshot();
     const editing = eventEditRoute.test(pathname);
-    const event = findEvent(state, decoded?.slice("/events/".length).replace(/\/edit$/, ""));
+    const eventId = decoded?.slice("/events/".length);
+    const event = findEvent(state, editing ? eventId?.slice(0, -"/edit".length) : eventId);
     if (!event || (editing && (event.kind !== "event" || event.createdBy !== signedInSession(incoming, config.secret)?.userId))) {
       headers.set("Content-Type", "text/html; charset=utf-8");
       return new NextResponse(siteNotFound, { status: 404, headers });
