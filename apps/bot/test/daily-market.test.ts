@@ -7,7 +7,9 @@ import { test } from "node:test";
 import { webApi } from "@slack/bolt";
 import { dailyMarketJob } from "../src/daily-market/index.ts";
 import { openEngine } from "../src/engine/index.ts";
-import { outageMarketSource } from "../src/daily-market/status-market.ts";
+import { outageMarketSource, statusMarket } from "../src/daily-market/status-market.ts";
+import { proposal } from "../src/daily-market/proposal.ts";
+import { statusSource } from "../src/daily-market/status-sources.ts";
 import { createModeration, creationPaused } from "../src/slack/create-moderation.ts";
 import { dailyPickMessage } from "../src/slack/slack-views.ts";
 import { emptyState, parseState } from "@monyo-markets/contract";
@@ -401,6 +403,20 @@ for (const [name, countWindowStart] of [
     assert.equal(game.logs.at(-1), `daily-market 2026-12-07 channels=1 news=missing no-key events=missing no-key skipped bad counting window closeAt=${valid.closeAt} decideAt=${valid.decideAt}`);
   });
 }
+
+test("daily markets decide within 48 hours of the close or of the counting window's end", async () => {
+  const iso = (time: number) => new Date(time).toISOString();
+  const counted = (end: number, decide: number) => ({ ...valid, countWindowStart: valid.closeAt, countWindowEnd: iso(end), decideAt: iso(decide) });
+  const incidents = [1, 4, 6, 12, 16].map((days, index) => ({ id: String(index), impact: "major", created_at: iso(monday - days * day) }));
+  const source = statusSource({ id: "github" });
+  const outage = source && await statusMarket(source, monday, async () => Response.json({ incidents }), new AbortController().signal);
+  assert.ok(typeof outage === "object");
+  const cases = [[{ ...valid, decideAt: iso(monday + 4 * day) }, "ok"], [{ ...valid, decideAt: iso(monday + 4 * day + 3_600_000) }, "decide too late"],
+    [counted(monday + 5 * day, monday + 7 * day), "ok"], [counted(monday + 5 * day, monday + 8 * day), "decide too late"],
+    [{ ...counted(outage.closeAt + 7 * day, outage.decideAt), dataSource: { id: "github" }, closeAt: iso(outage.closeAt), countWindowStart: iso(outage.closeAt) }, "ok"],
+    [{ ...valid, dataSource: { id: "github" }, decideAt: iso(monday + 9 * day) }, "ok"]] as const;
+  assert.deepEqual(cases.map(([candidate]) => (proposal(JSON.stringify(candidate), monday) as { reason?: string }).reason ?? "ok"), cases.map(([, want]) => want));
+});
 
 function pickerGame(questions = ["Already open?"]) {
   const game = setup({ questions });
