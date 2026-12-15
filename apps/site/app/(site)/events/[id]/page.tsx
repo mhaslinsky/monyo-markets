@@ -1,8 +1,10 @@
-import { eventPage, findEvent, findMarket, positions, remainingParts } from "@monyo-markets/contract";
+import { eventEditPath, eventPage, findEvent, findMarket, positions, remainingParts } from "@monyo-markets/contract";
+import { MANAGE_COOKIE } from "@monyo-markets/site-server";
 import type { EventRecord, EventTiming, LeaguePage } from "@monyo-markets/contract";
 import Link from "next/link.js";
 import { notFound } from "next/navigation.js";
 import type { ReactNode } from "react";
+import { playerEvents } from "../../../../player-events.ts";
 import { readSitePage } from "../../../../site-page-request.ts";
 import { eventDate, eventDateParts, eventDateRange, EventIcon, eventsPopoverId } from "../../../event-links.tsx";
 import { RefreshOnShow } from "../../../refresh-on-show.tsx";
@@ -115,12 +117,19 @@ export default async function EventRoute({ params }: Props) {
     holdings: new Map(positions(state, access.userId, now).map(holding => [holding.marketId, holding])),
   };
   const eventLayout = { legQuestion: (id: string) => findMarket(state, id)?.question };
+  const canEdit = Boolean(config.action) && event.kind === "event" && event.createdBy === access.userId;
+  const notice = canEdit && playerEvents().notice(access.session, access.cookies.get(MANAGE_COOKIE));
   const rows = "event-market-rows divide-y divide-line overflow-hidden rounded-[14px] border border-line bg-surface";
   return <PageMain className="event-page">
     <RefreshOnShow />
     <ShellData display={display} />
-    <button type="button" popoverTarget={eventsPopoverId}
-      className="-mt-2 mb-1 inline-flex min-h-11 cursor-pointer items-center gap-1 border-0 bg-transparent pr-3 text-sm font-extrabold text-text-2 hover:text-text">‹ Events</button>
+    {notice && <p role="status" className="m-0 mb-3 rounded-xl border border-line bg-surface p-4">{notice}</p>}
+    <div className="-mt-2 mb-1 flex items-center justify-between">
+      <button type="button" popoverTarget={eventsPopoverId}
+        className="inline-flex min-h-11 cursor-pointer items-center gap-1 border-0 bg-transparent pr-3 text-sm font-extrabold text-text-2 hover:text-text">‹ Events</button>
+      {canEdit && <Link href={eventEditPath(event.id)}
+        className="inline-flex min-h-11 items-center px-2 text-sm font-bold text-hype no-underline hover:underline">Edit</Link>}
+    </div>
     <EventHero event={event} timing={timing} now={now} canCreate={Boolean(config.action)}
       season={league?.season} standing={league && !league.incomplete ? league.standings.find(row => row.userId === access.userId) : undefined}
       counts={{ open: openCount, awaiting: awaiting.length, settled: settled.length }} />

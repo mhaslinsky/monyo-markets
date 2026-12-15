@@ -76,3 +76,7 @@ export function eventPage(state: State, event: EventRecord, candidates: readonly
 }
 
 export type LeaguePage = NonNullable<ReturnType<typeof eventPage>["league"]>;
+
+export const NEW_EVENT_PATH = "/events/new";
+export const eventPath = (id: string) => `/events/${encodeURIComponent(id)}`;
+export const eventEditPath = (id: string) => `${eventPath(id)}/edit`;

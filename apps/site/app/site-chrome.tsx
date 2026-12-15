@@ -110,7 +110,7 @@ const phoneControl = "grid size-11 shrink-0 place-items-center rounded-full bord
 export function SiteChrome({ page, current, display, bonyoShades, children }: {
   page: string; current?: SiteTab; display?: ShellDisplay; bonyoShades?: boolean; children?: ReactNode;
 }) {
-  const { theme, openCount = 0, events, wallet, ticker, viewerId, consoleLabel, bonyoChat } = display ?? {};
+  const { theme, openCount = 0, events, canCreateEvent, wallet, ticker, viewerId, consoleLabel, bonyoChat } = display ?? {};
   const snow = theme?.decoration === "snow" || theme?.decoration === "light-snow";
   const mascot = <Bonyo shades={bonyoShades} className={`bonyo-perch absolute! ${bonyoChat ? "right-0" : "right-[var(--bonyo-right)]"} top-px isolate max-[390px]:top-[14px] before:absolute before:inset-x-[-22%] before:bottom-[-8px] before:-z-10 before:h-[62%] before:rounded-full before:bg-[radial-gradient(closest-side,color-mix(in_srgb,var(--hype)_24%,transparent),transparent)]`} />;
   return <div className={`${page} isolate m-0 min-h-screen bg-page-glow font-sans text-[15px]/[1.45] text-text`} {...(theme ? { "data-theme": theme.name } : {})}>
@@ -151,7 +151,7 @@ export function SiteChrome({ page, current, display, bonyoShades, children }: {
         </div>
       </div>}
     </header>
-    {events && <EventsDirectory groups={events} />}
+    {events && <EventsDirectory groups={events} canCreate={canCreateEvent} />}
     {children}
     <Navigation mobile current={current} openCount={openCount} consoleLabel={consoleLabel} />
   </div>;

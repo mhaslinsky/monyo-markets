@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
-import { getEntry, isMarketId, isScoreDays, LEAGUE_MARKET_REFUSAL } from "@monyo-markets/contract";
+import { eventEditPath, eventPath, getEntry, isMarketId, isScoreDays, LEAGUE_MARKET_REFUSAL, NEW_EVENT_PATH } from "@monyo-markets/contract";
 import type { EventRecord, State } from "@monyo-markets/contract";
 import { actionThrottle, redirectAfterActionWrite, signedAction } from "./actions.ts";
 import { hasStaffAccess } from "./admin-console.ts";
@@ -13,9 +13,11 @@ import { MANAGE_COOKIE } from "./site-auth.ts";
 import { signedCookies } from "./site-cookies.ts";
 
 export const EVENT_ADMIN_SUBMIT_PATH = "/admin/events/submit";
+export const PLAYER_EVENT_SUBMIT_PATH = "/events/submit";
 const eventsTab = "/admin?tab=events";
 const maxRateLimitRetries = 3;
 const maxRetrySeconds = 2;
+const noticeSeconds = 300;
 const editorPath = (eventId: string) => `${eventsTab}&edit=${eventId}#event-editor`;
 const detailsFields = new Set(["csrf", "request", "eventId", "updatedAt", "kind", "name", "description", "startsAt", "endsAt", "scoreDays"]);
 const reply = (status: number, headers: AuthResponse["headers"] = {}): AuthResponse => ({ status, headers, body: "" });
@@ -24,6 +26,23 @@ type Config = Pick<ReturnType<typeof siteConfig>, "action" | "origin" | "secret"
 type FormRequest = Parameters<ReturnType<typeof createActionForm>["read"]>[0] & { method: string };
 type Viewer = { session: string; userId: string };
 type Move = { marketId: string; eventId: string | null; previous: string | null };
+type Mode = {
+  cookiePath: string;
+  form: (eventKind: string, event?: EventRecord) => string;
+  saved: (eventId: string) => string;
+};
+
+const staffMode: Mode = {
+  cookiePath: "/admin",
+  form: (eventKind, event) => event ? editorPath(event.id) : `${eventsTab}&new=${eventKind}#event-editor`,
+  saved: editorPath,
+};
+
+const playerMode: Mode = {
+  cookiePath: "/events",
+  form: (_eventKind, event) => event ? eventEditPath(event.id) : NEW_EVENT_PATH,
+  saved: eventPath,
+};
 
 function eventTime(value: string, saved?: string) {
   const instant = saved === undefined ? undefined : Date.parse(saved);
@@ -57,6 +76,17 @@ function marketMoves(fields: Map<string, string>, state: State, event?: EventRec
 
 export function createEventAdminRoute(config: Config, read: (force?: boolean) => { value: State; fallback: boolean },
   now: () => number, fetchAction = fetch) {
+  return eventRoute(config, read, now, fetchAction, staffMode);
+}
+
+export function createPlayerEventRoute(config: Config, read: (force?: boolean) => { value: State; fallback: boolean },
+  now: () => number, fetchAction = fetch) {
+  return eventRoute(config, read, now, fetchAction, playerMode);
+}
+
+function eventRoute(config: Config, read: (force?: boolean) => { value: State; fallback: boolean },
+  now: () => number, fetchAction: typeof fetch, mode: Mode) {
+  const player = mode === playerMode;
   const post = config.action && signedAction(config.action, now, fetchAction);
   const form = createActionForm(config, 65_536);
   const receipts = signedCookies(config.secret, now);
@@ -70,12 +100,14 @@ export function createEventAdminRoute(config: Config, read: (force?: boolean) =>
     if (!(fields instanceof Map)) return fields;
     const snapshot = read(true);
     if (snapshot.fallback) return reply(503);
-    if (!hasStaffAccess(snapshot.value, viewer.userId)) return adminRefusal();
+    if (!player && !hasStaffAccess(snapshot.value, viewer.userId)) return adminRefusal();
 
     const eventId = fields.get("eventId");
     const current = eventId && getEntry(snapshot.value.events ?? {}, eventId);
     if (eventId !== undefined && (!isMarketId(eventId) || !current)) return reply(404);
     const event = current || undefined;
+    // Players get plain events only. The engine enforces this too; checking here refuses before any signed call.
+    if (player && event && (event.kind !== "event" || event.createdBy !== viewer.userId)) return reply(404);
     const requestId = fields.get("request");
     const eventKind = fields.get("kind");
     const name = fields.get("name")?.trim();
@@ -83,16 +115,16 @@ export function createEventAdminRoute(config: Config, read: (force?: boolean) =>
     const start = fields.get("startsAt");
     const end = fields.get("endsAt");
     const originalUpdatedAt = fields.get("updatedAt");
-    if (!isMarketId(requestId) || (eventKind !== "event" && eventKind !== "league") ||
+    if (!isMarketId(requestId) || (eventKind !== "event" && (player || eventKind !== "league")) ||
         name === undefined || description === undefined || start === undefined || end === undefined ||
         Boolean(event) !== Boolean(originalUpdatedAt)) return reply(400);
     const moves = marketMoves(fields, snapshot.value, event);
-    if (!moves) return reply(400);
+    if (!moves || (player && moves.length)) return reply(400);
 
-    let location = event ? editorPath(event.id) : `${eventsTab}&new=${eventKind}#event-editor`;
+    let location = mode.form(eventKind, event);
     const flash = (notice: string) => receipts.sign(MANAGE_COOKIE, {
       notice, owner: form.token(viewer.session),
-    }, 300, "/admin");
+    }, noticeSeconds, mode.cookiePath);
     const redirect = (notice: string) => reply(303, { Location: location, "Set-Cookie": flash(notice) });
     if ((eventKind === "league" || event?.kind === "league") && moves.length) return redirect(LEAGUE_MARKET_REFUSAL);
     const scoreInput = eventKind === "league" ? fields.get("scoreDays") : undefined;
@@ -142,8 +174,9 @@ export function createEventAdminRoute(config: Config, read: (force?: boolean) =>
       if (!response.ok || !Number.isSafeInteger(result?.revision) || result.revision < 0) throw new Error();
       if (create) {
         if (result.kind !== "eventCreated" || !isMarketId(result.eventId)) throw new Error();
-        location = editorPath(result.eventId);
+        location = mode.saved(result.eventId);
       } else if (result.kind !== "updated" || result.announcementFailed !== false) throw new Error();
+      else if (event) location = mode.saved(event.id);
       revision = result.revision;
     };
 
@@ -165,5 +198,10 @@ export function createEventAdminRoute(config: Config, read: (force?: boolean) =>
     return finish();
   }
 
-  return { submit };
+  function notice(session: string, value?: string) {
+    const data = receipts.verify(MANAGE_COOKIE, value, noticeSeconds);
+    if (data?.owner === form.token(session) && typeof data.notice === "string") return data.notice;
+  }
+
+  return { submit, notice, csrf: form.token, requestId: randomUUID };
 }

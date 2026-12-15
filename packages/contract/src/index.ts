@@ -41,7 +41,7 @@ export { resolvePlayer } from "./player-display.ts";
 export type { PlayerDisplay, ResolvePlayer } from "./player-display.ts";
 export { redemptionLines, tradeFeeRows, tradeReceiptLines, tradeTotal } from "./trade-receipt.ts";
 export { findMarket, marketHistory, marketPageEntry, plotWidth, plotY } from "./market-page.ts";
-export { eventDirectory, eventPage, findEvent } from "./event-page.ts";
+export { eventDirectory, eventEditPath, eventPage, eventPath, findEvent, NEW_EVENT_PATH } from "./event-page.ts";
 export type { EventDirectory, EventTiming, LeaguePage } from "./event-page.ts";
 export { DEFAULT_SCORE_DAYS, leagueDeadline, leaguePodium, leagueStandings, LEAGUE_MARKET_REFUSAL } from "./league-page.ts";
 export { createModelClient } from "./model-client.ts";
