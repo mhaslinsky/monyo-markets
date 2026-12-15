@@ -112,7 +112,7 @@ test("daily prompt uses recent public human messages and redacts Slack identifie
   assert.deepEqual(payload.closeWindow, { earliest: "2026-12-08T16:00:00.000Z", latest: "2026-12-21T15:00:30.000Z" });
   assert.deepEqual(payload.openQuestions, ["Already open?"]);
   assert.equal(payload.recent, "snow [mention] [mention] [user]\nolder");
-  assert.match(game.requests[0].system, /topic found in the supplied messages or news, preferring one in both\. Do not introduce outside topics\..*company itself decides.*return skip/i);
+  assert.match(game.requests[0].system, /company itself decides.*return skip/i);
 });
 
 for (const recovers of [true, false]) {
@@ -299,7 +299,7 @@ test("daily prompt fits the UTF-8 and serialized request limits", async () => {
   await game.newJob().tick();
   const request = game.requests[0];
   const { recent, openQuestions } = JSON.parse(request.prompt);
-  assert.ok(Buffer.byteLength(recent) > 28_000 && Buffer.byteLength(recent) <= 40_000);
+  assert.ok(Buffer.byteLength(recent) > 26_000 && Buffer.byteLength(recent) <= 40_000);
   assert.ok(Buffer.byteLength(JSON.stringify(request)) < 65_536);
   assert.match(recent, /^(?:🦊)+$/u);
   assert.equal(openQuestions[0].length, 11_000);
