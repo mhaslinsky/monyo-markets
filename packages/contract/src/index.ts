@@ -19,11 +19,11 @@ export {
   EVENT_DESCRIPTION_LIMIT, EVENT_NAME_LIMIT, getEntry, isEventEnded, isEventRecord, isScoreDays, TRADE_LIMIT,
   isAdminId, isAdminIds, isAnnouncementId, isAnnouncementText, isChoiceList, isExcludedIds, isMarketLink, isMarketNoteText, isParlayLegs, MARKET_NOTE_LIMIT,
   isKnownAuditEntry, isKnownInteractionAction, isPromoList, isPromoSlide, PROMO_LIMIT, PROMO_TEXT_LIMITS, isValidRedemption, parseState, putEntry, schemaVersion,
-  isUtcDate, isValidBuyFee, TEAMING_FLAG_LIMIT,
+  isUtcDate, isValidBuyFee, RECENT_DAILY_LIMIT, TEAMING_FLAG_LIMIT,
 } from "./state.ts";
 export type {
-  BalanceView, DailyCandidate, DailyPick, EventRecord, JobDeclaration, LeaderboardRow, Market, MarketLink, MarketNote, MarketStatus, MarketView, Player, Position,
-  PositionView, PromoSlide, Quote, Results, State, TeamingFlag, TradeRecord,
+  BalanceView, CandidateDetails, DailyCandidate, DailyPick, EventRecord, JobDeclaration, LeaderboardRow, Market, MarketLink, MarketNote, MarketStatus, MarketView, Player, Position,
+  PositionView, PromoSlide, Quote, RecentDaily, Results, State, TeamingFlag, TradeRecord,
 } from "./state.ts";
 export { activeTheme, allowedThemeTokens, defineThemes, isThemeOverride, pickTheme, themeOptions, themes } from "./themes.ts";
 export type { SiteTheme } from "./themes.ts";
