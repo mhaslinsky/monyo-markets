@@ -348,7 +348,7 @@ function findMarketEvent(state: State, eventId: string): EventRecord {
   return event;
 }
 
-function validateCreation({ state, actorId, config, now }: Pick<ActionContext, "state" | "actorId" | "config" | "now">, input: Creation) {
+function validateCreation({ state, actorId, config, now }: Pick<ActionContext, "state" | "actorId" | "config" | "now">, input: Creation, isHouse = false) {
   text(input.question, "Question");
   if (!input.legs) text(input.criteria, "Resolution criteria");
   const closeAt = instant(input.closeAt);
@@ -370,11 +370,12 @@ function validateCreation({ state, actorId, config, now }: Pick<ActionContext, "
     choices = labels;
   }
 
+  // The per-creator caps throttle players; house markets (daily, outage, manual) must never be refused by them.
   const createdByActor = Object.values(state.markets).filter((market) => market.creatorId === actorId);
-  if (createdByActor.filter(isUnsettled).length >= config.unsettledLimit) {
+  if (!isHouse && createdByActor.filter(isUnsettled).length >= config.unsettledLimit) {
     throw new Error("Unsettled market limit reached");
   }
-  if (createdByActor.filter((market) => Date.parse(market.createdAt) > now - weekMs).length >= config.weeklyCreationLimit) {
+  if (!isHouse && createdByActor.filter((market) => Date.parse(market.createdAt) > now - weekMs).length >= config.weeklyCreationLimit) {
     throw new Error("Weekly creation limit reached");
   }
 
@@ -429,9 +430,9 @@ function openingGapForLegs(state: State, legs: readonly MarketLink[], liquidity:
   return parlayOpeningGap(prices, liquidity);
 }
 
-function createMarket(context: Pick<ActionContext, "state" | "actorId" | "config" | "now">, input: Creation): MarketView {
+function createMarket(context: Pick<ActionContext, "state" | "actorId" | "config" | "now">, input: Creation, isHouse = false): MarketView {
   const { state, actorId, config, now } = context;
-  const { closeAt, decideAt, choices, excludedIds, condition, legs } = validateCreation(context, input);
+  const { closeAt, decideAt, choices, excludedIds, condition, legs } = validateCreation(context, input, isHouse);
   const openingGap = legs && openingGapForLegs(state, legs, config.liquidity, now);
   if (legs && openingGap === undefined) throw new Error("Parlay leg not found.");
   const market: Market = {
@@ -1587,7 +1588,7 @@ export function openEngine(options: EngineOptions) {
       store.assertAvailable();
       text(actorId, "Acting user ID");
       if (!getReplay(actorId, "create", interactionId)) {
-        validateCreation({ state: current, config, actorId, now: options.now() }, input);
+        validateCreation({ state: current, config, actorId, now: options.now() }, input, botUserId !== undefined && actorId === botUserId);
       }
     },
     auditTaste(action: TasteAuditAction, question: string, reason: string): void {
@@ -1867,7 +1868,7 @@ export function openEngine(options: EngineOptions) {
           ? `${interactionId}:${digest}` : interactionId;
         result = applyAdminAction(marketChanges, action, actorId, auditRequestId, options.isActiveMember, config);
       } else if (actorId === botUserId) {
-        if (action.kind === "create") result = createMarket({ state, actorId, config, now }, action);
+        if (action.kind === "create") result = createMarket({ state, actorId, config, now }, action, true);
         else if (action.kind === "post") result = recordPost(state, action, now);
         else throw new Error("Unsupported bot action");
       } else if (action.kind === "equip") {
