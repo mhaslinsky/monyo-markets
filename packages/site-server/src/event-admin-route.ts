@@ -26,6 +26,7 @@ const reply = (status: number, headers: AuthResponse["headers"] = {}): AuthRespo
 type Config = Pick<ReturnType<typeof siteConfig>, "action" | "origin" | "secret">;
 type FormRequest = Parameters<ReturnType<typeof createActionForm>["read"]>[0] & { method: string };
 type Viewer = { session: string; userId: string };
+type WriteTiming = Pick<NonNullable<Parameters<typeof redirectAfterActionWrite>[3]>, "now" | "wait">;
 type Move = { marketId: string; eventId: string | null; previous: string | null };
 type Mode = {
   cookiePath: (target: string) => string;
@@ -81,12 +82,12 @@ export function createEventAdminRoute(config: Config, read: (force?: boolean) =>
 }
 
 export function createPlayerEventRoute(config: Config, read: (force?: boolean) => { value: State; fallback: boolean },
-  now: () => number, fetchAction = fetch) {
-  return eventRoute(config, read, now, fetchAction, playerMode);
+  now: () => number, fetchAction = fetch, timing: WriteTiming = {}) {
+  return eventRoute(config, read, now, fetchAction, playerMode, timing);
 }
 
 function eventRoute(config: Config, read: (force?: boolean) => { value: State; fallback: boolean },
-  now: () => number, fetchAction: typeof fetch, mode: Mode) {
+  now: () => number, fetchAction: typeof fetch, mode: Mode, timing: WriteTiming = {}) {
   const player = mode === playerMode;
   const post = config.action && signedAction(config.action, now, fetchAction);
   const form = createActionForm(config, 65_536);
@@ -152,7 +153,7 @@ function eventRoute(config: Config, read: (force?: boolean) => { value: State; f
     const finish = async (notice?: string) => {
       if (revision === undefined) return redirect(notice ?? "No changes to save.");
       const result = await redirectAfterActionWrite(revision, read,
-        waiting => flash(notice ? `${notice} ${waiting}.` : waiting), { location });
+        waiting => flash(notice ? `${notice} ${waiting}.` : waiting), { ...timing, location });
       const saved = notice ?? (eventKind === "league" ? "League saved." : "Event saved.");
       if (!player || event) {
         result.headers["Set-Cookie"] ??= flash(saved);
