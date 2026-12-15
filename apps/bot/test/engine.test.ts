@@ -62,6 +62,7 @@ function setup(context: TestContext, config: Partial<EngineOptions> = {}, initia
     voidMarket: (marketId: string) => act("UADMIN", { kind: "void", marketId }),
     logEconomyWeek: (log: (line: string) => void) => engine.logEconomyWeek(log),
     saveFinalLeagues: () => engine.saveFinalLeagues(),
+    setBotUserId: (id: string) => engine.setBotUserId(id),
     setTime: (timestamp: number) => { now = timestamp; },
     stop: () => engine[Symbol.dispose](),
     restart: () => { engine[Symbol.dispose](); engine = openEngine(options); },
@@ -705,6 +706,18 @@ test("the bot creates and records a Slack post without becoming a player", (cont
   assert.equal(game.market(market.id).creatorId, "UBOT");
   assert.deepEqual(game.market(market.id).post, { channel: "CMARKET", ts: "1" });
   assert.equal(parseState(readFileSync(game.path)).players.UBOT, undefined);
+});
+
+test("bot house markets skip the per-creator limits that still refuse players", (context) => {
+  const game = setup(context, { unsettledLimit: 1, weeklyCreationLimit: 1 });
+  game.setBotUserId("UBOT");
+  game.create("UBOT");
+  game.create("UBOT");
+  game.create("ALICE");
+  assert.throws(() => game.create("ALICE"), /Unsettled market limit reached/);
+  const weekly = setup(context, { unsettledLimit: 5, weeklyCreationLimit: 1 });
+  weekly.create("ALICE");
+  assert.throws(() => weekly.create("ALICE"), /Weekly creation limit reached/);
 });
 
 test("moderators can resolve and void other markets with an audit trail but cannot edit or reopen them", (context) => {

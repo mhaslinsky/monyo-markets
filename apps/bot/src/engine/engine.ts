@@ -370,11 +370,13 @@ function validateCreation({ state, actorId, config, now }: Pick<ActionContext, "
     choices = labels;
   }
 
+  // The per-creator caps throttle players; house markets (daily, outage, manual) must never be refused by them.
+  const isHouse = state.botUserId !== undefined && actorId === state.botUserId;
   const createdByActor = Object.values(state.markets).filter((market) => market.creatorId === actorId);
-  if (createdByActor.filter(isUnsettled).length >= config.unsettledLimit) {
+  if (!isHouse && createdByActor.filter(isUnsettled).length >= config.unsettledLimit) {
     throw new Error("Unsettled market limit reached");
   }
-  if (createdByActor.filter((market) => Date.parse(market.createdAt) > now - weekMs).length >= config.weeklyCreationLimit) {
+  if (!isHouse && createdByActor.filter((market) => Date.parse(market.createdAt) > now - weekMs).length >= config.weeklyCreationLimit) {
     throw new Error("Weekly creation limit reached");
   }
 
