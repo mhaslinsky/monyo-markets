@@ -223,3 +223,12 @@ test("the action listener binds to the configured IPv4 subnet and refuses bad or
   assert.throws(() => actionConfig({ ...env, ACTION_BIND_SUBNET: "malformed" }), /IPv4 CIDR/);
   assert.throws(() => actionConfig({ ...env, ACTION_BIND_SUBNET: "192.0.2.0/24" }), /match one local/);
 });
+
+test("dev checks the live bot under its monyo-bot name", async context => {
+  const config = fixture(context);
+  const { runner, calls } = fakeDev();
+  await deploy(["dev"], { ...config, runner });
+  const snapshots = calls.filter(call => call.at(-1) === "monyo-cloudflared");
+  assert.ok(snapshots.length > 0);
+  assert.ok(snapshots.every(call => call.includes("monyo-bot") && !call.includes("monyo-smoke")));
+});

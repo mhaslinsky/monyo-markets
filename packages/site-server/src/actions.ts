@@ -12,7 +12,7 @@ const USER_LIMIT = 8;
 const MAP_LIMIT = 4096;
 
 export function siteActionConfig(env: NodeJS.ProcessEnv, sessionSecret: string) {
-  const host = env.ACTION_HOST?.trim() ?? "monyo-smoke";
+  const host = env.ACTION_HOST?.trim() ?? "monyo-bot";
   const port = env.ACTION_PORT?.trim();
   const secret = env.ACTION_SECRET?.trim();
   if (port === undefined && secret === undefined && env.ACTION_HOST === undefined) return;
