@@ -141,12 +141,17 @@ test("an admin who created and bet on a market keeps its controls, and a moderat
       positions: { [creatorId]: { shares: { YES: 10, NO: 0 }, netCredits: -5 } },
     } },
   }) as State;
-  const controls = (creatorId: string) => {
+  const controls = (creatorId: string, overrides: Partial<State["markets"][string]> = {}) => {
     const current = state(creatorId);
-    return marketControls(current, current.markets[marketId], creatorId, 1000);
+    const market = { ...current.markets[marketId], ...overrides };
+    return marketControls({ ...current, markets: { [marketId]: market } }, market, creatorId, 1000);
   };
+  const closed = { earlyClosed: true };
+  const resolved = { earlyClosed: true, settlement: { status: "resolved", winner: "YES", settledAt: new Date(500).toISOString() } } as const;
   const admin = controls("UADMIN");
   assert.deepEqual([admin.close, admin.void, admin.settleNow, admin.editCloseTime], [true, true, true, true]);
+  assert.deepEqual([controls("UADMIN", closed).resolve, controls("UADMIN", resolved).reopen], [true, true]);
   const moderator = controls("UMOD");
-  assert.deepEqual([moderator.close, moderator.void, moderator.settleNow, moderator.resolve], [false, false, false, false]);
+  assert.deepEqual([moderator.close, moderator.void, moderator.settleNow], [false, false, false]);
+  assert.equal(controls("UMOD", closed).resolve, false);
 });

@@ -1187,7 +1187,7 @@ test("an admin who created and bet on a market can still change and settle it, w
   game.act("UADMIN", { ...adminDetails, kind: "reopenMarket", marketId, expectedSettlement: resolved.settlement }, "reopen");
   assert.deepEqual(parseState(readFileSync(game.path)).auditLog?.filter(entry => entry.subject === marketId)
     .map(entry => [entry.action, isKnownAuditEntry(entry) && entry.creatorConflictFallback]),
-  [["reopenMarket", true], ["resolve", true], ["close", true], ["editMarket", true]]);
+  [["reopenMarket", undefined], ["resolve", true], ["close", true], ["editMarket", undefined]]);
 });
 
 for (const linked of [false, true]) test(`the only staff member can settle with an audit note after trading on ${linked ? "a linked market" : "their own market"}`, context => {
@@ -2282,5 +2282,5 @@ test("settle now refuses stale previews, bad times, removed staff, creator confl
   game.setTime(start + day);
   assert.equal(game.act("UADMIN", { ...action, preview: reviewed }).status, "resolved");
   const audit = parseState(snapshot()).auditLog?.filter(isKnownAuditEntry)[0];
-  assert.deepEqual([audit?.reason, audit?.creatorConflictFallback], [creatorFallbackReason, true]);
+  assert.deepEqual([audit?.reason, audit?.creatorConflictFallback], [creatorFallbackReason, undefined]);
 });

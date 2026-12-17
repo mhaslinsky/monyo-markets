@@ -998,13 +998,13 @@ function applyAdminMarket(context: MarketChangeContext, action: AdminMarketActio
   }
   if (action.kind === "reopenMarket") {
     if (market.legs) throw new Error("Reopen a parlay through its legs.");
-    const creatorConflictFallback = checkCreatorConflict(state, market, entry.adminId);
+    checkCreatorConflict(state, market, entry.adminId);
     const settlement = market.settlement;
     if (settlement?.status !== "resolved") throw new Error("Only a resolved market can be reopened");
     if (!isDeepStrictEqual(settlement, action.expectedSettlement)) throw new Error("Settlement changed");
     const before = { ...auditMarketFields(market, true), earlyClosed: market.earlyClosed };
     const reversal = reversePayout(context, market, settlement);
-    appendAudit(state, { ...details, ...reversal, creatorConflictFallback },
+    appendAudit(state, { ...details, ...reversal },
       before, { ...auditMarketFields(market, true), earlyClosed: true });
     reconcileDependents(context, market, entry);
   } else {
@@ -1017,7 +1017,7 @@ function applyAdminMarket(context: MarketChangeContext, action: AdminMarketActio
       excludedIds: market.excludedIds,
     });
     const before = fields();
-    let creatorConflictFallback = action.kind === "close" ? checkCreatorConflict(state, market, entry.adminId, true) : undefined;
+    const creatorConflictFallback = action.kind === "close" ? checkCreatorConflict(state, market, entry.adminId, true) : undefined;
     if (action.kind === "close") {
       closeMarket({ state, now, dependentChanges }, market);
     } else {
@@ -1032,7 +1032,7 @@ function applyAdminMarket(context: MarketChangeContext, action: AdminMarketActio
         if (market.legs?.some(leg => status(findMarket(state, leg.marketId), now) !== "open")) {
           throw new Error("Betting can't change after a leg closes.");
         }
-        if (closeAt !== market.closeAt || market.earlyClosed) creatorConflictFallback = checkCreatorConflict(state, market, entry.adminId);
+        if (closeAt !== market.closeAt || market.earlyClosed) checkCreatorConflict(state, market, entry.adminId);
         market.closeAt = closeAt;
         if (action.closeAt <= now) throw new Error("Betting must close in the future.");
         market.earlyClosed = false;
@@ -1742,7 +1742,7 @@ export function openEngine(options: EngineOptions) {
         const payout = summarizePayout(market, winner);
         const result = payMarket(context, market, winner);
         const details = { adminId: actorId, source: digest === undefined ? "slack" : "site", requestId, at } as const;
-        appendAudit(state, { ...details, subject: marketId, action: action.kind, payout, creatorConflictFallback: fallback,
+        appendAudit(state, { ...details, subject: marketId, action: action.kind, payout,
           reason: fallback ? creatorFallbackReason : "Settle as of the event time" }, before,
         { ...auditMarketFields(market, true), eventAt, refundedTrades: plan.trades.length, refundedPlayers: plan.players.size, undoId });
         reconcileDependents(context, market, details);
