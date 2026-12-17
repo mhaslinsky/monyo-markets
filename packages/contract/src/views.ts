@@ -70,7 +70,9 @@ export function deleteMarketParlayRefusal(markets: State["markets"], marketId: s
 
 export const moderatorDecisionNotice = "A moderator will decide this one";
 
+/** Admins, and a creator who is the only staff member, may settle a market they bet on; the action is audited. */
 export function canUseCreatorFallback(roles: Pick<State, "admins" | "moderators">, creatorId: string): boolean {
+  if (roles.admins?.includes(creatorId)) return true;
   const staff = [...(roles.admins ?? []), ...(roles.moderators ?? [])];
   return staff.length > 0 && staff.every(userId => userId === creatorId);
 }

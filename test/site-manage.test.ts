@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { emptyState } from "@monyo-markets/contract";
-import { createManageRoute, createPlayerEventRoute, MANAGE_COOKIE, parseCookies, recentAdminAudit, signedCookies } from "@monyo-markets/site-server";
+import type { State } from "@monyo-markets/contract";
+import { createManageRoute, createPlayerEventRoute, MANAGE_COOKIE, marketControls, parseCookies, recentAdminAudit, signedCookies } from "@monyo-markets/site-server";
 
 const origin = "https://markets.example";
 const viewer = { userId: "UADMIN", session: "session", marketId: "00000000-0000-4000-8000-000000000001" };
@@ -126,4 +127,31 @@ test("a player create the site has not caught up to lands on the new-event form"
   const body = new Request(origin, { method: "POST", body: new URLSearchParams({ csrf: route.csrf(viewer.session), request: route.requestId(), kind: "event", name: "Party", description: "", startsAt: "2027-03-14T01:30", endsAt: "2027-03-14T03:30" }) });
   const response = await route.submit({ method: "POST", body, origin, fetchSite: "same-origin" }, viewer);
   assert.deepEqual([response.headers.Location, route.notice(viewer.session, parseCookies(String(response.headers["Set-Cookie"])).get(MANAGE_COOKIE))], ["/events/new", "Event saved. Catching up."]);
+});
+
+test("an admin who created and bet on a market keeps its controls, and a moderator creator hands off", () => {
+  const marketId = "00000000-0000-4000-8000-000000000002";
+  const closeAt = new Date(5_000_000).toISOString();
+  const state = (creatorId: string) => ({
+    ...emptyState(), admins: ["UADMIN"], moderators: ["UMOD"],
+    markets: { [marketId]: {
+      id: marketId, creatorId, question: "Will it rain?", criteria: "Rain falls.", excludedIds: [],
+      jobDeclaration: "not-about-a-job", createdAt: new Date(0).toISOString(), closeAt, earlyClosed: false,
+      settlement: null, liquidity: 100, outstanding: { YES: 10, NO: 0 },
+      positions: { [creatorId]: { shares: { YES: 10, NO: 0 }, netCredits: -5 } },
+    } },
+  }) as State;
+  const controls = (creatorId: string, overrides: Partial<State["markets"][string]> = {}) => {
+    const current = state(creatorId);
+    const market = { ...current.markets[marketId], ...overrides };
+    return marketControls({ ...current, markets: { [marketId]: market } }, market, creatorId, 1000);
+  };
+  const closed = { earlyClosed: true };
+  const resolved = { earlyClosed: true, settlement: { status: "resolved", winner: "YES", settledAt: new Date(500).toISOString() } } as const;
+  const admin = controls("UADMIN");
+  assert.deepEqual([admin.close, admin.void, admin.settleNow, admin.editCloseTime], [true, true, true, true]);
+  assert.deepEqual([controls("UADMIN", closed).resolve, controls("UADMIN", resolved).reopen], [true, true]);
+  const moderator = controls("UMOD");
+  assert.deepEqual([moderator.close, moderator.void, moderator.settleNow], [false, false, false]);
+  assert.equal(controls("UMOD", closed).resolve, false);
 });

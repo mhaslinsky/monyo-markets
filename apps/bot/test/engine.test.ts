@@ -14,7 +14,7 @@ import { settledResults } from "@monyo-markets/contract/results";
 import { parlayOpeningGap } from "@monyo-markets/contract/pricing";
 import { quoteMessage } from "../src/slack/slack-views.ts";
 import type { EngineOptions } from "../src/engine/index.ts";
-import { appendEconomy, bankruptcyEligibility, economyWeeks, emptyState, eventPage, flaggedTradeWindow, isKnownAuditEntry, linkState, marketHistory, parseState, planSettleNow, planTradeUndo, resolveFlair } from "@monyo-markets/contract";
+import { appendEconomy, bankruptcyEligibility, creatorFallbackReason, economyWeeks, emptyState, eventPage, flaggedTradeWindow, isKnownAuditEntry, linkState, marketHistory, parseState, planSettleNow, planTradeUndo, resolveFlair } from "@monyo-markets/contract";
 import { leagueDeadline, leagueStandings, lobbyMarkets, LEAGUE_MARKET_REFUSAL } from "@monyo-markets/contract";
 import { requestDigest } from "../src/actions/index.ts";
 import { UnconfirmedSaveError } from "../src/storage/index.ts";
@@ -1152,29 +1152,42 @@ for (const parentExcluded of [false, true]) test(`holders excluded on ${parentEx
 test("a creator who bought hands off closing and resolution even after selling", (context) => {
   const game = setup(context);
   game.act("UADMIN", { kind: "setModerator", userId: "UMOD", enabled: true, reason: "On call", source: "site" }, "grant");
-  const { id: marketId } = game.create("UADMIN");
-  game.trade("UMOD", marketId, 20);
-  const { shares } = game.trade("UADMIN", marketId, 40);
-  assert.throws(() => game.act("UADMIN", { kind: "close", marketId }), /You bet on this market/);
-  assert.throws(() => game.act("UADMIN", { kind: "resolve", marketId, winner: "YES" }), /You bet on this market/);
-  assert.throws(() => game.voidMarket(marketId), /You bet on this market/);
-  const edit = { ...adminDetails, kind: "editMarket", marketId } as const;
-  assert.throws(() => game.act("UADMIN", { ...edit, closeAt: start + 60_000 }, "shorten"), /You bet on this market/);
-  assert.equal(game.act("UADMIN", { ...edit, question: "Will it rain today?" }, "copy-edit").question, "Will it rain today?");
-  game.trade("UADMIN", marketId, shares, "YES", "sell");
+  const { id: marketId } = game.create("UMOD");
+  game.trade("UPLAYER", marketId, 20);
+  const { shares } = game.trade("UMOD", marketId, 40);
+  assert.throws(() => game.act("UMOD", { kind: "close", marketId }), /You bet on this market/);
+  assert.throws(() => game.act("UMOD", { kind: "resolve", marketId, winner: "YES" }), /You bet on this market/);
+  assert.throws(() => game.act("UMOD", { kind: "void", marketId }), /You bet on this market/);
+  const eventAt = new Date(start).toISOString();
+  const preview = planSettleNow(parseState(readFileSync(game.path)), marketId, "YES", eventAt).preview;
+  assert.throws(() => game.act("UMOD", { kind: "settleNow", marketId, winner: "YES", eventAt, preview }), /You bet on this market/);
+  game.trade("UMOD", marketId, shares, "YES", "sell");
   game.restart();
   const close = { kind: "close", marketId, reason: "The result is official", source: "site" } as const;
-  assert.throws(() => game.act("UADMIN", close, "self-close"), /You bet on this market/);
-  assert.throws(() => game.act("UMOD", { kind: "close", marketId }), /Reason is required/);
-  assert.equal(game.act("UMOD", close, "mod-close").status, "closed");
-  assert.throws(() => game.act("UADMIN", { kind: "resolve", marketId, winner: "YES" }), /You bet on this market/);
-  assert.throws(() => game.act("UADMIN", { ...edit, closeAt: start + day }, "restart-betting"), /You bet on this market/);
-  const resolved = game.act("UMOD", { kind: "resolve", marketId, winner: "YES" }, "mod-resolve");
-  assert.throws(() => game.voidMarket(marketId), /You bet on this market/);
-  assert.throws(() => game.act("UADMIN", { ...adminDetails, kind: "reopenMarket", marketId,
-    expectedSettlement: resolved.settlement }, "self-reopen"), /You bet on this market/);
+  assert.throws(() => game.act("UMOD", close, "self-close"), /You bet on this market/);
+  assert.equal(game.act("UADMIN", close, "admin-close").status, "closed");
+  assert.throws(() => game.act("UMOD", { kind: "resolve", marketId, winner: "YES" }), /You bet on this market/);
+  assert.equal(game.act("UADMIN", { kind: "resolve", marketId, winner: "YES" }, "admin-resolve").status, "resolved");
+  const { id: parentId } = game.create("UMOD");
+  const childId = game.create("UPLAYER", undefined, { marketId: parentId, outcome: "NO" }).id;
+  game.trade("UMOD", childId, 40);
+  assert.throws(() => game.act("UMOD", { kind: "close", marketId: parentId }), /You bet on a linked market/);
+});
+
+test("an admin who created and bet on a market can still change and settle it, with an audit note", (context) => {
+  const game = setup(context);
+  game.act("UADMIN", { kind: "setModerator", userId: "UMOD", enabled: true, reason: "On call", source: "site" }, "grant");
+  const { id: marketId } = game.create("UADMIN");
+  game.trade("UADMIN", marketId, 40);
+  const edit = { ...adminDetails, kind: "editMarket", marketId } as const;
+  game.act("UADMIN", { ...edit, closeAt: start + 60_000 }, "shorten");
+  assert.equal(game.act("UADMIN", { kind: "close", marketId }).status, "closed");
+  const resolved = game.act("UADMIN", { kind: "resolve", marketId, winner: "YES" });
+  assert.equal(resolved.status, "resolved");
+  game.act("UADMIN", { ...adminDetails, kind: "reopenMarket", marketId, expectedSettlement: resolved.settlement }, "reopen");
   assert.deepEqual(parseState(readFileSync(game.path)).auditLog?.filter(entry => entry.subject === marketId)
-    .map(({ action, adminId }) => [action, adminId]), [["resolve", "UMOD"], ["close", "UMOD"], ["editMarket", "UADMIN"]]);
+    .map(entry => [entry.action, isKnownAuditEntry(entry) && entry.creatorConflictFallback]),
+  [["reopenMarket", undefined], ["resolve", true], ["close", true], ["editMarket", undefined]]);
 });
 
 for (const linked of [false, true]) test(`the only staff member can settle with an audit note after trading on ${linked ? "a linked market" : "their own market"}`, context => {
@@ -1184,12 +1197,7 @@ for (const linked of [false, true]) test(`the only staff member can settle with 
   const tradedId = linked ? game.create("UPLAYER", undefined, { marketId, outcome: "NO" }).id : marketId;
   const { shares } = game.trade("UADMIN", tradedId, 40);
   const remove = { ...adminDetails, kind: "deleteMarket", marketId } as const;
-  if (linked) {
-    game.trade("UADMIN", tradedId, shares, "YES", "sell");
-    game.act("UADMIN", { ...adminDetails, kind: "setModerator", userId: "UMOD", enabled: true }, "grant");
-    assert.throws(() => game.act("UADMIN", { kind: "close", marketId }), /You bet on a linked market/);
-    game.act("UADMIN", { ...adminDetails, kind: "setModerator", userId: "UMOD", enabled: false }, "revoke");
-  }
+  if (linked) game.trade("UADMIN", tradedId, shares, "YES", "sell");
   assert.equal(game.act("UADMIN", { kind: "close", marketId }).status, "closed");
   assert.equal(game.act("UADMIN", { kind: "resolve", marketId, winner: "NO" }).status, "resolved");
   game.act("UADMIN", { ...adminDetails, kind: "setAdmin", userId: "UOTHER", enabled: true }, "add-admin");
@@ -2266,13 +2274,13 @@ test("settle now refuses stale previews, bad times, removed staff, creator confl
   assert.throws(() => game.act("UMOD", { ...action, preview: preview() }), /USELLER would have a balance below zero/);
   assert.deepEqual(snapshot(), spent);
   game.trade("UADMIN", marketId, 50);
-  assert.throws(() => game.act("UADMIN", clean), /You bet on this market/);
   game.act("UADMIN", { ...moderator, enabled: false }, "revoke");
   assert.throws(() => game.act("UMOD", clean), /Admin or moderator/);
   game.act("UADMIN", { ...adminDetails, kind: "adjustBalance", playerId: "USELLER", delta: 100 }, "restored");
+  game.act("UADMIN", { ...moderator, enabled: true }, "regrant");
   const reviewed = preview();
   game.setTime(start + day);
   assert.equal(game.act("UADMIN", { ...action, preview: reviewed }).status, "resolved");
   const audit = parseState(snapshot()).auditLog?.filter(isKnownAuditEntry)[0];
-  assert.deepEqual([audit?.reason, audit?.creatorConflictFallback], ["No other admin or moderator", undefined]);
+  assert.deepEqual([audit?.reason, audit?.creatorConflictFallback], [creatorFallbackReason, undefined]);
 });

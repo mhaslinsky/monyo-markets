@@ -502,7 +502,7 @@ const creatorConflict = "You bet on this market, so a moderator will decide it."
 
 function checkCreatorConflict(state: State, market: Market, actorId: string, allowFallback = false): true | undefined {
   if (actorId !== market.creatorId || !creatorHasSettlementConflict(market, state.trades, Object.values(state.markets))) return;
-  if (allowFallback && canUseCreatorFallback(state, actorId)) return true;
+  if (state.admins?.includes(actorId) || (allowFallback && canUseCreatorFallback(state, actorId))) return true;
   throw new Error(hasTraded(market, actorId, state.trades) ? creatorConflict : "You bet on a linked market. A moderator will decide.");
 }
 
