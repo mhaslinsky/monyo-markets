@@ -1,7 +1,7 @@
 export const AUDIT_LOG_LIMIT = 1_000;
 export const AUDIT_REASON_LIMIT = 500;
 export const deleteMarketPrompt = "Delete this market? Bets are refunded and it disappears for players.";
-export const creatorFallbackReason = "No other admin or moderator";
+export const creatorFallbackReason = "Creator is an admin or the only staff";
 type AuditValue = string | number | boolean | null | string[];
 type AuditChange = { field: string[]; before: AuditValue; after: AuditValue };
 

@@ -2079,7 +2079,13 @@ test("standalone Next site serves CSP-safe streams, errors and endpoints without
     assert.equal((await requestRaw(playerPath + "/submit", { cookie: moderatorCookie, origin: authOrigin,
       "content-type": "application/x-www-form-urlencoded" }, "POST", payload)).status, 403);
     writeMarket("U123");
-    assert.doesNotMatch(await (await requestRaw("/admin", { cookie: memberCookie })).text(), />(Resolve|Void)<\/a>/);
+    const ownMarket = await (await requestRaw("/admin", { cookie: memberCookie })).text();
+    for (const label of ["Resolve", "Void"]) {
+      assert.ok(new RegExp(`<a[^>]+href="${marketPath}\\?manage=1#manage-market"[^>]*>${label}</a>`).test(ownMarket), label);
+    }
+    writeMarket("U789");
+    assert.doesNotMatch(await (await requestRaw(`/admin?edit=${marketId}`, { cookie: moderatorCookie })).text(),
+      new RegExp(`href="${marketPath}\\?manage=1#manage-market"[^>]*>(Resolve|Void)</a>`));
   });
 
   const form = await requestRaw(probe, { cookie: memberCookie });

@@ -905,12 +905,15 @@ test("market post reference survives reopening the engine", async (context) => {
   assert.deepEqual([restored.post, restored.decideAt], [location, "2026-12-03T17:00:00.000Z"]);
 });
 
-test("Slack lists settlement controls for a creator who traded only when they are the sole staff member", async context => {
+test("Slack lists settlement controls for a creator who traded only when they are an admin or the sole staff member", async context => {
   const market = { ...await fixture(context).create(), creatorHasBet: true, status: "closed" } as const;
-  const controls = (moderators: string[]) => marketList([market], "UCREATOR", true, 0, false, undefined, { admins: ["UCREATOR"], moderators })
-    .blocks?.flatMap(block => block.type === "actions" ? block.elements.map(element => element.action_id) : []);
-  assert.deepEqual(controls(["UOTHER"]), ["market_exclude", "market_delete"]);
-  assert.deepEqual(controls([]), ["market_resolve_yes", "market_resolve_no", "market_exclude", "market_void", "market_delete"]);
+  const controls = (admin: boolean, roles: { admins: string[]; moderators: string[] }) =>
+    marketList([market], "UCREATOR", admin, 0, !admin, undefined, roles)
+      .blocks?.flatMap(block => block.type === "actions" ? block.elements.map(element => element.action_id) : []);
+  assert.deepEqual(controls(false, { admins: ["UOTHER"], moderators: ["UCREATOR"] }), ["market_exclude"]);
+  assert.deepEqual(controls(false, { admins: [], moderators: ["UCREATOR"] }), ["market_resolve_yes", "market_resolve_no", "market_exclude", "market_void"]);
+  assert.deepEqual(controls(true, { admins: ["UCREATOR"], moderators: ["UOTHER"] }),
+    ["market_resolve_yes", "market_resolve_no", "market_exclude", "market_void", "market_delete"]);
 });
 
 test("middle list page uses distinct navigation IDs", async (context) => {
