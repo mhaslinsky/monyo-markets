@@ -13,7 +13,7 @@ const usage = "Usage: deploy.mts dev [--branch <name>] [--ref <sha>] [--if-chang
 const fullSha = /^[a-f0-9]{40}$/;
 const branchName = /^(?!-)[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*$/;
 const liveOrigin = "https://monyo-markets.haslinsky.net";
-const liveContainers = ["monyo-smoke", "monyo-next", "monyo-cloudflared"];
+const liveContainers = ["monyo-bot", "monyo-next", "monyo-cloudflared"];
 const alpine = "alpine";
 const actionPort = "8081";
 const redact = (line: string) => line.replace(/x(app|oxb|oxp)-[\w-]+/g, "x$1-REDACTED");
@@ -85,7 +85,7 @@ function stackFor(mode: Options["mode"], home: string) {
   const prefix = dev ? "monyo-dev" : "monyo";
   return {
     dev,
-    bot: dev ? "monyo-dev-bot" : "monyo-smoke",
+    bot: dev ? "monyo-dev-bot" : "monyo-bot",
     site: dev ? "monyo-dev-next" : "monyo-next",
     siteAlias: `${prefix}-site`,
     actionNet: `${prefix}-action-net`,
@@ -233,6 +233,8 @@ function deployContainers(command: Command, stack: Stack, images: ReturnType<typ
     refresh(command, stack, images.botImage, log);
   }
   removeContainer(command, stack.bot);
+  // The live bot was named monyo-smoke; two bots on one Slack app split its events.
+  if (!stack.dev) removeContainer(command, "monyo-smoke");
   command("docker", ["create", "--name", stack.bot, "--restart", "unless-stopped", "--network", stack.egressNet,
     "--env-file", stack.botEnv, "-e", "DATA_DIR=/data", "-e", `ACTION_PORT=${actionPort}`,
     "-e", `ACTION_BIND_SUBNET=${ipv4[0]}`, ...(stack.dev ? ["-e", "SLACK_MODE=off", "-e", `SITE_ORIGIN=${origin.origin}`] : []),

@@ -116,7 +116,7 @@ Deploy the bot first. Omit both variables to keep the listener off.
 | Variable | Value |
 | --- | --- |
 | `ACTION_PORT` | Private listener port, for example `8081` |
-| `ACTION_HOST` | Site only. Bot name on the action network. Defaults to `monyo-smoke`. |
+| `ACTION_HOST` | Site only. Bot name on the action network. Defaults to `monyo-bot`. |
 | `ACTION_SECRET` | Shared bot and site secret of at least 32 bytes. Generate it separately from `SESSION_SECRET`. |
 
 Create an internal network for the bot and site only. Recreate the bot with the same data volume and its own egress network. Attach the site after the bot starts, then deploy the site client. Keep the tunnel on `monyo-site-net` with the site. The bot uses only `monyo-bot-egress` and `monyo-action-net`.
