@@ -14,7 +14,7 @@ import { settledResults } from "@monyo-markets/contract/results";
 import { parlayOpeningGap } from "@monyo-markets/contract/pricing";
 import { quoteMessage } from "../src/slack/slack-views.ts";
 import type { EngineOptions } from "../src/engine/index.ts";
-import { appendEconomy, bankruptcyEligibility, economyWeeks, emptyState, eventPage, flaggedTradeWindow, isKnownAuditEntry, linkState, marketHistory, parseState, planSettleNow, planTradeUndo, resolveFlair } from "@monyo-markets/contract";
+import { appendEconomy, bankruptcyEligibility, creatorFallbackReason, economyWeeks, emptyState, eventPage, flaggedTradeWindow, isKnownAuditEntry, linkState, marketHistory, parseState, planSettleNow, planTradeUndo, resolveFlair } from "@monyo-markets/contract";
 import { leagueDeadline, leagueStandings, lobbyMarkets, LEAGUE_MARKET_REFUSAL } from "@monyo-markets/contract";
 import { requestDigest } from "../src/actions/index.ts";
 import { UnconfirmedSaveError } from "../src/storage/index.ts";
@@ -1157,6 +1157,10 @@ test("a creator who bought hands off closing and resolution even after selling",
   const { shares } = game.trade("UMOD", marketId, 40);
   assert.throws(() => game.act("UMOD", { kind: "close", marketId }), /You bet on this market/);
   assert.throws(() => game.act("UMOD", { kind: "resolve", marketId, winner: "YES" }), /You bet on this market/);
+  assert.throws(() => game.act("UMOD", { kind: "void", marketId }), /You bet on this market/);
+  const eventAt = new Date(start).toISOString();
+  const preview = planSettleNow(parseState(readFileSync(game.path)), marketId, "YES", eventAt).preview;
+  assert.throws(() => game.act("UMOD", { kind: "settleNow", marketId, winner: "YES", eventAt, preview }), /You bet on this market/);
   game.trade("UMOD", marketId, shares, "YES", "sell");
   game.restart();
   const close = { kind: "close", marketId, reason: "The result is official", source: "site" } as const;
@@ -1183,7 +1187,7 @@ test("an admin who created and bet on a market can still change and settle it, w
   game.act("UADMIN", { ...adminDetails, kind: "reopenMarket", marketId, expectedSettlement: resolved.settlement }, "reopen");
   assert.deepEqual(parseState(readFileSync(game.path)).auditLog?.filter(entry => entry.subject === marketId)
     .map(entry => [entry.action, isKnownAuditEntry(entry) && entry.creatorConflictFallback]),
-  [["reopenMarket", undefined], ["resolve", true], ["close", true], ["editMarket", undefined]]);
+  [["reopenMarket", true], ["resolve", true], ["close", true], ["editMarket", true]]);
 });
 
 for (const linked of [false, true]) test(`the only staff member can settle with an audit note after trading on ${linked ? "a linked market" : "their own market"}`, context => {
@@ -2273,9 +2277,10 @@ test("settle now refuses stale previews, bad times, removed staff, creator confl
   game.act("UADMIN", { ...moderator, enabled: false }, "revoke");
   assert.throws(() => game.act("UMOD", clean), /Admin or moderator/);
   game.act("UADMIN", { ...adminDetails, kind: "adjustBalance", playerId: "USELLER", delta: 100 }, "restored");
+  game.act("UADMIN", { ...moderator, enabled: true }, "regrant");
   const reviewed = preview();
   game.setTime(start + day);
   assert.equal(game.act("UADMIN", { ...action, preview: reviewed }).status, "resolved");
   const audit = parseState(snapshot()).auditLog?.filter(isKnownAuditEntry)[0];
-  assert.deepEqual([audit?.reason, audit?.creatorConflictFallback], ["Creator is an admin or the only staff", undefined]);
+  assert.deepEqual([audit?.reason, audit?.creatorConflictFallback], [creatorFallbackReason, true]);
 });
